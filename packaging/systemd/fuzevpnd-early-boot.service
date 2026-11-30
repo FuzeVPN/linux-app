@@ -1,0 +1,16 @@
+[Unit]
+Description=FuzeVPN kill switch before the network starts
+Documentation=https://fuzevpn.com
+DefaultDependencies=no
+After=local-fs.target nftables.service
+Before=network-pre.target basic.target fuzevpnd.service
+Wants=network-pre.target
+ConditionPathExists=/var/lib/fuzevpn/protection.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/fuzevpnd --early-boot
+RemainAfterExit=no
+
+[Install]
+WantedBy=sysinit.target

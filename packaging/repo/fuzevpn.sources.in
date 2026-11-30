@@ -1,0 +1,6 @@
+# FuzeVPN updates. Installed by the fuzevpn-core package.
+Types: deb
+URIs: @REPO_URL@/apt
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/fuzevpn-archive-keyring.gpg

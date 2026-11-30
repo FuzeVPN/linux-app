@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MPL-2.0
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/core/daemon_channel.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
+import 'package:fuzevpn_linux/l10n/app_localizations.dart';
+
+void main() {
+  tearDown(() => PlatformFeatures.debugLinuxOverride = null);
+
+  group('wording', () {
+    test('names Linux instead of Windows on Linux', () {
+      PlatformFeatures.debugLinuxOverride = true;
+      for (final language in [AppLanguage.french, AppLanguage.english]) {
+        final strings = AppStrings.forLanguage(language);
+        final text = strings.text('Lancer avec Windows');
+        expect(text, contains('Linux'));
+        expect(text, isNot(contains('Windows')));
+      }
+    });
+
+    test('keeps Windows wording on Windows', () {
+      PlatformFeatures.debugLinuxOverride = false;
+      expect(
+        AppStrings.forLanguage(AppLanguage.french).text('Lancer avec Windows'),
+        'Lancer avec Windows',
+      );
+    });
+
+    test('Linux has no in-app update nor diagnostic report upload', () {
+      PlatformFeatures.debugLinuxOverride = true;
+      expect(PlatformFeatures.inAppUpdates, isFalse);
+      expect(PlatformFeatures.diagnosticReports, isFalse);
+      expect(PlatformFeatures.installedService, isTrue);
+    });
+  });
+
+  group('service socket', () {
+    final unixSockets = Platform.isLinux || Platform.isMacOS;
+    late Directory directory;
+
+    setUp(() {
+      DaemonChannel.debugRouteThroughMethodChannels = false;
+      if (unixSockets) {
+        directory = Directory.systemTemp.createTempSync('fuzevpn-socket-');
+      }
+    });
+
+    tearDown(() {
+      DaemonChannel.debugRouteThroughMethodChannels = true;
+      if (unixSockets) directory.deleteSync(recursive: true);
+    });
+
+    Future<Map<String, Object?>> serveOnce(
+      String path,
+      Map<String, Object?> response,
+    ) async {
+      final server = await ServerSocket.bind(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+      final socket = await server.first;
+      final line = await utf8.decoder
+          .bind(socket)
+          .transform(const LineSplitter())
+          .first;
+      socket.add(utf8.encode('${jsonEncode(response)}\n'));
+      await socket.flush();
+      await socket.close();
+      await server.close();
+      return jsonDecode(line) as Map<String, Object?>;
+    }
+
+    test('sends one versioned request and decodes the result', () async {
+      final path = '${directory.path}/daemon.sock';
+      final request = serveOnce(path, {
+        'result': {'received': 10, 'sent': 20},
+      });
+      // Let the server bind before connecting.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final channel = DaemonChannel('wireguard', socketPath: path);
+      final value = await channel.invokeMapMethod<Object?, Object?>(
+        'trafficStatistics',
+      );
+      expect(value, {'received': 10, 'sent': 20});
+      expect(await request, {
+        'v': DaemonChannel.protocolVersion,
+        'channel': 'wireguard',
+        'method': 'trafficStatistics',
+      });
+    }, skip: !unixSockets);
+
+    test('maps service errors to platform exceptions', () async {
+      final path = '${directory.path}/daemon.sock';
+      final request = serveOnce(path, {
+        'error': {
+          'code': 'tunnel_handshake_timeout',
+          'message': 'The VPN server did not confirm the secure connection.',
+        },
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final channel = DaemonChannel('wireguard', socketPath: path);
+      await expectLater(
+        channel.invokeMethod<void>('connect', {'endpoint': 'x'}),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'tunnel_handshake_timeout',
+          ),
+        ),
+      );
+      expect((await request)['args'], {'endpoint': 'x'});
+    }, skip: !unixSockets);
+
+    test('an absent service is broker_unavailable', () async {
+      final channel = DaemonChannel(
+        'wireguard',
+        socketPath: unixSockets
+            ? '${directory.path}/missing.sock'
+            : '/run/fuzevpn/missing.sock',
+      );
+      await expectLater(
+        channel.invokeMethod<bool>('isConnected'),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'broker_unavailable',
+          ),
+        ),
+      );
+    });
+  });
+}

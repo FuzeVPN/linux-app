@@ -1,0 +1,77 @@
+# FuzeVPN pour Linux
+
+[English](README.md) · [Site](https://fuzevpn.com)
+
+Client VPN FuzeVPN pour Linux : interface graphique (la même que l'application
+Windows, traduite en 70 langues), commande `fuzevpn` pour le terminal et
+service système `fuzevpnd`. Il prend en charge **WireGuard** et **OpenVPN**,
+avec l'accélération **OpenVPN DCO** (data channel offload) lorsque le module
+noyau est présent. La connexion au service exige un compte FuzeVPN et un
+abonnement éligible.
+
+## Fonctions
+
+| Fonction | Détail |
+| --- | --- |
+| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; mode automatique : WireGuard puis OpenVPN |
+| Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables |
+| Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel), IPv6 bloqué quand le serveur ne le fournit pas |
+| DNS | serveurs DNS du VPN via systemd-resolved, ou `/etc/resolv.conf` restauré à la déconnexion (même après un plantage) |
+| Tunnel fractionné | exclusion ou inclusion de plages IPv4/IPv6 (16 max.), accès au réseau local optionnel |
+| Comptes | connexion par le navigateur (PKCE) ou e-mail/mot de passe, gestion des appareils, abonnement |
+| Confort | icône dans la barre système, notifications, lancement à l'ouverture de session, reconnexion après changement de réseau ou mise en veille, connexion au démarrage de l'ordinateur (`fuzevpn set autoconnect on`) |
+| Multi-utilisateur | chaque compte Unix a sa session et ses identités VPN ; un autre compte ne peut ni lire ni couper le VPN d'un utilisateur |
+| Mises à jour | paquets `.deb` et `.rpm` signés, dépôts APT et DNF ajoutés automatiquement à l'installation |
+
+## Installation
+
+Debian, Ubuntu, Linux Mint, Pop!_OS, elementary OS… :
+
+```sh
+sudo apt install ./fuzevpn-core_*_amd64.deb ./fuzevpn_*_amd64.deb
+```
+
+Fedora, RHEL, AlmaLinux, Rocky, openSUSE… :
+
+```sh
+sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-*.x86_64.rpm
+```
+
+Le premier paquet installe aussi le dépôt signé : les versions suivantes
+arrivent avec les mises à jour du système (`apt upgrade`, `dnf upgrade`).
+Sur un serveur sans bureau, installez seulement `fuzevpn-core` et
+autorisez votre compte : `sudo usermod -aG fuzevpn $USER` (puis
+reconnectez-vous). Sur un ordinateur de bureau, l'utilisateur connecté à la
+session a ce droit automatiquement.
+
+Installer le dépôt sans paquet téléchargé : voir
+[docs/distribution.md](docs/distribution.md#installation-depuis-le-depot).
+
+## Utilisation en ligne de commande
+
+```sh
+fuzevpn login                 # connexion par le navigateur
+fuzevpn login --email moi@exemple.fr
+fuzevpn locations             # emplacements disponibles
+fuzevpn connect paris         # identifiant, ville ou code pays
+fuzevpn connect --protocol openvpn de
+fuzevpn status
+fuzevpn set killswitch on
+fuzevpn set autoconnect on    # se connecter au démarrage de l'ordinateur
+fuzevpn disconnect
+```
+
+## Documentation
+
+| Guide | Contenu |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, sécurité |
+| [Développement](docs/developpement.md) | Prérequis, compilation, tests |
+| [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
+
+## Licence
+
+Le code écrit pour FuzeVPN est publié sous [MPL-2.0](LICENSE). Les composants
+tiers gardent leurs licences : voir [LICENSING.md](LICENSING.md) et
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le nom et les logos FuzeVPN
+sont des marques ; la licence du code ne donne aucun droit sur elles.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  The FuzeVPN connection is machine-wide (routes, DNS, kill switch). Like
+  NetworkManager, a user of the active local session may control it; other
+  accounts need to be root or members of the "fuzevpn" group. fuzevpnd asks
+  without interaction: auth_admin therefore means "refused".
+-->
+<policyconfig>
+  <vendor>FuzeVPN</vendor>
+  <vendor_url>https://fuzevpn.com</vendor_url>
+  <action id="com.fuzevpn.control">
+    <description>Control the FuzeVPN connection</description>
+    <description xml:lang="fr">Contrôler la connexion FuzeVPN</description>
+    <message>Authentication is required to control the FuzeVPN connection</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour contrôler la connexion FuzeVPN</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

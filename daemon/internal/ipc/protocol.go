@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package ipc defines the local protocol between the unprivileged FuzeVPN
+// clients (graphical interface and command line) and the privileged daemon.
+//
+// Transport: a Unix stream socket. Each connection carries exactly one
+// request line and one response line, both JSON objects terminated by '\n'.
+// The daemon authenticates the caller with SO_PEERCRED; nothing in the
+// request can claim another identity.
+package ipc
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// DefaultSocketPath is where fuzevpnd listens. The directory is created by
+// systemd (RuntimeDirectory=fuzevpn).
+const DefaultSocketPath = "/run/fuzevpn/daemon.sock"
+
+// MaxMessageBytes bounds one request or response line. OpenVPN activations
+// carry certificates and keys, so the bound is generous but finite.
+const MaxMessageBytes = 512 * 1024
+
+// ProtocolVersion is incremented on incompatible changes.
+const ProtocolVersion = 1
+
+// Request is one call to a channel method.
+type Request struct {
+	Version int             `json:"v"`
+	Channel string          `json:"channel"`
+	Method  string          `json:"method"`
+	Args    json.RawMessage `json:"args,omitempty"`
+}
+
+// Response carries either a result or an error, never both.
+type Response struct {
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
+}
+
+// Error mirrors a Flutter PlatformException: a stable code, a short message
+// meant for logs and an optional allowlisted details map. Messages never
+// contain keys, certificates, tokens or addresses.
+type Error struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message,omitempty"`
+	Details map[string]any `json:"details,omitempty"`
+}
+
+func (e *Error) Error() string {
+	if e.Message == "" {
+		return e.Code
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+// Errorf builds a protocol error.
+func Errorf(code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// Caller identifies the peer process of a connection.
+type Caller struct {
+	UID uint32
+	GID uint32
+	PID int32
+}
+
+// IsRoot reports whether the caller runs as root.
+func (c Caller) IsRoot() bool { return c.UID == 0 }
+
+func readLine(reader *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, isPrefix, err := reader.ReadLine()
+		if err != nil {
+			return nil, err
+		}
+		line = append(line, chunk...)
+		if len(line) > limit {
+			return nil, errors.New("request too large")
+		}
+		if !isPrefix {
+			return line, nil
+		}
+	}
+}

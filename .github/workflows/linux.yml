@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# Tests, packages (.deb and .rpm for amd64 and arm64) and, for a version tag,
+# publishes them to the signed APT/DNF repositories and a GitHub release.
+name: Linux
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.44.9
+  NFPM_VERSION: v2.48.0
+
+jobs:
+  service:
+    name: Service and command line tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: Vet and test
+        working-directory: daemon
+        run: |
+          go vet ./...
+          go test -race ./...
+
+  interface:
+    name: Interface analysis and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter ${{ env.FLUTTER_VERSION }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Analyze and test
+        run: |
+          flutter --version
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  package:
+    name: Packages (${{ matrix.arch }})
+    needs: [service, interface]
+    strategy:
+      matrix:
+        include:
+          # The oldest supported Ubuntu keeps the bundle compatible with
+          # older glibc and GTK versions.
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: Linux desktop toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libstdc++-12-dev libayatana-appindicator3-dev gnupg
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$NFPM_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Repository public key
+        run: |
+          if [ ! -s packaging/repo/fuzevpn-archive-keyring.asc ]; then
+            # Pull requests and branches before the first release: a
+            # throwaway key so the packages can be built and inspected.
+            echo "::warning::No repository public key in the project: test build with a throwaway key."
+            export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 -p "$GNUPGHOME"
+            gpg --batch --passphrase '' --quick-gen-key "FuzeVPN test build" ed25519 sign 1d
+            gpg --batch --armor --export > packaging/repo/fuzevpn-archive-keyring.asc
+          fi
+      - name: Build packages
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          tools/build-packages.sh
+      - name: Inspect packages
+        run: |
+          for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | head -40; done
+          ldd build/linux/*/release/bundle/fuzevpn-gui | grep -E "not found" && exit 1 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  install-test:
+    name: Installation test (${{ matrix.image }})
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:41']
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-amd64
+          path: dist
+      - name: Install both packages
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            apt-get install -y ./dist/fuzevpn-core_*_amd64.deb ./dist/fuzevpn_*_amd64.deb
+          else
+            dnf install -y --nogpgcheck ./dist/fuzevpn-core-*.x86_64.rpm ./dist/fuzevpn-*.x86_64.rpm
+          fi
+      - name: Check the installed files
+        run: |
+          fuzevpn version || true
+          fuzevpnd --version
+          test -x /usr/lib/fuzevpn/gui/fuzevpn-gui
+          test -f /usr/lib/systemd/system/fuzevpnd.service
+          test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
+          if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
+          if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
+          if command -v ldd >/dev/null; then ! ldd /usr/lib/fuzevpn/gui/fuzevpn-gui | grep "not found"; fi
+
+  publish:
+    name: Publish to the repositories
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install-test
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg rclone
+      - name: Signing key
+        env:
+          REPO_SIGNING_KEY: ${{ secrets.REPO_SIGNING_KEY }}
+        run: |
+          test -n "$REPO_SIGNING_KEY"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 -p "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          printf '%s\n' "$REPO_SIGNING_KEY" | gpg --batch --import
+          fingerprint=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          echo "GPG_KEY_ID=$fingerprint" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.REPO_R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.REPO_R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.REPO_R2_ENDPOINT }}
+          REPO_BUCKET: ${{ vars.REPO_BUCKET }}
+        run: |
+          rclone sync "r2:$REPO_BUCKET" "$RUNNER_TEMP/repo"
+          UPLOAD="r2:$REPO_BUCKET" tools/publish-repos.sh dist "$RUNNER_TEMP/repo"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat dist/SHA256SUMS-* > dist/SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/SHA256SUMS \
+            --title "FuzeVPN for Linux ${GITHUB_REF_NAME#v}" --generate-notes

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.fuzevpn.FuzeVPN</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>FuzeVPN</name>
+  <summary>Private and secure VPN with WireGuard and OpenVPN</summary>
+  <summary xml:lang="fr">VPN privé et sécurisé avec WireGuard et OpenVPN</summary>
+  <description>
+    <p>FuzeVPN protects the connection of this computer with WireGuard or OpenVPN
+    (data channel offload when available), a kill switch, DNS and WebRTC leak
+    protection, split tunneling and automatic reconnection. A FuzeVPN account
+    and an eligible subscription are required.</p>
+    <p xml:lang="fr">FuzeVPN protège la connexion de cet ordinateur avec WireGuard ou
+    OpenVPN (DCO lorsqu'il est disponible), un kill switch, la protection contre
+    les fuites DNS et WebRTC, le tunnel fractionné et la reconnexion
+    automatique. Un compte FuzeVPN et un abonnement éligible sont nécessaires.</p>
+  </description>
+  <launchable type="desktop-id">com.fuzevpn.FuzeVPN.desktop</launchable>
+  <url type="homepage">https://fuzevpn.com</url>
+  <url type="help">https://fuzevpn.com/fr/support</url>
+  <url type="vcs-browser">https://github.com/FuzeVPN</url>
+  <developer id="com.fuzevpn">
+    <name>FuzeVPN</name>
+  </developer>
+  <categories>
+    <category>Network</category>
+    <category>Security</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-11-30"/>
+  </releases>
+</component>

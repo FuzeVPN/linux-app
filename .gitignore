@@ -1,0 +1,35 @@
+# Build outputs
+/build/
+/dist/
+/daemon/fuzevpnd
+/daemon/fuzevpn
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+linux/flutter/ephemeral/
+/coverage/
+
+# Local toolchains
+/.toolchain/
+
+# Editors and logs
+.idea/
+.vscode/
+*.iml
+*.log
+*.swp
+.DS_Store
+
+# Secrets never belong in the project: signing keys, environments
+*.key
+*.p12
+*.pfx
+*.gpg
+!packaging/repo/*.gpg.placeholder
+secring.*
+private-keys-v1.d/
+.env
+.env.*

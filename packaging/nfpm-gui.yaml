@@ -1,0 +1,85 @@
+# fuzevpn: graphical interface (Flutter, GTK 3) on top of fuzevpn-core.
+# Rendered by tools/build-packages.sh (environment variables below).
+name: fuzevpn
+arch: ${PKG_ARCH}
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+section: net
+priority: optional
+maintainer: ${MAINTAINER}
+vendor: FuzeVPN
+homepage: https://fuzevpn.com
+license: MPL-2.0 and others (see /usr/share/doc/fuzevpn)
+description: |-
+  FuzeVPN for Linux
+  Private and secure VPN with WireGuard and OpenVPN: server selection, kill
+  switch, DNS and WebRTC leak protection, split tunneling, automatic
+  reconnection, device management and a notification-area icon. The
+  interface is translated into 70 languages. A FuzeVPN account and an
+  eligible subscription are required.
+depends:
+  - fuzevpn-core (= ${VERSION}-${RELEASE})
+  - libgtk-3-0 | libgtk-3-0t64
+  - libayatana-appindicator3-1 | libappindicator3-1
+recommends:
+  - xdg-utils
+overrides:
+  rpm:
+    depends:
+      - fuzevpn-core = ${VERSION}-${RELEASE}
+      - libgtk-3.so.0()${RPM_LIB_SUFFIX}
+      - libayatana-appindicator3.so.1()${RPM_LIB_SUFFIX}
+    recommends:
+      - xdg-utils
+contents:
+  - src: ${FLUTTER_BUNDLE}/
+    dst: /usr/lib/fuzevpn/gui/
+    type: tree
+  - src: /usr/lib/fuzevpn/gui/fuzevpn-gui
+    dst: /usr/bin/fuzevpn-gui
+    type: symlink
+  - src: packaging/desktop/com.fuzevpn.FuzeVPN.desktop
+    dst: /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
+    file_info: {mode: 0644}
+  - src: packaging/desktop/com.fuzevpn.FuzeVPN.metainfo.xml
+    dst: /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
+    file_info: {mode: 0644}
+  - src: packaging/icons/16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/24.png
+    dst: /usr/share/icons/hicolor/24x24/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/com.fuzevpn.FuzeVPN.png
+  - src: packaging/icons/scalable.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/com.fuzevpn.FuzeVPN.svg
+  - src: LICENSE
+    dst: /usr/share/doc/fuzevpn/LICENSE
+    file_info: {mode: 0644}
+  - src: LICENSING.md
+    dst: /usr/share/doc/fuzevpn/LICENSING.md
+    file_info: {mode: 0644}
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/fuzevpn/THIRD_PARTY_NOTICES.md
+    file_info: {mode: 0644}
+  - src: licenses/
+    dst: /usr/share/doc/fuzevpn/licenses/
+    type: tree
+scripts:
+  postinstall: packaging/scripts/gui-postinstall.sh
+  postremove: packaging/scripts/gui-postremove.sh
+rpm:
+  group: Applications/Internet
+  compression: xz
+deb:
+  compression: xz

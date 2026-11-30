@@ -1,0 +1,97 @@
+# fuzevpn-core: privileged service, command line tool and update
+# repositories. Installable alone on servers without a desktop.
+# Rendered by tools/build-packages.sh (environment variables below).
+name: fuzevpn-core
+arch: ${PKG_ARCH}
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+section: net
+priority: optional
+maintainer: ${MAINTAINER}
+vendor: FuzeVPN
+homepage: https://fuzevpn.com
+license: MPL-2.0
+description: |-
+  FuzeVPN service and command line tool
+  fuzevpnd runs the WireGuard and OpenVPN tunnels (with OpenVPN data channel
+  offload when the kernel module is available), the kill switch, DNS and
+  WebRTC leak protection and split tunneling. The fuzevpn command signs in,
+  connects and changes settings from a terminal. Installing this package
+  also enables the signed FuzeVPN update repository.
+depends:
+  - nftables
+recommends:
+  - openvpn
+  - xdg-utils
+  - polkitd | policykit-1
+suggests:
+  - openvpn-dco-dkms
+overrides:
+  rpm:
+    depends:
+      - nftables
+    recommends:
+      - openvpn
+      - xdg-utils
+      - polkit
+contents:
+  - src: build/pkg/${PKG_ARCH}/fuzevpnd
+    dst: /usr/sbin/fuzevpnd
+    file_info: {mode: 0755}
+  - src: build/pkg/${PKG_ARCH}/fuzevpn
+    dst: /usr/bin/fuzevpn
+    file_info: {mode: 0755}
+  - src: packaging/systemd/fuzevpnd.service
+    dst: /usr/lib/systemd/system/fuzevpnd.service
+    file_info: {mode: 0644}
+  - src: packaging/systemd/fuzevpnd-early-boot.service
+    dst: /usr/lib/systemd/system/fuzevpnd-early-boot.service
+    file_info: {mode: 0644}
+  # Update repository: APT
+  - src: build/pkg/repo/fuzevpn.sources
+    dst: /etc/apt/sources.list.d/fuzevpn.sources
+    type: config|noreplace
+    packager: deb
+    file_info: {mode: 0644}
+  - src: build/pkg/repo/fuzevpn-archive-keyring.gpg
+    dst: /usr/share/keyrings/fuzevpn-archive-keyring.gpg
+    packager: deb
+    file_info: {mode: 0644}
+  # Update repository: DNF / YUM / zypper
+  - src: build/pkg/repo/fuzevpn.repo
+    dst: /etc/yum.repos.d/fuzevpn.repo
+    type: config|noreplace
+    packager: rpm
+    file_info: {mode: 0644}
+  - src: build/pkg/repo/RPM-GPG-KEY-fuzevpn
+    dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn
+    packager: rpm
+    file_info: {mode: 0644}
+  - src: packaging/polkit/com.fuzevpn.policy
+    dst: /usr/share/polkit-1/actions/com.fuzevpn.policy
+    file_info: {mode: 0644}
+  - src: packaging/completions/fuzevpn.bash
+    dst: /usr/share/bash-completion/completions/fuzevpn
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/fuzevpn-core/LICENSE
+    file_info: {mode: 0644}
+  - src: build/pkg/licenses/
+    dst: /usr/share/doc/fuzevpn-core/licenses/
+    type: tree
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/fuzevpn-core/THIRD_PARTY_NOTICES.md
+    file_info: {mode: 0644}
+  - src: packaging/README.Linux.md
+    dst: /usr/share/doc/fuzevpn-core/README.md
+    file_info: {mode: 0644}
+scripts:
+  postinstall: packaging/scripts/core-postinstall.sh
+  preremove: packaging/scripts/core-preremove.sh
+  postremove: packaging/scripts/core-postremove.sh
+rpm:
+  group: Applications/Internet
+  compression: xz
+deb:
+  compression: xz

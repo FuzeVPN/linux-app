@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=FuzeVPN
+GenericName=VPN
+Comment=Private and secure VPN with WireGuard and OpenVPN
+Comment[fr]=VPN privé et sécurisé avec WireGuard et OpenVPN
+Exec=/usr/bin/fuzevpn-gui
+Icon=com.fuzevpn.FuzeVPN
+Terminal=false
+Categories=Network;Security;
+Keywords=vpn;wireguard;openvpn;privacy;kill switch;
+StartupWMClass=com.fuzevpn.FuzeVPN
+StartupNotify=true
+SingleMainWindow=true
