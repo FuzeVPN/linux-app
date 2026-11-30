@@ -47,6 +47,8 @@ jobs:
       - name: Analyze and test
         run: |
           flutter --version
+          # The UI tests render the Material icons font of the SDK cache.
+          flutter precache --universal
           flutter pub get
           flutter analyze
           flutter test
