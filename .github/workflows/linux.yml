@@ -43,6 +43,7 @@ jobs:
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
       - name: Analyze and test
         run: |
           flutter --version
@@ -77,6 +78,7 @@ jobs:
             libstdc++-12-dev libayatana-appindicator3-dev gnupg
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
           go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$NFPM_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Repository public key

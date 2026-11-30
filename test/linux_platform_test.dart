@@ -9,7 +9,7 @@ import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 
 void main() {
-  tearDown(() => PlatformFeatures.debugLinuxOverride = null);
+  tearDown(() => PlatformFeatures.debugLinuxOverride = false);
 
   group('wording', () {
     test('names Linux instead of Windows on Linux', () {

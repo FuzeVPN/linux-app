@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../brand_config.dart';
 import 'daemon_channel.dart';
+import 'platform_features.dart';
 
 enum WindowsConnectivityEvent { networkAvailable, systemResumed }
 
@@ -28,10 +29,11 @@ class WindowBridge {
   /// Linux events come from the service. Tests drive them through the
   /// `fuzevpn/window` channel instead, as on Windows.
   static bool get _linuxServiceEvents =>
-      Platform.isLinux && !DaemonChannel.debugRouteThroughMethodChannels;
+      PlatformFeatures.isLinux &&
+      !DaemonChannel.debugRouteThroughMethodChannels;
 
   Future<String> deviceName() async {
-    if (Platform.isLinux) return _linuxDeviceName();
+    if (PlatformFeatures.isLinux) return _linuxDeviceName();
     if (!Platform.isWindows) return _fallbackDeviceName;
     try {
       final value = await _channel.invokeMethod<String>('getDeviceName');
@@ -85,7 +87,7 @@ class WindowBridge {
   }
 
   Future<bool> isLaunchAtStartupEnabled() async {
-    if (Platform.isLinux) {
+    if (PlatformFeatures.isLinux) {
       final file = _linuxAutostartFile();
       return file != null && await file.exists();
     }
@@ -106,7 +108,7 @@ class WindowBridge {
   }
 
   Future<void> setLaunchAtStartup(bool enabled) async {
-    if (Platform.isLinux) {
+    if (PlatformFeatures.isLinux) {
       await _setLinuxAutostart(enabled);
       return;
     }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:ffi' show Abi;
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
 import '../brand_config.dart';
+import 'platform_features.dart';
 
 import 'windows_update_models.dart';
 
@@ -14,7 +14,7 @@ class WindowsUpdateBridge {
   static const _channel = MethodChannel('fuzevpn/update');
 
   Future<WindowsUpdateEnvironment> getEnvironment() async {
-    if (Platform.isLinux) {
+    if (PlatformFeatures.isLinux) {
       // A package installation with a system service: the interface may
       // quit while the service keeps the tunnel, as with the Windows
       // installer. Updates come from the APT/DNF repositories.
