@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"time"
 
@@ -185,7 +186,21 @@ func (e *Engine) applyFirewall(parent context.Context) error {
 // prepareLocked installs (or updates) the protection for protocol, owned by
 // caller, without changing an existing tunnel of that protocol.
 func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol Protocol, opts Options) *ipc.Error {
+	// Arming from nothing: the clients may already hold connections to the
+	// API opened with the system resolver. Allow those addresses (and the
+	// service's own answer) before the firewall closes everything else.
+	e.state.RLock()
+	arming := e.prot == nil && len(e.apiAddrs) == 0
+	e.state.RUnlock()
+	var known []netip.Addr
+	if arming {
+		known = e.lookupAPI(ctx)
+	}
+
 	e.state.Lock()
+	if len(known) > 0 {
+		e.apiAddrs = mergeAddrs(e.apiAddrs, known)
+	}
 	previous := e.prot
 	phase := firewall.PhasePrepared
 	if previous != nil && previous.Protocol == protocol && previous.Phase == firewall.PhaseTunnel {
@@ -316,9 +331,12 @@ func (e *Engine) resolveAPI(ctx context.Context) ([]string, *ipc.Error) {
 	if err != nil {
 		return nil, &ipc.Error{Code: "api_bootstrap_unavailable", Message: "API bootstrap resolution failed."}
 	}
+	// Addresses already allowed stay allowed: a client may keep using a
+	// connection to one of them.
 	e.state.Lock()
-	changed := !sameAddrs(e.apiAddrs, addrs)
-	e.apiAddrs = addrs
+	merged := mergeAddrs(e.apiAddrs, addrs)
+	changed := !sameAddrs(e.apiAddrs, merged)
+	e.apiAddrs = merged
 	e.state.Unlock()
 	if changed {
 		_ = e.applyFirewall(ctx)
@@ -328,6 +346,43 @@ func (e *Engine) resolveAPI(ctx context.Context) ([]string, *ipc.Error) {
 		result[i] = a.String()
 	}
 	return result, nil
+}
+
+// lookupAPI resolves the API host with the system resolver (what clients
+// used before the protection) and with the service's marked transport.
+func (e *Engine) lookupAPI(parent context.Context) []netip.Addr {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 4*time.Second)
+	defer cancel()
+	var found []netip.Addr
+	if system, err := net.DefaultResolver.LookupNetIP(ctx, "ip", e.cfg.APIHost); err == nil {
+		for _, a := range system {
+			a = a.Unmap()
+			if a.IsGlobalUnicast() && !a.IsPrivate() {
+				found = append(found, a)
+			}
+		}
+	}
+	if marked, err := netconf.Resolve(ctx, e.cfg.APIHost, e.cfg.Mark); err == nil {
+		found = append(found, marked...)
+	}
+	return mergeAddrs(nil, found)
+}
+
+// mergeAddrs returns the union of a and b without duplicates, at most 16
+// addresses, keeping the order of first appearance.
+func mergeAddrs(a, b []netip.Addr) []netip.Addr {
+	seen := map[netip.Addr]bool{}
+	var result []netip.Addr
+	for _, list := range [][]netip.Addr{a, b} {
+		for _, addr := range list {
+			if !addr.IsValid() || addr.Zone() != "" || seen[addr] || len(result) >= 16 {
+				continue
+			}
+			seen[addr] = true
+			result = append(result, addr)
+		}
+	}
+	return result
 }
 
 func sameAddrs(a, b []netip.Addr) bool {

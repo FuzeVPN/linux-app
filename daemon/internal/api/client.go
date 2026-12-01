@@ -93,6 +93,12 @@ func New(token, userAgent string, resolve func(ctx context.Context) ([]string, e
 	return c
 }
 
+// DropConnections closes the idle connections, so the next request dials
+// again with the addresses the FuzeVPN service allows.
+func (c *Client) DropConnections() {
+	c.http.CloseIdleConnections()
+}
+
 // Do sends a JSON request and decodes a JSON response into out.
 func (c *Client) Do(ctx context.Context, method, path string, body any, out any) (http.Header, error) {
 	var reader io.Reader

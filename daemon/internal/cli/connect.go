@@ -237,10 +237,19 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 	return api.DeviceConfiguration{}, fmt.Errorf("the device could not be enrolled")
 }
 
+// armed reopens the API connections after the protection is armed: a
+// connection opened before may lead to an address the firewall now blocks.
+func (a *App) armed(ctx context.Context, client *api.Client) {
+	client.DropConnections()
+	var addrs []string
+	_ = a.daemon.Call(ctx, "wireguard", "resolveApiAddresses", nil, &addrs)
+}
+
 func (a *App) connectWireGuard(ctx context.Context, client *api.Client, me api.Profile, location api.Location, opts map[string]any) error {
 	if err := a.daemon.Call(ctx, "wireguard", "prepareConnection", opts, nil); err != nil {
 		return err
 	}
+	a.armed(ctx, client)
 	cfg, err := a.enroll(ctx, client, me, location)
 	if err != nil {
 		return err
@@ -267,6 +276,7 @@ func (a *App) connectOpenVPN(ctx context.Context, client *api.Client, me api.Pro
 	if err := a.daemon.Call(ctx, "openvpn", "prepareConnection", opts, nil); err != nil {
 		return err
 	}
+	a.armed(ctx, client)
 	cfg, err := a.enroll(ctx, client, me, location)
 	if err != nil {
 		return err
