@@ -23,8 +23,8 @@ jobs:
     name: Service and command line tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
@@ -38,7 +38,7 @@ jobs:
     name: Interface analysis and tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Flutter ${{ env.FLUTTER_VERSION }}
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -67,8 +67,8 @@ jobs:
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
@@ -105,7 +105,7 @@ jobs:
         run: |
           for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | head -40; done
           ldd build/linux/*/release/bundle/fuzevpn-gui | grep -E "not found" && exit 1 || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.arch }}
           path: dist/
@@ -121,7 +121,7 @@ jobs:
         image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:41']
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: packages-amd64
           path: dist
@@ -153,8 +153,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: packages-*
           path: dist
@@ -180,6 +180,11 @@ jobs:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.REPO_R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.REPO_R2_SECRET_ACCESS_KEY }}
           RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.REPO_R2_ENDPOINT }}
+          RCLONE_CONFIG_R2_REGION: auto
+          # The R2 token is limited to the bucket: rclone must not try to
+          # list or create buckets.
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+          REPO_URL: https://repo.fuzevpn.com
           REPO_BUCKET: ${{ vars.REPO_BUCKET }}
         run: |
           rclone sync "r2:$REPO_BUCKET" "$RUNNER_TEMP/repo"

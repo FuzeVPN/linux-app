@@ -45,7 +45,8 @@ sed "s|@REPO_URL@|$REPO_URL|g" "$ROOT/packaging/repo/fuzevpn.repo.in" > "$REPO/f
 
 echo "==> Public key"
 gpg --batch --armor --export "$GPG_KEY_ID" > "$REPO/fuzevpn-archive-keyring.asc"
-if ! diff -q "$REPO/fuzevpn-archive-keyring.asc" "$ROOT/packaging/repo/fuzevpn-archive-keyring.asc" >/dev/null 2>&1; then
+fingerprints() { gpg --batch --show-keys --with-colons "$1" 2>/dev/null | awk -F: '/^fpr/ {print $10}' | sort; }
+if [[ "$(fingerprints "$REPO/fuzevpn-archive-keyring.asc")" != "$(fingerprints "$ROOT/packaging/repo/fuzevpn-archive-keyring.asc")" ]]; then
     echo "warning: the signing key differs from packaging/repo/fuzevpn-archive-keyring.asc;" >&2
     echo "         installed packages would reject this repository." >&2
     exit 1
@@ -88,7 +89,8 @@ if [[ ${#rpms[@]} -gt 0 ]]; then
             --addsign "$REPO/rpm/$arch/$(basename "$rpm_file")"
     done
     for directory in "$REPO"/rpm/*/; do
-        createrepo_c --update "$directory"
+        # gzip metadata: readable by every dnf, yum and zypper version.
+        createrepo_c --update --general-compress-type=gz "$directory"
         rm -f "$directory/repodata/repomd.xml.asc"
         gpg --batch --yes --local-user "$GPG_KEY_ID" --detach-sign --armor "$directory/repodata/repomd.xml"
     done

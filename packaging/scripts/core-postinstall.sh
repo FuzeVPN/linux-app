@@ -18,6 +18,11 @@ case "$1" in
     configure) [ -z "$2" ] && first_install=1 ;;
     1) first_install=1 ;;
 esac
+# Reinstalled after a removal: enable the service again.
+if [ -e /var/lib/fuzevpn/.package-removed ]; then
+    first_install=1
+    rm -f /var/lib/fuzevpn/.package-removed
+fi
 
 if [ -d /run/systemd/system ]; then
     if [ "$first_install" = 1 ]; then

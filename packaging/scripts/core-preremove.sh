@@ -15,5 +15,8 @@ if [ "$removing" = 1 ]; then
     if [ -x /usr/sbin/fuzevpnd ]; then
         /usr/sbin/fuzevpnd --recover-network >/dev/null 2>&1 || true
     fi
+    # A later reinstallation (dpkg passes it the old version, as for an
+    # upgrade) must enable the service again.
+    mkdir -p /var/lib/fuzevpn && touch /var/lib/fuzevpn/.package-removed
 fi
 exit 0
