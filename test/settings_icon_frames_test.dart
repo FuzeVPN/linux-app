@@ -97,7 +97,9 @@ Future<Set<int>> _paintedGlyph(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final fontUnavailable = materialIconsFontUnavailable();
   setUpAll(() async {
+    if (fontUnavailable != null) return;
     final bytes = await materialIconsFont().readAsBytes();
     final loader = FontLoader('MaterialIcons')
       ..addFont(Future.value(ByteData.sublistView(bytes)));
@@ -198,6 +200,7 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
+        skip: fontUnavailable != null,
       );
     }
   }
