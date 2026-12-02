@@ -1077,6 +1077,9 @@ func bootTestAssertRetryable(t *testing.T, err *ipc.Error) {
 func TestRootBootConnectionKeepsRetrying(t *testing.T) {
 	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
 	attempts := bootTestDelays(t, time.Millisecond, 5*time.Millisecond)
+	// The owner is at the computer (disconnectTestEngine): another account
+	// may not release her protection, so its disconnect is refused and must
+	// not stop her run.
 	e := bootTestRootEngine(t)
 	bootTestRecords(t, e, disconnectTestUser.UID)
 	bootTestEnable(t, e, disconnectTestUser.UID, "alice", bootSourceFiles, false)
