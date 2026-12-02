@@ -12,6 +12,7 @@ import 'brand_config.dart';
 import 'core/api_client.dart';
 import 'core/browser_auth.dart';
 import 'core/connection_state_machine.dart';
+import 'core/daemon_channel.dart';
 import 'core/diagnostic_log.dart';
 import 'core/diagnostics_bridge.dart';
 import 'core/diagnostics_controller.dart';
@@ -100,6 +101,7 @@ class AppController extends ChangeNotifier {
     BrowserAuth? browserAuth,
     Future<bool> Function(Uri)? browserLauncher,
     DateTime Function()? now,
+    Duration Function()? elapsed,
   }) : _api = api ?? ApiClient(),
        _store = store ?? SecureStore(),
        _wireguard = wireguard ?? WireGuardBridge(),
@@ -110,7 +112,9 @@ class AppController extends ChangeNotifier {
            browserLauncher ??
            ((url) => launchUrl(url, mode: LaunchMode.externalApplication)),
        updates = updates ?? WindowsUpdateController(),
-       _now = now ?? DateTime.now {
+       _now = now ?? DateTime.now,
+       _elapsed =
+           elapsed ?? (now == null ? _monotonicClock() : _elapsedOn(now)) {
     this.updates.addListener(_onUpdateChanged);
     _sessions = SessionRenewal(api: _api, store: _store, now: _now);
     _api.retryTokenAfterUnauthorized = _sessions.retryToken;
@@ -131,6 +135,10 @@ class AppController extends ChangeNotifier {
   // Converts, renews and ends the stored session; it also stores and
   // removes it, so that none of these overlap.
   late final SessionRenewal _sessions;
+  // Linux: the access token [profile] was confirmed with, and the check of
+  // a stored token that differs from it (see [_accessToken]).
+  String? _profileSessionToken;
+  Future<String?>? _sessionAccountCheck;
   final WireGuardBridge _wireguard;
   final OpenVpnBridge _openVpn;
   final WindowBridge _window;
@@ -147,6 +155,24 @@ class AppController extends ChangeNotifier {
   int _signInGeneration = 0;
   Future<void>? _sessionTokenWrite;
   final DateTime Function() _now;
+  // Time elapsed since this controller was created, on a monotonic clock
+  // that wall-clock steps do not move. A caller that supplies only the
+  // wall clock (tests that simulate time with it) measures elapsed time
+  // with that clock instead.
+  final Duration Function() _elapsed;
+  static Duration Function() _monotonicClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsed;
+  }
+
+  static Duration Function() _elapsedOn(DateTime Function() now) {
+    DateTime? start;
+    return () {
+      final current = now();
+      return current.difference(start ??= current);
+    };
+  }
+
   final WindowsUpdateController updates;
   late final DiagnosticsController diagnostics;
   late final DiagnosticsBridge _diagnosticsBridge;
@@ -309,6 +335,11 @@ class AppController extends ChangeNotifier {
   // that fails afterwards proves nothing, so this holds until a runtime
   // answers or a tunnel state is confirmed.
   bool _runtimeAbsentObserved = false;
+  // Linux: the last protection status that answered said that fuzevpnd
+  // released the protection but has not removed its firewall table yet
+  // (releasePending): the network is still blocked. Only an answered read,
+  // or a tunnel coming up under an armed protection, changes it.
+  bool _releasePending = false;
   DateTime? _connectedAt;
   final Stopwatch _connectedClock = Stopwatch();
   Duration _connectedOffset = Duration.zero;
@@ -359,6 +390,15 @@ class AppController extends ChangeNotifier {
   // The user stopped the VPN: until the user connects again, nothing in this
   // session connects or reconnects on its own.
   bool _userStoppedVpn = false;
+  // The recent disconnects this window sent, from when each was sent to
+  // when it returned (null while it runs). The Linux service announces every
+  // explicit disconnect (tunnelDisconnected), this window's own included.
+  final List<_OwnDisconnect> _ownDisconnects = [];
+  // Tunnel changes the Linux service announced before startup was done,
+  // handled once it is ([_replayStartupTunnelEvents]).
+  final List<(ServiceTunnelEvent, List<DateTime>)> _startupTunnelEvents = [];
+  // True while [_replayStartupTunnelEvents] hands those changes over.
+  bool _replayingStartupTunnelEvents = false;
   // The passive runtime observation in flight, which a stop lets finish
   // before it starts its own disconnect.
   Future<void>? _runtimeVerificationRun;
@@ -406,12 +446,15 @@ class AppController extends ChangeNotifier {
 
   /// [disconnectVpn] has something to stop right now: a running command it
   /// may cancel, or, with nothing else running, a tunnel, a retained
-  /// protection or a runtime whose state is unknown.
+  /// protection, a runtime whose state is unknown, or another account's
+  /// protection that this account may release ([runtimeOwnerAway]).
   bool get canDisconnectVpn =>
       canCancelConnection ||
       (!isConnectionBusy &&
-          !runtimeOwnedByAnotherUser &&
-          (requiresExplicitDisconnect || _runtimeVerificationPending));
+          (!runtimeOwnedByAnotherUser || runtimeOwnerAway) &&
+          (requiresExplicitDisconnect ||
+              _runtimeVerificationPending ||
+              runtimeOwnerAway));
 
   /// No tunnel is up while a protection of ours may still block the network.
   bool get retainsBlockingProtection =>
@@ -421,6 +464,18 @@ class AppController extends ChangeNotifier {
     (status) => status?.ownedByAnotherUser ?? false,
   );
 
+  /// Linux: the protection belongs to another account that has no active
+  /// session left. fuzevpnd lets this account release it with a disconnect
+  /// ([disconnectVpn], from the window, the notification-area menu or the
+  /// Quit dialog), and nothing else: signing in and connecting stay refused
+  /// until it is released.
+  bool get runtimeOwnerAway =>
+      PlatformFeatures.isLinux &&
+      _nativeProtectionStates.values.any(
+        (status) =>
+            status != null && status.ownedByAnotherUser && status.ownerAway,
+      );
+
   /// No privileged runtime process exists, and the protection one persisted
   /// before it stopped is still applied by Windows (after a reboot before
   /// the installed service has started, a portable relaunch, a stopped
@@ -429,8 +484,90 @@ class AppController extends ChangeNotifier {
   /// runtime is observed again.
   bool get _retainedProtectionRuntimeAbsent =>
       _retainedProtectionProtocol != null && _runtimeAbsentObserved;
-  static const _otherSessionMessage =
-      'Le VPN est utilisé par une autre session Windows. Fermez-le depuis cette session pour continuer.';
+
+  /// On Linux the service lets the protection owner's own processes reach
+  /// the API, through its resolver, while the kill switch blocks everything
+  /// else (the Windows filters block this window as well). The account and
+  /// the catalogue are then loaded under a retained protection of this
+  /// account, so that Retry can rebuild the tunnel without lifting the kill
+  /// switch first.
+  bool get _apiReachableUnderRetainedProtection =>
+      PlatformFeatures.isLinux &&
+      _retainedProtectionProtocol != null &&
+      !_retainedProtectionRuntimeAbsent &&
+      !runtimeOwnedByAnotherUser &&
+      !_runtimeVerificationPending &&
+      !_disconnectUnconfirmed;
+  // On Linux, while the owner still has an active session, only that
+  // account or an administrator (root acts for the owner) may release the
+  // VPN. Once the owner has none left, fuzevpnd reports ownerAway and this
+  // account's Disconnect releases it.
+  String get _otherSessionMessage => !PlatformFeatures.isLinux
+      ? 'Le VPN est utilisé par une autre session Windows. Fermez-le depuis cette session pour continuer.'
+      : runtimeOwnerAway
+      ? _linuxOwnerAwayMessage
+      : _linuxOtherAccountMessage;
+  static const _linuxOtherAccountMessage =
+      'Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».';
+  static const _linuxOwnerAwayMessage =
+      'Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.';
+  // fuzevpnd refuses a caller outside the fuzevpn group without an active
+  // local session (polkit); its permission_denied, store included, says so.
+  static const _linuxPermissionDeniedMessage =
+      'Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.';
+  // Reopening the interface does not start the systemd unit, and a kill
+  // switch left by a stopped service is only released by the recovery.
+  static const _linuxServiceUnavailableMessage =
+      'Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».';
+  // OpenVPN is only recommended by the Linux packages.
+  static const _linuxOpenVpnMissingMessage =
+      'OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.';
+  static const _handshakeTimeoutMessage =
+      'Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.';
+  // fuzevpnd probed a captive portal while the protection blocks the
+  // network: only lifting it lets the sign-in page load.
+  static const _captivePortalMessage =
+      'Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.';
+  // fuzevpnd found the clock suspect after a handshake that timed out (or
+  // OpenVPN refused a certificate outside its validity): the protection
+  // keeps the time service from correcting it, so only lifting it helps.
+  static const _clockUnsynchronizedMessage =
+      'Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.';
+  // fuzevpnd released the protection but could not remove its firewall
+  // table yet; its watchdog keeps retrying while the network stays blocked.
+  // The recovery refuses to run while the service holds its instance lock,
+  // so the advice stops the service first.
+  static const _releasePendingMessage =
+      'La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».';
+
+  /// The advice for a service code that only lifting the protection cures:
+  /// a captive portal (C7) or a clock it keeps from synchronizing (C8).
+  /// Null for every other code. Neither is ever retried with the other
+  /// protocol, which would fail the same way.
+  static String? _liftProtectionMessage(String? code) => switch (code) {
+    'captive_portal_suspected' => _captivePortalMessage,
+    'clock_unsynchronized' => _clockUnsynchronizedMessage,
+    _ => null,
+  };
+  static const _clockMessage =
+      'La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.';
+  static const _apiUnreachableMessage =
+      'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.';
+  // Markers kept in _nativeConnectionFailure for an enrollment that never
+  // reached the API, so that restoring the protection keeps the cause.
+  static const _apiClockFailureCode = 'api_clock_rejected';
+  static const _apiUnreachableFailureCode = 'api_unreachable';
+
+  /// The Linux text of a service authorization or availability code, or
+  /// null (other codes, and Windows, keep their shared texts).
+  static String? _linuxServiceMessage(String code) {
+    if (!PlatformFeatures.isLinux) return null;
+    return switch (code) {
+      'permission_denied' => _linuxPermissionDeniedMessage,
+      'broker_unavailable' => _linuxServiceUnavailableMessage,
+      _ => null,
+    };
+  }
   static const _localIdentityUnavailableMessage =
       'L’identité VPN enregistrée sur ce PC est illisible. Créez-en une nouvelle pour cet appareil uniquement.';
   // The native store cannot read this PC's WireGuard key or account binding:
@@ -577,9 +714,9 @@ class AppController extends ChangeNotifier {
   bool _bootstrapInvalidationDeferred = false;
   Future<String>? _deviceNameFuture;
   VpnProtocol? _automaticReconnectIntent;
-  DateTime _ignoreConnectivityEventsUntil = DateTime.fromMillisecondsSinceEpoch(
-    0,
-  );
+  // On [_elapsed]'s monotonic clock: a wall-clock step (NTP after a resume,
+  // a manual change) neither extends nor shortens the window.
+  Duration _ignoreConnectivityEventsUntil = Duration.zero;
   bool _automaticWireGuardFallbackAllowed = false;
   Future<void> _securitySettingsWriteQueue = Future.value();
   Future<void> _experienceSettingsWriteQueue = Future.value();
@@ -591,6 +728,9 @@ class AppController extends ChangeNotifier {
   bool _runtimeInteractionStarted = false;
   String? _runtimeVerificationFailureCode;
   int? _runtimeVerificationWindowsError;
+  // The code of the last native state read that failed, at any time (the
+  // startup trace keeps its own, above).
+  String? _lastNativeReadFailureCode;
   Timer? _runtimeVerificationTimer;
   int _runtimeVerificationRetries = 0;
   static const _runtimeVerificationDelays = [250, 1000, 2000];
@@ -681,7 +821,9 @@ class AppController extends ChangeNotifier {
     // disconnect of that stop.
     final stopping = _stopRequest;
     if (stopping != null && !fromStop) return stopping;
-    if (runtimeOwnedByAnotherUser) {
+    // Another account's protection: only the disconnect of an explicit stop
+    // may run, and only once its owner is away (fuzevpnd refuses it before).
+    if (runtimeOwnedByAnotherUser && !(fromStop && runtimeOwnerAway)) {
       errorMessage = _otherSessionMessage;
       notifyListeners();
       return Future<void>.value();
@@ -890,6 +1032,9 @@ class AppController extends ChangeNotifier {
         code: 'secure_defaults',
       );
       securitySettingsError =
+          (error is PlatformException
+              ? _linuxServiceMessage(error.code)
+              : null) ??
           'Les réglages de sécurité enregistrés sont illisibles. Les protections par défaut restent activées.';
     }
     // Split tunneling fails safe: any unreadable record leaves it off, so
@@ -938,6 +1083,10 @@ class AppController extends ChangeNotifier {
     _traceControllerPhase('startup', 'native_preferences', 'completed');
     _traceControllerPhase('startup', 'connectivity_listener', 'begin');
     _window.startConnectivityListener(_handleWindowsConnectivityEvent);
+    _window.setServiceTunnelEventHandler(
+      _handleServiceTunnelEvent,
+      clock: _now,
+    );
     _windowListenerStarted = true;
     _traceControllerPhase('startup', 'connectivity_listener', 'completed');
     language = AppLanguageLocale.fromStorage(
@@ -989,6 +1138,10 @@ class AppController extends ChangeNotifier {
     if (currentStartupSession() &&
         token != null &&
         automaticReconnectEnabled &&
+        // A disconnect sent elsewhere since the runtime was read released
+        // this protection: the state read is stale, and resuming would arm
+        // the kill switch again ([_replayStartupTunnelEvents] reads it).
+        !_userStoppedVpn &&
         vpnStatus == VpnStatus.blocked &&
         retainedProtocol != null) {
       _automaticReconnectIntent = retainedProtocol;
@@ -1004,7 +1157,8 @@ class AppController extends ChangeNotifier {
         );
       }
     }
-    if (vpnStatus != VpnStatus.blocked &&
+    if ((vpnStatus != VpnStatus.blocked ||
+            _apiReachableUnderRetainedProtection) &&
         !_disconnectUnconfirmed &&
         !_runtimeVerificationPending) {
       await Future.wait([
@@ -1013,7 +1167,11 @@ class AppController extends ChangeNotifier {
       ]);
       if (currentStartupSession() && profile != null) {
         await refreshDevices();
-        await _resumeStoredLocationMigration();
+        // Under a retained kill switch the account is only loaded: nothing
+        // connects or migrates from it.
+        if (vpnStatus != VpnStatus.blocked) {
+          await _resumeStoredLocationMigration();
+        }
       }
     } else {
       // Keep the saved token for validation after protection is restored or
@@ -1035,6 +1193,9 @@ class AppController extends ChangeNotifier {
     _scheduleSavedSessionVerificationRetry();
     _startTunnelHealthMonitoring();
     notifyListeners();
+    // A tunnel change announced meanwhile (`fuzevpn connect` or
+    // `disconnect`) is followed before the launch connection may start.
+    await _replayStartupTunnelEvents();
     // An unavailable update endpoint never blocks account or VPN startup.
     // Linux packages are updated by APT or DNF, never by the application.
     if (PlatformFeatures.inAppUpdates) unawaited(updates.checkForUpdates());
@@ -1042,12 +1203,21 @@ class AppController extends ChangeNotifier {
         autoConnectOnLaunch &&
         !_userStoppedVpn &&
         profile != null &&
-        vpnStatus == VpnStatus.disconnected &&
+        _launchConnectionMayStart &&
         !isLocationMigrationActive &&
         !isConnectionBusy) {
       await quickConnect();
     }
   }
+
+  /// The state a launch connection starts from: disconnected, or, on Linux,
+  /// a released protection whose table fuzevpnd has not removed yet. That
+  /// table holds no protection: the connection arms a new one, which
+  /// replaces it (and [_markNativeConnected] forgets releasePending), as a
+  /// connection the user starts from that state would. Waiting for the
+  /// removal instead would drop the launch request: nothing retries it.
+  bool get _launchConnectionMayStart =>
+      vpnStatus == VpnStatus.disconnected || _pendingReleaseShown;
 
   Future<void> _loadOpenVpnRuntime() async {
     final clock = Stopwatch()..start();
@@ -1283,6 +1453,9 @@ class AppController extends ChangeNotifier {
     _nativeProtectionStates[protocol] = status;
     _nativeProtectionPresence[protocol] = active;
     if (status != null) _runtimeAbsentObserved = status.runtimeAbsent;
+    if (status != null && PlatformFeatures.isLinux) {
+      _releasePending = status.releasePending;
+    }
     if (active == true) _runtimeInteractionStarted = true;
     return active;
   }
@@ -1348,6 +1521,9 @@ class AppController extends ChangeNotifier {
       }
       return value;
     } catch (error) {
+      _lastNativeReadFailureCode = error is PlatformException
+          ? error.code
+          : null;
       if (traceStage != null) {
         _traceNativeStateFailure(
           traceStage,
@@ -1410,6 +1586,30 @@ class AppController extends ChangeNotifier {
           : 'Le nom du serveur WireGuard n’a pas pu être résolu. Des protections partielles restent actives, mais le trafic réseau n’est pas entièrement bloqué.';
     }
     final failure = _nativeConnectionFailure;
+    // Retrying behind a captive portal, or with a clock the protection keeps
+    // from synchronizing, fails the same way: the kill switch text is
+    // replaced by the only step that works, lifting the protection.
+    final liftProtection = failure?.operationId == operationId
+        ? _liftProtectionMessage(failure?.code)
+        : null;
+    if (!runtimeOwnedByAnotherUser && liftProtection != null) {
+      errorMessage = liftProtection;
+    }
+    // The API was not reached (network, clock), or the server never
+    // confirmed the WireGuard handshake: the blocked state already says that
+    // the protection holds, so the cause stays visible. A partial protection
+    // keeps its own text, which says what is not blocked.
+    if (!runtimeOwnedByAnotherUser &&
+        fullyBlocked &&
+        failure?.operationId == operationId) {
+      if (failure?.code == _apiClockFailureCode) {
+        errorMessage = _clockMessage;
+      } else if (failure?.code == _apiUnreachableFailureCode) {
+        errorMessage = _apiUnreachableMessage;
+      } else if (failure?.code == 'tunnel_handshake_timeout') {
+        errorMessage = _handshakeTimeoutMessage;
+      }
+    }
     if (!runtimeOwnedByAnotherUser &&
         failure?.operationId == operationId &&
         const {
@@ -2027,10 +2227,15 @@ class AppController extends ChangeNotifier {
 
   String? _localApiFailureMessage(ApiException error) {
     if (!_hasLocalApiCause(error)) return null;
+    // Not diagnostic vocabulary codes: matched before normalization.
+    final liftProtection = _liftProtectionMessage(error.diagnosticErrorCode);
+    if (liftProtection != null) return liftProtection;
     final code = _localDiagnosticCode(error.diagnosticErrorCode)!;
     if (code.startsWith('storage_') || code.startsWith('secure_storage_')) {
       return 'Le stockage protégé de FuzeVPN ne peut pas être utilisé. Réessayez.';
     }
+    final linux = _linuxServiceMessage(code);
+    if (linux != null) return linux;
     return switch (code) {
       'api_bootstrap_unavailable' ||
       'api_resolution_unavailable' ||
@@ -2128,9 +2333,8 @@ class AppController extends ChangeNotifier {
     try {
       // A pending request is resumed, a classic session converted and a
       // renewable one renewed when due before the saved session is checked.
-      final loaded = await _api.me(
-        await _sessions.current(token, upgrade: true),
-      );
+      final sessionToken = await _sessions.current(token, upgrade: true);
+      final loaded = await _api.me(sessionToken);
       if (_disposed || _isSigningOut || sessionEpoch != _sessionEpoch) {
         _traceControllerPhase(
           'account',
@@ -2142,6 +2346,7 @@ class AppController extends ChangeNotifier {
         return;
       }
       profile = loaded;
+      _profileSessionToken = sessionToken;
       _sessionValidationPending = false;
       _sessionStorageUnavailable = false;
       _savedSessionVerificationErrorMessage = null;
@@ -2225,7 +2430,100 @@ class AppController extends ChangeNotifier {
 
   /// The token of every authenticated API call: a renewable session is
   /// renewed first when its access expires within five minutes.
-  Future<String?> _accessToken() => _sessions.accessToken();
+  ///
+  /// On Linux `fuzevpn login` and its renewals write the same per-account
+  /// storage. A stored token that [profile] was not confirmed with is
+  /// checked once with /me before an account call uses it: the same account
+  /// keeps going, another account replaces the profile (the call that found
+  /// it gets no token and stops).
+  Future<String?> _accessToken() async {
+    final token = await _sessions.accessToken();
+    final account = profile;
+    final known = _profileSessionToken;
+    if (!PlatformFeatures.isLinux ||
+        token == null ||
+        account == null ||
+        known == null ||
+        token == known) {
+      return token;
+    }
+    return _sessionAccountCheck ??= _confirmSessionAccount(
+      token,
+      account,
+    ).whenComplete(() => _sessionAccountCheck = null);
+  }
+
+  Future<String?> _confirmSessionAccount(
+    String token,
+    UserProfile account,
+  ) async {
+    final epoch = _sessionEpoch;
+    final UserProfile owner;
+    try {
+      owner = await _api.me(token);
+    } catch (_) {
+      // Unconfirmed: the account call's own answer decides, as before.
+      return token;
+    }
+    if (_disposed ||
+        _isSigningOut ||
+        epoch != _sessionEpoch ||
+        profile?.userId != account.userId) {
+      return null;
+    }
+    if (owner.userId == account.userId) {
+      _profileSessionToken = token;
+      return token;
+    }
+    _traceControllerPhase(
+      'account',
+      'session_validation',
+      'discarded',
+      code: 'superseded',
+    );
+    // Not awaited: the adoption makes account calls of its own, which must
+    // not wait for this check. Its synchronous start already invalidated
+    // the previous account's session epoch.
+    unawaited(_adoptReplacedSession(token));
+    return null;
+  }
+
+  /// Another FuzeVPN account's session was stored meanwhile (`fuzevpn
+  /// login`): what belonged to the previous account is dropped as at expiry,
+  /// without erasing the new session, which is then loaded as at startup.
+  /// The VPN itself is left as it is; the next connection binds the service
+  /// identity to the new account.
+  Future<void> _adoptReplacedSession(String token) async {
+    _deferredStartupAutoConnect = false;
+    _suspendDiagnostics(purge: false);
+    final epoch = ++_sessionEpoch;
+    final runningConnection = _connectionCommand;
+    if (runningConnection != null) {
+      _disconnectUnconfirmed = true;
+      _invalidateConnectionOperation(state: VpnStatus.error);
+      unawaited(
+        _observeConnectionAfterSessionExpiry(runningConnection, epoch),
+      );
+    }
+    _clearSubscriptionState();
+    _clearDnsFilterState();
+    _cancelSavedSessionVerificationRetry();
+    _cancelAutomaticReconnect();
+    _clearLocationMigrationState();
+    profile = null;
+    _profileSessionToken = null;
+    devices = const [];
+    deviceErrorMessage = null;
+    deviceEnrollmentIssue = null;
+    notifyListeners();
+    await _loadProfile(token, expectedSessionEpoch: epoch);
+    if (!_isCurrentSession(epoch, profile?.userId) || profile == null) return;
+    // The stored binding may be the previous account's device: the new
+    // account's device list forgets it.
+    currentDeviceId = await _safe<String?>(_store.currentDeviceId());
+    if (!_isCurrentSession(epoch, profile?.userId)) return;
+    await refreshDevices();
+  }
 
   /// The window is back in the foreground: renew the session now if its
   /// access expires within five minutes, as before an authenticated call.
@@ -2263,7 +2561,12 @@ class AppController extends ChangeNotifier {
         // saved. Keep the value on disk and offer passive verification only.
         _sessionStorageUnavailable = true;
         _sessionValidationPending = true;
+        // On Linux the store answers through fuzevpnd, whose refusal is an
+        // authorization to obtain, not an unreadable session.
         _savedSessionVerificationErrorMessage =
+            (error is PlatformException
+                ? _linuxServiceMessage(error.code)
+                : null) ??
             'Votre session enregistrée ne peut pas être lue. Réessayez la vérification.';
         _traceSavedSessionVerification(
           'saved_session_storage_unavailable',
@@ -2320,7 +2623,9 @@ class AppController extends ChangeNotifier {
         _sessionRecoveryInProgress ||
         _runtimeVerificationPending ||
         isConnectionBusy ||
-        (requiresExplicitDisconnect && vpnStatus != VpnStatus.connected) ||
+        (requiresExplicitDisconnect &&
+            vpnStatus != VpnStatus.connected &&
+            !_apiReachableUnderRetainedProtection) ||
         runtimeOwnedByAnotherUser ||
         _savedSessionVerificationTimer != null ||
         _savedSessionVerificationRetries >= delays.length) {
@@ -2354,6 +2659,8 @@ class AppController extends ChangeNotifier {
   Future<void> _loadTunnelState({
     bool observationOnly = false,
     int? expectedGeneration,
+    bool announceStop = false,
+    bool unconfirmedLocation = false,
   }) async {
     final sessionEpoch = _sessionEpoch;
     bool superseded() =>
@@ -2362,6 +2669,13 @@ class AppController extends ChangeNotifier {
         (expectedGeneration != null &&
             !_isCurrentConnectionGeneration(expectedGeneration));
     _collectingStartupState = true;
+    // A protection that kept this window away from the API: its own
+    // retained kill switch, or another account's tunnel.
+    final heldBeforeObservation =
+        vpnStatus == VpnStatus.blocked ||
+        _retainedProtectionProtocol != null ||
+        runtimeOwnedByAnotherUser ||
+        _pendingReleaseShown;
     var stage = 'startup_wireguard_connected';
     final queryClock = Stopwatch()..start();
     var disconnectAttempted = false;
@@ -2396,7 +2710,7 @@ class AppController extends ChangeNotifier {
         // Never leave two tunnels active after a stale or interrupted switch.
         stage = 'startup_duplicate_openvpn_disconnect';
         disconnectAttempted = true;
-        await _openVpn.disconnect();
+        await _sendOwnDisconnect(_openVpn.disconnect);
       }
       activeProtocol = wireGuardConnected
           ? VpnProtocol.wireGuard
@@ -2434,28 +2748,58 @@ class AppController extends ChangeNotifier {
           ? protectionOwner
           : null;
       connectedAt = null;
-      vpnStatus = activeProtocol != null
+      final observed = activeProtocol != null
           ? VpnStatus.connected
           : _retainedProtectionProtocol != null
           ? _retainedProtectionBlocksTraffic
                 ? VpnStatus.blocked
                 : VpnStatus.error
+          // Linux: no protection, but its table still blocks the network.
+          : _releasePending
+          ? VpnStatus.error
           : VpnStatus.disconnected;
+      if (announceStop &&
+          vpnStatus == VpnStatus.connected &&
+          observed == VpnStatus.disconnected) {
+        // An explicit stop sent elsewhere: shown as the stop it is, never
+        // as an interruption, in the same turn as its outcome so that no
+        // command can begin from the passing state.
+        vpnStatus = VpnStatus.disconnecting;
+        notifyListeners();
+      }
+      vpnStatus = observed;
       if (vpnStatus == VpnStatus.disconnected) {
         _runtimeInteractionStarted = false;
       }
       if (activeProtocol != null) {
         _ignoreConnectivityEvents(const Duration(seconds: 10));
       }
-      tunnelLocationId = _knownTunnelLocationIds[activeProtocol];
+      // Another account's tunnel goes wherever that account chose: the last
+      // location this window connected to says nothing about it.
+      // Nor does it say anything about a tunnel this window did not start.
+      tunnelLocationId = runtimeOwnedByAnotherUser || unconfirmedLocation
+          ? null
+          : _knownTunnelLocationIds[activeProtocol];
       if (vpnStatus == VpnStatus.blocked) {
         errorMessage =
             'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.';
       } else if (_retainedProtectionProtocol != null) {
         errorMessage = _partialProtectionMessage;
+      } else if (activeProtocol == null && _releasePending) {
+        errorMessage = _releasePendingMessage;
+      } else if (errorMessage == _releasePendingMessage ||
+          // An explicit stop sent elsewhere clears what the window said
+          // about the tunnel or its kill switch, as Disconnect does here.
+          (announceStop && vpnStatus == VpnStatus.disconnected)) {
+        errorMessage = null;
       }
       if (runtimeOwnedByAnotherUser) errorMessage = _otherSessionMessage;
       notifyListeners();
+      if (heldBeforeObservation &&
+          vpnStatus == VpnStatus.disconnected &&
+          isInitialized) {
+        unawaited(_reloadRemoteDataAfterRelease());
+      }
     } catch (error) {
       if (superseded()) return;
       _traceNativeStateFailure(
@@ -2476,12 +2820,27 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// The protection that kept this window away from the API is gone. What
+  /// was deferred under it is loaded now: the catalogue, without which a
+  /// quick connection finds no location, and the saved session.
+  Future<void> _reloadRemoteDataAfterRelease() async {
+    final epoch = _sessionEpoch;
+    if (!apiReachable || locations.isEmpty) {
+      final saved = await _safe(_store.selectedLocation());
+      if (_disposed || epoch != _sessionEpoch) return;
+      await refreshLocations(saved);
+    }
+    if (_disposed || epoch != _sessionEpoch) return;
+    _scheduleSavedSessionVerificationRetry();
+  }
+
   String get _runtimeVerificationFailureMessage =>
       switch (_runtimeVerificationFailureCode) {
         'runtime_detection_failed' =>
           'Windows n’a pas permis de vérifier l’installation de FuzeVPN.',
         'broker_unavailable' =>
-          'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
+          _linuxServiceMessage('broker_unavailable') ??
+              'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
         'broker_write_failed' ||
         'broker_response_timeout' ||
         'broker_protocol_error' => _wireGuardPlatformErrorMessage(
@@ -2596,7 +2955,7 @@ class AppController extends ChangeNotifier {
         isLoadingLocations ||
         !apiReachable ||
         profile == null ||
-        vpnStatus != VpnStatus.disconnected) {
+        !_launchConnectionMayStart) {
       return;
     }
     _deferredStartupAutoConnect = false;
@@ -2747,7 +3106,40 @@ class AppController extends ChangeNotifier {
     if (_observesProtectionWithoutRuntime) {
       await _observeProtectionWithoutRuntime();
     }
+    if (_observesPendingRelease) await _observePendingRelease();
     await _checkTunnelHealth();
+  }
+
+  bool get _observesPendingRelease =>
+      !_disposed &&
+      PlatformFeatures.isLinux &&
+      _pendingReleaseShown &&
+      !_runtimeVerificationPending &&
+      !_tunnelHealthCheckInProgress &&
+      !isConnectionBusy;
+
+  /// Linux: nothing announces that fuzevpnd finally removed the table of a
+  /// released protection. While its error is shown, the status is read
+  /// again on each pass; once releasePending is false, the whole state is
+  /// observed again, which clears the error.
+  Future<void> _observePendingRelease() async {
+    if (!_observesPendingRelease) return;
+    _tunnelHealthCheckInProgress = true;
+    final generation = _connectionStateMachine.generation;
+    try {
+      await _readPendingRelease();
+      if (!_releasePending &&
+          _isCurrentConnectionGeneration(generation) &&
+          _pendingReleaseShown &&
+          !isConnectionBusy) {
+        await _loadTunnelState(
+          observationOnly: true,
+          expectedGeneration: generation,
+        );
+      }
+    } finally {
+      _tunnelHealthCheckInProgress = false;
+    }
   }
 
   bool get _observesProtectionWithoutRuntime =>
@@ -2846,7 +3238,7 @@ class AppController extends ChangeNotifier {
         _automaticReconnectAttempts = 0;
         // A fresh tunnel drop opens a new episode.
         _connectivityCycleRestarts = 0;
-        _ignoreConnectivityEventsUntil = _now();
+        _ignoreConnectivityEventsUntil = _elapsed();
       }
       final retainedProtection = await _restoreRetainedNetworkProtection(
         expectedGeneration: generation,
@@ -2864,9 +3256,11 @@ class AppController extends ChangeNotifier {
         tunnelLocationId = null;
         connectedAt = null;
         errorMessage = 'La connexion VPN s’est interrompue.';
+        // The protection is gone, but maybe not its table yet.
+        _holdPendingRelease();
         notifyListeners();
       }
-    } catch (_) {
+    } catch (error) {
       // Failure to observe the tunnel does not prove it is down. Bound the
       // time for which the UI may retain its last verified connected status.
       if (_isCurrentConnectionGeneration(generation) &&
@@ -2886,7 +3280,11 @@ class AppController extends ChangeNotifier {
           _tunnelHealthUnconfirmed = true;
           _disconnectUnconfirmed = true;
           _transitionConnection(null, VpnStatus.error);
+          // Linux: a stopped fuzevpnd is named, with its remedy.
           errorMessage =
+              (error is PlatformException
+                  ? _linuxServiceMessage(error.code)
+                  : null) ??
               'L’état du tunnel VPN ne peut plus être confirmé. Réessayez la déconnexion ou attendez sa vérification.';
           notifyListeners();
         }
@@ -3713,6 +4111,20 @@ class AppController extends ChangeNotifier {
         stage: 'network_protection_prepare',
         error: error,
       );
+      if (error.code == 'permission_denied' &&
+          await _keepTunnelAfterRefusedPreparation(
+            protocol,
+            operationId: operationId,
+          )) {
+        notifyListeners();
+        return false;
+      }
+      if (!_acceptConnectionOperation(operationId)) return false;
+      if (_liftProtectionMessage(error.code) != null) {
+        // Keeps the portal or clock advice over the retained kill switch
+        // text.
+        _recordNativeConnectionFailure(operationId, error.code);
+      }
       final retained = await _restoreRetainedNetworkProtection(
         operationId: operationId,
       );
@@ -3741,6 +4153,53 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  /// The Linux service refuses every change from a session that is no
+  /// longer the active one (another user switched in), before changing
+  /// anything: a tunnel that was up still carries the traffic. When an
+  /// automatic resume of this window's own tunnel is refused, that tunnel
+  /// stays shown as connected, and the refusal is not a tunnel failure.
+  ///
+  /// Only then: a connection the user requested reports the refusal, and a
+  /// live tunnel of another protocol, or of another account, is never taken
+  /// for this window's.
+  Future<bool> _keepTunnelAfterRefusedPreparation(
+    VpnProtocol protocol, {
+    int? operationId,
+  }) async {
+    if (!_automaticReconnectInProgress) return false;
+    final connected = await _safe<bool>(
+      protocol == VpnProtocol.wireGuard
+          ? _wireguard.isConnected()
+          : _openVpn.isConnected(),
+    );
+    if (!_acceptConnectionOperation(operationId) || connected != true) {
+      return false;
+    }
+    // The owner read now, not the last observation's.
+    await _nativeProtectionActive(protocol);
+    if (!_acceptConnectionOperation(operationId) ||
+        runtimeOwnedByAnotherUser) {
+      return false;
+    }
+    // A command starts in `preparing`, which only leads to `connected`
+    // through `connecting`.
+    if (vpnStatus == VpnStatus.preparing &&
+        !_transitionConnection(operationId, VpnStatus.connecting)) {
+      return false;
+    }
+    final since = connectedAt;
+    if (!_markNativeConnected(
+      protocol,
+      operationId: operationId,
+      cached: true,
+    )) {
+      return false;
+    }
+    // The same tunnel: its duration goes on.
+    if (since != null) connectedAt = since;
+    return true;
   }
 
   bool get canChangeNetworkProtection =>
@@ -3878,8 +4337,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _ignoreConnectivityEvents(Duration duration) {
-    final candidate = _now().add(duration);
-    if (candidate.isAfter(_ignoreConnectivityEventsUntil)) {
+    final candidate = _elapsed() + duration;
+    if (candidate > _ignoreConnectivityEventsUntil) {
       _ignoreConnectivityEventsUntil = candidate;
     }
   }
@@ -3923,10 +4382,17 @@ class AppController extends ChangeNotifier {
         _signInInProgress ||
         isConnectionBusy ||
         _runtimeVerificationPending ||
-        (requiresExplicitDisconnect && vpnStatus != VpnStatus.connected) ||
+        (requiresExplicitDisconnect &&
+            vpnStatus != VpnStatus.connected &&
+            !_apiReachableUnderRetainedProtection) ||
         runtimeOwnedByAnotherUser) {
       return;
     }
+    // Under a retained protection the account is only verified: nothing
+    // connects or migrates from it.
+    final mayConnect =
+        allowAutoConnect &&
+        !(requiresExplicitDisconnect && vpnStatus != VpnStatus.connected);
     final clock = Stopwatch()..start();
     _traceControllerPhase('account', 'saved_session_recovery', 'begin');
     final epoch = _sessionEpoch;
@@ -3952,10 +4418,10 @@ class AppController extends ChangeNotifier {
       await refreshLocations(savedLocation);
       await refreshDevices();
       if (!_isCurrentSession(epoch, profile?.userId)) return;
-      if (allowAutoConnect) await _resumeStoredLocationMigration();
+      if (mayConnect) await _resumeStoredLocationMigration();
       if (_isCurrentSession(epoch, profile?.userId) &&
           autoConnectOnLaunch &&
-          allowAutoConnect &&
+          mayConnect &&
           vpnStatus == VpnStatus.disconnected &&
           !isLocationMigrationActive &&
           !isConnectionBusy) {
@@ -3998,6 +4464,12 @@ class AppController extends ChangeNotifier {
   Future<void> _handleWindowsConnectivityEvent(
     WindowsConnectivityEvent event,
   ) async {
+    if (event == WindowsConnectivityEvent.systemResumed) {
+      // A resume never comes from this window's own command, and the
+      // monotonic clock of the window stands still while the computer
+      // sleeps: a window opened just before the suspend no longer applies.
+      _ignoreConnectivityEventsUntil = _elapsed();
+    }
     if (_connectionCommand != null) {
       // The adapter being started fires these hints. A fresh API resolution
       // would queue behind that connect on the single privileged worker and
@@ -4018,7 +4490,7 @@ class AppController extends ChangeNotifier {
                 _retainedProtectionProtocol == null))) {
       return;
     }
-    if (_now().isBefore(_ignoreConnectivityEventsUntil)) return;
+    if (_elapsed() < _ignoreConnectivityEventsUntil) return;
     if (vpnStatus == VpnStatus.connected && activeProtocol != null) {
       _automaticReconnectIntent = activeProtocol;
     }
@@ -4047,6 +4519,127 @@ class AppController extends ChangeNotifier {
         ? const Duration(seconds: 2)
         : const Duration(seconds: 3);
     _scheduleAutomaticReconnect(delay: delay);
+  }
+
+  /// Handles, in order, the tunnel changes announced while startup was
+  /// loading the account and the catalogue: the state startup read may be
+  /// stale by now, and nothing else would read it again (the tunnel
+  /// monitor only follows a connection it shows).
+  Future<void> _replayStartupTunnelEvents() async {
+    if (_startupTunnelEvents.isEmpty) return;
+    final events = List.of(_startupTunnelEvents);
+    _startupTunnelEvents.clear();
+    _replayingStartupTunnelEvents = true;
+    try {
+      for (final (event, arrivals) in events) {
+        if (_disposed) return;
+        await _handleServiceTunnelEvent(event, arrivals);
+      }
+    } finally {
+      _replayingStartupTunnelEvents = false;
+    }
+  }
+
+  /// Follows a tunnel change the Linux service announced: the `fuzevpn`
+  /// command and root act on the same tunnel as this window, which would
+  /// otherwise learn of it only from the health check, and only while it
+  /// shows a connection.
+  ///
+  /// A disconnect this window did not send is an explicit stop, exactly as
+  /// if Disconnect had been pressed here: nothing reconnects on its own until
+  /// the user connects again, and the release is not reported as an
+  /// unexpected interruption. A tunnel this window did not start is shown
+  /// at a location it cannot confirm, and counts as the user connecting
+  /// again.
+  Future<void> _handleServiceTunnelEvent(
+    ServiceTunnelEvent event,
+    List<DateTime> receivedAt,
+  ) async {
+    if (_disposed || _isSigningOut || _isInstallingUpdate) return;
+    // Whether this window sent a disconnect depends on when the service
+    // announced it, not on when the announcement is handed over (after the
+    // previous event's handling). Another account releasing its own tunnel
+    // stops nothing of this one's.
+    final arrivals = receivedAt.isEmpty ? [_now()] : receivedAt;
+    // During startup, and while its queued changes are handed over, the
+    // owner of a tunnel announced meanwhile is not known yet: a disconnect
+    // stops this window's VPN only when startup found one this window shows
+    // or retains. Otherwise another account connecting and disconnecting
+    // meanwhile would cancel the launch connection.
+    final ownerUnknown = !isInitialized || _replayingStartupTunnelEvents;
+    final stoppedElsewhere =
+        event == ServiceTunnelEvent.disconnected &&
+        arrivals.any((arrival) => !_ownDisconnectAt(arrival)) &&
+        !runtimeOwnedByAnotherUser &&
+        (!ownerUnknown ||
+            activeProtocol != null ||
+            _retainedProtectionProtocol != null);
+    if (stoppedElsewhere) {
+      _deferredStartupAutoConnect = false;
+      _userStoppedVpn = true;
+      _cancelAutomaticReconnect();
+      _migrationReconnectProtocol = null;
+    }
+    if (!isInitialized) {
+      // Startup still loads the account and the catalogue, and the state it
+      // read before may already be stale. The stop above already holds, so
+      // that the launch connection does not start; the state is read again
+      // once startup is done ([_replayStartupTunnelEvents]).
+      if (_startupTunnelEvents.length >= 8) _startupTunnelEvents.removeAt(0);
+      _startupTunnelEvents.add((event, arrivals));
+      return;
+    }
+    // A command of this window, or an observation, reads the state it
+    // leaves by itself: the state is read again only once they are done.
+    for (var attempt = 0; attempt < 50; attempt++) {
+      final running = _stopRequest ?? _connectionCommand;
+      if (running != null) {
+        await _safe<void>(running);
+      } else if (_tunnelHealthCheckInProgress ||
+          _runtimeVerificationInProgress) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      } else {
+        break;
+      }
+      if (_disposed || _isSigningOut) return;
+    }
+    if (isConnectionBusy ||
+        _tunnelHealthCheckInProgress ||
+        _runtimeVerificationPending) {
+      // The tunnel monitor and the runtime verification observe it later.
+      return;
+    }
+    final wasConnected = vpnStatus == VpnStatus.connected;
+    final generation = _connectionStateMachine.generation;
+    _tunnelHealthCheckInProgress = true;
+    try {
+      await _loadTunnelState(
+        observationOnly: true,
+        expectedGeneration: generation,
+        // Shown as the stop it is, never as an interruption.
+        announceStop: stoppedElsewhere,
+        // The last location this window connected to says nothing about a
+        // tunnel started elsewhere, from the very first notification of it.
+        unconfirmedLocation:
+            event == ServiceTunnelEvent.connected && !wasConnected,
+      );
+    } finally {
+      _tunnelHealthCheckInProgress = false;
+    }
+    if (!_isCurrentConnectionGeneration(generation) || isConnectionBusy) {
+      return;
+    }
+    final protocol = activeProtocol;
+    if (event == ServiceTunnelEvent.connected &&
+        !wasConnected &&
+        vpnStatus == VpnStatus.connected &&
+        protocol != null &&
+        !runtimeOwnedByAnotherUser) {
+      _userStoppedVpn = false;
+      _knownTunnelLocationIds.remove(protocol);
+      tunnelLocationId = null;
+      notifyListeners();
+    }
   }
 
   Future<void> _reconnectAfterWindowsEvent() async {
@@ -4159,9 +4752,13 @@ class AppController extends ChangeNotifier {
             activeProtocol = null;
             tunnelLocationId = null;
             connectedAt = null;
-            errorMessage = _retainedProtectionBlocksTraffic
-                ? 'La configuration locale de reprise est indisponible. Le kill switch bloque toujours le trafic réseau. Déconnectez-vous avant de réessayer.'
-                : _partialProtectionMessage;
+            errorMessage = !_retainedProtectionBlocksTraffic
+                ? _partialProtectionMessage
+                // Retry rebuilds the tunnel from the account, under the
+                // same kill switch, once the account is loaded.
+                : _apiReachableUnderRetainedProtection
+                ? 'La reconnexion automatique a échoué. Le kill switch bloque toujours le trafic réseau.'
+                : 'La configuration locale de reprise est indisponible. Le kill switch bloque toujours le trafic réseau. Déconnectez-vous avant de réessayer.';
             return;
           }
           // Missing/failed status reads are not permission to send API traffic.
@@ -4252,21 +4849,28 @@ class AppController extends ChangeNotifier {
         errorMessage = _otherSessionMessage;
         return;
       }
+      // A reconnect refused behind a captive portal or for the clock fails
+      // the same way on every attempt: its advice replaces the generic text.
+      final liftProtection = _liftProtectionMessage(
+        error is PlatformException ? error.code : null,
+      );
       if (vpnStatus == VpnStatus.connected) {
         _automaticReconnectIntent = null;
         errorMessage = null;
       } else if (vpnStatus == VpnStatus.blocked) {
         errorMessage =
+            liftProtection ??
             'La reconnexion automatique a échoué. Le kill switch bloque toujours le trafic réseau.';
       } else {
         _transitionConnection(operationId, VpnStatus.error);
         errorMessage =
+            liftProtection ??
             'La reconnexion automatique n’a pas pu être terminée. Réessayez.';
       }
     } finally {
       _automaticReconnectInProgress = false;
       if (vpnStatus != VpnStatus.connected) {
-        _ignoreConnectivityEventsUntil = _now();
+        _ignoreConnectivityEventsUntil = _elapsed();
         _scheduleAutomaticReconnect();
       } else {
         _automaticReconnectAttempts = 0;
@@ -4552,6 +5156,7 @@ class AppController extends ChangeNotifier {
       }
       if (!current()) return false;
       profile = nextProfile;
+      _profileSessionToken = session.accessToken;
       _sessionValidationPending = false;
       _sessionStorageUnavailable = false;
       _savedSessionVerificationErrorMessage = null;
@@ -4560,6 +5165,12 @@ class AppController extends ChangeNotifier {
       signInStage = 'device_catalogue';
       await refreshDevices();
       if (!current()) return false;
+      // The catalogue may never have loaded: deferred under a protection
+      // released since, or unreachable at startup.
+      if (!apiReachable || locations.isEmpty) {
+        await refreshLocations(await _safe<String?>(_store.selectedLocation()));
+        if (!current()) return false;
+      }
       if (currentDeviceId != null && _currentDevice == null) {
         await _forgetCurrentDeviceBinding();
       }
@@ -4645,7 +5256,8 @@ class AppController extends ChangeNotifier {
           ? 'Le stockage protégé de FuzeVPN ne peut pas être utilisé. Réessayez.'
           : error.code == 'runtime_owned_by_another_user'
           ? _otherSessionMessage
-          : 'Impossible de préparer l’identité VPN sécurisée de cet appareil.';
+          : _linuxServiceMessage(error.code) ??
+                'Impossible de préparer l’identité VPN sécurisée de cet appareil.';
       notifyListeners();
       return false;
     } catch (error) {
@@ -4751,6 +5363,8 @@ class AppController extends ChangeNotifier {
         if (!states.every((value) => value == false)) {
           throw PlatformException(code: 'vpn_cleanup_unconfirmed');
         }
+      } else {
+        await _readPendingRelease();
       }
       _markNativeDisconnected(operationId: operationId);
     } catch (error) {
@@ -4786,13 +5400,15 @@ class AppController extends ChangeNotifier {
   /// Requests are single-flight. A command that already only disconnects is
   /// joined. Nothing happens during an update installation, a sign-out or
   /// the revocation of this device, which stop the VPN themselves, nor
-  /// while another Windows session owns the runtime.
+  /// while another Windows session owns the runtime. On Linux, another
+  /// account's protection is released once its owner is away
+  /// ([runtimeOwnerAway]), as fuzevpnd allows.
   Future<void> disconnectVpn() {
     if (_disposed ||
         _isSigningOut ||
         _isInstallingUpdate ||
         _isRevokingCurrentDevice ||
-        runtimeOwnedByAnotherUser) {
+        (runtimeOwnedByAnotherUser && !runtimeOwnerAway)) {
       return Future<void>.value();
     }
     final stopping = _stopRequest;
@@ -4802,7 +5418,8 @@ class AppController extends ChangeNotifier {
     if (running != null && !cancelRunning) return running;
     if (!cancelRunning &&
         !requiresExplicitDisconnect &&
-        !_runtimeVerificationPending) {
+        !_runtimeVerificationPending &&
+        !runtimeOwnerAway) {
       return Future<void>.value();
     }
     final completion = Completer<void>();
@@ -4867,12 +5484,18 @@ class AppController extends ChangeNotifier {
       await _safe<DeviceRevocationResult>(revocation);
       if (_disposed || _isSigningOut) return false;
     }
-    if (cancelRunning || stateUnknown) _disconnectUnconfirmed = true;
+    // Linux: another account's protection whose owner is away. This window
+    // never recorded the protocol that holds it, so the disconnect
+    // addresses both, and the release is shown only once confirmed.
+    final takeover = runtimeOwnerAway;
+    if (cancelRunning || stateUnknown || takeover) {
+      _disconnectUnconfirmed = true;
+    }
     await _safe<void>(
       _runConnectionCommand(
         (operationId) => _explicitDisconnect(
           operationId,
-          confirmIdle: cancelRunning || stateUnknown,
+          confirmIdle: cancelRunning || stateUnknown || takeover,
         ),
         initialState: VpnStatus.disconnecting,
         cancellable: false,
@@ -5103,16 +5726,47 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
+  /// Sends one disconnect of this window, so that the service's
+  /// announcement of it is not taken for a stop requested elsewhere.
+  Future<void> _sendOwnDisconnect(Future<void> Function() disconnect) async {
+    final now = _now();
+    // Spans are kept well past their grace period: an announcement may be
+    // handed over long after it arrived, behind a slow handler.
+    _ownDisconnects.removeWhere((span) {
+      final ended = span.endedAt;
+      return ended != null &&
+          now.difference(ended) > const Duration(minutes: 10);
+    });
+    if (_ownDisconnects.length >= 32) _ownDisconnects.removeAt(0);
+    final span = _OwnDisconnect(now);
+    _ownDisconnects.add(span);
+    try {
+      await disconnect();
+    } finally {
+      span.endedAt = _now();
+    }
+  }
+
+  /// Whether a tunnelDisconnected that arrived at [arrival] answers a
+  /// disconnect of this window: one running then, or that had returned
+  /// less than five seconds before.
+  bool _ownDisconnectAt(DateTime arrival) => _ownDisconnects.any((span) {
+    if (arrival.isBefore(span.sentAt)) return false;
+    final ended = span.endedAt;
+    return ended == null ||
+        arrival.difference(ended) < const Duration(seconds: 5);
+  });
+
   Future<void> _disconnectProtocol(VpnProtocol protocol) async {
     final area = protocol == VpnProtocol.wireGuard ? 'wireguard' : 'openvpn';
     await DiagnosticLog.record(area: area, event: 'disconnect_started');
     try {
       switch (protocol) {
         case VpnProtocol.openVpn:
-          await _openVpn.disconnect();
+          await _sendOwnDisconnect(_openVpn.disconnect);
           break;
         case VpnProtocol.wireGuard:
-          await _wireguard.disconnect();
+          await _sendOwnDisconnect(_wireguard.disconnect);
           break;
       }
       if (_retainedProtectionProtocol == protocol) {
@@ -5432,7 +6086,9 @@ class AppController extends ChangeNotifier {
       _transitionConnection(operationId, VpnStatus.error);
       _setOpenVpnIssue(
         DeviceEnrollmentIssueKind.openVpnSignerUnavailable,
-        'Le composant OpenVPN intégré n’a pas pu être préparé sur cet ordinateur. Fermez puis rouvrez FuzeVPN et acceptez la demande Windows.',
+        PlatformFeatures.isLinux
+            ? _linuxOpenVpnMissingMessage
+            : 'Le composant OpenVPN intégré n’a pas pu être préparé sur cet ordinateur. Fermez puis rouvrez FuzeVPN et acceptez la demande Windows.',
       );
       notifyListeners();
       return;
@@ -5491,6 +6147,15 @@ class AppController extends ChangeNotifier {
       event: 'connection_started',
     );
     try {
+      final accountId = profile?.userId;
+      if (PlatformFeatures.isLinux && accountId != null) {
+        // `fuzevpn login` shares this account's session storage and may have
+        // stored another FuzeVPN account since the service identity was
+        // bound. Bind it to this profile first, as the command does before
+        // connecting; nothing changes for the same account.
+        await _wireguard.prepareIdentityForAccount(accountId);
+        if (!_acceptConnectionOperation(operationId)) return;
+      }
       if (vpnProtocol == VpnProtocol.wireGuard) {
         // Stop only a tunnel that is actually active. Calling the inactive
         // OpenVPN bridge here left the next WireGuard connection waiting on
@@ -5713,14 +6378,34 @@ class AppController extends ChangeNotifier {
         event: 'native_connect_failed',
         error: error,
       );
+      // OpenVPN cannot pass a captive portal either, nor fix the clock.
       _automaticWireGuardFallbackAllowed =
-          error.code != 'runtime_owned_by_another_user';
+          error.code != 'runtime_owned_by_another_user' &&
+          _liftProtectionMessage(error.code) == null;
       _transitionConnection(operationId, VpnStatus.error);
       errorMessage = _wireGuardPlatformErrorMessage(error.code);
       if (error.code == 'key_unavailable') {
         deviceEnrollmentIssue = _localIdentityUnavailableIssue;
       }
-    } catch (_) {
+    } catch (error) {
+      if (!nativeConnectAttempted && _isApiTransportFailure(error)) {
+        // The API was not reached (network, TLS, clock): not a native
+        // startup failure, so no automatic fallback, and the cause is shown.
+        if (!_acceptConnectionOperation(operationId)) return;
+        await DiagnosticLog.recordFailure(
+          area: 'wireguard',
+          event: 'api_enrollment_failed',
+          error: error,
+          stage: 'enrollment',
+        );
+        _automaticWireGuardFallbackAllowed = false;
+        final marker = await _apiTransportFailureMarker(error);
+        if (!_acceptConnectionOperation(operationId)) return;
+        _recordNativeConnectionFailure(operationId, marker);
+        _transitionConnection(operationId, VpnStatus.error);
+        errorMessage = _apiTransportFailureMarkerMessage(marker);
+        return;
+      }
       if (nativeConnectAttempted &&
           await _recoverNativeConnection(
             VpnProtocol.wireGuard,
@@ -6118,7 +6803,22 @@ class AppController extends ChangeNotifier {
       );
       _transitionConnection(operationId, VpnStatus.error);
       errorMessage = _openVpnPlatformErrorMessage(error.code);
-    } catch (_) {
+    } catch (error) {
+      if (!nativeConnectAttempted && _isApiTransportFailure(error)) {
+        if (!_acceptConnectionOperation(operationId)) return;
+        await DiagnosticLog.recordFailure(
+          area: 'openvpn',
+          event: 'api_enrollment_failed',
+          error: error,
+          stage: 'enrollment',
+        );
+        final marker = await _apiTransportFailureMarker(error);
+        if (!_acceptConnectionOperation(operationId)) return;
+        _recordNativeConnectionFailure(operationId, marker);
+        _transitionConnection(operationId, VpnStatus.error);
+        errorMessage = _apiTransportFailureMarkerMessage(marker);
+        return;
+      }
       if (nativeConnectAttempted &&
           await _recoverNativeConnection(
             VpnProtocol.openVpn,
@@ -6141,6 +6841,53 @@ class AppController extends ChangeNotifier {
       errorMessage = 'Le tunnel OpenVPN n’a pas pu être démarré.';
     }
   }
+
+  /// A dart:io failure on the way to the API: it never reached the native
+  /// tunnel, whose failures arrive as [PlatformException]s.
+  static bool _isApiTransportFailure(Object error) =>
+      error is IOException || error is TimeoutException;
+
+  /// The local marker of an API transport failure: the clock one when the
+  /// API certificate was refused as expired or not yet valid (a clock running
+  /// behind or ahead), the network one otherwise.
+  static String _apiTransportFailureCode(Object error) {
+    final reason = error is TlsException
+        ? DiagnosticLog.tlsFailureReason(error)
+        : null;
+    return reason == 'certificate_not_yet_valid' ||
+            reason == 'certificate_expired'
+        ? _apiClockFailureCode
+        : _apiUnreachableFailureCode;
+  }
+
+  /// The marker an API transport failure of a connection records. On
+  /// Linux, when the network is unreachable under a protection this window
+  /// retains, fuzevpnd is asked once whether a captive portal explains it
+  /// (contract C10): a portal may let DNS through and block or intercept
+  /// the API connection, which its own probes, run only when resolving
+  /// fails, never see. Its captive_portal_suspected then replaces the
+  /// marker: the portal advice is shown, kept over the kill switch text,
+  /// and the other protocol is not tried.
+  Future<String> _apiTransportFailureMarker(Object error) async {
+    final code = _apiTransportFailureCode(error);
+    if (code != _apiUnreachableFailureCode ||
+        !PlatformFeatures.isLinux ||
+        _retainedProtectionProtocol == null ||
+        runtimeOwnedByAnotherUser) {
+      return code;
+    }
+    return await _wireguard.apiUnreachableSuggestsCaptivePortal()
+        ? 'captive_portal_suspected'
+        : code;
+  }
+
+  /// The text of a marker [_apiTransportFailureMarker] returned.
+  static String _apiTransportFailureMarkerMessage(String marker) =>
+      switch (marker) {
+        _apiClockFailureCode => _clockMessage,
+        _apiUnreachableFailureCode => _apiUnreachableMessage,
+        _ => _liftProtectionMessage(marker) ?? _apiUnreachableMessage,
+      };
 
   /// Returns the activation this connection imports, and whether it is a
   /// renewed one. A certificate that expires within [_openVpnRenewalWindow],
@@ -6891,6 +7638,9 @@ class AppController extends ChangeNotifier {
     _disconnectUnconfirmed = false;
     // A tunnel is up: a runtime holds it.
     _runtimeAbsentObserved = false;
+    // It runs under an armed protection, which replaced any table fuzevpnd
+    // was still removing.
+    _releasePending = false;
     activeProtocol = protocol;
     _retainedProtectionProtocol = null;
     if (!cached && _requestedLocation != null) {
@@ -6913,15 +7663,20 @@ class AppController extends ChangeNotifier {
     'installation_required' =>
       'Installez FuzeVPN dans un dossier protégé pour activer le VPN.',
     'runtime_owned_by_another_user' => _otherSessionMessage,
+    'tunnel_handshake_timeout' => _handshakeTimeoutMessage,
+    'captive_portal_suspected' => _captivePortalMessage,
+    'clock_unsynchronized' => _clockUnsynchronizedMessage,
     'key_unavailable' => _localIdentityUnavailableMessage,
     'storage_failure' =>
       'Windows n’a pas pu ouvrir le stockage protégé de WireGuard.',
     'storage_error' =>
       'Le stockage protégé de FuzeVPN ne peut pas être utilisé. Réessayez.',
     'permission_denied' =>
-      'Windows n’a pas autorisé l’opération WireGuard demandée.',
+      _linuxServiceMessage(code) ??
+          'Windows n’a pas autorisé l’opération WireGuard demandée.',
     'broker_unavailable' =>
-      'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
+      _linuxServiceMessage(code) ??
+          'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
     'broker_write_failed' =>
       'La commande WireGuard n’a pas pu être transmise au service VPN local.',
     'broker_response_timeout' =>
@@ -6954,6 +7709,8 @@ class AppController extends ChangeNotifier {
     'installation_required' =>
       'Installez FuzeVPN dans un dossier protégé pour activer le VPN.',
     'runtime_owned_by_another_user' => _otherSessionMessage,
+    'captive_portal_suspected' => _captivePortalMessage,
+    'clock_unsynchronized' => _clockUnsynchronizedMessage,
     'openvpn_profile_rejected' =>
       'Le profil OpenVPN reçu est invalide sur cet ordinateur.',
     'openvpn_certificate_validation_failed' =>
@@ -6994,9 +7751,11 @@ class AppController extends ChangeNotifier {
     'network_protection_failed' =>
       'Windows n’a pas pu préparer ou finaliser la protection réseau OpenVPN.',
     'permission_denied' =>
-      'Windows n’a pas autorisé l’opération OpenVPN demandée.',
+      _linuxServiceMessage(code) ??
+          'Windows n’a pas autorisé l’opération OpenVPN demandée.',
     'broker_unavailable' =>
-      'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
+      _linuxServiceMessage(code) ??
+          'Le service VPN local est indisponible. Fermez puis rouvrez FuzeVPN.',
     'broker_write_failed' =>
       'La commande OpenVPN n’a pas pu être transmise au service VPN local.',
     'broker_response_timeout' =>
@@ -7026,7 +7785,41 @@ class AppController extends ChangeNotifier {
     connectedAt = null;
     errorMessage = null;
     deviceEnrollmentIssue = null;
+    _holdPendingRelease(operationId: operationId);
     return true;
+  }
+
+  /// Linux: the last answered status said that fuzevpnd released the
+  /// protection but has not removed its firewall table yet (releasePending).
+  /// The network stays blocked until its watchdog succeeds, so the
+  /// disconnected state, which says the connection is free, becomes an
+  /// error that says so. The tunnel monitor clears it once the service
+  /// reports the table removed.
+  void _holdPendingRelease({int? operationId}) {
+    if (!_releasePending ||
+        vpnStatus != VpnStatus.disconnected ||
+        !_transitionConnection(operationId, VpnStatus.error)) {
+      return;
+    }
+    errorMessage = _releasePendingMessage;
+  }
+
+  bool get _pendingReleaseShown =>
+      vpnStatus == VpnStatus.error && errorMessage == _releasePendingMessage;
+
+  /// Linux: reads releasePending alone, from the WireGuard status (fuzevpnd
+  /// reports the same value in both protocols' statuses). An acknowledged
+  /// release does not say whether the table could be removed. A failed
+  /// read, or one a newer command overtook, changes nothing.
+  Future<void> _readPendingRelease() async {
+    if (!PlatformFeatures.isLinux) return;
+    final generation = _connectionStateMachine.generation;
+    final status = await _readNativeState<NetworkProtectionStatus>(
+      _wireguard.networkProtectionStatus(),
+    );
+    if (status != null && _isCurrentConnectionGeneration(generation)) {
+      _releasePending = status.releasePending;
+    }
   }
 
   /// A privileged tunnel command may complete after its IPC response is lost.
@@ -7187,6 +7980,12 @@ class AppController extends ChangeNotifier {
     if (localMessage != null) {
       deviceEnrollmentIssue = null;
       errorMessage = localMessage;
+      // fuzevpnd reports a portal only while the protection is retained:
+      // recorded so that restoring it keeps this text, not the kill switch's.
+      final code = error.diagnosticErrorCode;
+      if (_liftProtectionMessage(code) != null) {
+        _recordNativeConnectionFailure(operationId, code);
+      }
       return;
     }
     final capacityIssue = _locationCapacityIssue(error);
@@ -7316,6 +8115,7 @@ class AppController extends ChangeNotifier {
       _clearLocationMigrationState();
       currentDeviceId = null;
       profile = null;
+      _profileSessionToken = null;
       devices = const [];
       deviceErrorMessage = null;
       section = AppSection.connection;
@@ -7526,6 +8326,7 @@ class AppController extends ChangeNotifier {
             // protocol while the protection may already belong to the next.
             await _releaseRemainingProtectionOwner(protocolToDisconnect);
           }
+          await _readPendingRelease();
           _markNativeDisconnected();
         } catch (_) {
           await _restoreNetworkStateAfterFailedDisconnect(protocolToDisconnect);
@@ -7545,9 +8346,13 @@ class AppController extends ChangeNotifier {
             'La session enregistrée n’a pas pu être effacée. Réessayez la déconnexion du compte.';
         return;
       }
+      // Only once the session is gone: an aborted sign-out leaves the
+      // account signed in, and its boot connection and reconnect data with it.
+      if (PlatformFeatures.isLinux) await _forgetServiceAccount();
       currentDeviceId = null;
       await _safe<void>(_store.clearCurrentDeviceId());
       profile = null;
+      _profileSessionToken = null;
       devices = const [];
       revokingDeviceId = null;
       isLoadingDevices = false;
@@ -7561,12 +8366,33 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  static const _systemService = DaemonChannel('system');
+
+  /// Linux: fuzevpnd keeps per-account state that would outlive the sign-out
+  /// (the boot connection of this account, its last WireGuard configuration
+  /// and reconnect data). system.forgetAccount drops it for the calling
+  /// account only, without touching the protection or a running tunnel.
+  /// Best effort: an older service without the method answers
+  /// not_implemented, and the sign-out goes on whatever the answer.
+  Future<void> _forgetServiceAccount() async {
+    try {
+      await _systemService.invokeMethod<void>('forgetAccount');
+    } catch (error) {
+      if (error is PlatformException && error.code == 'not_implemented') {
+        return;
+      }
+      if (error is MissingPluginException) return;
+      _traceControllerFailure('account', 'local_identity', error);
+    }
+  }
+
   Future<void> _restoreNetworkStateAfterFailedDisconnect(
     VpnProtocol? assumedProtocol, {
     int? operationId,
     int? expectedSessionEpoch,
     bool restoringStartupState = false,
   }) async {
+    _lastNativeReadFailureCode = null;
     final states = await Future.wait([
       _readNativeState<bool>(
         _wireguard.isConnected(),
@@ -7608,7 +8434,21 @@ class AppController extends ChangeNotifier {
       _markNativeDisconnected(operationId: operationId);
       return;
     }
-    _retainedProtectionProtocol = protectionOwner;
+    // Linux: no read was answered because fuzevpnd does not respond (a
+    // stopped or failed unit). Only starting it, or the recovery, helps.
+    final serviceUnavailable =
+        PlatformFeatures.isLinux &&
+        states.every((value) => value == null) &&
+        _lastNativeReadFailureCode == 'broker_unavailable';
+    // A protection whose status could not be read is not proven gone: the
+    // one this window retained stays recorded.
+    final retainedUnread =
+        protectionOwner == null &&
+        ((_retainedProtectionProtocol == VpnProtocol.wireGuard &&
+                states[2] == null) ||
+            (_retainedProtectionProtocol == VpnProtocol.openVpn &&
+                states[3] == null));
+    if (!retainedUnread) _retainedProtectionProtocol = protectionOwner;
     _runtimeVerificationPending =
         restoringStartupState &&
         !_runtimeInteractionStarted &&
@@ -7630,6 +8470,8 @@ class AppController extends ChangeNotifier {
     if (connected == null) {
       tunnelLocationId = null;
       connectedAt = null;
+    } else if (runtimeOwnedByAnotherUser) {
+      tunnelLocationId = null;
     }
     if (restoringStartupState) {
       errorMessage = _runtimeVerificationPending
@@ -7640,6 +8482,8 @@ class AppController extends ChangeNotifier {
           ? _retainedProtectionBlocksTraffic
                 ? 'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.'
                 : _partialProtectionMessage
+          : serviceUnavailable
+          ? _linuxServiceUnavailableMessage
           : 'L’état de la protection réseau ne peut pas être confirmé. Déconnectez-vous avant de réessayer.';
     } else {
       errorMessage = connected != null
@@ -7648,6 +8492,8 @@ class AppController extends ChangeNotifier {
           ? _retainedProtectionBlocksTraffic
                 ? 'Le kill switch bloque toujours le trafic réseau. Réessayez la déconnexion.'
                 : _partialProtectionMessage
+          : serviceUnavailable
+          ? _linuxServiceUnavailableMessage
           : 'La déconnexion VPN n’a pas pu être confirmée. Réessayez la déconnexion.';
     }
     if (runtimeOwnedByAnotherUser) errorMessage = _otherSessionMessage;
@@ -7675,10 +8521,19 @@ class AppController extends ChangeNotifier {
     _cancelAutomaticReconnect();
     if (_windowListenerStarted) {
       _window.stopConnectivityListener();
+      _window.setServiceTunnelEventHandler(null);
       _windowListenerStarted = false;
     }
     super.dispose();
   }
+}
+
+/// One disconnect this window sent.
+class _OwnDisconnect {
+  _OwnDisconnect(this.sentAt);
+
+  final DateTime sentAt;
+  DateTime? endedAt;
 }
 
 extension FirstOrNull<T> on Iterable<T> {

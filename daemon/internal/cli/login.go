@@ -14,15 +14,19 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/api"
+	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 )
 
 // desktopClientID is the public desktop client registered by the API. PKCE,
@@ -59,32 +63,77 @@ func (a *App) login(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The API client has already checked the form of the token: an empty or
+	// malformed answer never replaces the stored session.
 	if err := a.storeSession(ctx, session.AccessToken); err != nil {
 		return err
 	}
 	client.Token = session.AccessToken
-	if me, err := client.Me(ctx); err == nil {
-		fmt.Fprintf(a.Out, "Signed in as %s.\n", me.Email)
-	} else {
-		fmt.Fprintln(a.Out, "Signed in.")
+	me, err := client.Me(ctx)
+	if err != nil {
+		return fmt.Errorf("the new session is saved but the account could not be verified: %s", describe(err))
 	}
+	fmt.Fprintf(a.Out, "Signed in as %s.\n", me.Email)
 	return nil
 }
 
 // storeSession saves a classic session, which replaces any renewable one,
-// as SecureStore.saveToken does in the interface.
+// as SecureStore.saveToken does in the interface. The renewable session it
+// replaces is ended on the server first, best effort, so that its refresh
+// token does not stay valid.
 func (a *App) storeSession(ctx context.Context, token string) error {
+	if ended, err := a.endRenewableSession(ctx); ended && err != nil {
+		fmt.Fprintf(a.Err, "The previous session could not be ended on the server (%s).\n", describe(err))
+	}
 	if err := a.deleteKey(ctx, "renewable_session"); err != nil {
 		return err
 	}
 	return a.writeKey(ctx, "access_token", token)
 }
 
+// readPassword reads a password without echo. A signal during the prompt
+// (Ctrl+C, terminal closed, termination) restores the terminal before the
+// process ends: Go's default handling would exit with the echo still off.
+func (a *App) readPassword(fd int) ([]byte, error) {
+	state, err := term.GetState(fd)
+	if err != nil {
+		return nil, err
+	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	done := make(chan struct{})
+	restore := func() {
+		_ = term.Restore(fd, state)
+		fmt.Fprintln(a.Err)
+	}
+	go restoreOnSignal(signals, done, restore, os.Exit)
+	defer func() {
+		signal.Stop(signals)
+		close(done)
+	}()
+	return term.ReadPassword(fd)
+}
+
+// restoreOnSignal runs restore and exits with the shell status of the signal
+// (130 for Ctrl+C) when one arrives before done is closed.
+func restoreOnSignal(signals <-chan os.Signal, done <-chan struct{}, restore func(), exit func(int)) {
+	select {
+	case <-done:
+	case sig := <-signals:
+		restore()
+		status := 130
+		if s, ok := sig.(syscall.Signal); ok {
+			status = 128 + int(s)
+		}
+		exit(status)
+	}
+}
+
 func (a *App) passwordLogin(ctx context.Context, client *api.Client, email string) (api.Session, error) {
 	fmt.Fprint(a.Err, "Password: ")
 	var password string
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		raw, err := term.ReadPassword(int(os.Stdin.Fd()))
+		raw, err := a.readPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(a.Err)
 		if err != nil {
 			return api.Session{}, err
@@ -132,19 +181,89 @@ func (a *App) browserLogin(ctx context.Context, client *api.Client, noBrowser bo
 	}
 	authorize := portalConnect + "?" + query.Encode()
 
-	type outcome struct {
-		code string
-		err  error
-	}
-	results := make(chan outcome, 1)
-	page := func(w http.ResponseWriter, title, message string) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>FuzeVPN</title></head><body style="font-family:sans-serif;margin:3em"><h1>%s</h1><p>%s</p></body></html>`, html.EscapeString(title), html.EscapeString(message))
-	}
+	results := make(chan callbackOutcome, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/auth/callback", callbackHandler(state, port, loopbackPeerOwnedByCurrentUser, results))
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	defer server.Close()
+
+	// The authorization returns to 127.0.0.1 on this computer: a browser
+	// elsewhere (SSH session, no graphical session) cannot deliver it.
+	fmt.Fprintln(a.Out, "Sign in to FuzeVPN in a browser running on this computer:")
+	fmt.Fprintln(a.Out, "  "+authorize)
+	browserFailed := make(chan struct{}, 1)
+	switch {
+	case remoteOrHeadless(os.Getenv):
+		fmt.Fprintln(a.Out, "This session has no local browser (SSH or no graphical session). A browser on another computer needs this tunnel first:")
+		fmt.Fprintf(a.Out, "  ssh -L %d:127.0.0.1:%d USER@THIS-COMPUTER\n", port, port)
+		fmt.Fprintln(a.Out, "Or press Ctrl+C and sign in with: fuzevpn login --email ADDRESS")
+	case !noBrowser:
+		opener := exec.Command("xdg-open", authorize)
+		if err := opener.Start(); err != nil {
+			browserFailed <- struct{}{}
+		} else {
+			// xdg-open starts even when it then finds no browser: its exit
+			// status tells.
+			go func() {
+				if opener.Wait() != nil {
+					browserFailed <- struct{}{}
+				}
+			}()
+		}
+	}
+	fmt.Fprintln(a.Out, "Waiting for the authorization (10 minutes at most, Ctrl+C cancels)...")
+	wait, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	for {
+		select {
+		case <-wait.Done():
+			return api.Session{}, errors.New("the browser sign-in expired; run fuzevpn login again (or fuzevpn login --email ADDRESS)")
+		case <-browserFailed:
+			fmt.Fprintln(a.Out, "No browser could be opened: open the address above in a browser on this computer.")
+		case result := <-results:
+			if result.err != nil {
+				return api.Session{}, result.err
+			}
+			return client.ExchangeDesktopCode(wait, desktopClientID, result.code, redirect, verifier)
+		}
+	}
+}
+
+// callbackOutcome is what the browser delivered to the loopback receiver:
+// an authorization code, or the cancellation of the sign-in.
+type callbackOutcome struct {
+	code string
+	err  error
+}
+
+// callbackPage answers the browser with a short page.
+func callbackPage(w http.ResponseWriter, status int, title, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(status)
+	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>FuzeVPN</title></head><body style="font-family:sans-serif;margin:3em"><h1>%s</h1><p>%s</p></body></html>`, html.EscapeString(title), html.EscapeString(message))
+}
+
+// callbackHandler receives the browser's return to the loopback receiver on
+// serverPort and sends the first valid outcome to results.
+//
+// Every local account can reach 127.0.0.1, and the state and PKCE challenge
+// of the authorization address are readable by all in the browser's
+// /proc/<pid>/cmdline (xdg-open passes it on its command line). Another
+// account could then deliver a code obtained with its own FuzeVPN session,
+// which the exchange would accept, or cancel the sign-in. So, as the
+// interface does, only a socket of the account running the command may
+// deliver the callback (owned); others are refused before the state is
+// read, and never end the attempt.
+func callbackHandler(state string, serverPort int, owned func(peer netip.AddrPort, serverPort int) bool, results chan<- callbackOutcome) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		peer, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil || !owned(peer, serverPort) {
+			callbackPage(w, http.StatusForbidden, "Invalid request", "Start again from FuzeVPN.")
+			return
+		}
 		values := r.URL.Query()
 		single := func(key string) string {
 			if len(values[key]) != 1 {
@@ -154,73 +273,70 @@ func (a *App) browserLogin(ctx context.Context, client *api.Client, noBrowser bo
 		}
 		// A request without the exact state never ends the attempt.
 		if r.Method != http.MethodGet || subtle.ConstantTimeCompare([]byte(single("state")), []byte(state)) != 1 {
-			w.WriteHeader(http.StatusBadRequest)
-			page(w, "Invalid request", "Start again from FuzeVPN.")
+			callbackPage(w, http.StatusBadRequest, "Invalid request", "Start again from FuzeVPN.")
 			return
 		}
 		if single("error") == "access_denied" {
-			page(w, "Authorization denied", "The sign-in was cancelled in the browser.")
+			callbackPage(w, http.StatusOK, "Authorization denied", "The sign-in was cancelled in the browser.")
 			select {
-			case results <- outcome{err: errors.New("sign-in cancelled in the browser")}:
+			case results <- callbackOutcome{err: errors.New("sign-in cancelled in the browser")}:
 			default:
 			}
 			return
 		}
 		code := single("code")
 		if code == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			page(w, "Invalid request", "Start again from FuzeVPN.")
+			callbackPage(w, http.StatusBadRequest, "Invalid request", "Start again from FuzeVPN.")
 			return
 		}
-		page(w, "Authorization received", "Return to the terminal to finish signing in.")
+		callbackPage(w, http.StatusOK, "Authorization received", "Return to the terminal to finish signing in.")
 		select {
-		case results <- outcome{code: code}:
+		case results <- callbackOutcome{code: code}:
 		default:
 		}
-	})
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
-
-	fmt.Fprintln(a.Out, "Sign in to FuzeVPN in your browser:")
-	fmt.Fprintln(a.Out, "  "+authorize)
-	if !noBrowser {
-		if err := exec.Command("xdg-open", authorize).Start(); err != nil {
-			fmt.Fprintln(a.Out, "Open this address in a browser on this computer.")
-		}
-	}
-	fmt.Fprintln(a.Out, "Waiting for the authorization (10 minutes at most)...")
-	wait, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	select {
-	case <-wait.Done():
-		return api.Session{}, errors.New("the browser sign-in expired; run fuzevpn login again")
-	case result := <-results:
-		if result.err != nil {
-			return api.Session{}, result.err
-		}
-		return client.ExchangeDesktopCode(wait, desktopClientID, result.code, redirect, verifier)
 	}
 }
 
+// remoteOrHeadless reports a session where a browser opened by the command
+// cannot complete the sign-in: an SSH connection, or no graphical session.
+func remoteOrHeadless(getenv func(string) string) bool {
+	if getenv("SSH_CONNECTION") != "" || getenv("SSH_CLIENT") != "" || getenv("SSH_TTY") != "" {
+		return true
+	}
+	return getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == ""
+}
+
 func (a *App) logout(ctx context.Context) error {
-	token, err := a.sessionToken(ctx)
-	if err != nil && !errors.Is(err, errNotLoggedIn) {
+	// Fails early when the service is unreachable, before any change.
+	if _, _, err := a.readRenewable(ctx); err != nil {
 		return err
 	}
 	// Disconnect first: the kill switch of this account must not outlive it.
 	_ = a.daemon.Call(ctx, "wireguard", "disconnect", nil, nil)
 	_ = a.daemon.Call(ctx, "openvpn", "disconnect", nil, nil)
-	if token != "" {
-		client, _ := a.apiClient(ctx, false)
-		client.Token = token
-		_ = client.Logout(ctx)
+	// The connection at startup of this account, its saved WireGuard
+	// configuration and its reconnection data go with the session; a service
+	// that predates system.forgetAccount answers not_implemented.
+	forgetErr := a.daemon.Call(ctx, "system", "forgetAccount", nil, nil)
+	var ipcErr *ipc.Error
+	if errors.As(forgetErr, &ipcErr) && ipcErr.Code == "not_implemented" {
+		forgetErr = nil
 	}
-	for _, key := range []string{"renewable_session", "access_token"} {
+	// A renewable session is ended on the server with its refresh token; a
+	// classic one only exists here.
+	ended, revokeErr := a.endRenewableSession(ctx)
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id"} {
 		if err := a.deleteKey(ctx, key); err != nil {
 			return err
 		}
 	}
+	if ended && revokeErr != nil {
+		fmt.Fprintf(a.Err, "The session could not be ended on the server (%s); it is removed from this computer.\n", describe(revokeErr))
+	}
 	fmt.Fprintln(a.Out, "Signed out.")
+	if forgetErr != nil {
+		fmt.Fprintln(a.Err, "The connection at startup could not be turned off. Run: fuzevpn set autoconnect off")
+		return forgetErr
+	}
 	return nil
 }

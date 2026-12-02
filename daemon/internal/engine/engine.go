@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -96,30 +97,64 @@ type Engine struct {
 	// fwMu serializes firewall applies.
 	fwMu sync.Mutex
 	// fwPresent caches whether the FuzeVPN table is installed, refreshed by
-	// every apply and by the watchdog, so status polls do not run nft.
+	// Restore, every apply and the watchdog, so status polls do not run
+	// nft. It is never true for a table this run neither installed nor saw.
 	fwPresent atomic.Bool
 	// fwDirty is set when the last apply failed; the watchdog retries.
 	fwDirty atomic.Bool
+	// fwLeftover is set when the last apply was the removal of the table
+	// and it failed while the table is still installed: the table of a
+	// released protection blocks the network, and the watchdog retries the
+	// removal (maintainFirewall). The status replies read it
+	// (releasePending).
+	fwLeftover atomic.Bool
 
 	// opMu guards the cancellation of the operation holding mu and the
 	// account that started it.
 	opMu     sync.Mutex
 	opCancel context.CancelFunc
 	opOwner  uint32
+	// closing is set when Shutdown begins; it is checked under mu, so no
+	// operation that waited for the lock runs after Shutdown, and again
+	// under opMu once an operation registered its cancellation, so one that
+	// passed the first check stops too, including a detached one, whose
+	// request context no longer carries the server's cancellation.
+	closing atomic.Bool
 
-	// userActions counts the tunnel operations requested by clients, so a
-	// boot connection never overrides what a user did meanwhile.
-	userActions atomic.Uint64
+	// bootMu guards boot, the boot connection in progress (autoconnect.go),
+	// and the boot connection beginShutdown found (shutdownRun, once
+	// shutdownBegun), which Shutdown records even after runBoot cleared boot.
+	bootMu        sync.Mutex
+	boot          *bootRun
+	shutdownBegun bool
+	shutdownRun   *bootRun
+
+	// bg tracks the background goroutines Shutdown waits for; bgClosed
+	// (under bgMu) refuses new ones once Shutdown has begun.
+	bgMu     sync.Mutex
+	bgClosed bool
+	bg       sync.WaitGroup
 
 	// state guards the fields below for concurrent status reads.
 	state      sync.RWMutex
 	prot       *protection
-	apiAddrs   []netip.Addr
+	apiAddrs   *apiExceptions
 	endpoints  []firewall.Endpoint
 	tunnelIPv6 bool
 	iface      string
-	bridges    []netconf.Bridge
-	route      *netconf.RouteSpec // routes of the current tunnel
+	// tunnelAddrs are the addresses the service configured on iface. The
+	// policy is rendered from them, not from the interface, which OpenVPN
+	// recreates (persist-tun) when the pushed options change.
+	tunnelAddrs []netip.Addr
+	bridges     []netconf.Bridge
+	// localNets is the last snapshot of the local networks (localSubnets),
+	// compared at each change of the links and addresses.
+	localNets []netip.Prefix
+	route     *netconf.RouteSpec // routes of the current tunnel
+	// routeAnnounced are the networks announced with the addresses of the
+	// current tunnel, before routedNetworks left out those kept outside it
+	// (applyRoutesLocked). They mean something only while route is set.
+	routeAnnounced []netip.Prefix
 
 	wgTunnel      *wg.Tunnel
 	wgOwner       uint32
@@ -128,6 +163,18 @@ type Engine struct {
 	ovpnOwner     uint32
 	ovpnReconnect *ovpnReconnectCache
 	ovpnDCO       bool
+
+	// wgResumeLast allows a reconnection to resume wireguard-last.json: set
+	// only for a WireGuard protection restored at startup, until it is
+	// released, a connection succeeds or a client asks for a new one
+	// (lastWireGuardFor).
+	wgResumeLast bool
+	// connections counts the connections that succeeded, of either
+	// protocol. A reconnection reads it with its cache and compares it again
+	// under the engine lock: a connection of the other protocol leaves that
+	// cache in place, and must not be undone by a reconnection queued
+	// behind it.
+	connections uint64
 }
 
 // New creates the engine and its state directories.
@@ -201,6 +248,7 @@ func (e *Engine) savedProtection() (*protection, error) {
 // removes leftovers of a previous run and, when the kill switch was armed,
 // restores the blocking baseline until an explicit connection or disconnect.
 func (e *Engine) Restore(ctx context.Context) {
+	e.vault.PurgeRemovedAccounts()
 	if err := e.dns.RestoreAfterCrash(); err != nil {
 		slog.Warn("resolver restore failed", "error", err)
 	}
@@ -210,24 +258,32 @@ func (e *Engine) Restore(ctx context.Context) {
 		slog.Warn("routing cleanup failed", "error", err)
 	}
 	e.refreshBridges()
+	// A table left by a run that crashed still blocks the network: if the
+	// removal below fails, it counts as left over (releasePending).
+	if present, err := tablePresent(ctx); err == nil {
+		e.fwPresent.Store(present)
+	}
+	e.refreshLocalNetworks()
 	saved, _ := e.savedProtection()
 	if saved != nil {
+		e.adoptOrphanProtection(ctx, saved)
 		e.state.Lock()
 		e.prot = saved
+		e.wgResumeLast = saved.Protocol == WireGuard
 		e.state.Unlock()
 		if err := e.applyFirewall(ctx); err != nil {
 			slog.Error("kill switch restore failed", "error", err)
 		} else {
 			slog.Info("kill switch restored", "protocol", saved.Protocol)
 		}
-		e.autoConnect(ctx, saved.Owner)
+		e.startBootConnection(ctx, saved.Owner)
 		return
 	}
 	_ = e.persistProtection(nil)
 	if err := e.applyFirewall(ctx); err != nil {
 		slog.Warn("firewall cleanup failed", "error", err)
 	}
-	e.autoConnect(ctx, 0)
+	e.startBootConnection(ctx, 0)
 }
 
 // RestoreEarlyBoot applies the blocking baseline of an armed kill switch,
@@ -246,13 +302,26 @@ func (e *Engine) RestoreEarlyBoot(ctx context.Context) error {
 
 // Shutdown stops the tunnels and removes their routes and resolver changes.
 // An armed kill switch is reduced to its prepared baseline and kept, as on
-// Windows: only an explicit disconnect releases it.
+// Windows: only an explicit disconnect releases it. A WireGuard connection
+// that was up is recorded so the next start of this boot resumes it.
+//
+// No operation starts after Shutdown: the boot connection and the other
+// background goroutines that waited for the engine lock give up once they
+// get it, and Shutdown waits for them before returning.
 func (e *Engine) Shutdown() {
-	e.cancelOperation(ipc.Caller{UID: 0})
+	run := e.beginShutdown()
+	e.shutdownLocked(run)
+	if !e.waitBackground(3 * time.Second) {
+		slog.Warn("background operations still running at shutdown")
+	}
+}
+
+func (e *Engine) shutdownLocked(run *bootRun) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	e.saveResumeLocked(ctx, run)
 	e.stopWireGuardLocked()
 	e.stopOpenVPNLocked()
 	if err := e.dns.Revert(); err != nil {
@@ -266,6 +335,7 @@ func (e *Engine) Shutdown() {
 	e.apiAddrs = nil
 	e.endpoints = nil
 	e.iface = ""
+	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
 	e.route = nil
 	if p != nil {
@@ -283,26 +353,77 @@ func (e *Engine) Shutdown() {
 
 // lockFor takes the engine lock for caller, checking ownership once the lock
 // is held so no other account's operation can slip in between.
-func (e *Engine) lockFor(caller ipc.Caller) *ipc.Error {
+func (e *Engine) lockFor(ctx context.Context, caller ipc.Caller) *ipc.Error {
+	return e.lockOwned(ctx, caller, false)
+}
+
+// lockForRelease is lockFor for an explicit release (disconnect, suspend),
+// which may also take over from an owner who is away (see ownership).
+func (e *Engine) lockForRelease(ctx context.Context, caller ipc.Caller) *ipc.Error {
+	return e.lockOwned(ctx, caller, true)
+}
+
+// ownScopeOnlyKey marks the context of a request that only PolkitOwnAction
+// allowed (Handle).
+type ownScopeOnlyKey struct{}
+
+func (e *Engine) lockOwned(ctx context.Context, caller ipc.Caller, release bool) *ipc.Error {
 	e.mu.Lock()
-	if !e.callerOwns(caller) {
-		e.mu.Unlock()
+	// Unlocked by defer unless the lock goes to the caller: ownership may
+	// ask logind, and a panic there, which the request handler recovers,
+	// must not leave the engine locked.
+	keep := false
+	defer func() {
+		if !keep {
+			e.mu.Unlock()
+		}
+	}()
+	if only, _ := ctx.Value(ownScopeOnlyKey{}).(bool); only && !e.holds(caller) {
+		// Authorized for what caller held when the request arrived; another
+		// account released it while the request waited for the lock. Arming
+		// a new protection, or acting on another one, needs PolkitAction.
+		return errPermissionDenied
+	}
+	owns, owner, takeover := e.ownership(caller, release)
+	if !owns {
 		return errOwnedByAnotherUser
 	}
+	if takeover {
+		slog.Info("protection owner away: another authorized account releases it", "owner", owner, "uid", caller.UID)
+	}
+	keep = true
 	return nil
 }
 
 // beginOperation takes the engine lock for a long operation of caller that
 // an explicit disconnect of the same account may cancel.
 func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (context.Context, func(), *ipc.Error) {
-	if err := e.lockFor(caller); err != nil {
+	if err := e.lockFor(parent, caller); err != nil {
 		return nil, nil, err
+	}
+	if e.closing.Load() {
+		e.mu.Unlock()
+		return nil, nil, errShuttingDown
+	}
+	if guard := operationGuard(parent); guard != nil {
+		if err := guard(); err != nil {
+			e.mu.Unlock()
+			return nil, nil, err
+		}
 	}
 	ctx, cancel := context.WithCancel(parent)
 	e.opMu.Lock()
 	e.opCancel = cancel
 	e.opOwner = caller.UID
+	if e.closing.Load() {
+		// Shutdown began after the check above; beginShutdown cancels
+		// under opMu, so either it saw this operation or this sees it.
+		cancel()
+	}
 	e.opMu.Unlock()
+	if hook := operationBegunHook.Load(); hook != nil {
+		(*hook)(ctx)
+	}
 	return ctx, func() {
 		e.opMu.Lock()
 		e.opCancel = nil
@@ -312,11 +433,24 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 	}, nil
 }
 
+// operationBegunHook, when set by a test, sees the context of every long
+// operation once beginOperation has derived it.
+var operationBegunHook atomic.Pointer[func(context.Context)]
+
 // cancelOperation cancels the running operation if caller started it (or is
-// root).
-func (e *Engine) cancelOperation(caller ipc.Caller) {
+// root). release is true only for an explicit release that passed the
+// ownership check (disconnect, suspend): it also cancels the operation of an
+// owner who is away. Requests that touch only the caller's own identity or
+// profile never cancel another account's operation.
+func (e *Engine) cancelOperation(caller ipc.Caller, release bool) {
 	e.opMu.Lock()
-	if e.opCancel != nil && (e.opOwner == caller.UID || caller.IsRoot()) {
+	owner, running := e.opOwner, e.opCancel != nil
+	e.opMu.Unlock()
+	if !running || (owner != caller.UID && !caller.IsRoot() && (!release || !e.access.ownerAway(owner))) {
+		return
+	}
+	e.opMu.Lock()
+	if e.opCancel != nil && e.opOwner == owner {
 		e.opCancel()
 	}
 	e.opMu.Unlock()
@@ -335,16 +469,52 @@ var userActionMethods = map[string]bool{
 	"disconnect": true, "suspendForMigration": true, "resetIdentity": true, "deleteProfile": true,
 }
 
+// ownMethods concern only the data of the calling account.
+var ownMethods = map[string]map[string]bool{
+	"system": {"forgetAccount": true},
+}
+
+// ownScope reports whether req concerns only what already belongs to caller:
+// its per-account store and data, or anything while it holds the protection
+// or a tunnel. Such requests are also authorized from an inactive local
+// session (PolkitOwnAction), so that switching to another user does not cut
+// the owner off from its own tunnel.
+func (e *Engine) ownScope(caller ipc.Caller, req ipc.Request) bool {
+	if req.Channel == "store" || ownMethods[req.Channel][req.Method] {
+		return true
+	}
+	return e.holds(caller)
+}
+
+// holds reports whether caller holds the protection or a running
+// tunnel. Only state is read: callers that act on the answer hold e.mu.
+func (e *Engine) holds(caller ipc.Caller) bool {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	uid := caller.UID
+	return (e.prot != nil && e.prot.Owner == uid) ||
+		(e.wgTunnel != nil && e.wgOwner == uid) ||
+		(e.ovpnProc != nil && e.ovpnOwner == uid)
+}
+
 // Handle dispatches one request.
 func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
 	if !readOnlyMethods[req.Channel][req.Method] {
-		if err := e.access.authorize(caller); err != nil {
+		ownOnly, err := e.access.authorizeScope(ctx, caller, e.ownScope(caller, req))
+		if err != nil {
 			return nil, err
+		}
+		if ownOnly {
+			// Allowed because caller held the protection or a tunnel when
+			// the request arrived: lockOwned checks it still does.
+			ctx = context.WithValue(ctx, ownScopeOnlyKey{}, true)
 		}
 	}
 	if (req.Channel == "wireguard" || req.Channel == "openvpn") && userActionMethods[req.Method] {
-		e.userActions.Add(1)
+		// A boot connection never overrides what a client does meanwhile.
+		e.supersedeBoot(caller, req.Method)
 	}
+	ctx = operationContext(ctx, req)
 	switch req.Channel {
 	case "system":
 		return e.handleSystem(ctx, caller, req)
@@ -367,72 +537,155 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 func (e *Engine) RunWatchdog(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-	tick := 0
-	// routingFault is the last failure to check or repair the tunnel routing
-	// and routingGap the last list of missing objects, each logged once while
-	// it persists.
-	routingFault, routingGap := "", ""
+	var w watchdogState
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		tick++
-		if !e.mu.TryLock() {
-			continue
-		}
-		e.state.RLock()
-		active := e.prot != nil
-		proc := e.ovpnProc
-		e.state.RUnlock()
-		if proc != nil && !proc.Alive() {
-			slog.Warn("OpenVPN exited; tunnel removed, protection kept")
-			e.stopOpenVPNLocked()
-			e.lowerToPreparedLocked(ctx)
-		}
-		if active {
-			present, err := firewall.Present(ctx)
-			if err == nil {
-				e.fwPresent.Store(present)
-			}
-			if (err == nil && !present) || e.fwDirty.Load() || tick%12 == 0 {
-				if err == nil && !present {
-					slog.Warn("protection table missing; reinstalling")
-				}
-				_ = e.applyFirewall(ctx)
-			}
-			if e.dns.Maintain() {
-				slog.Info("resolver configuration restored")
-			}
-		}
-		// Read after the OpenVPN cleanup above, which drops the routes. Every
-		// writer of e.route holds e.mu, so it cannot change before Unlock.
-		e.state.RLock()
-		route := e.route
-		e.state.RUnlock()
-		fault, gap := "", ""
-		if route != nil {
-			missing, err := e.routing.Verify(*route)
-			if err == nil && len(missing) > 0 {
-				gap = strings.Join(missing, ", ")
-				if gap != routingGap {
-					slog.Warn("tunnel routing incomplete; reinstalling", "missing", missing)
-				}
-				if _, err = e.routing.Repair(*route); err == nil && gap != routingGap {
-					slog.Info("tunnel routing reinstalled")
-				}
-			}
-			if err != nil {
-				fault = err.Error()
-				if fault != routingFault {
-					slog.Error("tunnel routing not verified or repaired", "error", err)
-				}
-			}
-		}
-		routingFault, routingGap = fault, gap
-		e.mu.Unlock()
+		w.tick++
+		e.watchdogPass(ctx, &w)
 	}
+}
+
+// watchdogState is what the watchdog remembers from one pass to the next.
+type watchdogState struct {
+	tick int
+	// routingFault is the last failure to check or repair the tunnel
+	// routing and routingGap the last list of missing objects, each logged
+	// once while it persists.
+	routingFault, routingGap string
+	// leftoverTable is set while a released protection left its table
+	// installed, so the failure to remove it is logged once.
+	leftoverTable bool
+}
+
+// watchdogPass runs one turn of the watchdog. A panic ends the turn, not
+// the service: the next tick starts over.
+func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
+	defer logPanic("watchdog")
+	// The table first, and without e.mu: a connection holds e.mu for up to
+	// 45 s (OpenVPN start, WireGuard endpoint resolution and handshake),
+	// and the table must not stay away that long when another program
+	// flushes the ruleset. applyFirewall is serialized by fwMu and renders
+	// the latest state, so it may run beside the operation.
+	e.maintainFirewall(ctx, w.tick%12 == 0, w)
+	// Date the WireGuard handshake on every pass, also during an operation:
+	// a handshake first seen long after it happened can only be dated from
+	// the wall clock, which a step since may have moved (wg.Stats). Stats
+	// takes the lock of the tunnel and fails once it is closed, so it needs
+	// no e.mu.
+	e.state.RLock()
+	tunnel := e.wgTunnel
+	e.state.RUnlock()
+	if tunnel != nil {
+		sampleHandshake(tunnel)
+	}
+	if !e.mu.TryLock() {
+		return
+	}
+	defer e.mu.Unlock()
+	e.state.RLock()
+	proc := e.ovpnProc
+	e.state.RUnlock()
+	if proc != nil && !proc.Alive() {
+		slog.Warn("OpenVPN exited; tunnel removed, protection kept")
+		e.stopOpenVPNLocked()
+		e.lowerToPreparedLocked(ctx)
+	}
+	e.state.RLock()
+	active := e.prot != nil
+	e.state.RUnlock()
+	if active && e.dns.Maintain() {
+		slog.Info("resolver configuration restored")
+	}
+	// Read after the OpenVPN cleanup above, which drops the routes. Every
+	// writer of e.route holds e.mu, so it cannot change before Unlock.
+	e.state.RLock()
+	route := e.route
+	e.state.RUnlock()
+	fault, gap := "", ""
+	if route != nil {
+		missing, err := e.routing.Verify(*route)
+		if err == nil && len(missing) > 0 {
+			gap = strings.Join(missing, ", ")
+			if gap != w.routingGap {
+				slog.Warn("tunnel routing incomplete; reinstalling", "missing", missing)
+			}
+			if _, err = e.routing.Repair(*route); err == nil && gap != w.routingGap {
+				slog.Info("tunnel routing reinstalled")
+			}
+		}
+		if err != nil {
+			fault = err.Error()
+			if fault != w.routingFault {
+				slog.Error("tunnel routing not verified or repaired", "error", err)
+			}
+		}
+	}
+	w.routingFault, w.routingGap = fault, gap
+}
+
+// maintainFirewall puts the table back when the protection is armed and the
+// table is missing, after a failed apply, and when reapply is set. When no
+// protection is armed and the last removal failed (a disconnect whose
+// nft call failed or timed out), it removes the table again: otherwise the
+// network would stay blocked for good. Until a removal succeeds, the status
+// replies report it (releasePending).
+func (e *Engine) maintainFirewall(ctx context.Context, reapply bool, w *watchdogState) {
+	e.state.RLock()
+	active := e.prot != nil
+	e.state.RUnlock()
+	if !active {
+		// Without nft nothing can be removed, and nothing was installed.
+		if !e.fwDirty.Load() || !nftAvailable() {
+			w.leftoverTable = false
+			return
+		}
+		if err := e.applyFirewall(ctx); err != nil {
+			if !w.leftoverTable {
+				slog.Error("table left installed with no protection armed; retrying its removal", "error", err)
+			}
+			w.leftoverTable = true
+			return
+		}
+		if w.leftoverTable {
+			slog.Info("table left installed with no protection armed: removed")
+		}
+		w.leftoverTable = false
+		return
+	}
+	w.leftoverTable = false
+	present, err := e.probeTable(ctx)
+	e.state.RLock()
+	active = e.prot != nil
+	e.state.RUnlock()
+	if !active {
+		// Released meanwhile: the release removed the table itself.
+		return
+	}
+	if (err == nil && !present) || e.fwDirty.Load() || reapply {
+		if err == nil && !present {
+			slog.Warn("protection table missing; reinstalling")
+		}
+		_ = e.applyFirewall(ctx)
+	}
+}
+
+// probeTable asks nft whether the table is installed and caches the answer.
+// Under fwMu, as the applies: a release that removes the table (and stores
+// false) cannot land between the check and the Store, which would leave
+// fwPresent true with no table until the next arm. The lock is released with
+// defer, so a panic the watchdog recovers does not leave it held.
+func (e *Engine) probeTable(ctx context.Context) (bool, error) {
+	e.fwMu.Lock()
+	defer e.fwMu.Unlock()
+	present, err := tablePresent(ctx)
+	if err == nil {
+		e.fwPresent.Store(present)
+	}
+	return present, err
 }
 
 // refreshBridges records the local container and VM bridges and reports
@@ -479,53 +732,167 @@ func (e *Engine) bridgePrefixes() []netip.Prefix {
 }
 
 // applyRoutesLocked installs spec with the current local bridges and keeps
-// it for later refreshes.
+// it for later refreshes. spec.Networks are the networks announced with the
+// tunnel addresses: only those that overlap no local network and, in
+// exclusion mode, no excluded range are routed (routedNetworks). The
+// announced list is kept as well, so that every refresh checks it again
+// against the local networks of the moment (reapplyLocalNetworks): a network
+// that appears after the connection (a roam, a second interface) is never
+// taken into the tunnel.
 func (e *Engine) applyRoutesLocked(spec netconf.RouteSpec) error {
+	announced := spec.Networks
 	spec.LocalPrefixes = e.bridgePrefixes()
+	spec.Networks = routedNetworks(announced, e.localSubnets(), routeOptions(spec))
 	if err := e.routing.Apply(spec); err != nil {
 		return err
 	}
 	e.state.Lock()
 	e.route = &spec
+	e.routeAnnounced = announced
 	e.state.Unlock()
 	return nil
 }
 
-// onLocalNetworksChanged re-applies the firewall and the tunnel routes when a
-// container or VM bridge appears or disappears.
+// routeOptions returns the options of spec that decide what stays outside
+// the tunnel (keptOutside): the split mode and its ranges.
+func routeOptions(spec netconf.RouteSpec) Options {
+	opts := Options{SplitMode: spec.Split}
+	for _, p := range spec.Ranges {
+		opts.SplitRanges = append(opts.SplitRanges, p.String())
+	}
+	return opts
+}
+
+// refreshLocalNetworks records the subnets of the local networks
+// (localSubnets) and reports whether they changed.
+func (e *Engine) refreshLocalNetworks() bool {
+	nets := networkSnapshot(e.localSubnets())
+	e.state.Lock()
+	defer e.state.Unlock()
+	if slices.Equal(e.localNets, nets) {
+		return false
+	}
+	e.localNets = nets
+	return true
+}
+
+// networkSnapshot returns prefixes sorted and without duplicates, so that
+// two readings of the same networks compare equal whatever the order of the
+// links and addresses.
+func networkSnapshot(prefixes []netip.Prefix) []netip.Prefix {
+	sorted := slices.Clone(prefixes)
+	slices.SortFunc(sorted, func(a, b netip.Prefix) int {
+		if c := a.Addr().Compare(b.Addr()); c != 0 {
+			return c
+		}
+		return a.Bits() - b.Bits()
+	})
+	return slices.Compact(sorted)
+}
+
+// onLocalNetworksChanged re-applies the firewall and the tunnel routes when
+// the local networks change: a container or VM bridge appears or goes, or an
+// interface gains or loses a subnet.
 func (e *Engine) onLocalNetworksChanged(ctx context.Context) {
-	if !e.refreshBridges() {
+	// Both snapshots are refreshed, whichever changed.
+	bridges := e.refreshBridges()
+	if !e.refreshLocalNetworks() && !bridges {
 		return
 	}
 	// Never block the network watcher behind a connection in progress.
-	go e.reapplyLocalNetworks(ctx)
+	e.goBackground(func() { e.reapplyLocalNetworks(ctx) })
 }
 
 func (e *Engine) reapplyLocalNetworks(ctx context.Context) {
+	defer logPanic("local networks refresh")
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closing.Load() {
+		return
+	}
 	e.state.RLock()
 	active := e.prot != nil
 	route := e.route
+	announced := e.routeAnnounced
+	addrs := e.tunnelAddrs
 	e.state.RUnlock()
 	if !active {
 		return
 	}
 	_ = e.applyFirewall(ctx)
-	if route != nil {
-		if err := e.applyRoutesLocked(*route); err != nil {
-			slog.Warn("routes not refreshed", "error", err)
-		}
+	if route == nil {
+		return
+	}
+	spec := *route
+	spec.Networks = announced
+	if err := e.applyRoutesLocked(spec); err != nil {
+		slog.Warn("routes not refreshed", "error", err)
+	}
+	// A tunnel address inside a local network refuses a configuration only
+	// at the connection (addressConflict). One that a local network covers
+	// since then hides the host of that network with the same address.
+	hosts := make([]netip.Prefix, 0, len(addrs))
+	for _, a := range addrs {
+		hosts = append(hosts, netip.PrefixFrom(a, a.BitLen()))
+	}
+	if addressConflict(hosts, e.localSubnets(), routeOptions(spec)) {
+		slog.Warn("a tunnel address now lies in a local network: the host of that network with the same address cannot be reached")
 	}
 }
 
+// callerOwns reports whether caller may act on the current protection.
 func (e *Engine) callerOwns(caller ipc.Caller) bool {
+	owns, _, _ := e.ownership(caller, false)
+	return owns
+}
+
+// callerMayRelease reports whether caller may release the current protection
+// (disconnect, suspend): callerOwns, or its owner is away.
+func (e *Engine) callerMayRelease(caller ipc.Caller) bool {
+	owns, _, _ := e.ownership(caller, true)
+	return owns
+}
+
+// ownership reports whether caller may act on the current protection: there
+// is none, caller holds it, root acts for its owner, or it was restored from
+// an unreadable record. For an explicit release (release true), an
+// authorized account may also act when the owner is away
+// (accessControl.ownerAway): the owner can no longer act, and the computer
+// must not stay blocked until root steps in. takeover is then true. Taking
+// over is limited to releasing: preparing or connecting still needs the
+// protection released first, so that no client takes another account's
+// tunnel over without being asked to. owner is the uid holding it.
+func (e *Engine) ownership(caller ipc.Caller, release bool) (owns bool, owner uint32, takeover bool) {
 	e.state.RLock()
-	defer e.state.RUnlock()
-	return e.prot == nil || e.prot.Owner == caller.UID || e.prot.Owner == ownerAnyone || caller.IsRoot()
+	p := e.prot
+	if p != nil {
+		owner = p.Owner
+	}
+	e.state.RUnlock()
+	if p == nil || owner == caller.UID || owner == ownerAnyone || caller.IsRoot() {
+		return true, owner, false
+	}
+	if release && e.access.ownerAway(owner) {
+		return true, owner, true
+	}
+	return false, owner, false
+}
+
+// ownedByAnother is the ownedByAnotherUser flag of the status replies for a
+// protection held by owner: true when it belongs to another account, whether
+// or not that account is there.
+func ownedByAnother(caller ipc.Caller, owner uint32) bool {
+	return owner != caller.UID && owner != ownerAnyone && !caller.IsRoot()
+}
+
+// ownerAwayFor is the ownerAway flag of the status replies: the protection
+// belongs to another account that is away, so caller, once authorized, may
+// release it (disconnect).
+func (e *Engine) ownerAwayFor(caller ipc.Caller, owner uint32) bool {
+	return ownedByAnother(caller, owner) && e.access.ownerAway(owner)
 }
 
 var errOwnedByAnotherUser = &ipc.Error{
 	Code:    "runtime_owned_by_another_user",
-	Message: "Another account of this computer controls the VPN.",
+	Message: "Another account of this computer controls the VPN. That account can release it, root too (sudo fuzevpn disconnect), and so can any authorized account by disconnecting once that account has no active session left.",
 }

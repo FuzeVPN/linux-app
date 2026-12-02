@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN koristi drugi račun na ovom računalu. Taj ga račun može zaustaviti iz svoje sesije ili administrator može pokrenuti „sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Ovaj Linux račun nema dopuštenje za upravljanje VPN-om. Otvorite lokalnu sesiju na računalu ili zamolite administratora da vas doda u grupu fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Usluga FuzeVPN ne odgovara. Pokrenite je naredbom „sudo systemctl start fuzevpnd”. Ako mreža ostane blokirana, pokrenite „sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN nije instaliran na ovom računalu. Instalirajte paket openvpn (verzija 2.5 ili novija), a zatim pokušajte ponovno.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN poslužitelj nije potvrdio vezu. Mreža možda blokira WireGuard: odaberite drugu lokaciju ili protokol OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Čini se da ova mreža zahtijeva stranicu za prijavu. Prekinite VPN vezu da biste uklonili zaštitu, prijavite se na toj stranici, a zatim ponovno povežite VPN.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Datum ili vrijeme na ovom računalu čini se netočnim, a sigurna veza s uslugom je odbijena. Ispravite sat, a zatim pokušajte ponovno.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN poslužitelj nije potvrdio vezu, a čini se da sat ovog računala ne pokazuje točno vrijeme. Prekinite VPN vezu kako bi se sat mogao sinkronizirati ili ispravite datum i vrijeme, a zatim se ponovno povežite.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Zaštitu nije bilo moguće ukloniti: mreža ostaje blokirana. Usluga pokušava ponovno; ako blokada potraje, zaustavite uslugu naredbom „sudo systemctl stop fuzevpnd”, a zatim pokrenite „sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN drži drugi račun na ovom računalu koji više nema aktivnu sesiju. „Prekini vezu” ga oslobađa."
 }

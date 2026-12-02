@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "គណនីផ្សេងទៀតនៅលើកុំព្យូទ័រនេះកំពុងប្រើ VPN។ គណនីនោះអាចបញ្ឈប់វាពីវគ្គរបស់ខ្លួន ឬអ្នកគ្រប់គ្រងអាចដំណើរការ “sudo fuzevpn disconnect”។",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "គណនី Linux នេះមិនត្រូវបានអនុញ្ញាតឱ្យគ្រប់គ្រង VPN ទេ។ បើកវគ្គមូលដ្ឋាននៅលើកុំព្យូទ័រ ឬស្នើអ្នកគ្រប់គ្រងឱ្យបន្ថែមអ្នកទៅក្រុម fuzevpn។",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "សេវាកម្ម FuzeVPN មិនឆ្លើយតបទេ។ ចាប់ផ្ដើមវាដោយ “sudo systemctl start fuzevpnd”។ ប្រសិនបើបណ្ដាញនៅតែត្រូវបានរារាំង សូមដំណើរការ “sudo fuzevpnd --recover-network”។",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN មិនត្រូវបានដំឡើងនៅលើកុំព្យូទ័រនេះទេ។ ដំឡើងកញ្ចប់ openvpn (កំណែ 2.5 ឬថ្មីជាងនេះ) រួចព្យាយាមម្ដងទៀត។",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "ម៉ាស៊ីនមេ VPN មិនបានបញ្ជាក់ការតភ្ជាប់ទេ។ បណ្ដាញប្រហែលជាកំពុងរារាំង WireGuard៖ ជ្រើសរើសទីតាំងផ្សេង ឬពិធីការ OpenVPN។",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "បណ្ដាញនេះហាក់ដូចជាត្រូវការទំព័រចូល។ ផ្ដាច់ VPN ដើម្បីដកការការពារចេញ ចូលនៅលើទំព័រនោះ រួចតភ្ជាប់ VPN ឡើងវិញ។",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "កាលបរិច្ឆេទ ឬម៉ោងរបស់កុំព្យូទ័រនេះហាក់ដូចជាមិនត្រឹមត្រូវ ហើយការតភ្ជាប់សុវត្ថិភាពទៅសេវាកម្មត្រូវបានបដិសេធ។ កែនាឡិកា រួចព្យាយាមម្ដងទៀត។",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "ម៉ាស៊ីនមេ VPN មិនបានបញ្ជាក់ការតភ្ជាប់ទេ ហើយនាឡិការបស់កុំព្យូទ័រនេះហាក់ដូចជាមិនត្រូវម៉ោង។ ផ្ដាច់ VPN ដើម្បីឱ្យនាឡិកាធ្វើសមកាលកម្ម ឬកែកាលបរិច្ឆេទ និងម៉ោង រួចតភ្ជាប់ឡើងវិញ។",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "មិនអាចដកការការពារចេញបានទេ៖ បណ្ដាញនៅតែត្រូវបានរារាំង។ សេវាកម្មកំពុងព្យាយាមម្ដងទៀត ប្រសិនបើការរារាំងនៅតែបន្ត សូមបញ្ឈប់សេវាកម្មដោយ “sudo systemctl stop fuzevpnd” រួចដំណើរការ “sudo fuzevpnd --recover-network”។",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "គណនីផ្សេងទៀតនៅលើកុំព្យូទ័រនេះកំពុងកាន់ VPN ហើយគណនីនោះលែងមានវគ្គសកម្មទៀតហើយ។ “ផ្ដាច់” នឹងដោះលែងវា។"
 }

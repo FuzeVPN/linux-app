@@ -35,32 +35,22 @@ func (a *App) deleteKey(ctx context.Context, key string) error {
 }
 
 // sessionToken returns the stored access token: the renewable session of the
-// interface when present, otherwise the classic session.
+// interface when present, renewed first when it is due or a request is
+// pending (see session.go), otherwise the classic session. A temporary
+// renewal failure keeps the token in use.
 func (a *App) sessionToken(ctx context.Context) (string, error) {
-	if raw, ok, err := a.readKey(ctx, "renewable_session"); err != nil {
-		return "", err
-	} else if ok {
-		var record struct {
-			AccessToken string `json:"access_token"`
-			Pending     *struct {
-				Token string `json:"token"`
-			} `json:"pending"`
-		}
-		if json.Unmarshal([]byte(raw), &record) == nil {
-			if record.AccessToken != "" {
-				return record.AccessToken, nil
-			}
-			if record.Pending != nil && record.Pending.Token != "" {
-				return record.Pending.Token, nil
-			}
-		}
-	}
-	token, ok, err := a.readKey(ctx, "access_token")
+	session, ok, err := a.readRenewable(ctx)
 	if err != nil {
 		return "", err
 	}
-	if !ok || token == "" {
-		return "", errNotLoggedIn
+	if !ok {
+		return a.classicToken(ctx)
+	}
+	token := session.accessToken()
+	if isAPIToken(token) {
+		if current, _ := a.settleSession(ctx, ""); current != "" {
+			token = current
+		}
 	}
 	return token, nil
 }

@@ -48,17 +48,27 @@ contents:
   - src: packaging/systemd/fuzevpnd-early-boot.service
     dst: /usr/lib/systemd/system/fuzevpnd-early-boot.service
     file_info: {mode: 0644}
-  # Update repository: APT
+  # Update repository: APT. The source and the key it names (Signed-By) are
+  # both conffiles: a remove without purge keeps both, so `apt update` keeps
+  # working; a purge removes both.
   - src: build/pkg/repo/fuzevpn.sources
     dst: /etc/apt/sources.list.d/fuzevpn.sources
     type: config|noreplace
     packager: deb
     file_info: {mode: 0644}
   - src: build/pkg/repo/fuzevpn-archive-keyring.gpg
+    dst: /etc/apt/keyrings/fuzevpn-archive-keyring.gpg
+    type: config|noreplace
+    packager: deb
+    file_info: {mode: 0644}
+  # Former location of the key (1.0.0): a source file kept at its 1.0.0
+  # content, or written by hand from the 1.0.0 instructions, still names it.
+  - src: build/pkg/repo/fuzevpn-archive-keyring.gpg
     dst: /usr/share/keyrings/fuzevpn-archive-keyring.gpg
     packager: deb
     file_info: {mode: 0644}
-  # Update repository: DNF / YUM / zypper
+  # Update repository: DNF (zypper does not read /etc/yum.repos.d; openSUSE
+  # is not supported).
   - src: build/pkg/repo/fuzevpn.repo
     dst: /etc/yum.repos.d/fuzevpn.repo
     type: config|noreplace
@@ -87,6 +97,8 @@ contents:
     dst: /usr/share/doc/fuzevpn-core/README.md
     file_info: {mode: 0644}
 scripts:
+  # Rendered by tools/build-packages.sh (repository URL).
+  preinstall: build/pkg/core-preinstall.sh
   postinstall: packaging/scripts/core-postinstall.sh
   preremove: packaging/scripts/core-preremove.sh
   postremove: packaging/scripts/core-postremove.sh

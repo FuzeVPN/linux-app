@@ -193,6 +193,9 @@ class ProbeWireGuard extends fixtures.AutomaticWireGuard {
     connected = false;
     protectionActive = false;
   }
+
+  @override
+  Future<void> prepareIdentityForAccount(String accountId) async {}
 }
 
 class ProbeOpenVpn extends fixtures.AutomaticOpenVpn {

@@ -5,6 +5,12 @@ import 'diagnostics_support.dart';
 
 /// Bounded, read-only native observations. This method never starts a runtime,
 /// elevates, sends probes, reconnects or repairs the VPN.
+///
+/// Windows only: the Linux runner registers no handler for this channel, so
+/// every call fails there with a MissingPluginException. Linux keeps the
+/// diagnostic panel and session binding off (PlatformFeatures.diagnosticReports)
+/// and its service diagnostics come from `fuzevpn diagnostics`
+/// (system.localDiagnostics).
 class DiagnosticsBridge {
   static const _channel = MethodChannel('com.fuzevpn/windows_diagnostics');
 

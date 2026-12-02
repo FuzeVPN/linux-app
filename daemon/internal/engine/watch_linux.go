@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
 	"time"
@@ -23,7 +24,10 @@ import (
 func (e *Engine) RunNetworkWatch(ctx context.Context) {
 	go e.watchSleep(ctx)
 	for ctx.Err() == nil {
-		e.watchNetlink(ctx)
+		func() {
+			defer logPanic("network watch")
+			e.watchNetlink(ctx)
+		}()
 		select {
 		case <-ctx.Done():
 			return
@@ -57,10 +61,31 @@ type addrKey struct {
 }
 
 // networkState is the part of the network whose changes matter: which
-// physical links are up and which global addresses they hold.
+// physical links are up and which global addresses they hold. An address
+// maps to true when it is preferred, false when it is deprecated.
 type networkState struct {
 	up    map[int]bool
 	addrs map[addrKey]bool
+}
+
+// stableAddress returns the address of a global address that may signal a
+// new network, and whether it is preferred. IPv6 privacy addresses
+// (IFA_F_TEMPORARY) are left out: the kernel replaces them on its own,
+// about once a day with use_tempaddr=2, on the same network, while the
+// stable address of the same prefix stays. Addresses still running
+// duplicate address detection, or that failed it, are left out too: one
+// that passes counts when the kernel announces it again. For IPv4 the same
+// flag bit means a secondary address, which does count.
+func stableAddress(ip net.IP, flags int) (addr netip.Addr, preferred, ok bool) {
+	addr, ok = netip.AddrFromSlice(ip)
+	if !ok || !ip.IsGlobalUnicast() {
+		return netip.Addr{}, false, false
+	}
+	addr = addr.Unmap()
+	if addr.Is6() && flags&(unix.IFA_F_TEMPORARY|unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
+		return netip.Addr{}, false, false
+	}
+	return addr, flags&unix.IFA_F_DEPRECATED == 0, true
 }
 
 func readNetworkState() networkState {
@@ -82,25 +107,29 @@ func readNetworkState() networkState {
 			continue
 		}
 		for _, a := range addrs {
-			if ip, ok := netip.AddrFromSlice(a.IP); ok && a.IP.IsGlobalUnicast() {
-				state.addrs[addrKey{attrs.Index, ip.Unmap()}] = true
+			if a.IPNet == nil {
+				continue
+			}
+			if ip, preferred, ok := stableAddress(a.IP, a.Flags); ok {
+				state.addrs[addrKey{attrs.Index, ip}] = preferred
 			}
 		}
 	}
 	return state
 }
 
-// gained reports whether next has a physical link up or a global address
-// that previous did not have. Refreshed lifetimes, Wi-Fi scans and virtual
-// interfaces do not count.
+// gained reports whether next has a physical link up or a preferred global
+// address that previous did not have. Refreshed lifetimes, privacy
+// addresses, an address that was deprecated and is preferred again, Wi-Fi
+// scans and virtual interfaces do not count.
 func (previous networkState) gained(next networkState) bool {
 	for index := range next.up {
 		if !previous.up[index] {
 			return true
 		}
 	}
-	for key := range next.addrs {
-		if !previous.addrs[key] {
+	for key, preferred := range next.addrs {
+		if _, known := previous.addrs[key]; preferred && !known {
 			return true
 		}
 	}
@@ -187,7 +216,7 @@ func runSleepWatch(ctx context.Context, publish func(event string)) {
 	failures := 0
 	for {
 		started := time.Now()
-		err := followSleepOnce(ctx, publish)
+		err := followSleepGuarded(ctx, publish)
 		if ctx.Err() != nil {
 			return
 		}
@@ -209,6 +238,18 @@ func runSleepWatch(ctx context.Context, publish func(event string)) {
 		}
 		delay = min(2*delay, sleepRetryMax)
 	}
+}
+
+var errSleepWatchPanic = errors.New("internal error in the sleep watch")
+
+// followSleepGuarded runs followSleepOnce. A panic ends that connection, not
+// the service: it is reported as its error, and runSleepWatch connects
+// again.
+func followSleepGuarded(ctx context.Context, publish func(event string)) (err error) {
+	// Kept when a panic interrupts the return below.
+	err = errSleepWatchPanic
+	defer logPanic("sleep watch")
+	return followSleepOnce(ctx, publish)
 }
 
 // followSleepOnce subscribes on a new connection and follows logind until

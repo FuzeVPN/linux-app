@@ -8,12 +8,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/engine"
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
@@ -43,6 +46,18 @@ func main() {
 		os.Exit(1)
 	}
 	cfg := engine.DefaultConfig(version)
+	// Every mode, the recovery included, refuses to run beside another
+	// instance: it would tear down that instance's tunnels and socket.
+	lock, err := lockInstance(cfg.StateDir)
+	if err != nil {
+		if errors.Is(err, errAlreadyRunning) {
+			fmt.Fprintf(os.Stderr, "fuzevpnd: %v.\nStop the service first: sudo systemctl stop fuzevpnd\n", err)
+		} else {
+			fmt.Fprintln(os.Stderr, "fuzevpnd:", err)
+		}
+		os.Exit(1)
+	}
+	instanceLock = lock
 	if *recover {
 		os.Exit(recoverNetwork(cfg))
 	}
@@ -74,21 +89,58 @@ func main() {
 	server, err := ipc.Listen(*socket, eng.Handle, ipc.WithLoginUIDs(eng.IsLoginUID))
 	if err != nil {
 		slog.Error("control socket unavailable", "error", err)
+		// Restore may have started the boot connection.
+		eng.Shutdown()
 		os.Exit(1)
 	}
-	go eng.RunWatchdog(ctx)
-	go eng.RunNetworkWatch(ctx)
+	// Serve waits for the requests in progress before it returns, and a
+	// detached connection does not end with ctx: begin the shutdown of the
+	// engine as soon as the signal arrives, so it cancels that connection
+	// instead of the service waiting for it until systemd kills it.
+	go func() {
+		<-ctx.Done()
+		eng.BeginShutdown()
+	}()
+	var watchers sync.WaitGroup
+	watchers.Go(func() { eng.RunWatchdog(ctx) })
+	watchers.Go(func() { eng.RunNetworkWatch(ctx) })
 	slog.Info("fuzevpnd ready", "version", version, "socket", *socket)
 	if err := server.Serve(ctx); err != nil {
 		slog.Error("control socket failed", "error", err)
+	}
+	// Serve also returns when the socket fails: stop the watchers in every
+	// case, and let them finish before the tunnels are removed, so none of
+	// them reinstalls anything after Shutdown.
+	stop()
+	if !waitFor(&watchers, 3*time.Second) {
+		slog.Warn("watchers still running at shutdown")
 	}
 	eng.Shutdown()
 	slog.Info("fuzevpnd stopped")
 }
 
+// waitFor waits at most limit for group.
+func waitFor(group *sync.WaitGroup, limit time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		group.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
 // recoverNetwork is the explicit administrator recovery: it removes the
 // FuzeVPN firewall table, routes, interfaces and resolver changes, and
-// forgets the persisted protection. The service must be stopped first.
+// forgets the persisted protection and the connection to resume. The service
+// must be stopped first: main refuses to get here while it holds the instance
+// lock.
 func recoverNetwork(cfg engine.Config) int {
 	ctx := context.Background()
 	failed := false
@@ -109,6 +161,12 @@ func recoverNetwork(cfg engine.Config) int {
 		failed = true
 	}
 	if err := os.Remove(cfg.StateDir + "/protection.json"); err != nil && !os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, "state:", err)
+		failed = true
+	}
+	// The connection the stop of the service just recorded must not come
+	// back, with its kill switch, at the next start.
+	if err := engine.ForgetResume(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "state:", err)
 		failed = true
 	}

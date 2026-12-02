@@ -368,7 +368,7 @@ class _Sidebar extends StatelessWidget {
                     Container(width: 20, height: 2, color: AppTheme.signal),
                     const SizedBox(width: 9),
                     Text(
-                      'WINDOWS',
+                      PlatformFeatures.isLinux ? 'LINUX' : 'WINDOWS',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: AppTheme.ivory.withValues(alpha: 0.6),
                         fontSize: 10,
@@ -1551,7 +1551,7 @@ Future<void> _requestConnection(
     await controller.retryRuntimeVerification();
     return;
   }
-  if (controller.requiresExplicitDisconnect) {
+  if (controller.requiresExplicitDisconnect || controller.runtimeOwnerAway) {
     // The button says Disconnect: send that intent, never a toggle that a
     // state change in between could turn into a connection.
     await controller.disconnectVpn();

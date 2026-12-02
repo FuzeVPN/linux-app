@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "ਇਸ ਕੰਪਿਊਟਰ ਦਾ ਕੋਈ ਹੋਰ ਖਾਤਾ VPN ਵਰਤ ਰਿਹਾ ਹੈ। ਉਹ ਖਾਤਾ ਆਪਣੇ ਸੈਸ਼ਨ ਤੋਂ ਇਸਨੂੰ ਰੋਕ ਸਕਦਾ ਹੈ, ਜਾਂ ਕੋਈ ਪ੍ਰਬੰਧਕ “sudo fuzevpn disconnect” ਚਲਾ ਸਕਦਾ ਹੈ।",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "ਇਸ Linux ਖਾਤੇ ਨੂੰ VPN ਕੰਟਰੋਲ ਕਰਨ ਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ ਹੈ। ਕੰਪਿਊਟਰ 'ਤੇ ਸਥਾਨਕ ਸੈਸ਼ਨ ਖੋਲ੍ਹੋ, ਜਾਂ ਕਿਸੇ ਪ੍ਰਬੰਧਕ ਨੂੰ ਤੁਹਾਨੂੰ fuzevpn ਸਮੂਹ ਵਿੱਚ ਸ਼ਾਮਲ ਕਰਨ ਲਈ ਕਹੋ।",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "FuzeVPN ਸੇਵਾ ਜਵਾਬ ਨਹੀਂ ਦੇ ਰਹੀ। ਇਸਨੂੰ “sudo systemctl start fuzevpnd” ਨਾਲ ਸ਼ੁਰੂ ਕਰੋ। ਜੇ ਨੈੱਟਵਰਕ ਬਲੌਕ ਰਹੇ, ਤਾਂ “sudo fuzevpnd --recover-network” ਚਲਾਓ।",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "ਇਸ ਕੰਪਿਊਟਰ 'ਤੇ OpenVPN ਇੰਸਟਾਲ ਨਹੀਂ ਹੈ। openvpn ਪੈਕੇਜ (ਵਰਜਨ 2.5 ਜਾਂ ਨਵਾਂ) ਇੰਸਟਾਲ ਕਰੋ, ਫਿਰ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN ਸਰਵਰ ਨੇ ਕਨੈਕਸ਼ਨ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕੀਤੀ। ਹੋ ਸਕਦਾ ਹੈ ਨੈੱਟਵਰਕ WireGuard ਨੂੰ ਬਲੌਕ ਕਰ ਰਿਹਾ ਹੋਵੇ: ਕੋਈ ਹੋਰ ਟਿਕਾਣਾ ਜਾਂ OpenVPN ਪ੍ਰੋਟੋਕੋਲ ਚੁਣੋ।",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "ਲੱਗਦਾ ਹੈ ਕਿ ਇਸ ਨੈੱਟਵਰਕ ਨੂੰ ਸਾਈਨ-ਇਨ ਪੰਨੇ ਦੀ ਲੋੜ ਹੈ। ਸੁਰੱਖਿਆ ਹਟਾਉਣ ਲਈ VPN ਡਿਸਕਨੈਕਟ ਕਰੋ, ਉਸ ਪੰਨੇ 'ਤੇ ਸਾਈਨ ਇਨ ਕਰੋ, ਫਿਰ VPN ਮੁੜ ਕਨੈਕਟ ਕਰੋ।",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ਇਸ ਕੰਪਿਊਟਰ ਦੀ ਮਿਤੀ ਜਾਂ ਸਮਾਂ ਗਲਤ ਜਾਪਦਾ ਹੈ, ਅਤੇ ਸੇਵਾ ਨਾਲ ਸੁਰੱਖਿਅਤ ਕਨੈਕਸ਼ਨ ਰੱਦ ਕਰ ਦਿੱਤਾ ਗਿਆ। ਘੜੀ ਠੀਕ ਕਰੋ, ਫਿਰ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN ਸਰਵਰ ਨੇ ਕਨੈਕਸ਼ਨ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕੀਤੀ, ਅਤੇ ਇਸ ਕੰਪਿਊਟਰ ਦੀ ਘੜੀ ਸਹੀ ਸਮਾਂ ਨਹੀਂ ਦਿਖਾ ਰਹੀ ਜਾਪਦੀ। ਘੜੀ ਨੂੰ ਸਿੰਕ ਹੋਣ ਦੇਣ ਲਈ VPN ਡਿਸਕਨੈਕਟ ਕਰੋ, ਜਾਂ ਮਿਤੀ ਅਤੇ ਸਮਾਂ ਠੀਕ ਕਰੋ, ਫਿਰ ਮੁੜ ਕਨੈਕਟ ਕਰੋ।",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ਸੁਰੱਖਿਆ ਹਟਾਈ ਨਹੀਂ ਜਾ ਸਕੀ: ਨੈੱਟਵਰਕ ਬਲੌਕ ਹੀ ਹੈ। ਸੇਵਾ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰ ਰਹੀ ਹੈ; ਜੇ ਬਲੌਕ ਜਾਰੀ ਰਹੇ, ਤਾਂ “sudo systemctl stop fuzevpnd” ਨਾਲ ਸੇਵਾ ਬੰਦ ਕਰੋ, ਫਿਰ “sudo fuzevpnd --recover-network” ਚਲਾਓ।",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ਇਸ ਕੰਪਿਊਟਰ ਦੇ ਕਿਸੇ ਹੋਰ ਖਾਤੇ ਨੇ VPN ਰੋਕ ਕੇ ਰੱਖਿਆ ਹੈ, ਜਿਸਦਾ ਹੁਣ ਕੋਈ ਸਰਗਰਮ ਸੈਸ਼ਨ ਨਹੀਂ ਹੈ। “ਡਿਸਕਨੈਕਟ ਕਰੋ” ਇਸਨੂੰ ਮੁਕਤ ਕਰਦਾ ਹੈ।"
 }

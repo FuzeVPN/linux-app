@@ -266,7 +266,7 @@ func disconnectTestStartWireGuard(t *testing.T, e *Engine) {
 	if err := e.applyRoutesLocked(spec); err != nil {
 		t.Fatalf("routes: %v", err)
 	}
-	if err := e.promoteLocked(ctx, wg.InterfaceName, false); err != nil {
+	if err := e.promoteLocked(ctx, wg.InterfaceName, nil, false); err != nil {
 		t.Fatalf("tunnel phase: %v", err)
 	}
 	if !disconnectTestRoutingPresent(t, e) || !netconf.LinkExists(wg.InterfaceName) {

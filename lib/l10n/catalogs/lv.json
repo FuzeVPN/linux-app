@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN izmanto cits šī datora konts. Šis konts var to apturēt savā sesijā, vai administrators var palaist “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Šim Linux kontam nav atļauts pārvaldīt VPN. Atveriet lokālu sesiju datorā vai lūdziet administratoram pievienot jūs grupai fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "FuzeVPN pakalpojums nereaģē. Startējiet to ar “sudo systemctl start fuzevpnd”. Ja tīkls paliek bloķēts, palaidiet “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN šajā datorā nav instalēts. Instalējiet pakotni openvpn (versija 2.5 vai jaunāka) un mēģiniet vēlreiz.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN serveris neapstiprināja savienojumu. Iespējams, tīkls bloķē WireGuard: izvēlieties citu atrašanās vietu vai OpenVPN protokolu.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Šķiet, ka šim tīklam ir nepieciešama pierakstīšanās lapa. Atvienojiet VPN, lai noņemtu aizsardzību, pierakstieties šajā lapā un pēc tam atkal pievienojiet VPN.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Šķiet, ka šī datora datums vai laiks ir nepareizs, un drošais savienojums ar pakalpojumu tika noraidīts. Izlabojiet pulksteni un mēģiniet vēlreiz.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN serveris neapstiprināja savienojumu, un šķiet, ka šī datora pulkstenis nerāda pareizu laiku. Atvienojiet VPN, lai pulkstenis varētu sinhronizēties, vai izlabojiet datumu un laiku, pēc tam izveidojiet savienojumu vēlreiz.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Aizsardzību neizdevās noņemt: tīkls paliek bloķēts. Pakalpojums mēģina vēlreiz; ja bloķēšana turpinās, apturiet pakalpojumu ar “sudo systemctl stop fuzevpnd”, pēc tam palaidiet “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN aizņem cits šī datora konts, kuram vairs nav aktīvas sesijas. “Atvienoties” to atbrīvo."
 }

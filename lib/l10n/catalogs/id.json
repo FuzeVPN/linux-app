@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN sedang digunakan oleh akun lain di komputer ini. Akun tersebut dapat menghentikannya dari sesinya, atau administrator dapat menjalankan “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Akun Linux ini tidak diizinkan mengendalikan VPN. Buka sesi lokal di komputer, atau minta administrator menambahkan Anda ke grup fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Layanan FuzeVPN tidak merespons. Jalankan dengan “sudo systemctl start fuzevpnd”. Jika jaringan tetap terblokir, jalankan “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN tidak terpasang di komputer ini. Pasang paket openvpn (versi 2.5 atau yang lebih baru), lalu coba lagi.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "Server VPN tidak mengonfirmasi koneksi. Jaringan mungkin memblokir WireGuard: pilih lokasi lain atau protokol OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Jaringan ini tampaknya memerlukan halaman masuk. Putuskan VPN untuk mencabut perlindungan, masuk di halaman tersebut, lalu sambungkan kembali VPN.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Tanggal atau waktu komputer ini tampaknya salah, dan koneksi aman ke layanan ditolak. Perbaiki jam, lalu coba lagi.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Server VPN tidak mengonfirmasi koneksi, dan jam komputer ini tampaknya tidak tepat. Putuskan VPN agar jam dapat disinkronkan, atau perbaiki tanggal dan waktu, lalu sambungkan kembali.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Perlindungan tidak dapat dihapus: jaringan tetap terblokir. Layanan sedang mencoba lagi; jika pemblokiran berlanjut, hentikan layanan dengan “sudo systemctl stop fuzevpnd”, lalu jalankan “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ditahan oleh akun lain di komputer ini yang sudah tidak memiliki sesi aktif. “Putuskan koneksi” akan melepaskannya."
 }

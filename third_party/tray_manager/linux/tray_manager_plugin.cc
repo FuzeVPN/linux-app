@@ -69,19 +69,24 @@ GtkWidget* _create_menu(FlValue* args) {
       gtk_menu_shell_append(GTK_MENU_SHELL(menu),
                             gtk_separator_menu_item_new());
     } else {
-      GtkWidget* item = gtk_menu_item_new_with_label(label);
+      // The widget is created with its final type before anything is
+      // applied to it: no intermediate item is left floating, and the
+      // sensitivity reaches the item that is shown.
+      const bool checkbox = strcmp(type, "checkbox") == 0;
+      GtkWidget* item = checkbox ? gtk_check_menu_item_new_with_label(label)
+                                 : gtk_menu_item_new_with_label(label);
 
       if (disabled) {
         gtk_widget_set_sensitive(item, FALSE);
       }
 
-      if (strcmp(type, "checkbox") == 0) {
-        item = gtk_check_menu_item_new_with_label(label);
+      if (checkbox) {
         const auto checked_value =
             fl_value_lookup_string(item_value, "checked");
-        if (checked_value != nullptr) {
+        if (checked_value != nullptr &&
+            fl_value_get_type(checked_value) == FL_VALUE_TYPE_BOOL) {
           const auto checked = fl_value_get_bool(checked_value);
-          gtk_check_menu_item_set_active((GtkCheckMenuItem*)item, checked);
+          gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), checked);
         }
       } else if (strcmp(type, "submenu") == 0) {
         GtkWidget* sub_menu =
@@ -110,6 +115,14 @@ static FlMethodResponse* set_icon(TrayManagerPlugin* self, FlValue* args) {
   const char* id = fl_value_get_string(fl_value_lookup_string(args, "id"));
   const char* icon_path =
       fl_value_get_string(fl_value_lookup_string(args, "iconPath"));
+  // The StatusNotifierItem Title names the entry in the host's settings and
+  // also describes the icon to screen readers. Optional for other callers.
+  FlValue* title_value = fl_value_lookup_string(args, "title");
+  const char* title =
+      title_value != nullptr &&
+              fl_value_get_type(title_value) == FL_VALUE_TYPE_STRING
+          ? fl_value_get_string(title_value)
+          : "";
 
   if (!menu)
     menu = gtk_menu_new();
@@ -122,8 +135,11 @@ static FlMethodResponse* set_icon(TrayManagerPlugin* self, FlValue* args) {
     gtk_widget_show_all(menu);
   }
 
+  if (title[0] != '\0') {
+    app_indicator_set_title(indicator, title);
+  }
   app_indicator_set_status(indicator, APP_INDICATOR_STATUS_ACTIVE);
-  app_indicator_set_icon_full(indicator, icon_path, "");
+  app_indicator_set_icon_full(indicator, icon_path, title);
 
   return FL_METHOD_RESPONSE(
       fl_method_success_response_new(fl_value_new_bool(true)));
@@ -141,10 +157,19 @@ static FlMethodResponse* set_title(TrayManagerPlugin* self, FlValue* args) {
 
 static FlMethodResponse* set_context_menu(TrayManagerPlugin* self,
                                           FlValue* args) {
+  // A GtkMenu belongs to its own popup toplevel, so dropping the
+  // indicator's reference alone never frees it. The previous menu is kept
+  // alive until the indicator holds the new one, then destroyed.
+  GtkWidget* previous =
+      menu != nullptr ? GTK_WIDGET(g_object_ref(menu)) : nullptr;
   menu = _create_menu(fl_value_lookup_string(args, "menu"));
+  gtk_widget_show_all(menu);
 
   app_indicator_set_menu(indicator, GTK_MENU(menu));
-  gtk_widget_show_all(menu);
+  if (previous != nullptr) {
+    gtk_widget_destroy(previous);
+    g_object_unref(previous);
+  }
 
   return FL_METHOD_RESPONSE(
       fl_method_success_response_new(fl_value_new_bool(true)));

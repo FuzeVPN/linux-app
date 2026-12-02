@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN-ს ამ კომპიუტერის სხვა ანგარიში იყენებს. ამ ანგარიშს შეუძლია მისი შეჩერება თავისი სესიიდან, ან ადმინისტრატორს შეუძლია გაუშვას „sudo fuzevpn disconnect“.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "ამ Linux ანგარიშს არ აქვს VPN-ის მართვის უფლება. გახსენით ლოკალური სესია კომპიუტერზე ან სთხოვეთ ადმინისტრატორს, დაგამატოთ fuzevpn ჯგუფში.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "FuzeVPN სერვისი არ პასუხობს. გაუშვით ის ბრძანებით „sudo systemctl start fuzevpnd“. თუ ქსელი დაბლოკილი რჩება, გაუშვით „sudo fuzevpnd --recover-network“.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN ამ კომპიუტერზე დაყენებული არ არის. დააყენეთ openvpn პაკეტი (ვერსია 2.5 ან უფრო ახალი) და სცადეთ ხელახლა.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN სერვერმა კავშირი არ დაადასტურა. შესაძლოა, ქსელი WireGuard-ს ბლოკავს: აირჩიეთ სხვა მდებარეობა ან OpenVPN პროტოკოლი.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "როგორც ჩანს, ეს ქსელი შესვლის გვერდს მოითხოვს. გათიშეთ VPN დაცვის მოსახსნელად, შედით ამ გვერდზე და შემდეგ ხელახლა დააკავშირეთ VPN.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "როგორც ჩანს, ამ კომპიუტერის თარიღი ან დრო არასწორია და სერვისთან უსაფრთხო კავშირი უარყოფილია. შეასწორეთ საათი და სცადეთ ხელახლა.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN სერვერმა კავშირი არ დაადასტურა და, როგორც ჩანს, ამ კომპიუტერის საათი არასწორ დროს აჩვენებს. გათიშეთ VPN, რომ საათი სინქრონიზდეს, ან შეასწორეთ თარიღი და დრო, შემდეგ კი ხელახლა დაუკავშირდით.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "დაცვის მოხსნა ვერ მოხერხდა: ქსელი დაბლოკილი რჩება. სერვისი ხელახლა ცდილობს; თუ დაბლოკვა გაგრძელდა, შეაჩერეთ სერვისი ბრძანებით „sudo systemctl stop fuzevpnd“, შემდეგ კი გაუშვით „sudo fuzevpnd --recover-network“.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ს ამ კომპიუტერის სხვა ანგარიში იკავებს, რომელსაც აქტიური სესია აღარ აქვს. „გათიშვა“ მას ათავისუფლებს."
 }

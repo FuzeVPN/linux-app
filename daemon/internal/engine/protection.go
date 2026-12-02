@@ -9,6 +9,10 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os/user"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
@@ -44,8 +48,8 @@ func boolOr(value *bool, fallback bool) bool {
 	return *value
 }
 
-// forbiddenRanges are refused at the privileged boundary, like the Windows
-// split_tunnel_policy.h.
+// forbiddenRanges are refused at the privileged boundary, like the split
+// tunnel policy of the Windows client (in the Windows repository).
 var forbiddenRanges = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("127.0.0.0/8"),
@@ -142,12 +146,70 @@ func (e *Engine) applyFirewall(parent context.Context) error {
 	defer cancel()
 	e.fwMu.Lock()
 	defer e.fwMu.Unlock()
-	e.state.RLock()
-	p := e.prot
-	policy := firewall.Policy{Mark: e.cfg.Mark}
-	for _, bridge := range e.bridges {
-		policy.LocalBridges = append(policy.LocalBridges, bridge.Name)
+	p, policy := e.firewallPolicy()
+	if policy.Phase == firewall.PhasePrepared {
+		policy.TimeDaemonUIDs = timeDaemonUIDs(user.Lookup)
 	}
+	if p == nil {
+		return e.removeFirewallLocked(ctx)
+	}
+	e.fwLeftover.Store(false)
+	if err := applyTable(ctx, policy); err != nil {
+		slog.Error("protection not applied", "error", err)
+		if present, presentErr := tablePresent(ctx); presentErr == nil {
+			e.fwPresent.Store(present)
+		}
+		e.fwDirty.Store(true)
+		return err
+	}
+	e.fwPresent.Store(true)
+	e.fwDirty.Store(false)
+	return nil
+}
+
+// removeFirewallLocked removes the table when no protection is armed. fwMu
+// must be held.
+//
+// A failed removal only leaves the network blocked if the table is still
+// there: nft is asked, and when it cannot answer either (no nf_tables in the
+// kernel, no CAP_NET_ADMIN, nft hung), what this run installed or found at
+// startup decides (fwPresent). An arming that nft refused installed nothing
+// (nft -f is one transaction), so it never counts: neither releasePending
+// nor a retry of the watchdog follows it.
+func (e *Engine) removeFirewallLocked(ctx context.Context) error {
+	err := removeTable(ctx)
+	if err == nil {
+		e.fwPresent.Store(false)
+		e.fwDirty.Store(false)
+		e.fwLeftover.Store(false)
+		return nil
+	}
+	present, presentErr := tablePresent(ctx)
+	if presentErr == nil {
+		e.fwPresent.Store(present)
+	} else {
+		// Without nft nothing can be removed, and the watchdog does not retry.
+		present = e.fwPresent.Load() && nftAvailable()
+	}
+	e.fwDirty.Store(present)
+	e.fwLeftover.Store(present)
+	if presentErr == nil && !present {
+		// Nothing left to remove.
+		return nil
+	}
+	return err
+}
+
+// firewallPolicy returns the armed protection (nil when none is) and the
+// policy that renders it, read under the state lock. The lock is released
+// with defer: a panic recovered further up (the watchdog, the request
+// handler) must not leave it held, which would block every later apply and
+// every state change.
+func (e *Engine) firewallPolicy() (*protection, firewall.Policy) {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	p := e.prot
+	policy := firewall.Policy{Mark: e.cfg.Mark, LocalBridges: safeBridgeNames(e.bridges)}
 	if p != nil {
 		policy.Phase = p.Phase
 		policy.KillSwitch = p.Options.KillSwitch
@@ -159,38 +221,110 @@ func (e *Engine) applyFirewall(parent context.Context) error {
 		policy.Interface = e.iface
 		policy.TunnelIPv6 = e.tunnelIPv6 && p.Phase == firewall.PhaseTunnel
 		policy.Endpoints = append([]firewall.Endpoint(nil), e.endpoints...)
-		policy.APIAddresses = append([]netip.Addr(nil), e.apiAddrs...)
+		// e.endpoints always belong to the protocol of the protection
+		// (prepareLocked clears them when it changes). Only WireGuard
+		// marks every packet of its transport; OpenVPN with data channel
+		// offload does not.
+		policy.EndpointsMarked = p.Protocol == WireGuard
+		policy.APIAddresses = e.apiAddrs.addresses()
+		policy.APIUIDs = apiUIDs(p.Owner, e.apiAddrs)
+		if p.Phase == firewall.PhaseTunnel && e.route != nil {
+			policy.TunnelDNS = append([]netip.Addr(nil), e.route.DNS...)
+		}
+		if p.Phase == firewall.PhaseTunnel {
+			// From the engine, not the interface: while OpenVPN recreates
+			// its interface (persist-tun), an apply must still guard the
+			// addresses ConfigureInterface puts back.
+			policy.TunnelAddresses = append([]netip.Addr(nil), e.tunnelAddrs...)
+		}
 	}
+	return p, policy
+}
+
+// releasePending is the releasePending flag of the status replies (contract
+// C9 with the clients): no protection is armed, but the removal of its table
+// failed while the table is still installed (removeFirewallLocked), and the
+// watchdog keeps retrying it, so the network stays blocked. The next
+// successful removal clears it; arming a protection hides it, and its apply
+// clears it.
+func (e *Engine) releasePending() bool {
+	e.state.RLock()
+	armed := e.prot != nil
 	e.state.RUnlock()
-	if p == nil {
-		err := firewall.Remove(ctx)
-		if err == nil {
-			e.fwPresent.Store(false)
+	return !armed && e.fwLeftover.Load()
+}
+
+// skippedBridges remembers the bridges last left out of the policy, so the
+// periodic re-application logs each change only once.
+var skippedBridges struct {
+	sync.Mutex
+	names string
+}
+
+// safeBridgeNames returns the names of the local bridges the policy can
+// name. Linux accepts names nft could not quote safely: such a bridge is left
+// out, with a warning, instead of the whole protection failing. Its
+// containers or virtual machines are then filtered like any other
+// destination, and the strict reverse path check of the marking still
+// refuses the requests they could forge.
+func safeBridgeNames(bridges []netconf.Bridge) []string {
+	var names, skipped []string
+	for _, b := range bridges {
+		if firewall.SafeBridgeName(b.Name) {
+			names = append(names, b.Name)
+		} else {
+			skipped = append(skipped, strconv.Quote(b.Name))
 		}
-		e.fwDirty.Store(err != nil)
-		return err
 	}
-	if err := firewall.Apply(ctx, policy); err != nil {
-		slog.Error("protection not applied", "error", err)
-		if present, presentErr := firewall.Present(ctx); presentErr == nil {
-			e.fwPresent.Store(present)
+	list := strings.Join(skipped, ", ")
+	skippedBridges.Lock()
+	changed := list != skippedBridges.names
+	skippedBridges.names = list
+	skippedBridges.Unlock()
+	if changed && list != "" {
+		slog.Warn("local bridges left out of the network protection: unsupported name", "bridges", list)
+	}
+	return names
+}
+
+// timeDaemonAccounts are the accounts the time synchronization daemons of
+// the supported distributions run as: systemd-timesyncd, chrony (Debian and
+// Ubuntu, Fedora and EL), ntpd and NTPsec.
+var timeDaemonAccounts = []string{"systemd-timesync", "_chrony", "chrony", "ntp", "ntpsec"}
+
+// timeDaemonUIDs resolves the accounts of the time daemons present on this
+// computer. Absent accounts are ignored, and root is never returned: the
+// exception must not open NTP to every process running as root.
+func timeDaemonUIDs(lookup func(string) (*user.User, error)) []uint32 {
+	var uids []uint32
+	for _, name := range timeDaemonAccounts {
+		u, err := lookup(name)
+		if err != nil {
+			continue
 		}
-		e.fwDirty.Store(true)
-		return err
+		uid, err := strconv.ParseUint(u.Uid, 10, 32)
+		if err != nil || uid == 0 {
+			continue
+		}
+		uids = append(uids, uint32(uid))
 	}
-	e.fwPresent.Store(true)
-	e.fwDirty.Store(false)
-	return nil
+	return uids
 }
 
 // prepareLocked installs (or updates) the protection for protocol, owned by
 // caller, without changing an existing tunnel of that protocol.
+//
+// When nftables refuses the new protection, the previous one (or none) is
+// put back, in the engine and in protection.json: the owner and the state
+// the clients read never describe a protection the kernel does not hold.
 func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol Protocol, opts Options) *ipc.Error {
 	// Arming from nothing: the clients may already hold connections to the
 	// API opened with the system resolver. Allow those addresses (and the
-	// service's own answer) before the firewall closes everything else.
+	// service's own answer) before the firewall closes everything else. Only
+	// the protection decides: API addresses left by a resolution that ended
+	// after a release must not skip this lookup.
 	e.state.RLock()
-	arming := e.prot == nil && len(e.apiAddrs) == 0
+	arming := e.prot == nil
 	e.state.RUnlock()
 	var known []netip.Addr
 	if arming {
@@ -198,10 +332,12 @@ func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol 
 	}
 
 	e.state.Lock()
-	if len(known) > 0 {
-		e.apiAddrs = mergeAddrs(e.apiAddrs, known)
-	}
 	previous := e.prot
+	previousEndpoints := e.endpoints
+	previousAPI := e.apiAddrs
+	if arming {
+		e.apiAddrs = (*apiExceptions)(nil).update(known)
+	}
 	phase := firewall.PhasePrepared
 	if previous != nil && previous.Protocol == protocol && previous.Phase == firewall.PhaseTunnel {
 		phase = firewall.PhaseTunnel
@@ -220,19 +356,35 @@ func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol 
 		slog.Warn("protection intent not persisted", "error", err)
 	}
 	if err := e.applyFirewall(ctx); err != nil {
+		e.state.Lock()
+		e.prot = previous
+		e.endpoints = previousEndpoints
+		if arming {
+			e.apiAddrs = previousAPI
+		}
+		e.state.Unlock()
+		if err := e.persistProtection(previous); err != nil {
+			slog.Warn("protection intent not restored", "error", err)
+		}
+		// nftables still holds the previous table (or none): one transaction
+		// replaces it. Applying the previous state again clears the retry of
+		// the watchdog, or keeps it on what the engine now describes.
+		_ = e.applyFirewall(ctx)
 		return &ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled.",
 			Details: map[string]any{"stage": "nftables"}}
 	}
 	return nil
 }
 
-// promoteLocked switches the protection to the tunnel phase for iface.
-func (e *Engine) promoteLocked(ctx context.Context, iface string, tunnelIPv6 bool) error {
+// promoteLocked switches the protection to the tunnel phase for iface, whose
+// addresses the service configured.
+func (e *Engine) promoteLocked(ctx context.Context, iface string, addrs []netip.Addr, tunnelIPv6 bool) error {
 	e.state.Lock()
 	if e.prot != nil {
 		e.prot.Phase = firewall.PhaseTunnel
 	}
 	e.iface = iface
+	e.tunnelAddrs = append([]netip.Addr(nil), addrs...)
 	e.tunnelIPv6 = tunnelIPv6
 	e.state.Unlock()
 	return e.applyFirewall(ctx)
@@ -252,6 +404,7 @@ func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 		e.prot.Phase = firewall.PhasePrepared
 	}
 	e.iface = ""
+	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
 	e.route = nil
 	active := e.prot != nil
@@ -261,7 +414,10 @@ func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 	}
 }
 
-// releaseLocked stops every tunnel and removes the protection entirely.
+// releaseLocked stops every tunnel and removes the protection entirely. The
+// reconnection caches go with it, and so does the resumption of
+// wireguard-last.json: after an explicit disconnect, a reconnect never
+// brings back an older configuration or its options.
 func (e *Engine) releaseLocked(ctx context.Context) *ipc.Error {
 	e.stopWireGuardLocked()
 	e.stopOpenVPNLocked()
@@ -272,10 +428,14 @@ func (e *Engine) releaseLocked(ctx context.Context) *ipc.Error {
 	e.state.Lock()
 	e.prot = nil
 	e.iface = ""
+	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
 	e.endpoints = nil
 	e.apiAddrs = nil
 	e.route = nil
+	e.wgReconnect = nil
+	e.ovpnReconnect = nil
+	e.wgResumeLast = false
 	e.state.Unlock()
 	// Through applyFirewall (fwMu): an apply already in flight cannot
 	// reinstall the table after this removal.
@@ -290,62 +450,240 @@ func (e *Engine) releaseLocked(ctx context.Context) *ipc.Error {
 	return nil
 }
 
-// statusFor returns the protection status as seen from protocol.
-func (e *Engine) statusFor(ctx context.Context, caller ipc.Caller, protocol Protocol) map[string]any {
+// protectionView is the protection as the clients see it. Every status read
+// (networkProtectionStatus of both protocols, system.status and
+// system.localDiagnostics) is built from it, so they all describe e.prot,
+// the state the ownership checks use.
+type protectionView struct {
+	protocol           Protocol
+	phase              firewall.Phase
+	options            Options
+	ownedByAnotherUser bool
+	// ownerAway is true when the protection belongs to another account
+	// that is away, so the caller may release it (disconnect).
+	ownerAway bool
+	// enforced is false while nftables does not hold the table the engine
+	// last asked for (refused apply, table deleted by another program). The
+	// watchdog keeps applying it, so the protection is still reported, and
+	// it can still be released.
+	enforced bool
+}
+
+// blocking returns the protections that hold now: none while the table is
+// not enforced. Clients read killSwitch as "traffic is blocked" (the
+// interface's blocksTraffic, the "traffic blocked" line of the command
+// line client), so the reads never claim a block nftables does not hold;
+// the protection stays reported, with its stop action.
+func (v protectionView) blocking() Options {
+	o := v.options
+	if !v.enforced {
+		o.KillSwitch = false
+		o.DNSProtection = false
+		o.WebRTCProtection = false
+	}
+	return o
+}
+
+// viewProtection returns the protection as seen by caller, if one exists.
+func (e *Engine) viewProtection(caller ipc.Caller) (protectionView, bool) {
 	e.state.RLock()
 	p := e.prot
-	var phase firewall.Phase
-	var killSwitch bool
+	var v protectionView
 	var owner uint32
-	var protocolOwner Protocol
 	if p != nil {
-		phase, killSwitch, owner, protocolOwner = p.Phase, p.Options.KillSwitch, p.Owner, p.Protocol
+		owner = p.Owner
+		v = protectionView{
+			protocol:           p.Protocol,
+			phase:              p.Phase,
+			options:            p.Options,
+			ownedByAnotherUser: ownedByAnother(caller, p.Owner),
+		}
 	}
 	e.state.RUnlock()
-	inactive := map[string]any{"active": false, "killSwitch": false, "phase": "inactive", "ownedByAnotherUser": false, "runtimeAbsent": false}
-	if p == nil || protocolOwner != protocol || !e.fwPresent.Load() {
-		return inactive
+	if p == nil {
+		return protectionView{}, false
+	}
+	v.enforced = e.fwPresent.Load() && !e.fwDirty.Load()
+	// ownerAway may ask logind: outside the state lock.
+	v.ownerAway = e.ownerAwayFor(caller, owner)
+	return v, true
+}
+
+// statusFor returns the protection status as seen from protocol.
+func (e *Engine) statusFor(_ context.Context, caller ipc.Caller, protocol Protocol) map[string]any {
+	v, ok := e.viewProtection(caller)
+	if !ok || v.protocol != protocol {
+		// releasePending is false while the other protocol holds a
+		// protection.
+		return map[string]any{"active": false, "killSwitch": false, "phase": "inactive", "ownedByAnotherUser": false, "ownerAway": false, "runtimeAbsent": false, "enforced": false,
+			"releasePending": e.releasePending()}
 	}
 	return map[string]any{
 		"active":             true,
-		"killSwitch":         killSwitch,
-		"phase":              string(phase),
-		"ownedByAnotherUser": owner != caller.UID && owner != ownerAnyone && !caller.IsRoot(),
+		"killSwitch":         v.blocking().KillSwitch,
+		"phase":              string(v.phase),
+		"ownedByAnotherUser": v.ownedByAnotherUser,
+		"ownerAway":          v.ownerAway,
 		"runtimeAbsent":      false,
+		"enforced":           v.enforced,
+		"releasePending":     false,
 	}
 }
 
+var (
+	errAPIBootstrap = &ipc.Error{Code: "api_bootstrap_unavailable", Message: "API bootstrap resolution failed."}
+	errAPIUpdate    = &ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be updated."}
+	// errCaptivePortal is contract C7 with the clients.
+	errCaptivePortal = &ipc.Error{Code: "captive_portal_suspected",
+		Message: "This network seems to require signing in on a web page. Disconnect to lift the protection, sign in, then connect again."}
+)
+
+// Indirections the tests replace.
+var (
+	resolveMarked   = netconf.Resolve
+	portalSuspected = netconf.CaptivePortalSuspected
+	removeTable     = firewall.Remove
+	nftAvailable    = firewall.Available
+	tablePresent    = firewall.Present
+	applyTable      = firewall.Apply
+)
+
+// leavesSystemResolverOpen reports whether a prepared protection with these
+// options lets the system resolver and a direct connection to the API
+// through for every account: no DNS block (kill switch and DNS protection
+// off), and no block of IPv4 TCP, which the WebRTC protection adds outside
+// the inclusion mode. Only IPv6 stays blocked, and the dialer falls back to
+// IPv4.
+func (o Options) leavesSystemResolverOpen() bool {
+	return !o.KillSwitch && !o.DNSProtection && (!o.WebRTCProtection || o.splitMode() == firewall.SplitInclude)
+}
+
+// resolveAPIArgs are the optional arguments of resolveApiAddresses
+// (contract C10): APIUnreachable tells that an API request of the client
+// failed at the transport level (timeout, refused or reset connection, TLS
+// failure) while a protection is retained.
+type resolveAPIArgs struct {
+	APIUnreachable bool `json:"apiUnreachable"`
+}
+
 // resolveAPI resolves the API host with the marked transport and lets those
-// addresses through the protection (TCP 443 only).
-func (e *Engine) resolveAPI(ctx context.Context) ([]string, *ipc.Error) {
+// addresses through the protection (TCP 443 only, for the sockets of the
+// protection owner and root). It returns only addresses the protection now
+// lets through for caller, and an empty list only when nothing blocks the
+// system resolver.
+//
+// Only the accounts the exception admits may change it: another account
+// would get addresses its own sockets cannot reach, and each of its answers
+// would push out addresses the owner's client may still use. When the
+// options of the protection block neither its system resolver nor its
+// connection (leavesSystemResolverOpen), another account gets the empty
+// list instead of a refusal, and the exception is left alone.
+//
+// apiUnreachable (contract C10): a sign-in page may answer DNS and hold the
+// connections, so the resolution succeeds while the API cannot be reached.
+// While the protection blocks the network in its prepared phase, the portal
+// probe then runs first, and captive_portal_suspected replaces the answer
+// when it suggests a portal.
+func (e *Engine) resolveAPI(ctx context.Context, caller ipc.Caller, apiUnreachable bool) ([]string, *ipc.Error) {
 	e.state.RLock()
-	active := e.prot != nil
-	tunnel := active && e.prot.Phase == firewall.PhaseTunnel
+	prepared := e.prot != nil && e.prot.Phase == firewall.PhasePrepared
+	refused := prepared && ownedByAnother(caller, e.prot.Owner)
+	open := prepared && e.prot.Options.leavesSystemResolverOpen()
 	e.state.RUnlock()
-	if !active || tunnel {
+	if !prepared {
 		// Nothing blocks the network, or the system resolver already goes
 		// through the tunnel: the client may use it.
 		return []string{}, nil
 	}
-	addrs, err := netconf.Resolve(ctx, e.cfg.APIHost, e.cfg.Mark)
+	if refused {
+		if open {
+			return []string{}, nil
+		}
+		return nil, errOwnedByAnotherUser
+	}
+	if apiUnreachable {
+		if portal := e.portalOr(ctx, nil); portal != nil {
+			return nil, portal
+		}
+	}
+	addrs, err := resolveMarked(ctx, e.cfg.APIHost, e.cfg.Mark)
 	if err != nil {
-		return nil, &ipc.Error{Code: "api_bootstrap_unavailable", Message: "API bootstrap resolution failed."}
+		return nil, e.portalOr(ctx, errAPIBootstrap)
 	}
-	// Addresses already allowed stay allowed: a client may keep using a
-	// connection to one of them.
 	e.state.Lock()
-	merged := mergeAddrs(e.apiAddrs, addrs)
-	changed := !sameAddrs(e.apiAddrs, merged)
-	e.apiAddrs = merged
-	e.state.Unlock()
-	if changed {
-		_ = e.applyFirewall(ctx)
+	if e.prot == nil || e.prot.Phase != firewall.PhasePrepared {
+		// Released or promoted to the tunnel during the resolution: no
+		// exception is needed any more, and none may outlive a release.
+		e.state.Unlock()
+		return []string{}, nil
 	}
-	result := make([]string, len(addrs))
-	for i, a := range addrs {
-		result[i] = a.String()
+	if ownedByAnother(caller, e.prot.Owner) {
+		open := e.prot.Options.leavesSystemResolverOpen()
+		e.state.Unlock()
+		if open {
+			return []string{}, nil
+		}
+		return nil, errOwnedByAnotherUser
+	}
+	before := e.apiAddrs
+	after := before.update(addrs)
+	if e.prot.Owner == ownerAnyone && !caller.IsRoot() {
+		after = after.withGuest(caller.UID)
+		if !after.admits(caller.UID) {
+			// Every guest place is taken: this account's sockets would not
+			// get through.
+			e.state.Unlock()
+			return nil, errAPIBootstrap
+		}
+	}
+	e.apiAddrs = after
+	e.state.Unlock()
+	if !before.same(after) || e.fwDirty.Load() {
+		if err := e.applyFirewall(ctx); err != nil {
+			return nil, errAPIUpdate
+		}
+	}
+
+	e.state.RLock()
+	prepared = e.prot != nil && e.prot.Phase == firewall.PhasePrepared
+	current := e.apiAddrs
+	e.state.RUnlock()
+	if !prepared {
+		return []string{}, nil
+	}
+	if current != after {
+		// Another resolution stored a newer set after this one, and its
+		// apply may still wait behind ours: render it before answering from
+		// it. Applies read the latest state, so this one renders it or a
+		// newer set, which still holds its latest answer.
+		if err := e.applyFirewall(ctx); err != nil {
+			return nil, errAPIUpdate
+		}
+	}
+	result := current.answer(addrs)
+	if len(result) == 0 {
+		return nil, errAPIBootstrap
 	}
 	return result, nil
+}
+
+// portalOr returns captive_portal_suspected instead of fallback when the
+// protection blocks the network in its prepared phase and a probe suggests a
+// sign-in page: neither the browser nor the connectivity check of the
+// desktop can reach it until the protection is lifted.
+func (e *Engine) portalOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
+	e.state.RLock()
+	blocking := e.prot != nil && e.prot.Phase == firewall.PhasePrepared &&
+		(e.prot.Options.KillSwitch || e.prot.Options.DNSProtection)
+	e.state.RUnlock()
+	if !blocking || ctx.Err() != nil {
+		return fallback
+	}
+	if portalSuspected(ctx, e.cfg.Mark) {
+		slog.Warn("captive portal suspected")
+		return errCaptivePortal
+	}
+	return fallback
 }
 
 // lookupAPI resolves the API host with the system resolver (what clients
@@ -362,20 +700,171 @@ func (e *Engine) lookupAPI(parent context.Context) []netip.Addr {
 			}
 		}
 	}
-	if marked, err := netconf.Resolve(ctx, e.cfg.APIHost, e.cfg.Mark); err == nil {
+	if marked, err := resolveMarked(ctx, e.cfg.APIHost, e.cfg.Mark); err == nil {
 		found = append(found, marked...)
 	}
 	return mergeAddrs(nil, found)
 }
 
-// mergeAddrs returns the union of a and b without duplicates, at most 16
-// addresses, keeping the order of first appearance.
+// maxAPIAddresses bounds the API exception.
+const maxAPIAddresses = 16
+
+// maxAPIGuests bounds the accounts let through while the owner is unknown.
+const maxAPIGuests = 8
+
+// apiExceptions are the API addresses the protection lets through (TCP 443)
+// and the accounts that may use them. A value is never changed once stored
+// in the engine: every change stores a new one.
+//
+// Each resolution replaces the set instead of adding to it: the set keeps
+// the latest answer and the one before, so a client still using an address
+// of the previous answer keeps its connection, while an address only an
+// older answer gave (a rotated CDN address, or one a lying DNS server
+// slipped in) disappears. The latest answer always fits, so every address
+// returned to a client is let through.
+type apiExceptions struct {
+	allowed []netip.Addr // latest answer first
+	latest  []netip.Addr
+	// guests are the authorized accounts that asked for the addresses while
+	// the protection had no known owner (restored from an unreadable
+	// record, releasable by any of them).
+	guests []uint32
+}
+
+// update returns the exceptions after a new answer, or nil when nothing is
+// let through.
+func (x *apiExceptions) update(answer []netip.Addr) *apiExceptions {
+	next := &apiExceptions{latest: mergeAddrs(answer, nil)}
+	var previous []netip.Addr
+	if x != nil {
+		previous = x.latest
+		next.guests = x.guests
+	}
+	next.allowed = mergeAddrs(next.latest, previous)
+	if len(next.allowed) == 0 && len(next.guests) == 0 {
+		return nil
+	}
+	return next
+}
+
+// withGuest returns the exceptions with uid among the guests.
+func (x *apiExceptions) withGuest(uid uint32) *apiExceptions {
+	next := &apiExceptions{}
+	if x != nil {
+		*next = *x
+	}
+	for _, guest := range next.guests {
+		if guest == uid {
+			return next
+		}
+	}
+	if len(next.guests) >= maxAPIGuests {
+		return next
+	}
+	next.guests = append(append([]uint32(nil), next.guests...), uid)
+	return next
+}
+
+// answer returns the addresses of a resolution that x lets through. When
+// newer answers pushed all of them out, it returns the latest answer, which
+// x always lets through: an empty list would tell the client that nothing
+// blocks the system resolver.
+func (x *apiExceptions) answer(addrs []netip.Addr) []string {
+	result := []string{}
+	for _, a := range addrs {
+		if x.allows(a) {
+			result = append(result, a.String())
+		}
+	}
+	if len(result) == 0 && x != nil {
+		for _, a := range x.latest {
+			result = append(result, a.String())
+		}
+	}
+	return result
+}
+
+// allows reports whether a is let through.
+func (x *apiExceptions) allows(a netip.Addr) bool {
+	if x == nil {
+		return false
+	}
+	for _, b := range x.allowed {
+		if a == b {
+			return true
+		}
+	}
+	return false
+}
+
+// admits reports whether uid is among the guests.
+func (x *apiExceptions) admits(uid uint32) bool {
+	if x == nil {
+		return false
+	}
+	for _, guest := range x.guests {
+		if guest == uid {
+			return true
+		}
+	}
+	return false
+}
+
+// addresses returns a copy of the addresses let through.
+func (x *apiExceptions) addresses() []netip.Addr {
+	if x == nil {
+		return nil
+	}
+	return append([]netip.Addr(nil), x.allowed...)
+}
+
+// same reports whether x and y render the same rules.
+func (x *apiExceptions) same(y *apiExceptions) bool {
+	var xa, ya []netip.Addr
+	var xg, yg []uint32
+	if x != nil {
+		xa, xg = x.allowed, x.guests
+	}
+	if y != nil {
+		ya, yg = y.allowed, y.guests
+	}
+	if len(xa) != len(ya) || len(xg) != len(yg) {
+		return false
+	}
+	for i := range xa {
+		if xa[i] != ya[i] {
+			return false
+		}
+	}
+	for i := range xg {
+		if xg[i] != yg[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// apiUIDs returns the accounts, besides root, whose sockets may reach the API
+// addresses: the protection owner or, while it is unknown, the guests.
+func apiUIDs(owner uint32, x *apiExceptions) []uint32 {
+	if owner != ownerAnyone {
+		return []uint32{owner}
+	}
+	if x == nil {
+		return nil
+	}
+	return append([]uint32(nil), x.guests...)
+}
+
+// mergeAddrs returns the union of a and b without duplicates, at most
+// maxAPIAddresses addresses, keeping the order of first appearance: the
+// addresses of a come first.
 func mergeAddrs(a, b []netip.Addr) []netip.Addr {
 	seen := map[netip.Addr]bool{}
 	var result []netip.Addr
 	for _, list := range [][]netip.Addr{a, b} {
 		for _, addr := range list {
-			if !addr.IsValid() || addr.Zone() != "" || seen[addr] || len(result) >= 16 {
+			if !addr.IsValid() || addr.Zone() != "" || seen[addr] || len(result) >= maxAPIAddresses {
 				continue
 			}
 			seen[addr] = true
@@ -383,16 +872,4 @@ func mergeAddrs(a, b []netip.Addr) []netip.Addr {
 		}
 	}
 	return result
-}
-
-func sameAddrs(a, b []netip.Addr) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

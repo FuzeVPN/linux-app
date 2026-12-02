@@ -25,7 +25,9 @@ class NetworkProtectionStatus {
     required this.killSwitch,
     required this.phase,
     this.ownedByAnotherUser = false,
+    this.ownerAway = false,
     this.runtimeAbsent = false,
+    this.releasePending = false,
   });
 
   final bool active;
@@ -33,11 +35,23 @@ class NetworkProtectionStatus {
   final String phase;
   final bool ownedByAnotherUser;
 
+  /// Linux: the protection belongs to another account that has no active
+  /// session left (or no longer exists). fuzevpnd then lets any authorized
+  /// account release it with a disconnect, but nothing else: preparing or
+  /// connecting still needs it released first. False when an older service
+  /// does not report it.
+  final bool ownerAway;
+
   /// No privileged runtime process exists: the interface read this policy
   /// itself from what a previous runtime persisted in Windows. Nothing can
   /// reconnect a tunnel under it, and only an explicit Disconnect, which
   /// starts a runtime, releases it.
   final bool runtimeAbsent;
+
+  /// Linux: no protection is armed, but fuzevpnd could not remove its
+  /// firewall table yet and keeps retrying: the network is still blocked.
+  /// False when an older service does not report it.
+  final bool releasePending;
   bool get blocksTraffic => active && killSwitch;
 
   factory NetworkProtectionStatus.fromMap(Map<Object?, Object?> value) {
@@ -45,12 +59,16 @@ class NetworkProtectionStatus {
     final killSwitch = value['killSwitch'];
     final phase = value['phase'];
     final ownedByAnotherUser = value['ownedByAnotherUser'] ?? false;
+    final ownerAway = value['ownerAway'] ?? false;
     final runtimeAbsent = value['runtimeAbsent'] ?? false;
+    final releasePending = value['releasePending'] ?? false;
     if (active is! bool ||
         killSwitch is! bool ||
         phase is! String ||
         ownedByAnotherUser is! bool ||
+        ownerAway is! bool ||
         runtimeAbsent is! bool ||
+        releasePending is! bool ||
         !{'inactive', 'prepared', 'tunnel'}.contains(phase) ||
         active != (phase != 'inactive')) {
       throw const FormatException('État de protection réseau invalide.');
@@ -60,7 +78,9 @@ class NetworkProtectionStatus {
       killSwitch: killSwitch,
       phase: phase,
       ownedByAnotherUser: ownedByAnotherUser,
+      ownerAway: ownerAway,
       runtimeAbsent: runtimeAbsent,
+      releasePending: releasePending,
     );
   }
 }
