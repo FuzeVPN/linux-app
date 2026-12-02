@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
@@ -46,25 +47,119 @@ type Config struct {
 
 // Stats are the peer counters.
 type Stats struct {
-	Received      uint64
-	Sent          uint64
+	Received uint64
+	Sent     uint64
+	// LastHandshake is the wall clock time of the last handshake, as the
+	// kernel or wireguard-go report it. It moves with every change of the
+	// system clock and must not be compared with time.Now().
 	LastHandshake time.Time
+	// HasHandshake tells whether a handshake was made, and HandshakeAge is
+	// then its age, counted on the boot clock (bootNow) from when this
+	// process saw LastHandshake take its current value: neither a change of
+	// the system clock nor a suspend falsifies it.
+	HasHandshake bool
+	HandshakeAge time.Duration
+}
+
+// bootNow returns the time since boot on CLOCK_BOOTTIME. It is monotonic
+// and, unlike the monotonic clock of Go (CLOCK_MONOTONIC on Linux), keeps
+// counting while the computer is suspended: a handshake made before a long
+// suspend must read as old as it is. clock_gettime fails only for a clock
+// the kernel does not know (CLOCK_BOOTTIME dates from Linux 2.6.39), which
+// is decided once: the monotonic clock of the process then stands in for
+// every reading, so the readings always share one scale.
+var bootNow = func() func() time.Duration {
+	var ts unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts) != nil {
+		start := time.Now()
+		return func() time.Duration { return time.Since(start) }
+	}
+	return func() time.Duration {
+		var ts unix.Timespec
+		_ = unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts)
+		return time.Duration(ts.Nano())
+	}
+}()
+
+// handshakeObservation follows the handshake time reported for one tunnel.
+// Instants are readings of the boot clock (bootNow).
+type handshakeObservation struct {
+	last      time.Time     // last reported handshake (wall clock); zero without one
+	seen      time.Duration // instant it was taken as having happened
+	sampled   time.Duration // instant of the previous sample
+	hasSample bool          // sampled is set
+}
+
+// observe records the handshake time last reported at now (boot clock) and
+// returns the instant, on the boot clock, the handshake happened; ok is
+// false without a handshake.
+//
+// A new value is dated from its wall clock age, but never older than the
+// previous sample, since it changed after it, and never in the future: a
+// handshake reported in the future (the system clock went back) counts as
+// just made. An unchanged value keeps its date, so a later jump of the
+// system clock in either direction changes nothing, while the time spent
+// suspended counts. wallNow is the wall clock reading of now; the watchdog
+// samples every few seconds, so a new value is never dated from the wall
+// clock across a long gap.
+func (o *handshakeObservation) observe(last time.Time, now time.Duration, wallNow time.Time) (seen time.Duration, ok bool) {
+	previous, hadSample := o.sampled, o.hasSample
+	o.sampled, o.hasSample = now, true
+	if last.IsZero() {
+		o.last, o.seen = time.Time{}, 0
+		return 0, false
+	}
+	if !o.last.IsZero() && last.Equal(o.last) {
+		return o.seen, true
+	}
+	age := wallNow.Round(0).Sub(last)
+	if age < 0 {
+		age = 0
+	}
+	if hadSample {
+		if since := now - previous; since >= 0 && age > since {
+			age = since
+		}
+	}
+	o.last = last
+	o.seen = now - age
+	return o.seen, true
 }
 
 // Tunnel is a running WireGuard interface.
 type Tunnel struct {
 	Kernel bool
 
-	mu     sync.Mutex
-	dev    *device.Device
-	closed bool
+	mu        sync.Mutex
+	dev       *device.Device
+	closed    bool
+	handshake handshakeObservation
 }
 
+// validate refuses the prefixes the kernel and wireguard-go would read
+// differently: an IPv4-mapped IPv6 prefix is IPv6 for wireguard-go but has
+// no IPv4 mask, and an invalid prefix has no length at all.
+func (cfg Config) validate() error {
+	for _, list := range [][]netip.Prefix{cfg.Addresses, cfg.AllowedIPs} {
+		for _, p := range list {
+			if !p.IsValid() || p.Addr().Is4In6() || p.Addr().Zone() != "" {
+				return fmt.Errorf("invalid tunnel prefix %q", p)
+			}
+		}
+	}
+	if !cfg.Endpoint.IsValid() {
+		return errors.New("invalid endpoint")
+	}
+	return nil
+}
+
+// ipNets converts prefixes for wgctrl, the mask taken from the family of the
+// address itself so that it always matches the length of the IP.
 func ipNets(prefixes []netip.Prefix) []net.IPNet {
 	result := make([]net.IPNet, 0, len(prefixes))
 	for _, p := range prefixes {
 		p = p.Masked()
-		a := p.Addr().Unmap()
+		a := p.Addr()
 		result = append(result, net.IPNet{IP: net.IP(a.AsSlice()), Mask: net.CIDRMask(p.Bits(), a.BitLen())})
 	}
 	return result
@@ -85,6 +180,9 @@ func createKernelLink() error {
 
 // Up creates and configures the interface. The caller adds routes and DNS.
 func Up(cfg Config) (*Tunnel, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
 	if err := netconf.DeleteLink(InterfaceName); err != nil {
 		return nil, fmt.Errorf("stale interface: %w", err)
 	}
@@ -172,13 +270,26 @@ func startUserspace(cfg Config) (*device.Device, error) {
 	return dev, nil
 }
 
-// Stats reads the peer counters.
+// Stats reads the peer counters and dates the last handshake on the boot
+// clock.
 func (t *Tunnel) Stats() (Stats, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
 		return Stats{}, errors.New("tunnel closed")
 	}
+	s, err := t.readStats()
+	if err != nil {
+		return Stats{}, err
+	}
+	now := bootNow()
+	if seen, ok := t.handshake.observe(s.LastHandshake, now, time.Now()); ok {
+		s.HasHandshake, s.HandshakeAge = true, now-seen
+	}
+	return s, nil
+}
+
+func (t *Tunnel) readStats() (Stats, error) {
 	if t.dev != nil {
 		return userspaceStats(t.dev)
 	}

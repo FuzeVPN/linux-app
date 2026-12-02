@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 import 'diagnostic_log.dart';
+import 'platform_features.dart';
 
 /// Only fixed references are exposed. URLs, authorization codes, PKCE proofs
 /// and operating-system messages never enter exception text or diagnostics.
@@ -288,6 +289,24 @@ class BrowserAuthAttempt {
       return;
     }
     try {
+      // Every local account can reach 127.0.0.1, and on Linux the state and
+      // PKCE challenge of the authorization URL are readable by all in the
+      // browser's /proc/<pid>/cmdline. Only a socket of this account may
+      // deliver the callback; others are refused before the state is read,
+      // without consuming the attempt.
+      if (PlatformFeatures.isLinux &&
+          !await peerOwnedByCurrentUser(
+            request.connectionInfo?.remotePort,
+            redirectUri.port,
+          )) {
+        await _respond(request, HttpStatus.forbidden, _pageTexts.invalidPage);
+        return;
+      }
+      // Another callback may have settled the attempt meanwhile.
+      if (_settled) {
+        await _respond(request, HttpStatus.gone, _pageTexts.invalidPage);
+        return;
+      }
       if (request.method != 'GET') {
         request.response.headers.set(HttpHeaders.allowHeader, 'GET');
         await _respond(
@@ -351,6 +370,83 @@ class BrowserAuthAttempt {
         await _respond(request, HttpStatus.badRequest, _pageTexts.invalidPage);
       }
     }
+  }
+
+  /// Whether the loopback client socket from [peerPort] to [serverPort]
+  /// belongs to the account running this interface (Linux). Tests replace
+  /// it; production reads the kernel's socket tables.
+  static Future<bool> Function(int? peerPort, int serverPort)
+  peerOwnedByCurrentUser = _peerOwnedByCurrentUser;
+
+  static Future<bool> _peerOwnedByCurrentUser(
+    int? peerPort,
+    int serverPort,
+  ) async {
+    if (peerPort == null) return false;
+    try {
+      final uid = currentUid(await File('/proc/self/status').readAsString());
+      if (uid == null) return false;
+      for (final table in ['/proc/net/tcp', '/proc/net/tcp6']) {
+        final owner = loopbackSocketOwner(
+          await File(table).readAsString(),
+          peerPort,
+          serverPort,
+        );
+        if (owner != null) return owner == uid;
+      }
+    } catch (_) {
+      // Unknown owner: refused like another account's socket.
+    }
+    return false;
+  }
+
+  /// The real uid in the text of /proc/self/status.
+  static int? currentUid(String status) {
+    for (final line in const LineSplitter().convert(status)) {
+      if (!line.startsWith('Uid:')) continue;
+      final fields = line.substring(4).trim().split(RegExp(r'\s+'));
+      return fields.isEmpty ? null : int.tryParse(fields.first);
+    }
+    return null;
+  }
+
+  /// The uid owning the socket connected from 127.0.0.1:[peerPort] to
+  /// 127.0.0.1:[serverPort] in a /proc/net/tcp or tcp6 table, or null when
+  /// none is listed. Addresses are hexadecimal words in host byte order
+  /// (IPv4-mapped in tcp6); a closed, orphaned socket is listed as uid 0.
+  static int? loopbackSocketOwner(String table, int peerPort, int serverPort) {
+    final lines = const LineSplitter().convert(table);
+    for (final line in lines.skip(1)) {
+      final fields = line.trim().split(RegExp(r'\s+'));
+      if (fields.length < 8) continue;
+      if (_loopbackEndpointPort(fields[1]) != peerPort ||
+          _loopbackEndpointPort(fields[2]) != serverPort) {
+        continue;
+      }
+      return int.tryParse(fields[7]);
+    }
+    return null;
+  }
+
+  static const _loopbackWords = {'0100007F', '7F000001'};
+  // ::ffff:0:0/96 printed as three little- or big-endian words.
+  static const _mappedPrefixes = {
+    '0000000000000000FFFF0000',
+    '00000000000000000000FFFF',
+  };
+
+  static int? _loopbackEndpointPort(String endpoint) {
+    final separator = endpoint.indexOf(':');
+    if (separator < 0) return null;
+    final address = endpoint.substring(0, separator).toUpperCase();
+    final ipv4 = address.length == 8
+        ? address
+        : address.length == 32 &&
+              _mappedPrefixes.contains(address.substring(0, 24))
+        ? address.substring(24)
+        : null;
+    if (ipv4 == null || !_loopbackWords.contains(ipv4)) return null;
+    return int.tryParse(endpoint.substring(separator + 1), radix: 16);
   }
 
   static final _secretFormat = RegExp(r'^[A-Za-z0-9_-]{43}$');

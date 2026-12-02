@@ -3,6 +3,7 @@
 package firewall
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ func basePolicy() Policy {
 		WebRTCProtection: true,
 		Mark:             0x6675,
 		Endpoints:        []Endpoint{{Addr: netip.MustParseAddr("203.0.113.10"), Port: 51820, Protocol: "udp"}},
+		EndpointsMarked:  true,
 		APIAddresses:     []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("2001:db8::7")},
 	}
 }
@@ -51,17 +53,38 @@ func mustRender(t *testing.T, p Policy) string {
 	return script
 }
 
+// dnsBlock is the DNS block of the kill switch and DNS protection.
+const dnsBlock = "\t\tudp dport { 53, 853 } drop"
+
+// lines returns the rules of a chain body, without indentation.
+func lines(body string) []string {
+	var rules []string
+	for _, line := range strings.Split(body, "\n") {
+		rules = append(rules, strings.TrimSpace(line))
+	}
+	return rules
+}
+
+// hasRule reports whether body holds exactly this rule.
+func hasRule(body, rule string) bool {
+	for _, line := range lines(body) {
+		if line == rule {
+			return true
+		}
+	}
+	return false
+}
+
 func TestKillSwitchPreparedBlocksEverythingElse(t *testing.T) {
 	script := mustRender(t, basePolicy())
 	indexOf(t, script, "delete table inet fuzevpn")
 	output := chain(t, script, "output")
 	indexOf(t, output, "meta mark 0x6675 accept")
-	endpoint := indexOf(t, output, "ip daddr 203.0.113.10 udp dport 51820 accept")
 	api := indexOf(t, output, "ip daddr { 198.51.100.7 } tcp dport 443 accept")
 	indexOf(t, output, "ip6 daddr { 2001:db8::7 } tcp dport 443 accept")
-	dns := indexOf(t, output, "udp dport { 53, 853 } drop")
+	dns := indexOf(t, output, dnsBlock)
 	drop := strings.LastIndex(output, "\t\tdrop")
-	if !(endpoint < dns && api < dns && dns < drop) {
+	if !(api < dns && dns < drop) || !strings.HasSuffix(output, "\t\tdrop") {
 		t.Fatalf("unexpected rule order:\n%s", output)
 	}
 	if strings.Contains(output, `oifname "fuzevpn`) {
@@ -79,7 +102,7 @@ func TestTunnelPhaseAllowsInterface(t *testing.T) {
 	p.Interface = "fuzevpn-wg"
 	output := chain(t, mustRender(t, p), "output")
 	tunnel := indexOf(t, output, `oifname "fuzevpn-wg" accept`)
-	dns := indexOf(t, output, "udp dport { 53, 853 } drop")
+	dns := indexOf(t, output, dnsBlock)
 	if tunnel > dns {
 		t.Fatal("DNS through the tunnel must be allowed before the DNS block")
 	}
@@ -116,14 +139,14 @@ func TestSelectiveProtectionsWithoutKillSwitch(t *testing.T) {
 func TestLocalNetworkOnlyWithExclusion(t *testing.T) {
 	p := basePolicy()
 	p.AllowLAN = true
-	if strings.Contains(chain(t, mustRender(t, p), "output"), "192.168.0.0/16") {
+	if strings.Contains(chain(t, mustRender(t, p), "output"), "192.168.0.0/16, 224.0.0.0/24") {
 		t.Fatal("LAN must stay blocked without exclusion mode")
 	}
 	p.Split = SplitExclude
 	p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("203.0.113.128/25")}
 	output := chain(t, mustRender(t, p), "output")
 	dns := indexOf(t, output, "udp dport { 53, 853 } drop")
-	lan := indexOf(t, output, "192.168.0.0/16")
+	lan := indexOf(t, output, "192.168.0.0/16, 224.0.0.0/24")
 	if dns > lan {
 		t.Fatal("the DNS block must precede the local network exception")
 	}
@@ -185,8 +208,10 @@ func TestRepliesToIncomingConnectionsAreMarked(t *testing.T) {
 	input := chain(t, script, "input")
 	indexOf(t, input, `iifname "fuzevpn-*" ct state established,related accept`)
 	indexOf(t, input, `iifname "fuzevpn-*" drop`)
-	if strings.Contains(input, "\t\tdrop\n") {
-		t.Fatal("connections to this computer from its networks stay possible")
+	// chain() returns the body without the newline of its last rule: look
+	// at every rule, the last one included.
+	if hasRule(input, "drop") {
+		t.Fatalf("connections to this computer from its networks stay possible:\n%s", input)
 	}
 }
 
@@ -303,63 +328,310 @@ func TestWithoutReplyMarking(t *testing.T) {
 	indexOf(t, chain(t, script, "output"), "meta mark 0x6675 accept")
 }
 
-// TestRenderedPoliciesAcceptedByKernel loads rendered policies with the nft
-// of this system. Apply silently falls back to a policy without reply
-// marking when nft refuses the script, so a construct unknown to nft or to
-// the kernel would disable the marking without failing. The policies are
-// only loaded in a new, empty network namespace (unshare -n): never in the
-// network of the computer running the test. Needs root, nft and unshare.
-func TestRenderedPoliciesAcceptedByKernel(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("needs root")
+// combination is one rendered policy of policyCombinations.
+type combination struct {
+	name   string
+	policy Policy
+}
+
+// policyCombinations returns every combination of the options the engine
+// renders: phase, kill switch, DNS and WebRTC protections (which only change
+// the policy without the kill switch), split mode, IPv6 in the tunnel (tunnel
+// phase only, as the engine sets it), reply marking, and four sets of the
+// values the engine adds (bridges, tunnel addresses, VPN DNS servers, time
+// daemons, a policy without a mark).
+func policyCombinations() []combination {
+	type variant struct {
+		name  string
+		apply func(*Policy)
 	}
-	nft := ""
-	for _, candidate := range []string{"nft", "/usr/sbin/nft", "/sbin/nft"} {
-		if path, err := exec.LookPath(candidate); err == nil {
-			nft = path
-			break
-		}
+	protections := []variant{
+		{"killswitch", func(p *Policy) {}},
+		{"none", func(p *Policy) { p.KillSwitch, p.DNSProtection, p.WebRTCProtection = false, false, false }},
+		{"dns", func(p *Policy) { p.KillSwitch, p.DNSProtection, p.WebRTCProtection = false, true, false }},
+		{"webrtc", func(p *Policy) { p.KillSwitch, p.DNSProtection, p.WebRTCProtection = false, false, true }},
+		{"dns+webrtc", func(p *Policy) { p.KillSwitch = false }},
 	}
-	unshare, err := exec.LookPath("unshare")
-	if nft == "" || err != nil {
-		t.Skip("needs nft and unshare")
-	}
-	if err := exec.Command(unshare, "-n", "true").Run(); err != nil {
-		t.Skipf("cannot create a network namespace: %v", err)
-	}
-	tunnel := func(p *Policy) { p.Phase = PhaseTunnel; p.Interface = "fuzevpn-wg" }
-	cases := map[string]func(*Policy){
-		"prepared": func(p *Policy) {},
-		"tunnel":   tunnel,
-		"tunnel bridges IPv6": func(p *Policy) {
-			tunnel(p)
-			p.TunnelIPv6 = true
-			p.LocalBridges = []string{"docker0", "virbr0"}
-		},
-		"exclusion": func(p *Policy) {
-			tunnel(p)
+	splits := []variant{
+		{"off", func(p *Policy) {}},
+		{"exclude", func(p *Policy) {
+			p.Split = SplitExclude
+			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")}
+		}},
+		{"exclude+lan", func(p *Policy) {
 			p.Split = SplitExclude
 			p.AllowLAN = true
-			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")}
-		},
-		"inclusion without kill switch": func(p *Policy) {
-			tunnel(p)
-			p.KillSwitch = false
+			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+		}},
+		{"include", func(p *Policy) {
 			p.Split = SplitInclude
-			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("198.18.0.0/15")}
-		},
+			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("2001:db8:2::/48")}
+		}},
 	}
-	for name, mutate := range cases {
-		t.Run(name, func(t *testing.T) {
-			p := basePolicy()
-			mutate(&p)
-			script := mustRender(t, p)
-			cmd := exec.Command(unshare, "-n", nft, "-f", "-")
-			cmd.Stdin = strings.NewReader(script)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("nft refused the policy: %v\n%s\n%s", err, out, script)
+	extras := []variant{
+		{"plain", func(p *Policy) {}},
+		{"full", func(p *Policy) {
+			p.LocalBridges = []string{"docker0", "Br.0", "br0.10", "lxd@x"}
+			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("10.66.0.5"), netip.MustParseAddr("fd00:66::5"), netip.MustParseAddr("fe80::5")}
+			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("10.64.0.2"), netip.MustParseAddr("fd00:64::1")}
+			p.TimeDaemonUIDs = []uint32{107, 105, 107}
+		}},
+		{"ipv4 values", func(p *Policy) {
+			p.LocalBridges = []string{"virbr0"}
+			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("10.66.0.5")}
+			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
+			p.TimeDaemonUIDs = []uint32{0, 105}
+			p.APIAddresses = []netip.Addr{netip.MustParseAddr("::ffff:198.51.100.8")}
+		}},
+		{"unmarked", func(p *Policy) {
+			p.Mark = 0
+			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("fd00:64::1")}
+			p.TimeDaemonUIDs = []uint32{0}
+			p.Endpoints = []Endpoint{
+				{Addr: netip.MustParseAddr("2001:db8::10"), Port: 1194, Protocol: "tcp"},
+				{Addr: netip.MustParseAddr("::ffff:203.0.113.11"), Port: 53, Protocol: "udp"},
 			}
-		})
+		}},
+		{"openvpn", func(p *Policy) {
+			p.EndpointsMarked = false
+			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
+			p.Endpoints = []Endpoint{
+				{Addr: netip.MustParseAddr("203.0.113.12"), Port: 853, Protocol: "udp"},
+				{Addr: netip.MustParseAddr("2001:db8::12"), Port: 443, Protocol: "tcp"},
+			}
+		}},
+	}
+	var result []combination
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		for _, protection := range protections {
+			for _, split := range splits {
+				for _, ipv6 := range []bool{false, true} {
+					if ipv6 && phase != PhaseTunnel {
+						continue
+					}
+					for _, withoutMarking := range []bool{false, true} {
+						for _, extra := range extras {
+							p := basePolicy()
+							p.Phase = phase
+							if phase == PhaseTunnel {
+								p.Interface = "fuzevpn-wg"
+							}
+							p.TunnelIPv6 = ipv6
+							p.WithoutReplyMarking = withoutMarking
+							protection.apply(&p)
+							split.apply(&p)
+							extra.apply(&p)
+							name := fmt.Sprintf("%s/%s/%s/ipv6=%t/nomarking=%t/%s",
+								phase, protection.name, split.name, ipv6, withoutMarking, extra.name)
+							result = append(result, combination{name, p})
+						}
+					}
+				}
+			}
+		}
+	}
+	return result
+}
+
+// ruleIndex returns the position of the first rule of rules equal to rule,
+// or -1.
+func ruleIndex(rules []string, rule string) int {
+	for i, r := range rules {
+		if r == rule {
+			return i
+		}
+	}
+	return -1
+}
+
+// rulePrefixIndex returns the position of the first rule starting with
+// prefix, or -1.
+func rulePrefixIndex(rules []string, prefix string) int {
+	for i, r := range rules {
+		if strings.HasPrefix(r, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestOutputOrderInEveryCombination checks the documented order of the
+// output chain, and the other chains, in every rendered combination.
+func TestOutputOrderInEveryCombination(t *testing.T) {
+	for _, c := range policyCombinations() {
+		p := c.policy
+		script := mustRender(t, p)
+		rules := lines(chain(t, script, "output"))[2:] // after the chain header
+		fail := func(format string, args ...any) {
+			t.Helper()
+			t.Fatalf("%s: "+format+"\n%s", append(append([]any{c.name}, args...), script)...)
+		}
+		if rules[0] != `oifname "lo" accept` {
+			fail("loopback must come first")
+		}
+		mark := ruleIndex(rules, "meta mark 0x6675 accept")
+		if p.Mark != 0 && mark != 1 {
+			fail("the daemon's own packets must follow loopback")
+		}
+		dhcp := rulePrefixIndex(rules, "ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
+		dhcp6 := ruleIndex(rules, "ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
+		nd := rulePrefixIndex(rules, "icmpv6 type { nd-router-solicit")
+		if dhcp < 1 || dhcp6 < dhcp || nd < dhcp6 {
+			fail("DHCP and neighbour discovery missing or out of order")
+		}
+		if rulePrefixIndex(rules, "udp sport 68") >= 0 || rulePrefixIndex(rules, "udp sport 546") >= 0 {
+			fail("DHCP must not be accepted towards any destination")
+		}
+		dns := ruleIndex(rules, "udp dport { 53, 853 } drop")
+		if (p.KillSwitch || p.DNSProtection) != (dns >= 0) || dns >= 0 && dns < nd {
+			fail("DNS block missing or before DHCP and neighbour discovery")
+		}
+		// The API exception also starts with "meta skuid {": look for the
+		// NTP rule itself.
+		ntp := -1
+		for i, rule := range rules {
+			if strings.HasPrefix(rule, "meta skuid {") && strings.HasSuffix(rule, " udp dport 123 accept") {
+				ntp = i
+				break
+			}
+		}
+		if uids := p.timeDaemonUIDs(); (p.Phase == PhasePrepared && uids != "") != (ntp >= 0) {
+			fail("time daemons only before the tunnel, and only with accounts other than root")
+		} else if ntp >= 0 && (ntp < nd || dns >= 0 && ntp > dns) {
+			fail("time daemons out of order")
+		}
+		for _, e := range p.Endpoints {
+			endpoint := rulePrefixIndex(rules, fmt.Sprintf("%s daddr %s ", family(e.Addr), e.Addr.Unmap()))
+			if (p.Mark == 0 || !p.EndpointsMarked) != (endpoint >= 0) || endpoint >= 0 && endpoint < dns {
+				fail("the endpoint exception is only for a transport not entirely marked, after the DNS block")
+			}
+		}
+		tunnel := ruleIndex(rules, `oifname "fuzevpn-wg" accept`)
+		restriction := ruleIndex(rules, `oifname != "fuzevpn-wg" udp dport { 53, 853 } drop`)
+		if p.Phase == PhaseTunnel {
+			if restriction < 1 || tunnel < restriction || tunnel > dhcp {
+				fail("the DNS restriction of the tunnel must precede the tunnel and every exception")
+			}
+		} else if tunnel >= 0 || restriction >= 0 {
+			fail("no tunnel before the tunnel phase")
+		}
+		if hasRule(chain(t, script, "input"), "drop") {
+			fail("the input chain must not refuse every connection")
+		}
+		hasMarking := strings.Contains(script, "chain prerouting {")
+		if hasMarking == (p.WithoutReplyMarking || p.Mark == 0) {
+			fail("reply marking present without a mark or when disabled")
+		}
+		v4, v6 := p.tunnelAddresses()
+		guarded := strings.Contains(script, "chain tunnel_addresses {")
+		if guarded != (len(v4)+len(v6) > 0) {
+			fail("the tunnel addresses chain must follow the tunnel addresses")
+		}
+		if guarded != (p.Phase == PhaseTunnel && len(p.TunnelAddresses) > 0) {
+			fail("the tunnel addresses are only protected in the tunnel phase")
+		}
+	}
+}
+
+// TestRenderedPoliciesAcceptedByKernel loads every rendered combination with
+// the nft of this system. Apply silently falls back to a policy without
+// reply marking when nft refuses the script, so a construct unknown to nft
+// or to the kernel would disable the marking without failing; any other
+// error makes the protection impossible to apply. The policies are only
+// loaded in a new, empty network namespace (unshare -n): never in the
+// network of the computer running the test. Needs root, nft and unshare.
+//
+// With FUZEVPN_NFT_IN_PLACE=1 (the installation test of each distribution,
+// in a container that has a network namespace of its own but may not create
+// another one), each policy is only checked in the current namespace with
+// nft -c: the kernel validates the whole transaction, then discards it.
+// Nothing is skipped in that mode: without root or nft, the test fails.
+func TestRenderedPoliciesAcceptedByKernel(t *testing.T) {
+	inPlace := os.Getenv(nftInPlace) == "1"
+	skip := t.Skip
+	if inPlace {
+		skip = t.Fatal
+	}
+	if os.Geteuid() != 0 {
+		skip("needs root")
+	}
+	nft := systemNft()
+	if nft == "" {
+		skip("needs nft")
+	}
+	command := []string{nft, "-c", "-f", "-"}
+	if !inPlace {
+		unshare, err := exec.LookPath("unshare")
+		if err != nil {
+			t.Skip("needs unshare")
+		}
+		if err := exec.Command(unshare, "-n", "true").Run(); err != nil {
+			t.Skipf("cannot create a network namespace: %v", err)
+		}
+		command = []string{unshare, "-n", nft, "-f", "-"}
+	}
+	// Identical scripts are loaded once.
+	seen := map[string]bool{}
+	for _, c := range policyCombinations() {
+		script := mustRender(t, c.policy)
+		if seen[script] {
+			continue
+		}
+		seen[script] = true
+		cmd := exec.Command(command[0], command[1:]...)
+		cmd.Stdin = strings.NewReader(script)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: nft refused the policy: %v\n%s\n%s", c.name, err, out, script)
+		}
+	}
+	if inPlace {
+		t.Logf("%d distinct policies checked (nft -c) in the current network namespace", len(seen))
+	} else {
+		t.Logf("%d distinct policies loaded", len(seen))
+	}
+}
+
+// nftInPlace names the variable that makes TestRenderedPoliciesAcceptedByKernel
+// check the policies in its own network namespace (nft -c) and fail instead
+// of skipping.
+const nftInPlace = "FUZEVPN_NFT_IN_PLACE"
+
+// systemNft returns the nft of this system, or "" without one.
+func systemNft() string {
+	for _, candidate := range []string{"nft", "/usr/sbin/nft", "/sbin/nft"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+// TestKernelCheckInPlace runs TestRenderedPoliciesAcceptedByKernel again,
+// in place, as the installation test does. Without root or nft it must
+// fail, not skip: an installation test that lost either would otherwise
+// pass without checking anything. As root with nft it must check every
+// policy; nft -c commits nothing to the namespace it runs in.
+func TestKernelCheckInPlace(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestRenderedPoliciesAcceptedByKernel$", "-test.v")
+	cmd.Env = append(os.Environ(), nftInPlace+"=1")
+	out, err := cmd.CombinedOutput()
+	missing := ""
+	switch {
+	case os.Geteuid() != 0:
+		missing = "needs root"
+	case systemNft() == "":
+		missing = "needs nft"
+	}
+	if missing != "" {
+		if err == nil || !strings.Contains(string(out), "--- FAIL: TestRenderedPoliciesAcceptedByKernel") ||
+			!strings.Contains(string(out), missing) {
+			t.Fatalf("in place: %v, want a failure (%s), not a skip\n%s", err, missing, out)
+		}
+		return
+	}
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestRenderedPoliciesAcceptedByKernel") ||
+		!strings.Contains(string(out), "policies checked (nft -c)") {
+		t.Fatalf("in place as root: %v, want every policy checked\n%s", err, out)
 	}
 }
 
@@ -377,6 +649,234 @@ func TestLocalBridgesAreReachable(t *testing.T) {
 	}
 }
 
+// Linux accepts bridge names nft can still quote safely (capitals, dots,
+// "@"): such a bridge must not make the protection impossible to apply.
+func TestSafeBridgeName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"docker0":          true,
+		"br-0123456789ab":  true,
+		"Br.0":             true,
+		"br0.10":           true,
+		"lxd@x":            true,
+		"":                 false,
+		"br0123456789abcd": false, // 16 characters
+		"br*":              false,
+		`br"0`:             false,
+		`br\0`:             false,
+		"br 0":             false,
+		"brü":              false,
+		"fuzevpn-wg":       false,
+		"FuzeVPN-x":        false,
+	} {
+		if got := SafeBridgeName(name); got != want {
+			t.Errorf("SafeBridgeName(%q) = %t, want %t", name, got, want)
+		}
+	}
+	p := basePolicy()
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	p.LocalBridges = []string{"Br.0", "lxd@x"}
+	script := mustRender(t, p)
+	indexOf(t, chain(t, script, "output"), `oifname "Br.0" accept`)
+	indexOf(t, chain(t, script, "prerouting"), `iifname "lxd@x" return`)
+}
+
+// A host of the local network must not reach the addresses of the tunnel
+// (CVE-2019-14899): it could find them, reach the services bound to them,
+// and the marking would send the replies outside the tunnel.
+func TestTunnelAddressesOnlyReachableThroughTheTunnel(t *testing.T) {
+	p := basePolicy()
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	p.TunnelAddresses = []netip.Addr{
+		netip.MustParseAddr("10.66.0.5"), netip.MustParseAddr("fd00:66::5"),
+		netip.MustParseAddr("fe80::5"), netip.MustParseAddr("::ffff:10.66.0.6"),
+	}
+	script := mustRender(t, p)
+	guard := chain(t, script, "tunnel_addresses")
+	indexOf(t, guard, "type filter hook prerouting priority -300; policy accept;")
+	lo := indexOf(t, guard, `iifname "lo" return`)
+	tunnel := indexOf(t, guard, `iifname "fuzevpn-*" return`)
+	drop4 := indexOf(t, guard, "ip daddr { 10.66.0.5, 10.66.0.6 } drop")
+	drop6 := indexOf(t, guard, "ip6 daddr { fd00:66::5 } drop")
+	if !(lo < drop4 && tunnel < drop4 && drop4 < drop6) {
+		t.Fatalf("only loopback and the tunnel may reach the tunnel addresses:\n%s", guard)
+	}
+	if strings.Contains(guard, "fe80::5") {
+		t.Fatalf("a link-local address is only accepted on its own interface:\n%s", guard)
+	}
+	// The tunnel addresses chain runs before the marking, which never
+	// marks a connection to them either.
+	if indexOf(t, script, "chain tunnel_addresses {") > indexOf(t, script, "chain prerouting {") {
+		t.Fatal("the tunnel addresses must be guarded before connection tracking and marking")
+	}
+	prerouting := chain(t, script, "prerouting")
+	if indexOf(t, prerouting, "ip daddr { 10.66.0.5, 10.66.0.6 } return") > indexOf(t, prerouting, markingRule) ||
+		indexOf(t, prerouting, "ip6 daddr { fd00:66::5 } return") > indexOf(t, prerouting, markingRule) {
+		t.Fatalf("connections to the tunnel addresses must not be marked:\n%s", prerouting)
+	}
+	// The guard needs no fib: it stays without reply marking.
+	p.WithoutReplyMarking = true
+	chain(t, mustRender(t, p), "tunnel_addresses")
+	// Before the tunnel exists, there is nothing to guard.
+	p.Phase = PhasePrepared
+	if strings.Contains(mustRender(t, p), "tunnel_addresses") {
+		t.Fatal("tunnel addresses are only guarded in the tunnel phase")
+	}
+}
+
+// Once the tunnel exists, DNS only goes to the VPN servers through the
+// tunnel whatever the options: systemd-resolved would otherwise send queries
+// to the resolvers of the physical network for the domains it announces.
+func TestTunnelDNSOnlyToTheVPNServers(t *testing.T) {
+	p := basePolicy()
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	p.KillSwitch, p.DNSProtection, p.WebRTCProtection = false, false, false
+	p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.2"), netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("fd00:64::1")}
+	output := chain(t, mustRender(t, p), "output")
+	lo := indexOf(t, output, `oifname "lo" accept`)
+	tunnel := indexOf(t, output, `oifname "fuzevpn-wg" accept`)
+	for _, rule := range []string{
+		`oifname != "fuzevpn-wg" udp dport { 53, 853 } drop`,
+		`oifname != "fuzevpn-wg" tcp dport { 53, 853 } drop`,
+		"ip daddr != { 10.64.0.1, 10.64.0.2 } udp dport { 53, 853 } drop",
+		"ip daddr != { 10.64.0.1, 10.64.0.2 } tcp dport { 53, 853 } drop",
+		"ip6 daddr != { fd00:64::1 } udp dport { 53, 853 } drop",
+		"ip6 daddr != { fd00:64::1 } tcp dport { 53, 853 } drop",
+		`oifname != "fuzevpn-wg" udp dport { 5353, 5355 } drop`,
+		`oifname != "fuzevpn-wg" tcp dport 5355 drop`,
+	} {
+		if i := indexOf(t, output, rule); !(lo < i && i < tunnel) {
+			t.Fatalf("%q must follow loopback (the resolved stub) and precede the tunnel:\n%s", rule, output)
+		}
+	}
+	// Without a VPN DNS server of a family, no DNS server of that family.
+	p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
+	output = chain(t, mustRender(t, p), "output")
+	indexOf(t, output, "meta nfproto ipv6 udp dport { 53, 853 } drop")
+	indexOf(t, output, "meta nfproto ipv6 tcp dport { 53, 853 } drop")
+	// Local name discovery stays possible when local network access is
+	// allowed; DNS still does not.
+	p.Split = SplitExclude
+	p.AllowLAN = true
+	output = chain(t, mustRender(t, p), "output")
+	if strings.Contains(output, "5353") || strings.Contains(output, "5355") {
+		t.Fatalf("mDNS and LLMNR belong to the allowed local network:\n%s", output)
+	}
+	indexOf(t, output, `oifname != "fuzevpn-wg" udp dport { 53, 853 } drop`)
+	// Before the tunnel, the options decide.
+	p.Phase = PhasePrepared
+	if output := chain(t, mustRender(t, p), "output"); strings.Contains(output, "dport { 53") || strings.Contains(output, "5353") {
+		t.Fatalf("no DNS rule before the tunnel without the protections:\n%s", output)
+	}
+}
+
+// Before the tunnel exists, the time daemons alone may reach NTP and NTS-KE
+// servers: the handshake and the TLS certificates depend on the clock.
+func TestTimeDaemonsSynchronizeBeforeTheTunnel(t *testing.T) {
+	p := basePolicy()
+	p.TimeDaemonUIDs = []uint32{107, 0, 105, 107}
+	output := chain(t, mustRender(t, p), "output")
+	ntp := indexOf(t, output, "meta skuid { 105, 107 } udp dport 123 accept")
+	nts := indexOf(t, output, "meta skuid { 105, 107 } tcp dport 4460 accept")
+	if dns := indexOf(t, output, dnsBlock); ntp > dns || nts > dns {
+		t.Fatalf("the time daemons must precede the blocks:\n%s", output)
+	}
+	for _, rule := range lines(output) {
+		if (strings.Contains(rule, "dport 123") || strings.Contains(rule, "dport 4460")) && !strings.HasPrefix(rule, "meta skuid {") {
+			t.Fatalf("NTP must be limited to the time daemons: %q", rule)
+		}
+	}
+	// Root is never a time daemon: no exception for every root process.
+	p.TimeDaemonUIDs = []uint32{0}
+	if strings.Contains(mustRender(t, p), "dport 123") {
+		t.Fatal("root must not get the NTP exception")
+	}
+	// The tunnel carries the time daemons' traffic.
+	p.TimeDaemonUIDs = []uint32{105}
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	if strings.Contains(mustRender(t, p), "dport 123") {
+		t.Fatal("the NTP exception is only needed before the tunnel")
+	}
+}
+
+// DHCP clients only talk to broadcast and the local server: a process able
+// to bind the DHCP client ports must not reach any address past the kill
+// switch.
+func TestDHCPOnlyTowardsLocalServers(t *testing.T) {
+	output := chain(t, mustRender(t, basePolicy()), "output")
+	indexOf(t, output, "ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
+	indexOf(t, output, "ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
+	for _, rule := range lines(output) {
+		if strings.HasPrefix(rule, "udp sport 68") || strings.HasPrefix(rule, "udp sport 546") {
+			t.Fatalf("DHCP accepted towards any destination: %q", rule)
+		}
+	}
+}
+
+// The transport of the tunnel is marked: the address and port of the server
+// must not be an exception for every process, and above all not before the
+// DNS block when the server listens on port 53.
+func TestEndpointOnlyThroughTheMarkedTransport(t *testing.T) {
+	p := basePolicy()
+	p.Endpoints = []Endpoint{{Addr: netip.MustParseAddr("192.0.2.53"), Port: 53, Protocol: "udp"}}
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		p.Phase = phase
+		p.Interface = "fuzevpn-wg"
+		output := chain(t, mustRender(t, p), "output")
+		if strings.Contains(output, "192.0.2.53") {
+			t.Fatalf("%s: the marked transport needs no address exception:\n%s", phase, output)
+		}
+		indexOf(t, output, "meta mark 0x6675 accept")
+	}
+	// Without a mark, or for a transport whose packets do not all carry it
+	// (OpenVPN with data channel offload), the exception remains, after the
+	// DNS block and, in the tunnel phase, after the DNS restriction.
+	for _, unmarked := range []func(*Policy){
+		func(p *Policy) { p.Mark = 0 },
+		func(p *Policy) { p.EndpointsMarked = false },
+	} {
+		for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+			q := p
+			q.Phase = phase
+			unmarked(&q)
+			output := chain(t, mustRender(t, q), "output")
+			exception := indexOf(t, output, "ip daddr 192.0.2.53 udp dport 53 accept")
+			if exception < indexOf(t, output, dnsBlock) {
+				t.Fatalf("%s: the DNS block must precede the endpoint exception:\n%s", phase, output)
+			}
+			if phase == PhaseTunnel && exception < indexOf(t, output, `oifname != "fuzevpn-wg" udp dport { 53, 853 } drop`) {
+				t.Fatalf("the DNS restriction of the tunnel must precede the endpoint exception:\n%s", output)
+			}
+		}
+	}
+}
+
+// The documented order of the output chain: loopback, the daemon's own
+// packets, DHCP and neighbour discovery, then the DNS block.
+func TestOutputChainOrder(t *testing.T) {
+	p := basePolicy()
+	p.LocalBridges = []string{"docker0"}
+	output := chain(t, mustRender(t, p), "output")
+	order := []int{
+		indexOf(t, output, `oifname "lo" accept`),
+		indexOf(t, output, "meta mark 0x6675 accept"),
+		indexOf(t, output, `oifname "docker0" accept`),
+		indexOf(t, output, "udp sport 68 udp dport 67 accept"),
+		indexOf(t, output, "udp sport 546 udp dport 547 accept"),
+		indexOf(t, output, "icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept"),
+		indexOf(t, output, dnsBlock),
+		strings.LastIndex(output, "\t\tdrop"),
+	}
+	for i := 1; i < len(order); i++ {
+		if order[i-1] >= order[i] {
+			t.Fatalf("rule %d out of order:\n%s", i, output)
+		}
+	}
+}
+
 func TestInvalidValuesRejected(t *testing.T) {
 	cases := map[string]func(*Policy){
 		"interface injection": func(p *Policy) { p.Phase = PhaseTunnel; p.Interface = `wg0" accept; drop` },
@@ -385,6 +885,12 @@ func TestInvalidValuesRejected(t *testing.T) {
 			p.Endpoints = []Endpoint{{Addr: netip.MustParseAddr("fe80::1%x"), Port: 51820, Protocol: "udp"}}
 		},
 		"invalid API address": func(p *Policy) { p.APIAddresses = []netip.Addr{{}} },
+		"bridge wildcard":     func(p *Policy) { p.LocalBridges = []string{"br*"} },
+		"bridge injection":    func(p *Policy) { p.LocalBridges = []string{`br" accept`} },
+		"tunnel address zone": func(p *Policy) {
+			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("fe80::1%x")}
+		},
+		"invalid VPN DNS server": func(p *Policy) { p.TunnelDNS = []netip.Addr{{}} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -109,14 +109,23 @@ class TrayManager {
   /// manifest file, without the path or file extension. For example, if the
   /// icon is specified as `org.example.app` in the Flatpak manifest file, then
   /// the icon should be passed as `org.example.app`.
+  ///
+  /// On Linux, [id] becomes the StatusNotifierItem Id: hosts such as the
+  /// Plasma System Tray remember the user's settings by this Id, so a stable
+  /// value keeps them across launches (a random one is used when omitted).
+  /// [title] names the item in the host's settings and describes the icon to
+  /// screen readers.
   Future<void> setIcon(
     String iconPath, {
     bool isTemplate = false, // macOS only
     TrayIconPosition iconPosition = TrayIconPosition.left, // macOS only
     int iconSize = 18, // macOS only
+    String? id, // Linux only
+    String? title, // Linux only
   }) async {
     final Map<String, dynamic> arguments = {
-      'id': shortid.generate(),
+      'id': id ?? shortid.generate(),
+      if (title != null) 'title': title,
       'iconPath': path.joinAll([
         path.dirname(Platform.resolvedExecutable),
         'data/flutter_assets',

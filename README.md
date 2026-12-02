@@ -20,22 +20,28 @@ subscription.
 | Split tunneling | exclude or include IPv4/IPv6 ranges (16 at most), optional local network access |
 | Account | browser sign-in (PKCE) or e-mail and password, device management, subscription |
 | Comfort | notification-area icon, notifications, launch at login, reconnection after network changes or suspend, connection at boot (`fuzevpn set autoconnect on`) |
-| Multi-user | each Unix account has its own session and VPN identities; another account can neither read nor stop someone else's VPN |
+| Multi-user | the VPN is machine-wide: while one account is connected, the traffic and DNS of every account on the computer go through that tunnel, with its location and split tunneling settings; each Unix account keeps its own FuzeVPN session and VPN keys, which other accounts cannot read; other accounts can see the VPN state (protocol, phase, kill switch, split tunneling mode) but cannot use the owner's session (see [architecture](docs/architecture.md#droits) for who may disconnect) |
 | Updates | signed `.deb` and `.rpm` packages; the APT and DNF repositories are added on installation |
 
 ## Installation
 
-Debian, Ubuntu, Linux Mint, Pop!_OS, elementary OS...:
+Debian 12+, Ubuntu 22.04+ and derivatives (Linux Mint, Pop!_OS,
+elementary OS...):
 
 ```sh
 sudo apt install ./fuzevpn-core_*_amd64.deb ./fuzevpn_*_amd64.deb
 ```
 
-Fedora, RHEL, AlmaLinux, Rocky, openSUSE...:
+Fedora, RHEL, AlmaLinux and Rocky 9 (on RHEL, AlmaLinux and Rocky, enable
+EPEL first, e.g. `sudo dnf install epel-release`: the tray library and
+OpenVPN come from it):
 
 ```sh
 sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-*.x86_64.rpm
 ```
+
+Debian 11 and openSUSE are not supported (see
+[distribution](docs/distribution.md)).
 
 The first package also installs the signed repository, so later versions
 arrive with the system updates (`apt upgrade`, `dnf upgrade`). On a server

@@ -6,7 +6,8 @@
 #   dist/fuzevpn_<version>-<release>_<arch>.deb / .rpm
 #
 # Requirements: Go (go.mod version), Flutter (pubspec.yaml version) with the
-# Linux desktop toolchain, nfpm, gpg. See docs/development.md.
+# Linux desktop toolchain, nfpm, gpg, objdump (binutils). See
+# docs/developpement.md.
 #
 # Options:
 #   --core-only   build only fuzevpn-core (no Flutter, for servers)
@@ -18,6 +19,9 @@
 #   MAINTAINER    "Name <address>", default "FuzeVPN <support@fuzevpn.com>"
 #   REPO_PUBLIC_KEY  armored public key of the repository signing key,
 #                    default packaging/repo/fuzevpn-archive-keyring.asc
+#   RELEASE_DATE  date of the release in the AppStream metadata (YYYY-MM-DD),
+#                 default SOURCE_DATE_EPOCH, else the date of the last
+#                 commit, else today (UTC)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -36,6 +40,14 @@ RELEASE=${RELEASE:-1}
 REPO_URL=${REPO_URL:-https://repo.fuzevpn.com}
 MAINTAINER=${MAINTAINER:-FuzeVPN <support@fuzevpn.com>}
 REPO_PUBLIC_KEY=${REPO_PUBLIC_KEY:-packaging/repo/fuzevpn-archive-keyring.asc}
+if [[ -z "${RELEASE_DATE:-}" ]]; then
+    if [[ -n "${SOURCE_DATE_EPOCH:-}" ]]; then
+        RELEASE_DATE=$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)
+    else
+        RELEASE_DATE=$(TZ=UTC git log -1 --date=short-local --format=%cd 2>/dev/null || true)
+        RELEASE_DATE=${RELEASE_DATE:-$(date -u +%F)}
+    fi
+fi
 
 case "$(uname -m)" in
     x86_64|amd64) PKG_ARCH=amd64; FLUTTER_ARCH=x64 ;;
@@ -46,6 +58,10 @@ GOARCH=$PKG_ARCH
 
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "invalid VERSION '$VERSION'" >&2
+    exit 1
+fi
+if [[ ! "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    echo "invalid RELEASE_DATE '$RELEASE_DATE'" >&2
     exit 1
 fi
 if [[ ! -s "$REPO_PUBLIC_KEY" ]]; then
@@ -59,6 +75,8 @@ if grep -q "PRIVATE KEY" "$REPO_PUBLIC_KEY"; then
 fi
 
 echo "==> FuzeVPN $VERSION-$RELEASE for $PKG_ARCH"
+echo "==> Packaging checks"
+bash packaging/tests/run.sh
 rm -rf build/pkg
 mkdir -p "build/pkg/$PKG_ARCH" build/pkg/repo dist
 
@@ -94,6 +112,11 @@ shopt -u nocaseglob nullglob
 echo "==> Update repository configuration ($REPO_URL)"
 sed "s|@REPO_URL@|$REPO_URL|g" packaging/repo/fuzevpn.sources.in > build/pkg/repo/fuzevpn.sources
 sed "s|@REPO_URL@|$REPO_URL|g" packaging/repo/fuzevpn.repo.in > build/pkg/repo/fuzevpn.repo
+sed "s|@REPO_URL@|$REPO_URL|g" packaging/scripts/core-preinstall.sh > build/pkg/core-preinstall.sh
+if grep -q '@REPO_URL@' build/pkg/repo/fuzevpn.sources build/pkg/core-preinstall.sh; then
+    echo "unrendered @REPO_URL@" >&2
+    exit 1
+fi
 gpg --batch --yes --dearmor -o build/pkg/repo/fuzevpn-archive-keyring.gpg "$REPO_PUBLIC_KEY"
 cp "$REPO_PUBLIC_KEY" build/pkg/repo/RPM-GPG-KEY-fuzevpn
 
@@ -110,6 +133,7 @@ render() {
         -e "s|\${RELEASE}|$RELEASE|g" \
         -e "s|\${MAINTAINER}|$MAINTAINER|g" \
         -e "s|\${RPM_LIB_SUFFIX}|$RPM_LIB_SUFFIX|g" \
+        -e "s|\${RELEASE_DATE}|$RELEASE_DATE|g" \
         -e "s|\${FLUTTER_BUNDLE}|${FLUTTER_BUNDLE:-}|g" \
         "$1" > "$2"
     if grep -q '\${' "$2"; then
@@ -129,6 +153,8 @@ if [[ "$core_only" == 0 ]]; then
     FLUTTER_BUNDLE="build/linux/$FLUTTER_ARCH/release/bundle"
     test -x "$FLUTTER_BUNDLE/fuzevpn-gui"
     test -f "$FLUTTER_BUNDLE/fuzevpn_tray.png"
+    bash packaging/check-bundle.sh "$FLUTTER_BUNDLE"
+    render packaging/desktop/com.fuzevpn.FuzeVPN.metainfo.xml build/pkg/com.fuzevpn.FuzeVPN.metainfo.xml
     render packaging/nfpm-gui.yaml build/pkg/nfpm-gui.yaml
     for packager in deb rpm; do
         nfpm package --config build/pkg/nfpm-gui.yaml --packager "$packager" --target dist/

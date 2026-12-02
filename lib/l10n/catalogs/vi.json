@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN đang được một tài khoản khác trên máy tính này sử dụng. Tài khoản đó có thể dừng VPN từ phiên của mình, hoặc quản trị viên có thể chạy “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Tài khoản Linux này không được phép điều khiển VPN. Hãy mở một phiên cục bộ trên máy tính hoặc yêu cầu quản trị viên thêm bạn vào nhóm fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Dịch vụ FuzeVPN không phản hồi. Hãy khởi động bằng “sudo systemctl start fuzevpnd”. Nếu mạng vẫn bị chặn, hãy chạy “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN chưa được cài đặt trên máy tính này. Hãy cài đặt gói openvpn (phiên bản 2.5 trở lên), rồi thử lại.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "Máy chủ VPN không xác nhận kết nối. Mạng có thể đang chặn WireGuard: hãy chọn vị trí khác hoặc giao thức OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Mạng này có vẻ yêu cầu một trang đăng nhập. Hãy ngắt kết nối VPN để gỡ bảo vệ, đăng nhập trên trang đó, rồi kết nối lại VPN.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ngày hoặc giờ của máy tính này có vẻ không đúng, và kết nối an toàn tới dịch vụ đã bị từ chối. Hãy chỉnh lại đồng hồ, rồi thử lại.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Máy chủ VPN không xác nhận kết nối, và đồng hồ của máy tính này có vẻ không đúng giờ. Hãy ngắt kết nối VPN để đồng hồ được đồng bộ, hoặc chỉnh lại ngày và giờ, rồi kết nối lại.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Không thể gỡ bảo vệ: mạng vẫn bị chặn. Dịch vụ đang thử lại; nếu tình trạng chặn kéo dài, hãy dừng dịch vụ bằng “sudo systemctl stop fuzevpnd”, rồi chạy “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN đang bị một tài khoản khác trên máy tính này giữ, và tài khoản đó không còn phiên hoạt động nào. “Ngắt kết nối” sẽ giải phóng VPN."
 }

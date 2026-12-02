@@ -13,11 +13,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // BaseURL is the production API.
@@ -43,6 +48,140 @@ func IsCode(err error, code string) bool {
 	return errors.As(err, &apiErr) && apiErr.Code == code
 }
 
+// IsUnauthorized reports a refused session: status 401 with the code
+// "unauthorized". An intermediary's status or an inconsistent body never
+// counts as one, as in the interface.
+func IsUnauthorized(err error) bool {
+	var apiErr *Error
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized && apiErr.Code == "unauthorized"
+}
+
+// stableCode is the form of the error codes the client acts upon. Anything
+// else in the "error" field is dropped, never displayed.
+var stableCode = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// maxRetryAfter caps a waiting time given by the API.
+const maxRetryAfter = 86400 * time.Second
+
+// retryAfterValue reads retry_after_seconds as the interface does: an
+// integer, a string of digits or a finite whole number, capped.
+func retryAfterValue(raw json.RawMessage) (time.Duration, bool) {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if decoder.Decode(&value) != nil {
+		return 0, false
+	}
+	digits := func(text string) bool { return text != "" && strings.Trim(text, "0123456789") == "" }
+	var text string
+	switch v := value.(type) {
+	case string:
+		text = strings.TrimSpace(v)
+		if !digits(text) {
+			return 0, false
+		}
+	case json.Number:
+		text = v.String()
+	default:
+		return 0, false
+	}
+	if digits(text) {
+		seconds, err := strconv.ParseUint(text, 10, 64)
+		if err != nil || seconds > uint64(maxRetryAfter/time.Second) {
+			// Too many digits for an integer still means the longest wait.
+			return maxRetryAfter, true
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 || f != math.Trunc(f) {
+		return 0, false
+	}
+	if f >= float64(maxRetryAfter/time.Second) {
+		return maxRetryAfter, true
+	}
+	return time.Duration(f) * time.Second, true
+}
+
+// retryAfterHeader reads a Retry-After header: delay-seconds or an HTTP date.
+func retryAfterHeader(value string, now time.Time) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if d, ok := retryAfterValue(json.RawMessage(strconv.Quote(value))); ok {
+		return d, true
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return 0, false
+	}
+	d := date.Sub(now)
+	switch {
+	case d <= 0:
+		return 0, true
+	case d > maxRetryAfter:
+		return maxRetryAfter, true
+	}
+	// Rounded up, so that a fractional second never shortens the wait.
+	return (d + time.Second - 1).Truncate(time.Second), true
+}
+
+// errorFromResponse decodes the error envelope field by field, so that a
+// field of an unexpected type never hides the others.
+func errorFromResponse(status int, header http.Header, data []byte) *Error {
+	apiErr := &Error{Status: status}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(data, &envelope) == nil {
+		var code string
+		if raw, ok := envelope["error"]; ok && json.Unmarshal(raw, &code) == nil && stableCode.MatchString(code) {
+			apiErr.Code = code
+		}
+		if raw, ok := envelope["retry_after_seconds"]; ok {
+			if d, ok := retryAfterValue(raw); ok && d > 0 {
+				apiErr.RetryAfter = d
+			}
+		}
+	}
+	if d, ok := retryAfterHeader(header.Get("Retry-After"), time.Now()); ok && d > 0 {
+		apiErr.RetryAfter = d
+	}
+	return apiErr
+}
+
+// errRedirect refuses every redirection: a request carrying a password, a
+// bearer or a PKCE verifier is never sent anywhere else, as in the
+// interface. The 3xx response itself becomes an API error.
+func errRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// Printable removes from an API string what a terminal could interpret:
+// control characters (C0, DEL, C1), bidirectional controls, line and
+// paragraph separators and invalid UTF-8.
+func Printable(s string) string {
+	clean := true
+	for _, r := range s {
+		if !printableRune(r) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if printableRune(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func printableRune(r rune) bool {
+	return r != utf8.RuneError && !unicode.IsControl(r) && !unicode.Is(unicode.Bidi_Control, r) &&
+		r != '\u2028' && r != '\u2029'
+}
+
 // Client calls the API.
 type Client struct {
 	BaseURL   string
@@ -51,6 +190,11 @@ type Client struct {
 	// Resolve returns the API addresses to dial while the FuzeVPN protection
 	// blocks the system resolver, or nothing when normal DNS is safe.
 	Resolve func(ctx context.Context) ([]string, error)
+	// Renew is called once when the API refuses Token with 401
+	// "unauthorized". It returns the token to send the request again with,
+	// or "" to keep the refusal; its error replaces the refusal, so that a
+	// temporary renewal failure never reads as an expired session.
+	Renew func(ctx context.Context, rejected string) (string, error)
 
 	http *http.Client
 }
@@ -65,6 +209,10 @@ func New(token, userAgent string, resolve func(ctx context.Context) ([]string, e
 		TLSHandshakeTimeout: 10 * time.Second,
 		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			// Only the API host is ever dialled.
+			if err := c.checkDialAddress(address); err != nil {
+				return nil, err
+			}
 			if c.Resolve == nil {
 				return dialer.DialContext(ctx, network, address)
 			}
@@ -89,8 +237,28 @@ func New(token, userAgent string, resolve func(ctx context.Context) ([]string, e
 			return nil, lastErr
 		},
 	}
-	c.http = &http.Client{Transport: transport, Timeout: 60 * time.Second}
+	c.http = &http.Client{Transport: transport, Timeout: 60 * time.Second, CheckRedirect: errRedirect}
 	return c
+}
+
+// checkDialAddress refuses any host and port other than those of BaseURL.
+func (c *Client) checkDialAddress(address string) error {
+	base, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return fmt.Errorf("invalid API address")
+	}
+	port := base.Port()
+	if port == "" {
+		port = "443"
+		if base.Scheme == "http" {
+			port = "80"
+		}
+	}
+	host, dialPort, err := net.SplitHostPort(address)
+	if err != nil || !strings.EqualFold(host, base.Hostname()) || dialPort != port {
+		return fmt.Errorf("connection refused to a host other than the FuzeVPN API")
+	}
+	return nil
 }
 
 // DropConnections closes the idle connections, so the next request dials
@@ -99,19 +267,41 @@ func (c *Client) DropConnections() {
 	c.http.CloseIdleConnections()
 }
 
-// Do sends a JSON request and decodes a JSON response into out.
+// Do sends a JSON request and decodes a JSON response into out. When the
+// API refuses Token and Renew gives another one, the request is sent once
+// more with it.
 func (c *Client) Do(ctx context.Context, method, path string, body any, out any) (http.Header, error) {
+	_, header, err := c.do(ctx, method, path, c.Token, body, out)
+	if err == nil || c.Token == "" || c.Renew == nil || !IsUnauthorized(err) {
+		return header, err
+	}
+	token, renewErr := c.Renew(ctx, c.Token)
+	if renewErr != nil {
+		return header, renewErr
+	}
+	if token == "" || token == c.Token {
+		return header, err
+	}
+	c.Token = token
+	_, header, err = c.do(ctx, method, path, token, body, out)
+	return header, err
+}
+
+// do sends one request with token (none when empty) and returns the status
+// of the response. Any status outside 2xx, redirections included, is an
+// *Error.
+func (c *Client) do(ctx context.Context, method, path, token string, body any, out any) (int, http.Header, error) {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return nil, err
+			return 0, nil, err
 		}
 		reader = bytes.NewReader(encoded)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -120,47 +310,83 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, out any)
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	if resp.StatusCode >= 400 {
-		apiErr := &Error{Status: resp.StatusCode}
-		var envelope struct {
-			Error             string `json:"error"`
-			RetryAfterSeconds int    `json:"retry_after_seconds"`
-		}
-		if json.Unmarshal(data, &envelope) == nil {
-			apiErr.Code = envelope.Error
-			if envelope.RetryAfterSeconds > 0 {
-				apiErr.RetryAfter = time.Duration(envelope.RetryAfterSeconds) * time.Second
-			}
-		}
-		if seconds, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && seconds > 0 {
-			apiErr.RetryAfter = time.Duration(seconds) * time.Second
-		}
-		return resp.Header, apiErr
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, resp.Header, errorFromResponse(resp.StatusCode, resp.Header, data)
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return resp.Header, fmt.Errorf("unexpected API response: %w", err)
+			return resp.StatusCode, resp.Header, fmt.Errorf("unexpected API response: %w", err)
 		}
 	}
-	return resp.Header, nil
+	return resp.StatusCode, resp.Header, nil
 }
 
 // Session is a login response.
 type Session struct {
 	AccessToken string `json:"access_token"`
 	ExpiresAt   string `json:"expires_at"`
+}
+
+// SessionTokens is the token pair of a renewable session, as the upgrade and
+// refresh routes return it.
+type SessionTokens struct {
+	AccessToken      string
+	ExpiresAt        time.Time
+	RefreshToken     string
+	RefreshExpiresAt time.Time
+}
+
+// invalidResponse reports a successful status whose body is unusable.
+func invalidResponse(status int) *Error {
+	return &Error{Status: status, Code: "invalid_api_response"}
+}
+
+// IsSessionToken reports whether value has the form of a session token the
+// interface accepts: 1 to 8192 printable ASCII characters.
+func IsSessionToken(value string) bool {
+	if len(value) == 0 || len(value) > 8192 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x21 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// SessionDate parses an API UTC instant: an RFC 3339 date with its zone.
+func SessionDate(value string) (time.Time, bool) {
+	if len(value) > 64 {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t.UTC(), true
+}
+
+// ParseSessionTokens validates the four fields of a token pair.
+func ParseSessionTokens(accessToken, expiresAt, refreshToken, refreshExpiresAt string) (SessionTokens, bool) {
+	expires, ok1 := SessionDate(expiresAt)
+	refreshExpires, ok2 := SessionDate(refreshExpiresAt)
+	if !ok1 || !ok2 || !IsSessionToken(accessToken) || !IsSessionToken(refreshToken) {
+		return SessionTokens{}, false
+	}
+	return SessionTokens{AccessToken: accessToken, ExpiresAt: expires, RefreshToken: refreshToken, RefreshExpiresAt: refreshExpires}, true
 }
 
 // Profile is the account returned by GET /v1/me.
@@ -268,25 +494,76 @@ type Subscription struct {
 	CancelAtPeriodEnd   bool   `json:"cancel_at_period_end"`
 }
 
+// printable cleans every string the command line may display, in place.
+func printable(fields ...*string) {
+	for _, field := range fields {
+		*field = Printable(*field)
+	}
+}
+
 // Login signs in with an e-mail address and a password.
 func (c *Client) Login(ctx context.Context, email, password string) (Session, error) {
 	var s Session
-	_, err := c.Do(ctx, http.MethodPost, "/v1/auth/login", map[string]string{"email": email, "password": password}, &s)
-	return s, err
+	status, _, err := c.do(ctx, http.MethodPost, "/v1/auth/login", "", map[string]string{"email": email, "password": password}, &s)
+	if err != nil {
+		return Session{}, err
+	}
+	if !IsSessionToken(s.AccessToken) {
+		return Session{}, invalidResponse(status)
+	}
+	return s, nil
 }
 
-// ExchangeDesktopCode exchanges a browser authorization code (PKCE).
+// ExchangeDesktopCode exchanges a browser authorization code (PKCE). Like
+// the interface, it requires 201 Created and a dated session.
 func (c *Client) ExchangeDesktopCode(ctx context.Context, clientID, code, redirectURI, verifier string) (Session, error) {
 	var s Session
-	_, err := c.Do(ctx, http.MethodPost, "/v1/auth/desktop/token", map[string]string{
+	status, _, err := c.do(ctx, http.MethodPost, "/v1/auth/desktop/token", "", map[string]string{
 		"client_id": clientID, "code": code, "redirect_uri": redirectURI, "code_verifier": verifier,
 	}, &s)
-	return s, err
+	if err != nil {
+		return Session{}, err
+	}
+	if _, dated := SessionDate(s.ExpiresAt); status != http.StatusCreated || !dated || !IsSessionToken(s.AccessToken) {
+		return Session{}, invalidResponse(status)
+	}
+	return s, nil
 }
 
-// Logout ends the session server-side.
-func (c *Client) Logout(ctx context.Context) error {
-	_, err := c.Do(ctx, http.MethodPost, "/v1/auth/logout", nil, nil)
+// RotateSession converts a classic session (upgrade, with its access token)
+// or renews a renewable one (with its refresh token). Every retry of one
+// operation sends the same requestID. A refusal is returned as it is: Renew
+// is never involved.
+func (c *Client) RotateSession(ctx context.Context, upgrade bool, token, requestID string) (SessionTokens, error) {
+	path := "/v1/auth/session/refresh"
+	if upgrade {
+		path = "/v1/auth/session/upgrade"
+	}
+	var body struct {
+		AccessToken      string `json:"access_token"`
+		ExpiresAt        string `json:"expires_at"`
+		RefreshToken     string `json:"refresh_token"`
+		RefreshExpiresAt string `json:"refresh_expires_at"`
+	}
+	status, _, err := c.do(ctx, http.MethodPost, path, token, map[string]string{"request_id": requestID}, &body)
+	if err != nil {
+		var apiErr *Error
+		if !errors.As(err, &apiErr) && status >= 200 && status < 300 {
+			return SessionTokens{}, invalidResponse(status)
+		}
+		return SessionTokens{}, err
+	}
+	tokens, ok := ParseSessionTokens(body.AccessToken, body.ExpiresAt, body.RefreshToken, body.RefreshExpiresAt)
+	if !ok {
+		return SessionTokens{}, invalidResponse(status)
+	}
+	return tokens, nil
+}
+
+// Logout ends a renewable session server-side with its refresh token: no
+// body, idempotent. A classic session has nothing to end on the server.
+func (c *Client) Logout(ctx context.Context, refreshToken string) error {
+	_, _, err := c.do(ctx, http.MethodPost, "/v1/auth/logout", refreshToken, nil, nil)
 	return err
 }
 
@@ -294,6 +571,7 @@ func (c *Client) Logout(ctx context.Context) error {
 func (c *Client) Me(ctx context.Context) (Profile, error) {
 	var p Profile
 	_, err := c.Do(ctx, http.MethodGet, "/v1/me", nil, &p)
+	printable(&p.Email, &p.FirstName)
 	return p, err
 }
 
@@ -301,6 +579,7 @@ func (c *Client) Me(ctx context.Context) (Profile, error) {
 func (c *Client) Subscription(ctx context.Context) (Subscription, error) {
 	var s Subscription
 	_, err := c.Do(ctx, http.MethodGet, "/v1/billing/subscription", nil, &s)
+	printable(&s.Status, &s.OfferID, &s.ExpiresAt, &s.NextChargeAt)
 	return s, err
 }
 
@@ -310,6 +589,13 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 		Locations []Location `json:"locations"`
 	}
 	_, err := c.Do(ctx, http.MethodGet, "/v1/locations", nil, &body)
+	for i := range body.Locations {
+		l := &body.Locations[i]
+		printable(&l.ID, &l.City, &l.CountryCode, &l.DisplayName)
+		for j := range l.SupportedProtocols {
+			printable(&l.SupportedProtocols[j])
+		}
+	}
 	return body.Locations, err
 }
 
@@ -317,6 +603,13 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 func (c *Client) Devices(ctx context.Context) (DeviceList, error) {
 	var list DeviceList
 	_, err := c.Do(ctx, http.MethodGet, "/v1/devices", nil, &list)
+	for i := range list.Devices {
+		d := &list.Devices[i]
+		printable(&d.DeviceID, &d.Name, &d.Kind, &d.CreatedAt)
+		if l := d.Location; l != nil {
+			printable(&l.ID, &l.DisplayName, &l.City, &l.CountryCode)
+		}
+	}
 	return list, err
 }
 
@@ -331,20 +624,37 @@ func (c *Client) RegisterDevice(ctx context.Context, name, publicKey, locationID
 	return cfg, err
 }
 
+// deviceIDPattern is the form of the device identifiers the interface
+// accepts.
+var deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// ErrInvalidDeviceID is returned, before any request, for a malformed
+// device identifier.
+var ErrInvalidDeviceID = errors.New("invalid device identifier: letters, digits, - and _ only")
+
 // RevokeDevice removes a device of the account.
 func (c *Client) RevokeDevice(ctx context.Context, deviceID string) error {
+	if !deviceIDPattern.MatchString(deviceID) {
+		return ErrInvalidDeviceID
+	}
 	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID), nil, nil)
 	return err
 }
 
 // RevokeOpenVPNProfile releases the OpenVPN profile of a device.
 func (c *Client) RevokeOpenVPNProfile(ctx context.Context, deviceID string) error {
+	if !deviceIDPattern.MatchString(deviceID) {
+		return ErrInvalidDeviceID
+	}
 	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/openvpn", nil, nil)
 	return err
 }
 
 // OpenVPNProfile creates (renew=false) or renews the OpenVPN profile.
 func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ipFamilies []string, renew bool) (OpenVPNActivation, error) {
+	if !deviceIDPattern.MatchString(deviceID) {
+		return OpenVPNActivation{}, ErrInvalidDeviceID
+	}
 	path := "/v1/devices/" + escape(deviceID) + "/profiles/openvpn"
 	if renew {
 		path += "/renew"
@@ -358,14 +668,20 @@ func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ip
 	return activation, err
 }
 
+// escape percent-encodes one path segment byte by byte (UTF-8), keeping only
+// the unreserved characters of RFC 3986.
 func escape(segment string) string {
+	const hex = "0123456789ABCDEF"
 	var b strings.Builder
-	for _, r := range segment {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._~", r) {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "%%%02X", r)
+	for i := 0; i < len(segment); i++ {
+		c := segment[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+			continue
 		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
 	}
 	return b.String()
 }

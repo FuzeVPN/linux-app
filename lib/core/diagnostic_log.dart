@@ -122,7 +122,7 @@ class DiagnosticLog {
 
   static String? get filePath {
     if (Platform.isLinux) {
-      // XDG state directory, private to the account.
+      // XDG state directory, made private to the account (appendToFile).
       final state = Platform.environment['XDG_STATE_HOME'];
       final home = Platform.environment['HOME'];
       final base = state != null && state.startsWith('/')
@@ -382,13 +382,56 @@ class DiagnosticLog {
   static Future<void> _append(String line) async {
     final path = filePath;
     if (path == null) return;
+    await appendToFile(path, line, private: Platform.isLinux);
+  }
+
+  // The log file whose directory and file modes were last checked.
+  static String? _privateFile;
+
+  /// Appends [line] to the log at [path], rotating it at its size limit.
+  /// With [private] (Linux), the log directory is made 0700 and the files
+  /// 0600 before anything is written: Dart creates them 0777 and 0666 minus
+  /// the umask, readable by every account with the usual umask 022, and the
+  /// timeline of sign-ins and connections belongs to this account only. A
+  /// mode that cannot be restricted leaves the line unwritten. Public for
+  /// tests; the application writes through [record] and [recordFailure].
+  static Future<void> appendToFile(
+    String path,
+    String line, {
+    bool private = false,
+  }) async {
     final file = File(path);
     await file.parent.create(recursive: true);
+    if (private && _privateFile != path) {
+      await _restrictMode(file.parent.path, '700');
+      if (await file.exists()) await _restrictMode(path, '600');
+      final previous = File('$path.previous');
+      if (await previous.exists()) await _restrictMode(previous.path, '600');
+      _privateFile = path;
+    }
     if (await file.exists() && await file.length() >= _maxBytes) {
       final previous = File('$path.previous');
       if (await previous.exists()) await previous.delete();
       await file.rename(previous.path);
     }
+    if (private && !await file.exists()) {
+      await file.create();
+      await _restrictMode(path, '600');
+    }
     await file.writeAsString('$line\r\n', mode: FileMode.append, flush: true);
+  }
+
+  /// Removes every group and other permission of [path] (octal [mode]).
+  static Future<void> _restrictMode(String path, String mode) async {
+    final stat = await FileStat.stat(path);
+    if (stat.type == FileSystemEntityType.notFound) return;
+    if (stat.mode & 0x3f == 0) return;
+    try {
+      final result = await Process.run('chmod', [mode, path]);
+      if (result.exitCode == 0) return;
+    } on ProcessException {
+      // Reported below like a refused change.
+    }
+    throw FileSystemException('The diagnostic log cannot be made private.');
   }
 }

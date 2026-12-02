@@ -95,6 +95,29 @@ class WireGuardBridge {
     return addresses;
   }
 
+  /// Linux, after an API request failed at the transport level (timeout,
+  /// refused or reset connection, TLS failure) while a protection is
+  /// retained: asks the service whether a captive portal explains it. A
+  /// portal that lets DNS through but blocks or intercepts the API
+  /// connection leaves the resolver itself working. True only when the
+  /// service answers captive_portal_suspected; any other answer, including
+  /// an older service that ignores the argument and returns addresses, is
+  /// false.
+  Future<bool> apiUnreachableSuggestsCaptivePortal() async {
+    try {
+      await _channel
+          .invokeListMethod<String>('resolveApiAddresses', {
+            'apiUnreachable': true,
+          })
+          .timeout(const Duration(seconds: 20));
+      return false;
+    } on PlatformException catch (error) {
+      return error.code == 'captive_portal_suspected';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Arms a fail-closed Windows network policy before the native tunnel
   /// service starts. The policy is promoted to the real WireGuard interface by
   /// [connect] once Windows exposes that interface.

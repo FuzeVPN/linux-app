@@ -19,16 +19,82 @@ RuntimeDirectoryMode=0755
 StateDirectory=fuzevpn
 StateDirectoryMode=0700
 UMask=0077
-# The service manages interfaces, routes, nftables and /etc/resolv.conf, and
-# starts OpenVPN. It never reads home directories.
+
+# Sandbox. The service and the programs it starts (nft, modprobe, openvpn,
+# and ip when OpenVPN is built to use it) manage interfaces, routes, policy
+# rules and nftables over netlink, replace /etc/resolv.conf (temporary file
+# in /etc, then rename), keep their state in /var/lib/fuzevpn and their
+# socket and transient OpenVPN profile in /run/fuzevpn, load the wireguard
+# and ovpn modules, open /dev/net/tun (OpenVPN, embedded WireGuard), talk to
+# polkit, logind and systemd-resolved on the system bus and read
+# /proc/<pid>/stat|status of the clients of the socket. They never read home
+# directories and never write anywhere else.
+
+# Capabilities kept (all others, CAP_SYS_ADMIN, CAP_SYS_PTRACE,
+# CAP_SYS_RAWIO, CAP_SYS_BOOT, CAP_MKNOD, CAP_BPF... are dropped for the
+# service and its children):
+# - CAP_NET_ADMIN: links, addresses, routes, rules, nftables, WireGuard,
+#   socket marks (SO_MARK) of the probes, WireGuard and OpenVPN;
+# - CAP_NET_RAW: SO_BINDTODEVICE, for a socket that must leave through a
+#   given interface (not used today; kept so that such a probe does not
+#   fail only under this sandbox);
+# - CAP_SYS_MODULE: modprobe wireguard, ovpn, ovpn-dco-v2;
+# - CAP_DAC_OVERRIDE, CAP_FOWNER, CAP_CHOWN: files of /etc, /var/lib/fuzevpn
+#   and /run/fuzevpn whose owner or mode was changed by someone else.
+# OpenVPN runs as root inside this sandbox, without "user"/"group": its UDP
+# socket is recreated at each internal restart and needs CAP_NET_ADMIN for
+# its mark (SO_MARK, "mark" in the profile), and so does the key
+# renegotiation of DCO. No program here changes its uid, and the service
+# signals only its own children (same uid; the liveness probe of a client
+# process of another account reads EPERM as alive): no CAP_SETUID,
+# CAP_SETGID or CAP_KILL. A future privilege drop of OpenVPN must add
+# CAP_SETUID and CAP_SETGID back, and keep the mark working after a restart.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_MODULE CAP_DAC_OVERRIDE CAP_FOWNER CAP_CHOWN
+# No executable may gain privileges (setuid binaries, file capabilities).
+NoNewPrivileges=yes
+# The whole file system is read-only except /etc (resolv.conf),
+# /var/lib/fuzevpn and /run/fuzevpn (StateDirectory and RuntimeDirectory are
+# writable automatically), /dev, /proc and /sys. Sockets such as the system
+# bus stay reachable.
+ProtectSystem=strict
+ReadWritePaths=/etc
 ProtectHome=yes
 PrivateTmp=yes
+# Only /dev/net/tun and the pseudo devices (/dev/null, /dev/zero, /dev/full,
+# /dev/random, /dev/urandom). The node exists before the tun module is
+# loaded (kmod static nodes), so it is resolved when the service starts.
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+# /proc/sys and /sys read-only: the service reads a few values (kernel
+# release, loaded modules, IPv6 switches) and writes none.
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
-ProtectClock=yes
+ProtectHostname=yes
+# ProtectKernelModules is NOT set: WireGuard and OpenVPN DCO need modprobe.
+# ProtectProc is NOT set: the service reads /proc of the processes of other
+# accounts that connect to its socket, and the names of the processes to see
+# whether a time daemon runs.
+# ProtectClock is NOT set: it filters adjtimex, which the service calls to
+# read whether the clock is synchronized after a handshake timed out (see
+# SystemCallFilter). The clock still cannot be changed: CAP_SYS_TIME is not
+# in the bounding set, so the kernel refuses any change, and settimeofday
+# and clock_settime are not in the allowed calls.
+RestrictNamespaces=yes
+# UNIX (control socket, system bus, OpenVPN management), IPv4 and IPv6
+# (API, tunnels, probes), netlink (rtnetlink, nftables, generic netlink of
+# WireGuard and DCO).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# System calls of an ordinary service plus module loading (modprobe) and
+# adjtimex (reading the synchronization state of the clock; any change is
+# refused without CAP_SYS_TIME). An unexpected call fails with EPERM
+# instead of killing the service.
+SystemCallFilter=@system-service @module adjtimex
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictSUIDSGID=yes
-SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

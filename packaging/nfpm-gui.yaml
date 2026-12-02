@@ -18,10 +18,19 @@ description: |-
   reconnection, device management and a notification-area icon. The
   interface is translated into 70 languages. A FuzeVPN account and an
   eligible subscription are required.
+# nfpm computes no shared library dependency: these lists follow the
+# libraries the bundle links (DT_NEEDED) and the symbol versions it needs,
+# which packaging/check-bundle.sh verifies at build time (keep both in step).
 depends:
   - fuzevpn-core (= ${VERSION}-${RELEASE})
+  # Floor of the interface: glibc 2.34 and GLIBCXX_3.4.29 (GCC 11), the
+  # versions of RHEL 9, the oldest supported system.
+  - libc6 (>= 2.34)
+  - libstdc++6 (>= 11)
   - libgtk-3-0 | libgtk-3-0t64
-  - libayatana-appindicator3-1 | libappindicator3-1
+  # The tray plugin links libayatana-appindicator3.so.1: libappindicator3-1
+  # (another library) does not provide it.
+  - libayatana-appindicator3-1
   # Loaded at start by the Flutter engine (OpenGL ES through EGL).
   - libegl1
   - libgles2
@@ -31,6 +40,8 @@ overrides:
   rpm:
     depends:
       - fuzevpn-core = ${VERSION}-${RELEASE}
+      - libc.so.6(GLIBC_2.34)${RPM_LIB_SUFFIX}
+      - libstdc++.so.6(GLIBCXX_3.4.29)${RPM_LIB_SUFFIX}
       - libgtk-3.so.0()${RPM_LIB_SUFFIX}
       - libayatana-appindicator3.so.1()${RPM_LIB_SUFFIX}
       - libEGL.so.1()${RPM_LIB_SUFFIX}
@@ -47,7 +58,8 @@ contents:
   - src: packaging/desktop/com.fuzevpn.FuzeVPN.desktop
     dst: /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
     file_info: {mode: 0644}
-  - src: packaging/desktop/com.fuzevpn.FuzeVPN.metainfo.xml
+  # Rendered with the version and date of this build.
+  - src: build/pkg/com.fuzevpn.FuzeVPN.metainfo.xml
     dst: /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
     file_info: {mode: 0644}
   - src: packaging/icons/16.png

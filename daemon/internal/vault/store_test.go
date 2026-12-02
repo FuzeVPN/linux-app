@@ -4,16 +4,25 @@ package vault
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestStoreIsolatesAccounts(t *testing.T) {
-	v, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func newTestStore(t *testing.T, root string, uids ...uint32) *Store {
+	t.Helper()
+	accounts := newFakeAccounts()
+	for _, uid := range uids {
+		accounts.set(uid, "user"+strconv.FormatUint(uint64(uid), 10), true)
 	}
-	s := NewStore(v)
+	return NewStore(newTestVault(t, root, accounts))
+}
+
+func TestStoreIsolatesAccounts(t *testing.T) {
+	s := newTestStore(t, t.TempDir(), 1000, 1001)
 	if err := s.Write(1000, "access_token", "secret-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -33,12 +42,109 @@ func TestStoreIsolatesAccounts(t *testing.T) {
 }
 
 func TestStoreRefusesUnknownKeysAndLargeValues(t *testing.T) {
-	v, _ := New(t.TempDir())
-	s := NewStore(v)
+	s := newTestStore(t, t.TempDir(), 1000)
 	if err := s.Write(1000, "../../etc/passwd", "x"); !errors.Is(err, ErrKeyNotAllowed) {
 		t.Fatalf("got %v", err)
 	}
 	if err := s.Write(1000, "theme_mode", strings.Repeat("x", MaxValueBytes+1)); !errors.Is(err, ErrValueTooLarge) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// TestStoreNullRecord: a record holding null decodes to a nil map; writing
+// into it must not panic (that would stop the whole service).
+func TestStoreNullRecord(t *testing.T) {
+	root := t.TempDir()
+	s := newTestStore(t, root, 1000)
+	if err := s.Write(1000, "theme_mode", "light"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPath(root, 1000, storeRecord), []byte("null"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Read(1000, "theme_mode"); err != nil || ok {
+		t.Fatalf("got ok=%v err=%v", ok, err)
+	}
+	if err := s.Write(1000, "theme_mode", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := s.Read(1000, "theme_mode"); err != nil || !ok || value != "dark" {
+		t.Fatalf("got %q %v %v", value, ok, err)
+	}
+	if err := os.WriteFile(userPath(root, 1000, storeRecord), []byte("null"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(1000, "theme_mode"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func damagedCopies(t *testing.T, root string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(root, "1000"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), storeRecord+damagedSuffix) {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+// TestStoreDamagedRecordIsSetAside: an undecodable record must not lock the
+// account out of its session: it is set aside and the account starts again.
+func TestStoreDamagedRecordIsSetAside(t *testing.T) {
+	root := t.TempDir()
+	s := newTestStore(t, root, 1000)
+	if err := s.Write(1000, "theme_mode", "light"); err != nil {
+		t.Fatal(err)
+	}
+	damaged := []byte(`{"access_token":"tok","theme_mode":1}`)
+	if err := os.WriteFile(userPath(root, 1000, storeRecord), damaged, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(1000, "access_token"); err != nil {
+		t.Fatalf("signing out must work on a damaged record: %v", err)
+	}
+	copies := damagedCopies(t, root)
+	if len(copies) != 1 {
+		t.Fatalf("expected one copy set aside, got %v", copies)
+	}
+	info, err := os.Stat(filepath.Join(root, "1000", copies[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows has no POSIX modes; the set-aside itself is still checked.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("copy set aside has mode %v", info.Mode().Perm())
+	}
+	if err := s.Write(1000, "access_token", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := s.Read(1000, "access_token"); err != nil || !ok || value != "new" {
+		t.Fatalf("got %q %v %v", value, ok, err)
+	}
+
+	// Read recovers too, and only the latest damaged copy is kept.
+	if err := os.WriteFile(userPath(root, 1000, storeRecord), []byte("[1,2]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(root, "1000", storeRecord+damagedSuffix+"20000101T000000Z")
+	if err := os.Rename(filepath.Join(root, "1000", copies[0]), old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Read(1000, "access_token"); err != nil || ok {
+		t.Fatalf("got ok=%v err=%v", ok, err)
+	}
+	copies = damagedCopies(t, root)
+	if len(copies) != 1 || filepath.Join(root, "1000", copies[0]) == old {
+		t.Fatalf("only the latest copy must be kept, got %v", copies)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "1000", copies[0]))
+	if err != nil || string(data) != "[1,2]" {
+		t.Fatalf("got %q %v", data, err)
 	}
 }

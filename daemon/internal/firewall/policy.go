@@ -6,33 +6,45 @@
 //
 // Output chain (traffic of this computer), first match wins:
 //
-//  1. loopback, packets marked by the daemon itself (tunnel transport,
-//     bootstrap DNS) or belonging to a connection opened from outside to
-//     this computer (its replies leave the way the request came; only
-//     unicast requests received from a network other than loopback, a
-//     tunnel or a local bridge, whose source is routed back through the
-//     interface they arrived on, never an ICMP error, see renderMarking),
-//     the tunnel interface once it exists, local container and VM bridges;
-//  2. the VPN server endpoints and the API addresses (TCP 443) needed to
-//     enroll before the tunnel exists;
-//  3. DHCP and IPv6 neighbour discovery, so the physical link stays usable;
-//  4. DNS (53, 853) outside the tunnel is dropped when the kill switch or DNS
+//  1. loopback (the systemd-resolved stub among others), packets marked by
+//     the daemon itself (tunnel transport, bootstrap DNS) or belonging to a
+//     connection opened from outside to this computer (its replies leave the
+//     way the request came; only unicast requests received from a network
+//     other than loopback, a tunnel or a local bridge, whose source is
+//     routed back through the interface they arrived on, never an ICMP
+//     error, see renderMarking), local container and VM bridges;
+//  2. once the tunnel exists, DNS (53, 853) only to the VPN DNS servers and
+//     only through the tunnel, LLMNR and mDNS (5355, 5353) never outside it
+//     unless local network access is allowed, whatever the options; then
+//     the tunnel interface;
+//  3. the API addresses (TCP 443, only for the sockets of root and of the
+//     protection owner) needed to enroll before the tunnel exists;
+//  4. DHCP towards local and broadcast destinations and IPv6 neighbour
+//     discovery, so the physical link stays usable, and before the tunnel
+//     exists NTP and NTS-KE for the accounts of the time daemons only;
+//  5. DNS (53, 853) outside the tunnel is dropped when the kill switch or DNS
 //     protection is on. This precedes every exception below;
-//  5. local network (only when allowed, exclusion mode) and excluded ranges;
-//  6. IPv6 outside the tunnel when the tunnel does not carry IPv6;
-//  7. UDP outside the tunnel (WebRTC protection) when the kill switch is off;
-//  8. everything else when the kill switch is on.
+//  6. the VPN server endpoints, unless their whole transport carries the
+//     mark (WireGuard, see EndpointsMarked) and is accepted in step 1, so
+//     no other process may use the address and port of the server. Placed
+//     after step 5 (and step 2), a server on port 53 never opens DNS;
+//  7. local network (only when allowed, exclusion mode) and excluded ranges;
+//  8. IPv6 outside the tunnel when the tunnel does not carry IPv6;
+//  9. UDP outside the tunnel (WebRTC protection) when the kill switch is off;
+//  10. everything else when the kill switch is on.
 //
 // The forward chain applies the kill switch to containers, virtual machines
 // and shared connections: their traffic to public addresses must use the
 // tunnel. Connections opened from the VPN side are refused in both input and
-// forward directions.
+// forward directions, and the addresses of the tunnel are only reachable
+// through the tunnel or from this computer.
 package firewall
 
 import (
 	"fmt"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -86,6 +98,27 @@ type Policy struct {
 	// WithoutReplyMarking omits the marking of incoming connections, for
 	// kernels or nft versions without inet route chains or fib.
 	WithoutReplyMarking bool
+	// TunnelAddresses are the addresses of the tunnel interface. In
+	// PhaseTunnel, packets to them are dropped unless they arrive through a
+	// tunnel or from this computer.
+	TunnelAddresses []netip.Addr
+	// TunnelDNS are the DNS servers of the VPN. In PhaseTunnel they are the
+	// only DNS servers this computer may query, and only through the tunnel.
+	TunnelDNS []netip.Addr
+	// TimeDaemonUIDs are the accounts of the time synchronization daemons
+	// (systemd-timesyncd, chrony...). In PhasePrepared they alone may reach
+	// NTP and NTS-KE servers, so the clock can still be corrected before
+	// the tunnel exists. Root is never accepted here.
+	TimeDaemonUIDs []uint32
+	// EndpointsMarked tells that the transport of the tunnel to Endpoints
+	// carries Mark (both WireGuard implementations set it on every packet),
+	// so no address and port exception is rendered for them. It stays false
+	// for OpenVPN: with data channel offload the kernel sends the data
+	// packets without the mark of the control socket.
+	EndpointsMarked bool
+	// APIUIDs are the accounts whose sockets may reach APIAddresses, in
+	// addition to root: the API exception is not open to every process.
+	APIUIDs []uint32
 }
 
 // LocalNetworks is the fixed list of non-routable ranges reachable when local
@@ -120,6 +153,25 @@ var privateDestinations = []netip.Prefix{
 	netip.MustParsePrefix("ff00::/8"),
 }
 
+// dhcpServers4 are the destinations of a DHCPv4 client: broadcast, and the
+// server of the local network for renewals. A renewal to a server with a
+// public address is refused; the client then rebinds by broadcast.
+var dhcpServers4 = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+}
+
+// dhcpServers6 are the destinations of a DHCPv6 client: the
+// All_DHCP_Relay_Agents_and_Servers group and link-local servers.
+var dhcpServers6 = []netip.Prefix{
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff02::1:2/128"),
+}
+
 func (p Policy) lanAllowed() bool { return p.Split == SplitExclude && p.AllowLAN }
 
 func (p Policy) validate() error {
@@ -130,7 +182,7 @@ func (p Policy) validate() error {
 		return fmt.Errorf("invalid interface name")
 	}
 	for _, name := range p.LocalBridges {
-		if !validInterfaceName(name) || strings.HasPrefix(name, "fuzevpn-") {
+		if !SafeBridgeName(name) {
 			return fmt.Errorf("invalid bridge name")
 		}
 	}
@@ -146,9 +198,24 @@ func (p Policy) validate() error {
 			return fmt.Errorf("invalid API address")
 		}
 	}
+	for _, uid := range p.APIUIDs {
+		if uid == ^uint32(0) {
+			return fmt.Errorf("invalid API account")
+		}
+	}
 	for _, r := range p.SplitRanges {
 		if !r.IsValid() || r.Addr().Zone() != "" {
 			return fmt.Errorf("invalid split range")
+		}
+	}
+	for _, a := range p.TunnelAddresses {
+		if !a.IsValid() || a.Zone() != "" {
+			return fmt.Errorf("invalid tunnel address")
+		}
+	}
+	for _, a := range p.TunnelDNS {
+		if !a.IsValid() || a.Zone() != "" {
+			return fmt.Errorf("invalid VPN DNS server")
 		}
 	}
 	return nil
@@ -164,6 +231,7 @@ func (p Policy) Render() (string, error) {
 	// table exists; the new definition follows in the same transaction.
 	fmt.Fprintf(&b, "table inet %s\ndelete table inet %s\n", TableName, TableName)
 	fmt.Fprintf(&b, "table inet %s {\n", TableName)
+	p.renderTunnelAddresses(&b)
 	p.renderMarking(&b)
 	p.renderOutput(&b)
 	p.renderInput(&b)
@@ -172,6 +240,49 @@ func (p Policy) Render() (string, error) {
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+// renderTunnelAddresses keeps the addresses of the tunnel out of reach of the
+// physical networks (CVE-2019-14899): a host of the local network could
+// otherwise route packets for them to this computer, find which address the
+// tunnel uses, reach the services bound to it and inject packets into
+// tunneled connections. Packets to these addresses are only accepted from a
+// tunnel or from this computer (loopback), before connection tracking, so
+// they never create a connection that the marking could send back outside
+// the tunnel. The chain needs neither fib nor route chains: it stays in the
+// policy installed without reply marking.
+func (p Policy) renderTunnelAddresses(b *strings.Builder) {
+	v4, v6 := p.tunnelAddresses()
+	if len(v4) == 0 && len(v6) == 0 {
+		return
+	}
+	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
+	b.WriteString("\tchain tunnel_addresses {\n\t\ttype filter hook prerouting priority -300; policy accept;\n")
+	rule(`iifname "lo" return`)
+	rule(`iifname "%s" return`, tunnelPattern)
+	if len(v4) > 0 {
+		rule("ip daddr { %s } drop", joinAddrs(v4))
+	}
+	if len(v6) > 0 {
+		rule("ip6 daddr { %s } drop", joinAddrs(v6))
+	}
+	b.WriteString("\t}\n")
+}
+
+// tunnelAddresses returns the addresses of the tunnel to protect, in
+// PhaseTunnel only. Link-local and other scoped addresses are left out:
+// the kernel only accepts them on their own interface.
+func (p Policy) tunnelAddresses() (v4, v6 []netip.Addr) {
+	if p.Phase != PhaseTunnel {
+		return nil, nil
+	}
+	var global []netip.Addr
+	for _, a := range p.TunnelAddresses {
+		if a.Unmap().IsGlobalUnicast() {
+			global = append(global, a)
+		}
+	}
+	return splitAddrs(global)
 }
 
 // renderMarking marks the connections opened from outside to this computer
@@ -226,6 +337,15 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	for _, bridge := range p.LocalBridges {
 		rule(`iifname "%s" return`, bridge)
 	}
+	// Connections to the tunnel addresses are only accepted from the tunnel
+	// (see renderTunnelAddresses): never send their replies outside it.
+	tunnel4, tunnel6 := p.tunnelAddresses()
+	if len(tunnel4) > 0 {
+		rule("ip daddr { %s } return", joinAddrs(tunnel4))
+	}
+	if len(tunnel6) > 0 {
+		rule("ip6 daddr { %s } return", joinAddrs(tunnel6))
+	}
 	// Keep the "oif exists" spelling: recent nft lists it as "check
 	// exists", which older versions do not parse.
 	rule("meta mark 0x0 meta pkttype host ct state new,established ct direction original "+
@@ -247,33 +367,59 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	if p.Mark != 0 {
 		rule("meta mark 0x%x accept", p.Mark)
 	}
-	if p.Phase == PhaseTunnel {
-		rule(`oifname "%s" accept`, p.Interface)
-	}
 	for _, bridge := range p.LocalBridges {
 		rule(`oifname "%s" accept`, bridge)
 	}
-	for _, e := range p.Endpoints {
-		proto := "udp"
-		if e.Protocol == "tcp" {
-			proto = "tcp"
-		}
-		rule("%s daddr %s %s dport %d accept", family(e.Addr), e.Addr.Unmap(), proto, e.Port)
+	if p.Phase == PhaseTunnel {
+		p.renderTunnelDNS(b)
+		rule(`oifname "%s" accept`, p.Interface)
 	}
+	// Only the sockets of the accounts running the clients (the protection
+	// owner, root) may use the API exception: an address given by a lying
+	// DNS server must not open a way out for the non-root services and the
+	// other accounts of the computer. The match is on the account, not on
+	// the program: other applications of the owner, and the services
+	// running as root, still match.
+	uids := joinUIDs(p.APIUIDs)
 	v4, v6 := splitAddrs(p.APIAddresses)
 	if len(v4) > 0 {
-		rule("ip daddr { %s } tcp dport 443 accept", joinAddrs(v4))
+		rule("meta skuid { %s } ip daddr { %s } tcp dport 443 accept", uids, joinAddrs(v4))
 	}
 	if len(v6) > 0 {
-		rule("ip6 daddr { %s } tcp dport 443 accept", joinAddrs(v6))
+		rule("meta skuid { %s } ip6 daddr { %s } tcp dport 443 accept", uids, joinAddrs(v6))
 	}
-	rule("udp sport 68 udp dport 67 accept")
-	rule("udp sport 546 udp dport 547 accept")
+	dhcp4, _ := splitPrefixes(dhcpServers4)
+	_, dhcp6 := splitPrefixes(dhcpServers6)
+	rule("ip daddr { %s } udp sport 68 udp dport 67 accept", joinPrefixes(dhcp4))
+	rule("ip6 daddr { %s } udp sport 546 udp dport 547 accept", joinPrefixes(dhcp6))
 	rule("icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept")
+	if uids := p.timeDaemonUIDs(); p.Phase == PhasePrepared && uids != "" {
+		// The tunnel handshake, the TLS of the API and the OpenVPN
+		// certificates depend on the clock, and only the tunnel could
+		// otherwise bring it back: let the time daemons alone reach NTP and
+		// NTS-KE (TCP 4460) servers.
+		rule("meta skuid { %s } udp dport 123 accept", uids)
+		rule("meta skuid { %s } tcp dport 4460 accept", uids)
+	}
 
 	if p.KillSwitch || p.DNSProtection {
 		rule("udp dport { 53, 853 } drop")
 		rule("tcp dport { 53, 853 } drop")
+	}
+
+	if p.Mark == 0 || !p.EndpointsMarked {
+		// When its packets do not all carry the mark, the transport of the
+		// tunnel cannot be told from other traffic: allow the server
+		// address and port, after the DNS block (and in the tunnel phase
+		// after the DNS restriction) so that a server on port 53 does not
+		// open DNS.
+		for _, e := range p.Endpoints {
+			proto := "udp"
+			if e.Protocol == "tcp" {
+				proto = "tcp"
+			}
+			rule("%s daddr %s %s dport %d accept", family(e.Addr), e.Addr.Unmap(), proto, e.Port)
+		}
 	}
 
 	include := p.Split == SplitInclude
@@ -320,6 +466,54 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		rule("meta l4proto udp drop")
 	}
 	b.WriteString("\t}\n")
+}
+
+// renderTunnelDNS restricts name resolution once the tunnel exists, whatever
+// the options: DNS (53, 853) only to the VPN DNS servers and only through the
+// tunnel. netconf.DNS removes the routing domains and the DNS default route
+// of the other links in systemd-resolved, but the links of systemd-networkd
+// refuse (LinkBusy) and NetworkManager can restore its domains until the next
+// check (a search domain announced by the network wins over the "~." of the
+// tunnel): resolved may then still send queries to the resolvers of the
+// physical network, bound to its interface. These rules drop them (defence
+// in depth). LLMNR (5355) and mDNS (5353) never leave outside the tunnel
+// either, unless local network access is allowed: they only resolve the
+// names of the local network. The stub of systemd-resolved (loopback), the
+// bootstrap resolution of the daemon (marked) and local bridges are accepted
+// before these rules.
+func (p Policy) renderTunnelDNS(b *strings.Builder) {
+	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
+	rule(`oifname != "%s" udp dport { 53, 853 } drop`, p.Interface)
+	rule(`oifname != "%s" tcp dport { 53, 853 } drop`, p.Interface)
+	dns4, dns6 := splitAddrs(p.TunnelDNS)
+	for _, proto := range []string{"udp", "tcp"} {
+		if len(dns4) > 0 {
+			rule("ip daddr != { %s } %s dport { 53, 853 } drop", joinAddrs(dns4), proto)
+		} else {
+			rule("meta nfproto ipv4 %s dport { 53, 853 } drop", proto)
+		}
+		if len(dns6) > 0 {
+			rule("ip6 daddr != { %s } %s dport { 53, 853 } drop", joinAddrs(dns6), proto)
+		} else {
+			rule("meta nfproto ipv6 %s dport { 53, 853 } drop", proto)
+		}
+	}
+	if !p.lanAllowed() {
+		rule(`oifname != "%s" udp dport { 5353, 5355 } drop`, p.Interface)
+		rule(`oifname != "%s" tcp dport 5355 drop`, p.Interface)
+	}
+}
+
+// timeDaemonUIDs returns the sorted accounts of the time daemons as the body
+// of an nft set, without root, or "" when there is none.
+func (p Policy) timeDaemonUIDs() string {
+	var uids []uint32
+	for _, uid := range p.TimeDaemonUIDs {
+		if uid != 0 {
+			uids = append(uids, uid)
+		}
+	}
+	return uidSet(uids)
 }
 
 // renderInput refuses connections opened from the VPN side: other peers of
@@ -382,6 +576,25 @@ func validInterfaceName(name string) bool {
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// SafeBridgeName reports whether a local bridge can be named in the policy:
+// at most 15 characters among letters, digits, "-", "_", "." and "@", which
+// are inert inside an nft quoted string ("*" would be a wildcard, a quote
+// would end the string), and not a FuzeVPN tunnel. Linux accepts other
+// names; their bridge is left out of the policy rather than the whole
+// policy refused.
+func SafeBridgeName(name string) bool {
+	if name == "" || len(name) > 15 || strings.HasPrefix(strings.ToLower(name), "fuzevpn-") {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '-' || r == '_' || r == '.' || r == '@') {
 			return false
 		}
 	}
@@ -465,6 +678,26 @@ func joinAddrs(addrs []netip.Addr) string {
 	parts := make([]string, len(addrs))
 	for i, a := range addrs {
 		parts[i] = a.String()
+	}
+	return strings.Join(parts, ", ")
+}
+
+// joinUIDs lists root and uids, sorted and without duplicates.
+func joinUIDs(uids []uint32) string {
+	return uidSet(append([]uint32{0}, uids...))
+}
+
+// uidSet lists uids sorted and without duplicates as the body of an nft
+// set, or "" when there is none.
+func uidSet(uids []uint32) string {
+	all := append([]uint32(nil), uids...)
+	sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
+	parts := make([]string, 0, len(all))
+	for i, uid := range all {
+		if i > 0 && uid == all[i-1] {
+			continue
+		}
+		parts = append(parts, strconv.FormatUint(uint64(uid), 10))
 	}
 	return strings.Join(parts, ", ")
 }

@@ -25,6 +25,7 @@ class _HeroController extends ConnectionUxController {
   bool retained = false;
   bool commandRunning = false;
   bool otherSession = false;
+  bool ownerAway = false;
   int stopRequests = 0;
   int connectRequests = 0;
   int retryRequests = 0;
@@ -42,6 +43,8 @@ class _HeroController extends ConnectionUxController {
   @override
   bool get runtimeOwnedByAnotherUser => otherSession;
   @override
+  bool get runtimeOwnerAway => otherSession && ownerAway;
+  @override
   bool get requiresExplicitDisconnect =>
       retained ||
       vpnStatus == VpnStatus.connected ||
@@ -50,8 +53,8 @@ class _HeroController extends ConnectionUxController {
   bool get canDisconnectVpn =>
       canCancelConnection ||
       (!isConnectionBusy &&
-          !otherSession &&
-          (requiresExplicitDisconnect || unknown));
+          (!otherSession || runtimeOwnerAway) &&
+          (requiresExplicitDisconnect || unknown || runtimeOwnerAway));
 
   @override
   Future<void> disconnectVpn() async {
@@ -365,6 +368,32 @@ void main() {
     expect(_forced, findsNothing);
     await _dispose(tester, app);
   });
+
+  for (final status in [VpnStatus.blocked, VpnStatus.error]) {
+    testWidgets('another account’s protection whose owner is away offers '
+        'Disconnect and only that (${status.name})', (tester) async {
+      window(tester, const Size(1080, 640));
+      final app = _HeroController()
+        ..otherSession = true
+        ..vpnStatus = status;
+      await _pump(tester, app);
+      // While its owner still has a session, nothing is offered.
+      expect(_primaryEnabled(tester), isFalse);
+
+      app
+        ..ownerAway = true
+        ..selectSection(AppSection.connection);
+      await tester.pump();
+      expect(_primaryLabel(tester), 'Déconnecter');
+      expect(_primaryIcon(tester), Icons.lock_open_outlined);
+      expect(_primaryEnabled(tester), isTrue);
+      await tester.tap(_primary);
+      await tester.pump();
+      expect(app.stopRequests, 1);
+      expect(app.connectRequests, 0);
+      await _dispose(tester, app);
+    });
+  }
 
   testWidgets('the stop controls fit narrow and wide windows at large text '
       'sizes', (tester) async {

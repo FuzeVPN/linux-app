@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "이 컴퓨터의 다른 계정이 VPN을 사용 중입니다. 해당 계정이 자신의 세션에서 중지하거나, 관리자가 “sudo fuzevpn disconnect”를 실행할 수 있습니다.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "이 Linux 계정에는 VPN을 제어할 권한이 없습니다. 컴퓨터에서 로컬 세션을 열거나 관리자에게 fuzevpn 그룹에 추가해 달라고 요청하세요.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "FuzeVPN 서비스가 응답하지 않습니다. “sudo systemctl start fuzevpnd”로 시작하세요. 네트워크가 계속 차단되면 “sudo fuzevpnd --recover-network”를 실행하세요.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "이 컴퓨터에 OpenVPN이 설치되어 있지 않습니다. openvpn 패키지(버전 2.5 이상)를 설치한 후 다시 시도하세요.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN 서버가 연결을 확인하지 않았습니다. 네트워크가 WireGuard를 차단하고 있을 수 있습니다. 다른 위치나 OpenVPN 프로토콜을 선택하세요.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "이 네트워크는 로그인 페이지가 필요한 것 같습니다. VPN 연결을 끊어 보호를 해제하고 해당 페이지에서 로그인한 다음 VPN에 다시 연결하세요.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "이 컴퓨터의 날짜 또는 시간이 잘못된 것 같으며 서비스에 대한 보안 연결이 거부되었습니다. 시계를 수정한 후 다시 시도하세요.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 서버가 연결을 확인하지 않았으며 이 컴퓨터의 시계가 맞지 않는 것 같습니다. 시계가 동기화되도록 VPN 연결을 끊거나 날짜와 시간을 수정한 다음 다시 연결하세요.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "보호를 해제할 수 없습니다. 네트워크가 계속 차단되어 있습니다. 서비스가 다시 시도하고 있습니다. 차단이 계속되면 “sudo systemctl stop fuzevpnd”로 서비스를 중지한 다음 “sudo fuzevpnd --recover-network”를 실행하세요.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "이 컴퓨터의 다른 계정이 VPN을 점유하고 있지만 해당 계정에는 더 이상 활성 세션이 없습니다. “연결 끊기”로 해제할 수 있습니다."
 }

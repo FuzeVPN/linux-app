@@ -12,9 +12,13 @@ before the network starts at boot.
 
 ## Who may control the VPN
 
-The VPN is machine-wide. root, members of the "fuzevpn" group and the user
-of the active local desktop session (polkit) may connect, disconnect and
-change settings. On a server or over SSH:
+The VPN is machine-wide: while one account is connected, the traffic and
+DNS of every account on this computer go through that tunnel, with its
+location and split tunneling settings. Each account keeps its own FuzeVPN
+session and VPN keys; other accounts can see the VPN state but not use them.
+root, members of the "fuzevpn" group and the user of the active local
+desktop session (polkit) may connect, disconnect and change settings. On a
+server or over SSH:
 
     sudo usermod -aG fuzevpn $USER    # then sign in again
 
@@ -48,5 +52,40 @@ every FuzeVPN rule:
 ## Updates
 
 The package installed the signed FuzeVPN repository
-(/etc/apt/sources.list.d/fuzevpn.sources or /etc/yum.repos.d/fuzevpn.repo).
-Updates arrive with `apt upgrade` or `dnf upgrade`.
+(/etc/apt/sources.list.d/fuzevpn.sources with
+/etc/apt/keyrings/fuzevpn-archive-keyring.gpg, or /etc/yum.repos.d/fuzevpn.repo
+with /etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn). Updates arrive with
+`apt upgrade` or `dnf upgrade`.
+
+If 1.0.0 was installed in a chroot or while building an image, its units
+were never enabled (1.0.0 enabled them only under a running systemd), and
+upgrades keep them disabled, as they keep any unit an administrator
+disabled. Enable them once:
+
+    sudo systemctl enable fuzevpnd-early-boot.service
+    sudo systemctl enable --now fuzevpnd.service
+
+Upgrading from 1.0.0, which named /usr/share/keyrings/fuzevpn-archive-keyring.gpg:
+if dpkg asks about fuzevpn.sources, answer Y (or upgrade once with
+`sudo apt-get -o Dpkg::Options::=--force-confnew install fuzevpn-core`). Any
+other APT entry for the FuzeVPN repository must be removed or point to
+/etc/apt/keyrings/fuzevpn-archive-keyring.gpg, otherwise `apt update` fails
+with "Conflicting values set for option Signed-By".
+
+1.0.0 did not record which account each /var/lib/fuzevpn/users/<uid>
+directory belongs to: the first start of a newer version gives it, and a
+connection at startup enabled for that uid, to the account that holds the uid
+then. If a uid was reassigned under 1.0.0 (userdel, then useradd), remove
+/var/lib/fuzevpn/users/<uid> and, if it was enabled for that uid, run
+`sudo fuzevpn set autoconnect off` before upgrading; otherwise the new
+account inherits the session, keys and last configuration of the old one.
+
+## Uninstalling
+
+`apt remove` keeps the repository, its key and /var/lib/fuzevpn (sessions,
+VPN keys and settings of every account); `apt purge` removes them.
+`dnf remove` removes the repository and the secrets of every account
+(/var/lib/fuzevpn/users) and keeps the machine settings. To remove
+everything after a `dnf remove`:
+
+    sudo rm -rf /var/lib/fuzevpn

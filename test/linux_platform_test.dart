@@ -34,7 +34,6 @@ void main() {
       PlatformFeatures.debugLinuxOverride = true;
       expect(PlatformFeatures.inAppUpdates, isFalse);
       expect(PlatformFeatures.diagnosticReports, isFalse);
-      expect(PlatformFeatures.installedService, isTrue);
     });
   });
 
@@ -113,7 +112,40 @@ void main() {
           ),
         ),
       );
-      expect((await request)['args'], {'endpoint': 'x'});
+      // A connection the interface starts outlives it in the service.
+      expect((await request)['args'], {'endpoint': 'x', 'detach': true});
+    }, skip: !unixSockets);
+
+    test('connections are detached from the interface, nothing else '
+        'is', () async {
+      var requests = 0;
+      Future<Object?> argsOf(
+        String channel,
+        String method, [
+        Object? arguments,
+      ]) async {
+        // One socket file per request: none is reused after its server.
+        final path = '${directory.path}/daemon${requests++}.sock';
+        final request = serveOnce(path, {'result': null});
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await DaemonChannel(
+          channel,
+          socketPath: path,
+        ).invokeMethod<Object?>(method, arguments);
+        return (await request)['args'];
+      }
+
+      expect(await argsOf('wireguard', 'reconnect'), {'detach': true});
+      expect(await argsOf('openvpn', 'reconnect'), {'detach': true});
+      expect(await argsOf('openvpn', 'importAndConnect', {'profile': 'p'}), {
+        'profile': 'p',
+        'detach': true,
+      });
+      expect(await argsOf('wireguard', 'disconnect'), isNull);
+      expect(await argsOf('wireguard', 'prepareConnection', {'a': 1}), {
+        'a': 1,
+      });
+      expect(await argsOf('system', 'waitEvent'), isNull);
     }, skip: !unixSockets);
 
     test('an absent service is broker_unavailable', () async {

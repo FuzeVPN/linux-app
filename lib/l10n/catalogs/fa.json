@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0کیلوبایت",
   "{value} Mo": "{value}\u00a0مگابایت",
   "{value} Go": "{value}\u00a0گیگابایت",
-  "{value} To": "{value}\u00a0ترابایت"
+  "{value} To": "{value}\u00a0ترابایت",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "حساب دیگری در این رایانه از VPN استفاده می‌کند. آن حساب می‌تواند VPN را از نشست خود متوقف کند، یا یک مدیر می‌تواند “sudo fuzevpn disconnect” را اجرا کند.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "این حساب Linux اجازهٔ کنترل VPN را ندارد. یک نشست محلی روی رایانه باز کنید، یا از یک مدیر بخواهید شما را به گروه fuzevpn اضافه کند.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "سرویس FuzeVPN پاسخ نمی‌دهد. آن را با “sudo systemctl start fuzevpnd” راه‌اندازی کنید. اگر شبکه همچنان مسدود ماند، “sudo fuzevpnd --recover-network” را اجرا کنید.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN روی این رایانه نصب نیست. بستهٔ openvpn (نسخهٔ 2.5 یا جدیدتر) را نصب کنید و سپس دوباره تلاش کنید.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "سرور VPN اتصال را تأیید نکرد. ممکن است شبکه WireGuard را مسدود کرده باشد: مکان دیگری یا پروتکل OpenVPN را انتخاب کنید.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "به نظر می‌رسد این شبکه به یک صفحهٔ ورود نیاز دارد. برای برداشتن محافظت، اتصال VPN را قطع کنید، در آن صفحه وارد شوید و سپس دوباره به VPN وصل شوید.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "به نظر می‌رسد تاریخ یا ساعت این رایانه نادرست است و اتصال امن به سرویس رد شد. ساعت را اصلاح کنید و سپس دوباره تلاش کنید.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "سرور VPN اتصال را تأیید نکرد و به نظر می‌رسد ساعت این رایانه درست تنظیم نیست. اتصال VPN را قطع کنید تا ساعت همگام شود، یا تاریخ و ساعت را اصلاح کنید، سپس دوباره وصل شوید.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "محافظت برداشته نشد: شبکه همچنان مسدود است. سرویس دوباره تلاش می‌کند؛ اگر مسدودی ادامه یافت، سرویس را با “sudo systemctl stop fuzevpnd” متوقف کنید، سپس “sudo fuzevpnd --recover-network” را اجرا کنید.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "حساب دیگری در این رایانه VPN را در اختیار دارد که دیگر نشست فعالی ندارد. “قطع اتصال” آن را آزاد می‌کند."
 }
