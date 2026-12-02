@@ -55,6 +55,20 @@ func newAccessControl() *accessControl {
 	return &accessControl{cache: map[accessKey]accessDecision{}, uidMin: uidMin, uidMax: uidMax}
 }
 
+// IsLoginUID reports whether uid lies in the [UID_MIN, UID_MAX] range of
+// login accounts, the only non-root uids authorize may ever accept. The range
+// is read once at startup and never changes, so this is safe to call from any
+// goroutine.
+func (e *Engine) IsLoginUID(uid uint32) bool {
+	return e.access.isLoginUID(uid)
+}
+
+// isLoginUID is the account range authorize requires of every caller but
+// root; the connection quotas of the control socket use the same one.
+func (a *accessControl) isLoginUID(uid uint32) bool {
+	return uid >= a.uidMin && uid <= a.uidMax
+}
+
 // loginUIDRange reads UID_MIN and UID_MAX from /etc/login.defs.
 func loginUIDRange() (uint32, uint32) {
 	uidMin, uidMax := uint32(1000), uint32(60000)
@@ -184,7 +198,7 @@ func (a *accessControl) authorize(caller ipc.Caller) *ipc.Error {
 	if caller.IsRoot() {
 		return nil
 	}
-	if caller.UID < a.uidMin || caller.UID > a.uidMax {
+	if !a.isLoginUID(caller.UID) {
 		return errPermissionDenied
 	}
 	startTime, ok := processStartTime(caller.PID)

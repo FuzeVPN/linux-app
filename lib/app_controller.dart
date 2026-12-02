@@ -5034,13 +5034,23 @@ class AppController extends ChangeNotifier {
     final requestedProtocol =
         activeProtocol ?? _retainedProtectionProtocol ?? VpnProtocol.wireGuard;
     await _disconnectProtocol(requestedProtocol);
+    await _releaseRemainingProtectionOwner(requestedProtocol);
+  }
 
-    // A prepared policy can atomically change the native WFP owner before the
-    // UI has replaced its last connected protocol. If that operation is then
-    // interrupted, stopping the cached protocol succeeds but intentionally
-    // cannot remove the other protocol's filters. Resolve the authoritative
-    // native owner once more so an explicit Disconnect always releases the
-    // remaining FuzeVPN policy instead of requiring an application restart.
+  /// Disconnects the protocol that still owns the network protection after
+  /// [requestedProtocol] was stopped.
+  ///
+  /// A prepared policy can atomically change the native owner (WFP filters on
+  /// Windows, the nftables protection of the Linux service) before the UI has
+  /// replaced its last connected protocol. If that operation is then
+  /// interrupted, stopping the cached protocol succeeds but intentionally
+  /// cannot remove the other protocol's protection. Resolve the authoritative
+  /// native owner once more so an explicit Disconnect or a sign-out always
+  /// releases the remaining FuzeVPN policy instead of requiring an application
+  /// restart.
+  Future<void> _releaseRemainingProtectionOwner(
+    VpnProtocol requestedProtocol,
+  ) async {
     var protectionStates = await Future.wait([
       _safe<bool>(_wireguard.isNetworkProtectionActive()),
       _safe<bool>(_openVpn.isNetworkProtectionActive()),
@@ -7512,6 +7522,9 @@ class AppController extends ChangeNotifier {
             await _disconnectActiveTunnel();
           } else {
             await _disconnectProtocol(protocolToDisconnect);
+            // During a protocol switch activeProtocol still names the previous
+            // protocol while the protection may already belong to the next.
+            await _releaseRemainingProtectionOwner(protocolToDisconnect);
           }
           _markNativeDisconnected();
         } catch (_) {

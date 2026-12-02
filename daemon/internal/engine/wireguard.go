@@ -19,6 +19,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/identity"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
+	"github.com/FuzeVPN/linux-app/daemon/internal/ovpn"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
@@ -490,8 +491,23 @@ func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any
 	return true, nil
 }
 
-// disconnect is the explicit user request: it stops the tunnel of protocol
-// and releases the protection, unless a tunnel of the other protocol is up.
+// disconnect is the explicit user request to stop protocol.
+//
+// When the protection belongs to the other protocol (prepared for a switch
+// to it, possibly before its tunnel exists), only the tunnel of protocol is
+// stopped and the protection stays armed: as on Windows, once the owner has
+// moved, stopping the previous protocol cannot lift it. If that tunnel
+// carried the routes and DNS, the protection is lowered to its prepared
+// phase.
+//
+// When protocol owns the protection, every tunnel is stopped and the
+// protection is released. A tunnel of the other protocol can coexist with a
+// protection owned by protocol only when a switch to protocol was prepared
+// and never completed: the explicit disconnect of the owner still releases
+// everything, so the order of the clients' requests does not matter.
+//
+// Without a protection, only the tunnel of protocol is stopped if the other
+// one is up; otherwise everything is released.
 func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
 	if !e.callerOwns(caller) {
 		return errOwnedByAnotherUser
@@ -501,15 +517,42 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 		return err
 	}
 	defer e.mu.Unlock()
+	iface := wg.InterfaceName
+	if protocol == OpenVPN {
+		iface = ovpn.InterfaceName
+	}
 	e.state.RLock()
+	var owner Protocol
+	if e.prot != nil {
+		owner = e.prot.Protocol
+	}
+	running := (protocol == WireGuard && e.wgTunnel != nil) || (protocol == OpenVPN && e.ovpnProc != nil)
 	otherUp := (protocol == WireGuard && e.ovpnProc != nil) || (protocol == OpenVPN && e.wgTunnel != nil)
+	routed := e.iface == iface
 	e.state.RUnlock()
-	if otherUp {
+	stop := func() {
 		if protocol == WireGuard {
 			e.stopWireGuardLocked()
 		} else {
 			e.stopOpenVPNLocked()
 		}
+	}
+	if owner != "" && owner != protocol {
+		// Always called, as before: without a tunnel it still removes a
+		// leftover interface of protocol.
+		stop()
+		if routed {
+			// Routes and DNS of the stopped tunnel are stale.
+			e.lowerToPreparedLocked(ctx)
+		}
+		if running || routed {
+			slog.Info("tunnel stopped, protection kept for the other protocol", "protocol", string(protocol), "owner", string(owner))
+		}
+		return nil
+	}
+	if owner == "" && otherUp {
+		// Nothing to release: the other tunnel is left alone.
+		stop()
 		return nil
 	}
 	if ipcErr := e.releaseLocked(ctx); ipcErr != nil {
