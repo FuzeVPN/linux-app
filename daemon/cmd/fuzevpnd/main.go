@@ -69,7 +69,9 @@ func main() {
 	}
 	eng.Restore(ctx)
 
-	server, err := ipc.Listen(*socket, eng.Handle)
+	// The connection quotas follow the same login account range as the
+	// authorization, so uids that can never be authorized share one pool.
+	server, err := ipc.Listen(*socket, eng.Handle, ipc.WithLoginUIDs(eng.IsLoginUID))
 	if err != nil {
 		slog.Error("control socket unavailable", "error", err)
 		os.Exit(1)

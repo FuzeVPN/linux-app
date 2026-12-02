@@ -18,6 +18,18 @@
 // The table holds the default routes through the tunnel (or only the included
 // ranges), and an unreachable IPv6 default when the tunnel is IPv4-only.
 // Anything absent from the table falls through to the main table.
+//
+// Other network managers may delete these objects while the tunnel is up:
+// systemd-networkd removes foreign policy rules and the foreign routes not
+// bound to a link (the unreachable default) when it starts or reloads
+// (ManageForeignRoutingPolicyRules=yes, ManageForeignRoutes=yes). Verify and
+// Repair, run by the daemon watchdog, detect and put back what is missing.
+//
+// The rules carry no FRA_PROTOCOL tag. networkd spares only the rules tagged
+// "kernel" (RTPROT_KERNEL); claiming that tag would be false and any other tag
+// protects nothing. Their priority range and table already identify them, as
+// Remove relies on, and an unregistered protocol number would only show as a
+// bare number in `ip rule`.
 package netconf
 
 import (
@@ -25,6 +37,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"syscall"
 
 	"github.com/vishvananda/netlink"
@@ -90,18 +103,51 @@ func (r Routing) Apply(spec RouteSpec) error {
 	if err := r.Remove(); err != nil {
 		return err
 	}
-	index := link.Attrs().Index
-	addRoute := func(p netip.Prefix) error {
-		route := &netlink.Route{LinkIndex: index, Dst: prefixToIPNet(p), Table: r.Table}
+	routes, rules := r.desired(spec, link.Attrs().Index)
+	return install(routes, rules)
+}
+
+// Verify reports the routes and policy rules Apply installs for spec that are
+// missing, described for the log. An empty list means the routing of the
+// tunnel is complete.
+func (r Routing) Verify(spec RouteSpec) ([]string, error) {
+	routes, rules, err := r.missing(spec)
+	if err != nil {
+		return nil, err
+	}
+	return describe(routes, rules), nil
+}
+
+// Repair reinstalls the routes and policy rules of spec that are missing, in
+// the order Apply installs them, and returns what it reinstalled. Unlike Apply
+// it removes nothing first: the rules still in place keep steering traffic
+// into the tunnel while the missing ones come back.
+func (r Routing) Repair(spec RouteSpec) ([]string, error) {
+	routes, rules, err := r.missing(spec)
+	if err != nil {
+		return nil, err
+	}
+	err = install(routes, rules)
+	return describe(routes, rules), err
+}
+
+// desired returns the routes of the FuzeVPN table and the policy rules of
+// spec, in installation order: the routes first, then the rules by rising
+// priority, so the catch-all rule towards the table never precedes the
+// exceptions that keep the tunnel transport out of the tunnel. Apply, Verify
+// and Repair all work from this list.
+func (r Routing) desired(spec RouteSpec, linkIndex int) ([]*netlink.Route, []*netlink.Rule) {
+	var routes []*netlink.Route
+	addRoute := func(p netip.Prefix) {
+		route := &netlink.Route{LinkIndex: linkIndex, Dst: prefixToIPNet(p), Table: r.Table}
 		if familyOf(p) == unix.AF_INET {
 			// No gateway on a point-to-point tunnel, as `ip route add dev`.
 			route.Scope = netlink.SCOPE_LINK
 		}
-		return netlink.RouteReplace(route)
+		routes = append(routes, route)
 	}
-	unreachable := func(p netip.Prefix) error {
-		route := &netlink.Route{Dst: prefixToIPNet(p), Table: r.Table, Type: unix.RTN_UNREACHABLE, Family: familyOf(p)}
-		return netlink.RouteReplace(route)
+	unreachable := func(p netip.Prefix) {
+		routes = append(routes, &netlink.Route{Dst: prefixToIPNet(p), Table: r.Table, Type: unix.RTN_UNREACHABLE, Family: familyOf(p)})
 	}
 	tunnelCarries := func(p netip.Prefix) bool {
 		return familyOf(p) == unix.AF_INET || spec.TunnelIPv6
@@ -111,33 +157,22 @@ func (r Routing) Apply(spec RouteSpec) error {
 	if spec.Split == firewall.SplitInclude {
 		for _, p := range firewall.NormalizePrefixes(spec.Ranges) {
 			if tunnelCarries(p) {
-				err = addRoute(p)
+				addRoute(p)
 			} else {
-				err = unreachable(p)
-			}
-			if err != nil {
-				return fmt.Errorf("route: %w", err)
+				unreachable(p)
 			}
 		}
 	} else {
-		if err := addRoute(defaultPrefix(unix.AF_INET)); err != nil {
-			return fmt.Errorf("default route: %w", err)
-		}
+		addRoute(defaultPrefix(unix.AF_INET))
 		if spec.TunnelIPv6 {
-			err = addRoute(defaultPrefix(unix.AF_INET6))
+			addRoute(defaultPrefix(unix.AF_INET6))
 		} else {
-			err = unreachable(defaultPrefix(unix.AF_INET6))
-		}
-		if err != nil {
-			return fmt.Errorf("IPv6 default route: %w", err)
+			unreachable(defaultPrefix(unix.AF_INET6))
 		}
 	}
 	for _, dns := range spec.DNS {
-		p := hostPrefix(dns)
-		if tunnelCarries(p) {
-			if err := addRoute(p); err != nil {
-				return fmt.Errorf("DNS route: %w", err)
-			}
+		if p := hostPrefix(dns); tunnelCarries(p) {
+			addRoute(p)
 		}
 	}
 
@@ -205,12 +240,243 @@ func (r Routing) Apply(spec RouteSpec) error {
 		rule.Table = r.Table
 		rules = append(rules, rule)
 	}
+	return routes, rules
+}
+
+// install adds routes then rules, in order, and stops at the first failure. A
+// route replaces any route of the same destination in the FuzeVPN table; a
+// rule already present is kept.
+func install(routes []*netlink.Route, rules []*netlink.Rule) error {
+	for _, route := range routes {
+		if err := netlink.RouteReplace(route); err != nil {
+			return fmt.Errorf("route %s: %w", describeRoute(route), err)
+		}
+	}
 	for _, rule := range rules {
 		if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, syscall.EEXIST) {
-			return fmt.Errorf("policy rule: %w", err)
+			return fmt.Errorf("policy rule %s: %w", describeRule(rule), err)
 		}
 	}
 	return nil
+}
+
+// missing returns the routes and rules of spec absent from the kernel, in
+// installation order.
+func (r Routing) missing(spec RouteSpec) ([]*netlink.Route, []*netlink.Rule, error) {
+	link, err := netlink.LinkByName(spec.Interface)
+	if err != nil {
+		return nil, nil, fmt.Errorf("tunnel interface: %w", err)
+	}
+	routes, rules := r.desired(spec, link.Attrs().Index)
+	haveRoutes := map[routeKey]bool{}
+	haveRules := map[ruleKey]bool{}
+	for _, family := range families {
+		present, err := dump(func() ([]netlink.Route, error) {
+			return netlink.RouteListFiltered(family, &netlink.Route{Table: r.Table}, netlink.RT_FILTER_TABLE)
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("route list: %w", err)
+		}
+		for i := range present {
+			haveRoutes[keyOfRoute(&present[i])] = true
+		}
+		presentRules, err := dump(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
+		if err != nil {
+			return nil, nil, fmt.Errorf("rule list: %w", err)
+		}
+		for i := range presentRules {
+			haveRules[keyOfRule(&presentRules[i])] = true
+		}
+	}
+	var missingRoutes []*netlink.Route
+	for _, route := range routes {
+		if key := keyOfRoute(route); !haveRoutes[key] {
+			haveRoutes[key] = true // once, even if spec repeats it
+			missingRoutes = append(missingRoutes, route)
+		}
+	}
+	var missingRules []*netlink.Rule
+	for _, rule := range rules {
+		if key := keyOfRule(rule); !haveRules[key] {
+			haveRules[key] = true
+			missingRules = append(missingRules, rule)
+		}
+	}
+	return missingRoutes, missingRules, nil
+}
+
+// dumpAttempts bounds the retries of a netlink dump interrupted by a
+// concurrent change, whose list may be incomplete.
+const dumpAttempts = 3
+
+func dump[T any](list func() ([]T, error)) ([]T, error) {
+	var err error
+	for range dumpAttempts {
+		var items []T
+		if items, err = list(); err == nil {
+			return items, nil
+		}
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			break
+		}
+	}
+	return nil, err
+}
+
+// ipNetPrefix converts a netlink address to a comparable prefix. The kernel
+// reports a zero-length prefix ("all", "default") as no address at all.
+func ipNetPrefix(n *net.IPNet, family int) netip.Prefix {
+	if n == nil || n.IP == nil {
+		return defaultPrefix(family)
+	}
+	addr, ok := netip.AddrFromSlice(n.IP)
+	if !ok {
+		return netip.Prefix{}
+	}
+	ones, _ := n.Mask.Size()
+	return netip.PrefixFrom(addr.Unmap(), ones).Masked()
+}
+
+// routeKey identifies a route of the FuzeVPN table, equal for a route built by
+// desired and for the same route listed back by the kernel: the default route
+// comes back without destination, the type as unicast instead of unset, and
+// an unreachable route on lo. The metric is left out: the kernel gives IPv6
+// routes 1024 when none is set.
+type routeKey struct {
+	table int
+	dst   netip.Prefix
+	typ   int
+	link  int
+	scope netlink.Scope
+	gw    netip.Addr
+}
+
+func keyOfRoute(route *netlink.Route) routeKey {
+	key := routeKey{
+		table: route.Table,
+		dst:   ipNetPrefix(route.Dst, route.Family),
+		typ:   route.Type,
+		link:  route.LinkIndex,
+		scope: route.Scope,
+	}
+	if key.typ == unix.RTN_UNSPEC {
+		key.typ = unix.RTN_UNICAST
+	}
+	if key.typ != unix.RTN_UNICAST {
+		key.link = 0
+	}
+	if gw, ok := netip.AddrFromSlice(route.Gw); ok {
+		key.gw = gw.Unmap()
+	}
+	return key
+}
+
+// ruleKey identifies a policy rule, equal for a rule built by desired and for
+// the same rule listed back by the kernel: "all" comes back without
+// destination, the main table as 254, and a mark with its full mask. Every
+// selector takes part, so a rule of another program at a FuzeVPN priority with
+// an extra condition never stands in for a FuzeVPN rule. The protocol is left
+// out: FuzeVPN sets none.
+type ruleKey struct {
+	family, priority, table int
+	src, dst                netip.Prefix
+	mark, mask              uint32
+	tos, tunID              uint
+	iif, oif                string
+	ipProto                 int
+	sport, dport, uids      string
+	goTo, flow              int
+	suppressPrefixlen       int
+	suppressIfgroup         int
+	invert                  bool
+}
+
+func keyOfRule(rule *netlink.Rule) ruleKey {
+	key := ruleKey{
+		family:            rule.Family,
+		priority:          rule.Priority,
+		table:             rule.Table,
+		src:               ipNetPrefix(rule.Src, rule.Family),
+		dst:               ipNetPrefix(rule.Dst, rule.Family),
+		mark:              rule.Mark,
+		tos:               rule.Tos,
+		tunID:             rule.TunID,
+		iif:               rule.IifName,
+		oif:               rule.OifName,
+		ipProto:           rule.IPProto,
+		goTo:              rule.Goto,
+		flow:              rule.Flow,
+		suppressPrefixlen: rule.SuppressPrefixlen,
+		suppressIfgroup:   rule.SuppressIfgroup,
+		invert:            rule.Invert,
+	}
+	switch {
+	case rule.Mask != nil:
+		key.mask = *rule.Mask
+	case rule.Mark != 0:
+		key.mask = 0xffffffff // the kernel default with a mark
+	}
+	key.sport = portRange(rule.Sport)
+	key.dport = portRange(rule.Dport)
+	if rule.UIDRange != nil {
+		key.uids = fmt.Sprintf("%d-%d", rule.UIDRange.Start, rule.UIDRange.End)
+	}
+	return key
+}
+
+func portRange(p *netlink.RulePortRange) string {
+	switch {
+	case p == nil:
+		return ""
+	case p.Start == p.End:
+		return fmt.Sprint(p.Start)
+	}
+	return fmt.Sprintf("%d-%d", p.Start, p.End)
+}
+
+func describeRoute(route *netlink.Route) string {
+	key := keyOfRoute(route)
+	if key.typ == unix.RTN_UNREACHABLE {
+		return fmt.Sprintf("unreachable %s table %d", key.dst, key.table)
+	}
+	return fmt.Sprintf("%s ifindex %d table %d", key.dst, key.link, key.table)
+}
+
+func describeRule(rule *netlink.Rule) string {
+	key := keyOfRule(rule)
+	var b strings.Builder
+	if key.family == unix.AF_INET6 {
+		b.WriteString("ipv6 ")
+	} else {
+		b.WriteString("ipv4 ")
+	}
+	if key.dst.Bits() == 0 {
+		fmt.Fprintf(&b, "%d: to all", key.priority)
+	} else {
+		fmt.Fprintf(&b, "%d: to %s", key.priority, key.dst)
+	}
+	if key.mark != 0 {
+		fmt.Fprintf(&b, " fwmark %#x/%#x", key.mark, key.mask)
+	}
+	if key.ipProto != 0 {
+		fmt.Fprintf(&b, " ipproto %d", key.ipProto)
+	}
+	if key.dport != "" {
+		fmt.Fprintf(&b, " dport %s", key.dport)
+	}
+	fmt.Fprintf(&b, " lookup %d", key.table)
+	return b.String()
+}
+
+func describe(routes []*netlink.Route, rules []*netlink.Rule) []string {
+	var items []string
+	for _, route := range routes {
+		items = append(items, "route "+describeRoute(route))
+	}
+	for _, rule := range rules {
+		items = append(items, "rule "+describeRule(rule))
+	}
+	return items
 }
 
 // Remove deletes every FuzeVPN rule and the content of the FuzeVPN table.

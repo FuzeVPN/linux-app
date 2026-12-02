@@ -41,6 +41,16 @@ remplace `MethodChannel` côté Dart.
 | `store` | `read`, `write`, `delete` sur une liste fermée de clés |
 | `system` | `hello`, `status`, `waitEvent` (changement de réseau, sortie de veille), `setAutoConnect`, `localDiagnostics` |
 
+La sortie de veille vient de logind (`PrepareForSleep(false)`), suivie sur une
+connexion D-Bus propre à cette surveillance. Seul un signal émis par le
+détenteur actuel du nom `org.freedesktop.login1` est cru, que le signal soit
+diffusé ou adressé directement au service ; le changement de détenteur est
+suivi quand logind redémarre. Si le bus coupe la connexion, ou si godbus la
+ferme sur un message illisible, le service se reconnecte avec un délai
+croissant (1 s, doublé jusqu'à 30 s), sans toucher à la connexion partagée
+qu'utilisent polkit et systemd-resolved. Un compte local peut encore couper
+cette connexion à répétition et retarder l'événement, mais plus en forger un.
+
 ## Droits
 
 Le VPN est commun à toute la machine (routes, DNS, kill switch). Comme
@@ -55,8 +65,19 @@ réglages, session) que de :
 
 Les comptes système (uid hors de `UID_MIN`–`UID_MAX` de
 `/etc/login.defs`, dont `nobody`) sont refusés (`permission_denied`). Les
-lectures d'état restent ouvertes à tous. Le nombre de connexions simultanées
-est limité par compte.
+lectures d'état restent ouvertes à tous. Les connexions simultanées au socket
+sont comptées avant toute autorisation, dans trois réserves séparées :
+
+- root a la sienne (32), si bien qu'un `sudo fuzevpn disconnect` passe
+  toujours, même sous kill switch ;
+- chaque compte de connexion (`UID_MIN`–`UID_MAX`) a un quota de 16, avec un
+  plafond commun de 128 ;
+- tous les autres uid (comptes système, uid subordonnés des espaces de noms
+  utilisateur, uid de débordement) partagent une seule réserve de 8 : une
+  personne qui dispose de milliers d'uid ne peut donc pas remplir le service.
+  Les comptes humains hors de cette plage (systemd-homed, comptes de domaine
+  SSSD ou AD à grand uid) en font partie ; ils n'ont de toute façon que les
+  lectures d'état.
 
 ## Comptes Unix et secrets
 
@@ -108,14 +129,60 @@ Autres chaînes :
   marquée ; ses réponses repartent par le réseau d'origine au lieu du
   tunnel. Une session SSH ouverte avant la connexion VPN survit donc, et un
   serveur reste administrable. Les connexions que l'ordinateur ouvre lui-même
-  ne sont jamais marquées. Sur un noyau ou un nft trop ancien pour ces chaînes
-  (`fib`, chaîne `route` en famille `inet`), la protection s'applique sans
-  ce marquage et le journal du service le signale.
+  ne sont jamais marquées.
+
+  Comme ces réponses sortent hors tunnel avec l'adresse réelle, une connexion
+  n'est marquée que si sa demande vient vraiment du réseau par lequel
+  partiront les réponses. Sinon, un processus, un conteneur ou une machine
+  virtuelle de l'ordinateur pourrait usurper l'adresse d'un serveur public et
+  faire sortir les réponses en clair. Il faut donc que la demande :
+  - n'arrive ni par la boucle locale, ni par un tunnel, ni par un pont local ;
+  - soit un paquet unicast adressé à cet ordinateur (une copie de broadcast
+    rebouclée ne compte pas) ;
+  - soit un paquet de la connexion elle-même, nouvelle ou établie, jamais une
+    erreur ICMP rattachée à elle ;
+  - passe un contrôle strict du chemin de retour : la route vers la source,
+    calculée avec la marque comme pour les réponses, doit repartir par
+    l'interface d'arrivée.
+
+  La marque ne sert qu'au contrôle et est retirée du paquet aussitôt ; seule
+  la connexion la garde. Le premier paquet n'emporte donc pas les bits
+  `0x2000` et `0x4000`, que CNI portmap et kube-proxy lisent pour décider d'un
+  masquerade.
+
+  Ces conditions échouent toujours en mode fermé : la réponse passe par le
+  tunnel, ou elle est bloquée par le kill switch. C'est le cas d'une
+  connexion vers l'adresse de l'interface secondaire d'un ordinateur relié
+  deux fois au même réseau (Wi-Fi et Ethernet, par exemple), et d'une
+  connexion dont les paquets portent déjà la marque d'un autre logiciel.
+
+  Restent hors de cette protection : les charges reliées en couche 2 au
+  réseau physique (conteneurs ipvlan ou macvlan, machines virtuelles en pont
+  sur l'interface physique), qui joignent de toute façon Internet sans passer
+  par l'ordinateur, et les processus du réseau de l'hôte qui ont
+  `CAP_NET_RAW` (par exemple un conteneur `--network host`), qui peuvent
+  écrire directement sur l'interface.
+
+  Le contrôle demande `fib … oif exists` (Linux 5.3 et nft 0.9.1 au
+  minimum). Sur un noyau ou un nft trop ancien pour ces chaînes, la
+  protection s'applique sans ce marquage et le journal du service le signale.
 
 Phases, comme sous Windows : `prepared` (avant le tunnel, pendant une
 reconnexion ou une migration) puis `tunnel`. Une erreur de connexion ramène
 à `prepared` sans retirer la protection ; seule une déconnexion explicite la
-retire. L'intention est conservée dans `/var/lib/fuzevpn/protection.json` :
+retire.
+
+La protection appartient à un protocole, celui du dernier
+`prepareConnection`. Pendant une bascule, `disconnect` de l'autre protocole
+n'arrête que son propre tunnel : s'il portait les routes et le DNS, la
+protection revient à `prepared`, mais elle reste armée pour son propriétaire.
+Le `disconnect` du propriétaire libère tout, y compris un tunnel de l'autre
+protocole resté d'une bascule abandonnée ; l'ordre des deux requêtes de
+`fuzevpn disconnect` est donc sans effet. Après avoir arrêté le protocole
+qu'elle croit actif, l'interface relit le propriétaire et le déconnecte
+aussi, que ce soit pour une déconnexion ou pour une déconnexion du compte.
+
+L'intention est conservée dans `/var/lib/fuzevpn/protection.json` :
 au démarrage suivant, `fuzevpnd-early-boot` réinstalle le blocage avant le
 réseau, puis le service attend une connexion ou une déconnexion.
 
@@ -143,6 +210,17 @@ la table principale :
 La table 26229 contient la route par défaut vers le tunnel (ou seulement les
 plages incluses), et une route IPv6 `unreachable` quand le tunnel est IPv4
 seul. Une destination absente de la table retombe sur la table principale.
+
+D'autres gestionnaires réseau peuvent supprimer ces objets pendant la
+connexion. systemd-networkd, par exemple, efface au démarrage ou au
+rechargement les règles de politique qui ne sont pas les siennes, ainsi que
+la route `unreachable` (`ManageForeignRoutingPolicyRules=yes`,
+`ManageForeignRoutes=yes`). Le trafic retomberait alors sur la table
+principale, en clair. Toutes les 5 s, le service compare les routes et les
+règles attendues à celles du noyau, puis réinstalle ce qui manque, dans
+l'ordre d'installation et sans rien supprimer d'abord. Il reste une fenêtre
+d'au plus 5 s : sans kill switch elle laisse passer du trafic en clair, avec
+le kill switch elle coupe la connexion.
 
 ## DNS
 

@@ -27,45 +27,124 @@ type Server struct {
 	listener *net.UnixListener
 	wg       sync.WaitGroup
 
-	// Open connections per account and in total, so one local account
-	// cannot exhaust the memory of the service.
-	slotsMu sync.Mutex
-	perUID  map[uint32]int
-	total   int
+	// isLoginUID reports whether a uid is a login account (see
+	// WithLoginUIDs). Nil means that no uid is known to be one.
+	isLoginUID func(uid uint32) bool
+
+	// Open connections, counted before any authorization so that no local
+	// account can exhaust the memory of the service, and no uid outside the
+	// login range can starve root or the login accounts. The three pools are
+	// disjoint:
+	//   - root has its own pool, so it can always reach the service (the
+	//     administrator's "sudo fuzevpn disconnect" under an armed kill
+	//     switch);
+	//   - login accounts have a quota each and a common ceiling;
+	//   - every other uid (system accounts, subordinate uids of user
+	//     namespaces, the overflow uid) shares one small pool: such callers
+	//     may only use the read-only methods, and one person can own any
+	//     number of these uids, so a quota per uid would not bound them.
+	slotsMu      sync.Mutex
+	rootConns    int
+	foreignConns int
+	loginConns   int
+	perLoginUID  map[uint32]int
 }
 
 const (
-	maxConnectionsPerUID = 16
-	maxConnections       = 128
+	maxRootConnections    = 32
+	maxForeignConnections = 8
+	maxConnectionsPerUID  = 16
+	maxLoginConnections   = 128
 )
 
-func (s *Server) acquire(uid uint32) bool {
-	s.slotsMu.Lock()
-	defer s.slotsMu.Unlock()
-	if s.perUID == nil {
-		s.perUID = map[uint32]int{}
+// slotPool names the pool a connection is counted in.
+type slotPool int
+
+const (
+	rootPool slotPool = iota
+	loginPool
+	foreignPool
+)
+
+func (s *Server) poolOf(uid uint32) slotPool {
+	switch {
+	case uid == 0:
+		return rootPool
+	case s.isLoginUID != nil && s.isLoginUID(uid):
+		return loginPool
 	}
-	if s.total >= maxConnections || (uid != 0 && s.perUID[uid] >= maxConnectionsPerUID) {
-		return false
-	}
-	s.perUID[uid]++
-	s.total++
-	return true
+	return foreignPool
 }
 
-func (s *Server) release(uid uint32) {
+// acquire reserves a connection slot for uid. When it succeeds, the returned
+// function gives the slot back; it must be called exactly once. The pool is
+// chosen once here, so the release always matches the reservation.
+func (s *Server) acquire(uid uint32) (release func(), ok bool) {
+	pool := s.poolOf(uid)
 	s.slotsMu.Lock()
 	defer s.slotsMu.Unlock()
-	s.perUID[uid]--
-	if s.perUID[uid] <= 0 {
-		delete(s.perUID, uid)
+	switch pool {
+	case rootPool:
+		if s.rootConns >= maxRootConnections {
+			return nil, false
+		}
+		s.rootConns++
+	case loginPool:
+		if s.loginConns >= maxLoginConnections || s.perLoginUID[uid] >= maxConnectionsPerUID {
+			return nil, false
+		}
+		if s.perLoginUID == nil {
+			s.perLoginUID = map[uint32]int{}
+		}
+		s.perLoginUID[uid]++
+		s.loginConns++
+	default:
+		if s.foreignConns >= maxForeignConnections {
+			return nil, false
+		}
+		s.foreignConns++
 	}
-	s.total--
+	return func() { s.release(uid, pool) }, true
+}
+
+func (s *Server) release(uid uint32, pool slotPool) {
+	s.slotsMu.Lock()
+	defer s.slotsMu.Unlock()
+	switch pool {
+	case rootPool:
+		s.rootConns--
+	case loginPool:
+		s.perLoginUID[uid]--
+		if s.perLoginUID[uid] <= 0 {
+			delete(s.perLoginUID, uid)
+		}
+		s.loginConns--
+	default:
+		s.foreignConns--
+	}
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithLoginUIDs tells the server which uids are login accounts: the
+// [UID_MIN, UID_MAX] range of /etc/login.defs that the engine authorizes.
+// Only those uids get a connection quota of their own. isLogin must be cheap
+// and must not block; it is called once per connection.
+//
+// Without this option no uid is treated as a login account, and every
+// account but root shares the small pool of the other uids. That default
+// fails closed: a server that cannot tell a real account from a subordinate
+// uid must not give each uid its own quota, which is exactly what lets one
+// person holding many uids fill the service. Root keeps its own pool either
+// way, so a missing option costs concurrency, never the recovery path.
+func WithLoginUIDs(isLogin func(uid uint32) bool) Option {
+	return func(s *Server) { s.isLoginUID = isLogin }
 }
 
 // Listen creates the socket. Any local account may connect: authorization
 // happens per request from the kernel-provided peer credentials.
-func Listen(path string, handler Handler) (*Server, error) {
+func Listen(path string, handler Handler, opts ...Option) (*Server, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -83,7 +162,11 @@ func Listen(path string, handler Handler) (*Server, error) {
 		listener.Close()
 		return nil, err
 	}
-	return &Server{path: path, handler: handler, listener: listener}, nil
+	s := &Server{path: path, handler: handler, listener: listener}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // Serve blocks until ctx is cancelled or the listener fails.
@@ -138,11 +221,12 @@ func (s *Server) serveConn(ctx context.Context, conn *net.UnixConn) {
 		slog.Warn("peer credentials unavailable", "error", err)
 		return
 	}
-	if !s.acquire(caller.UID) {
+	release, ok := s.acquire(caller.UID)
+	if !ok {
 		writeResponse(conn, Response{Error: Errorf("broker_busy", "too many requests")})
 		return
 	}
-	defer s.release(caller.UID)
+	defer release()
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := readLine(reader, MaxMessageBytes)
