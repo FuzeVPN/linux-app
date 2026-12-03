@@ -21,6 +21,12 @@ const InterfaceName = "fuzevpn-ovpn"
 // Port is the product's OpenVPN transport: UDP 1194.
 const Port = 1194
 
+// TunnelMTU is the MTU of the OpenVPN interface, OpenVPN's default tun-mtu.
+// The profile fixes it and ignores a pushed tun-mtu, and ConfigureInterface
+// sets it on the interface, which OpenVPN leaves alone with ifconfig-noexec:
+// the interface and OpenVPN's framing always agree.
+const TunnelMTU = 1500
+
 var allowedCiphers = map[string]bool{
 	"AES-256-GCM":       true,
 	"AES-128-GCM":       true,
@@ -95,10 +101,14 @@ func canonicalTLSCryptV2(value string) (string, error) {
 
 // Config renders the OpenVPN client configuration.
 //
-// Routing and DNS are handled by fuzevpnd (route-noexec, pushed DNS options
-// ignored); OpenVPN only assigns the pushed address to the interface. The
-// server identity is checked twice: the chain against the CA received from
-// the API and the exact certificate name with verify-x509-name.
+// Addresses, routing and DNS are handled by fuzevpnd (ifconfig-noexec,
+// route-noexec, pushed DNS options ignored): OpenVPN configures nothing on
+// the interface. The service compares the addresses OpenVPN reports with
+// the activation, then assigns them itself as host addresses
+// (ConfigureInterface), so a pushed netmask, net30 peer or IPv6 prefix never
+// becomes a route of the main table. The server identity is checked twice:
+// the chain against the CA received from the API and the exact certificate
+// name with verify-x509-name.
 func (p Profile) Config() (string, error) {
 	endpoint := p.Endpoint.Unmap()
 	if !endpoint.Is4() || !endpoint.IsGlobalUnicast() || endpoint.IsPrivate() {
@@ -152,8 +162,18 @@ func (p Profile) Config() (string, error) {
 	line("data-ciphers %s", strings.Join(p.Ciphers, ":"))
 	line("server-poll-timeout 10")
 	line("connect-retry 2 10")
+	// No "user"/"group": OpenVPN keeps root, because the socket it recreates
+	// at each internal restart needs CAP_NET_ADMIN for its mark, and so does
+	// the key renegotiation of DCO. packaging/systemd/fuzevpnd.service keeps
+	// no capability for a privilege drop (CAP_SETUID, CAP_SETGID).
 	line("persist-tun")
 	line("persist-key")
+	line("ifconfig-noexec")
+	// With ifconfig-noexec OpenVPN no longer sets the MTU of its interface:
+	// ConfigureInterface sets TunnelMTU, and OpenVPN frames for the same
+	// value whatever the server pushes.
+	line("tun-mtu %d", TunnelMTU)
+	line(`pull-filter ignore "tun-mtu"`)
 	line("route-noexec")
 	line(`pull-filter ignore "redirect-gateway"`)
 	line(`pull-filter ignore "route "`)

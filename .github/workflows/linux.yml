@@ -2,6 +2,10 @@
 #
 # Tests, packages (.deb and .rpm for amd64 and arm64) and, for a version tag,
 # publishes them to the signed APT/DNF repositories and a GitHub release.
+#
+# Every action is pinned by the full commit of its release (the comment
+# names the tag it was resolved from), and Flutter is checked against the
+# commit of its tag: a moved tag cannot run code next to the signing key.
 name: Linux
 
 on:
@@ -16,6 +20,8 @@ permissions:
 
 env:
   FLUTTER_VERSION: 3.44.9
+  # Commit of the tag above: the clone is refused if the tag ever moves.
+  FLUTTER_COMMIT: 6b182d2c7585eba26d4edce0f97630effd256c33
   NFPM_VERSION: v2.48.0
 
 jobs:
@@ -23,25 +29,80 @@ jobs:
     name: Service and command line tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
-      - name: Vet and test
+      - name: Tools of the root tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             nftables iproute2 dbus util-linux openvpn iputils-ping
+      - name: Vet
+        working-directory: daemon
+        run: go vet ./...
+      - name: Packages of the service must have tests
         working-directory: daemon
         run: |
-          go vet ./...
-          go test -race ./...
+          # go test reports "no test files" and passes for a package without
+          # any test: the packages of the root service must keep theirs.
+          missing=$(go list -f '{{if not (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}'             ./internal/engine ./internal/ipc ./internal/netconf ./internal/vault             ./internal/firewall ./internal/identity ./internal/ovpn ./internal/cli             ./internal/wg ./internal/api ./cmd/fuzevpnd)
+          if [ -n "$missing" ]; then
+            echo "::error::packages without tests: $missing"
+            exit 1
+          fi
+      - name: Comparison of the regular and root runs
+        run: tools/test-check-root-skips.sh
+      - name: Tests as a regular user, then as root in a network namespace
+        working-directory: daemon
+        run: |
+          set -o pipefail
+          tests="$RUNNER_TEMP/go-tests"
+          mkdir -p "$tests"
+          for pkg in $(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...); do
+            go test -race -c -o "$tests/$(basename "$pkg").test" "$pkg"
+          done
+          status=0
+          for binary in "$tests"/*.test; do
+            name=$(basename "$binary")
+            echo "::group::$name"
+            if ! sh -ec 'cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v'                 sh "$binary" 2>&1 | tee "$tests/$name.user.log"; then
+              status=1
+            fi
+            echo "::endgroup::"
+            echo "::group::$name (root)"
+            # unshare -n: the tests change nftables, links and routing only
+            # in a namespace that disappears with them, never on the runner.
+            if ! sudo unshare -n sh -ec 'ip link set lo up; cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v'                 sh "$binary" 2>&1 | tee "$tests/$name.root.log"; then
+              status=1
+            fi
+            echo "::endgroup::"
+            # Everything the tests need is installed above. A test may skip
+            # as root only after passing as a regular user: one skipped in
+            # both runs would let the root service pass untested again.
+            if ! never_ran=$(../tools/check-root-skips.sh "$tests/$name.user.log" "$tests/$name.root.log"); then
+              echo "::error::$name: tests skipped as root that never ran: $(echo $never_ran)"
+              status=1
+            fi
+          done
+          exit $status
 
   interface:
     name: Interface analysis and tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Flutter ${{ env.FLUTTER_VERSION }}
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "$FLUTTER_COMMIT" ]; then
+            echo "::error::the Flutter tag $FLUTTER_VERSION no longer points to $FLUTTER_COMMIT"
+            exit 1
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
       - name: Analyze and test
@@ -52,6 +113,20 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
+
+  publication-script:
+    name: Publication script test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg gpgv
+      - name: Signatures, republication and upload order
+        run: tools/test-publish-repos.sh
 
   package:
     name: Packages (${{ matrix.arch }})
@@ -67,8 +142,10 @@ jobs:
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
@@ -79,9 +156,14 @@ jobs:
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
             libstdc++-12-dev libayatana-appindicator3-dev gnupg
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "$FLUTTER_COMMIT" ]; then
+            echo "::error::the Flutter tag $FLUTTER_VERSION no longer points to $FLUTTER_COMMIT"
+            exit 1
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
-          # nfpm may need a newer Go than the project: let go fetch it.
+          # nfpm may need a newer Go than the project: let go fetch it (the
+          # downloads are checked against sum.golang.org).
           GOTOOLCHAIN=auto go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$NFPM_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Repository public key
@@ -101,61 +183,234 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION="${GITHUB_REF_NAME#v}"
           fi
+          # File dates of the packages (nfpm): the commit date, so that a
+          # job run again builds the same archives as far as the compilers
+          # allow. publish-repos.sh keeps the published file in any case.
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
           tools/build-packages.sh
       - name: Inspect packages
         run: |
           for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | head -40; done
           ldd build/linux/*/release/bundle/fuzevpn-gui | grep -E "not found" && exit 1 || true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
+      - name: Rule test for the installation containers
+        working-directory: daemon
+        run: |
+          # Static, so that it runs on the libc of every distribution tested.
+          mkdir -p "$RUNNER_TEMP/fwtest"
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/fwtest/firewall.test" ./internal/firewall
+      # Its own artifact, not dist/: the publish job releases every file of
+      # the packages-* artifacts.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: firewall-test-${{ matrix.arch }}
+          path: ${{ runner.temp }}/fwtest/
+          if-no-files-found: error
 
   install-test:
-    name: Installation test (${{ matrix.image }})
+    name: Installation test (${{ matrix.image }}, ${{ matrix.arch }})
     needs: package
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:41']
-    container: ${{ matrix.image }}
+        include:
+          - {image: 'ubuntu:22.04', arch: amd64, runner: ubuntu-24.04}
+          - {image: 'ubuntu:24.04', arch: amd64, runner: ubuntu-24.04}
+          - {image: 'ubuntu:26.04', arch: amd64, runner: ubuntu-24.04}
+          - {image: 'debian:12', arch: amd64, runner: ubuntu-24.04}
+          - {image: 'debian:13', arch: amd64, runner: ubuntu-24.04}
+          # The Fedora releases still supported move twice a year.
+          - {image: 'fedora:latest', arch: amd64, runner: ubuntu-24.04}
+          # EL9 needs EPEL for the interface (docs/distribution.md).
+          - {image: 'rockylinux:9', arch: amd64, runner: ubuntu-24.04, epel: true}
+          - {image: 'ubuntu:24.04', arch: arm64, runner: ubuntu-24.04-arm}
+          - {image: 'fedora:latest', arch: arm64, runner: ubuntu-24.04-arm}
+    container:
+      image: ${{ matrix.image }}
+      # nftables and netlink in the network namespace of the container.
+      options: --cap-add=NET_ADMIN
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEB_ARCH: ${{ matrix.arch }}
+      RPM_ARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: packages-amd64
+          name: packages-${{ matrix.arch }}
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: firewall-test-${{ matrix.arch }}
+          path: fwtest
       - name: Install both packages
         run: |
           if command -v apt-get >/dev/null; then
             apt-get update
-            apt-get install -y ./dist/fuzevpn-core_*_amd64.deb ./dist/fuzevpn_*_amd64.deb
+            apt-get install -y ./dist/fuzevpn-core_*_"$DEB_ARCH".deb ./dist/fuzevpn_*_"$DEB_ARCH".deb
           else
-            dnf install -y --nogpgcheck ./dist/fuzevpn-core-*.x86_64.rpm ./dist/fuzevpn-*.x86_64.rpm
+            if [ "${{ matrix.epel || false }}" = true ]; then
+              dnf install -y epel-release
+            fi
+            dnf install -y --nogpgcheck ./dist/fuzevpn-core-[0-9]*."$RPM_ARCH".rpm ./dist/fuzevpn-[0-9]*."$RPM_ARCH".rpm
           fi
       - name: Check the installed files
         run: |
-          fuzevpn version || true
+          # fuzevpn version exits 0 without the service: any failure here is
+          # a missing or broken command.
+          version=$(fuzevpn version)
+          [[ "$version" == "fuzevpn "* ]]
           fuzevpnd --version
+          getent group fuzevpn
           test -x /usr/lib/fuzevpn/gui/fuzevpn-gui
           test -f /usr/lib/systemd/system/fuzevpnd.service
+          test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
           test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
           if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
           if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
-          if command -v ldd >/dev/null; then ! ldd /usr/lib/fuzevpn/gui/fuzevpn-gui | grep "not found"; fi
+          # A missing library or symbol version of this distribution. ldd
+          # reports both on stdout and may still exit 0; bash -e ignores a
+          # failed "!" pipeline, so the check fails the step explicitly.
+          if command -v ldd >/dev/null; then
+            missing=$(ldd /usr/lib/fuzevpn/gui/fuzevpn-gui 2>&1 || true)
+            if grep "not found" <<<"$missing"; then
+              echo "::error::fuzevpn-gui has missing libraries"
+              exit 1
+            fi
+          fi
+          # Without the service, the command reaches the socket path and
+          # reports the service as stopped.
+          if fuzevpn status > /tmp/status 2>&1; then
+            echo "::error::fuzevpn status succeeded without the service"
+            exit 1
+          fi
+          cat /tmp/status
+          grep -qi "not running" /tmp/status
+      - name: The nft of this distribution accepts every rendered policy
+        run: |
+          # Every phase and option, not only the prepared table loaded below.
+          # The container may not create a network namespace: each policy
+          # is checked with nft -c in the namespace of the container, which
+          # commits nothing, and a missing root or nft fails, never skips.
+          chmod +x fwtest/firewall.test
+          FUZEVPN_NFT_IN_PLACE=1 ./fwtest/firewall.test -test.run '^TestRenderedPoliciesAcceptedByKernel$' -test.v \
+            | tee /tmp/nft.log
+          grep -q '^--- PASS: TestRenderedPoliciesAcceptedByKernel' /tmp/nft.log
+      - name: Kill switch at boot, service and status
+        run: |
+          # The record of an armed kill switch, as the service writes it.
+          install -d -m 700 /var/lib/fuzevpn
+          echo '{"owner":0,"protocol":"wireguard","options":{"killSwitch":true,"dnsProtection":true,"webRtcProtection":true}}' \
+            > /var/lib/fuzevpn/protection.json
+          # The early boot unit: the nft of this distribution must accept
+          # the rendered table. When nft refuses the marking of incoming
+          # connections, the table is applied without its prerouting chain
+          # and only a warning says so: the chain must be there.
+          fuzevpnd --early-boot 2>&1 | tee /tmp/early-boot.log
+          nft list table inet fuzevpn > /dev/null
+          nft list chain inet fuzevpn prerouting > /dev/null
+          fuzevpnd > /tmp/fuzevpnd.log 2>&1 &
+          pid=$!
+          trap 'cat /tmp/fuzevpnd.log' EXIT
+          for _ in $(seq 100); do
+            [ -S /run/fuzevpn/daemon.sock ] && break
+            sleep 0.3
+          done
+          # The service took over the table: a kill switch it restored but
+          # could not apply would show as off, with a partial protection.
+          fuzevpn status | tee /tmp/status
+          grep -qE '^Kill switch:[[:space:]]+on$' /tmp/status
+          grep -q 'traffic blocked by the kill switch' /tmp/status
+          kill -TERM "$pid"
+          wait "$pid"
+          # Only a disconnect releases an armed kill switch, not a stop.
+          nft list table inet fuzevpn > /dev/null
+          nft list chain inet fuzevpn prerouting > /dev/null
+          if grep -E 'without reply marking|kill switch restore failed|protection not applied' \
+            /tmp/early-boot.log /tmp/fuzevpnd.log; then
+            echo "::error::the protection was not applied as rendered"
+            exit 1
+          fi
+      - name: Upgrade keeps the protection
+        run: |
+          # Installing the same version again runs the upgrade path of the
+          # package scripts (try-restart, no removal of the rules).
+          if command -v apt-get >/dev/null; then
+            dpkg -i ./dist/fuzevpn-core_*_"$DEB_ARCH".deb ./dist/fuzevpn_*_"$DEB_ARCH".deb
+          else
+            rpm -U --replacepkgs --nosignature ./dist/fuzevpn-core-[0-9]*."$RPM_ARCH".rpm ./dist/fuzevpn-[0-9]*."$RPM_ARCH".rpm
+          fi
+          nft list table inet fuzevpn > /dev/null
+          test -f /var/lib/fuzevpn/protection.json
+          getent group fuzevpn
+      - name: Removal releases the network
+        run: |
+          # Secrets of an account: an rpm erase removes them, a dpkg remove
+          # keeps them until the purge.
+          install -d -m 700 /var/lib/fuzevpn/users/1000
+          echo '{}' > /var/lib/fuzevpn/users/1000/store.json
+          if command -v apt-get >/dev/null; then
+            apt-get remove -y fuzevpn fuzevpn-core
+            test -f /var/lib/fuzevpn/users/1000/store.json
+          else
+            rpm -e fuzevpn fuzevpn-core
+            test ! -e /var/lib/fuzevpn/users
+          fi
+          if nft list table inet fuzevpn > /dev/null 2>&1; then
+            echo "::error::the kill switch survived the removal of the package"
+            exit 1
+          fi
+          # An update source left enabled must keep its key, or every later
+          # apt update or dnf call fails.
+          source=/etc/apt/sources.list.d/fuzevpn.sources
+          if [ -f "$source" ] && ! grep -qiE '^Enabled: *no' "$source"; then
+            keyring=$(sed -n 's/^Signed-By: *//p' "$source")
+            case "$keyring" in
+              /*) test -f "$keyring" || { echo "::error::$source is enabled without $keyring"; exit 1; } ;;
+            esac
+          fi
+          repo=/etc/yum.repos.d/fuzevpn.repo
+          if [ -f "$repo" ] && grep -q '^enabled=1' "$repo"; then
+            key=$(sed -n 's|^gpgkey=file://||p' "$repo")
+            if [ -n "$key" ] && [ ! -f "$key" ]; then
+              echo "::error::$repo is enabled without $key"
+              exit 1
+            fi
+          fi
+          if command -v apt-get >/dev/null; then
+            # Purge erases the identities and settings of every account.
+            apt-get purge -y fuzevpn-core
+            test ! -e /var/lib/fuzevpn
+            # The network works again and no FuzeVPN source remains.
+            apt-get update
+          fi
 
   publish:
     name: Publish to the repositories
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: install-test
+    needs: [install-test, publication-script]
     runs-on: ubuntu-24.04
     environment: release
+    # One publication at a time: each one downloads the tree, adds its
+    # packages and synchronizes it back, which would drop what a parallel
+    # one added.
+    concurrency:
+      group: linux-repo-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: packages-*
           path: dist
@@ -163,7 +418,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg rclone
+          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg gpgv rclone
       - name: Signing key
         env:
           REPO_SIGNING_KEY: ${{ secrets.REPO_SIGNING_KEY }}
@@ -189,11 +444,14 @@ jobs:
           REPO_BUCKET: ${{ vars.REPO_BUCKET }}
         run: |
           rclone sync "r2:$REPO_BUCKET" "$RUNNER_TEMP/repo"
-          UPLOAD="r2:$REPO_BUCKET" tools/publish-repos.sh dist "$RUNNER_TEMP/repo"
+          # The release gets the published files: signed RPMs, the .deb of
+          # the pool, SHA256SUMS and its signature SHA256SUMS.asc.
+          RELEASE_DIR="$RUNNER_TEMP/release" UPLOAD="r2:$REPO_BUCKET" \
+            tools/publish-repos.sh dist "$RUNNER_TEMP/repo"
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cat dist/SHA256SUMS-* > dist/SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/* \
             --title "FuzeVPN for Linux ${GITHUB_REF_NAME#v}" --generate-notes

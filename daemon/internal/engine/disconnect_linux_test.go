@@ -61,6 +61,11 @@ func disconnectTestEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every account is at the computer, whatever logind says of these uids
+	// on the host running the tests (a CI runner has no session for them):
+	// an owner is never away, so another account cannot release its
+	// protection unless a test says otherwise.
+	e.access.userState = func(context.Context, uint32) (string, error) { return "active", nil }
 	if err := firewall.Remove(context.Background()); err != nil {
 		t.Fatalf("nftables cleanup: %v", err)
 	}
@@ -266,7 +271,7 @@ func disconnectTestStartWireGuard(t *testing.T, e *Engine) {
 	if err := e.applyRoutesLocked(spec); err != nil {
 		t.Fatalf("routes: %v", err)
 	}
-	if err := e.promoteLocked(ctx, wg.InterfaceName, false); err != nil {
+	if err := e.promoteLocked(ctx, wg.InterfaceName, nil, false); err != nil {
 		t.Fatalf("tunnel phase: %v", err)
 	}
 	if !disconnectTestRoutingPresent(t, e) || !netconf.LinkExists(wg.InterfaceName) {

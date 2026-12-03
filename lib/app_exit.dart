@@ -17,11 +17,14 @@ final _pendingExitDialogs = <AppController>{};
 /// can absorb.
 ///
 /// Quitting is never refused. In an installed copy, it closes the interface
-/// only: the Windows service keeps the tunnel, the kill switch and an
-/// operation it already received, and the dialog offers Disconnect beside it
-/// while something is engaged. In a portable copy, Quit first performs the
-/// explicit stop, which is what releases the protections, and closes once
-/// that stop is confirmed; pressing Quit again closes at once.
+/// only: the service (the Windows service, or fuzevpnd on Linux) keeps the
+/// tunnel, the kill switch and an operation it already received, and the
+/// dialog offers Disconnect beside it while something is engaged. On Linux
+/// each request has its own socket, which closes with this process: the
+/// connections the interface starts are sent detached (see DaemonChannel),
+/// so that the service still completes them. In a portable copy, Quit first
+/// performs the explicit stop, which is what releases the protections, and
+/// closes once that stop is confirmed; pressing Quit again closes at once.
 Future<void> requestAppExit(
   BuildContext context,
   AppController controller,

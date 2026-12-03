@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "此電腦上的另一個帳戶正在使用 VPN。該帳戶可以在其工作階段中停止 VPN，也可以由管理員執行「sudo fuzevpn disconnect」。",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "此 Linux 帳戶無權控制 VPN。請在電腦上開啟本機工作階段，或請管理員將您加入 fuzevpn 群組。",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "FuzeVPN 服務沒有回應。請使用「sudo systemctl start fuzevpnd」啟動它。如果網路仍遭封鎖，請執行「sudo fuzevpnd --recover-network」。",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "此電腦未安裝 OpenVPN。請安裝 openvpn 套件（2.5 或更新版本），然後重試。",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "VPN 伺服器未確認連線。網路可能正在封鎖 WireGuard：請選擇其他位置或 OpenVPN 通訊協定。",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "此網路似乎需要登入頁面。請中斷 VPN 連線以解除保護，在該頁面登入，然後重新連線 VPN。",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "此電腦的日期或時間似乎不正確，與服務的安全連線已遭拒絕。請校正時鐘，然後重試。",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 伺服器未確認連線，而且此電腦的時鐘似乎不準確。請中斷 VPN 連線以便時鐘同步，或校正日期和時間，然後重新連線。",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "無法解除保護：網路仍遭封鎖。服務正在重試；如果封鎖持續，請先使用「sudo systemctl stop fuzevpnd」停止服務，然後執行「sudo fuzevpnd --recover-network」。",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此電腦上的另一個帳戶佔用著 VPN，但該帳戶已沒有作用中的工作階段。「中斷連線」可以釋放它。"
 }

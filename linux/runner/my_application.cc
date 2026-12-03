@@ -21,6 +21,18 @@ struct _MyApplication {
   gboolean start_minimized;
   gboolean tray_available;
   gboolean quitting;
+  // Watches the StatusNotifier watcher and its hosts while the interface
+  // runs, so that a window hidden behind an icon that went away is shown.
+  GDBusConnection* session_bus;
+  guint watcher_watch_id;
+  guint host_unregistered_id;
+  guint host_check_id;
+  // The watcher had an owner since it was last lost: only a real loss
+  // counts, not the initial report of a watcher that never existed.
+  gboolean watcher_seen;
+  // The first frame decided whether the window starts visible; checks
+  // before it would show a window Flutter has not drawn yet.
+  gboolean first_frame_done;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -35,35 +47,103 @@ static void present_window(MyApplication* self) {
 // AppIndicator icons are displayed by a StatusNotifier host (KDE, Xfce,
 // Cinnamon, MATE, Budgie, Ubuntu's GNOME extension...). Stock GNOME has none:
 // the icon is then invisible although its creation succeeded, so the window
-// must never be hidden.
+// must never be hidden. The watcher can also outlive every host (KDE keeps
+// it in kded when the System Tray widget is removed from the panel): a host
+// counts only when the watcher reports one registered. Asking the watcher
+// itself also covers its absence, since the call then fails.
 static gboolean status_notifier_host_present() {
   g_autoptr(GError) error = nullptr;
   g_autoptr(GDBusConnection) bus =
       g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
   if (bus == nullptr) return FALSE;
   g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
-      bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-      "org.freedesktop.DBus", "NameHasOwner",
-      g_variant_new("(s)", "org.kde.StatusNotifierWatcher"),
-      G_VARIANT_TYPE("(b)"), G_DBUS_CALL_FLAGS_NONE, 1000, nullptr, &error);
+      bus, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+      "org.freedesktop.DBus.Properties", "Get",
+      g_variant_new("(ss)", "org.kde.StatusNotifierWatcher",
+                    "IsStatusNotifierHostRegistered"),
+      G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr,
+      &error);
   if (reply == nullptr) return FALSE;
-  gboolean owned = FALSE;
-  g_variant_get(reply, "(b)", &owned);
-  return owned;
+  g_autoptr(GVariant) value = nullptr;
+  g_variant_get(reply, "(v)", &value);
+  if (value == nullptr ||
+      !g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN)) {
+    return FALSE;
+  }
+  return g_variant_get_boolean(value);
 }
 
 static gboolean tray_visible(MyApplication* self) {
   return self->tray_available && status_notifier_host_present();
 }
 
+// A window hidden behind the icon must come back when the icon can no longer
+// be shown. The check waits a few seconds so that a host that restarts (a
+// panel reloading) can register again first, and the window stays hidden.
+static gboolean host_check_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->host_check_id = 0;
+  if (self->window == nullptr || self->quitting || !self->first_frame_done) {
+    return G_SOURCE_REMOVE;
+  }
+  if (gtk_widget_get_visible(GTK_WIDGET(self->window))) return G_SOURCE_REMOVE;
+  if (!tray_visible(self)) present_window(self);
+  return G_SOURCE_REMOVE;
+}
+
+static void schedule_host_check(MyApplication* self) {
+  if (self->host_check_id != 0) return;
+  self->host_check_id = g_timeout_add_seconds(3, host_check_cb, self);
+}
+
+static void watcher_appeared_cb(GDBusConnection* connection, const gchar* name,
+                                const gchar* name_owner, gpointer user_data) {
+  MY_APPLICATION(user_data)->watcher_seen = TRUE;
+}
+
+static void watcher_vanished_cb(GDBusConnection* connection, const gchar* name,
+                                gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  // The watch reports a missing watcher once at start (stock GNOME, or a
+  // panel that starts after the interface): the first frame handles that.
+  if (!self->watcher_seen) return;
+  self->watcher_seen = FALSE;
+  schedule_host_check(self);
+}
+
+static void host_unregistered_cb(GDBusConnection* connection,
+                                 const gchar* sender_name,
+                                 const gchar* object_path,
+                                 const gchar* interface_name,
+                                 const gchar* signal_name,
+                                 GVariant* parameters, gpointer user_data) {
+  // Another host may remain: the check asks the watcher again.
+  schedule_host_check(MY_APPLICATION(user_data));
+}
+
+static void watch_status_notifier_hosts(MyApplication* self) {
+  g_autoptr(GError) error = nullptr;
+  self->session_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
+  if (self->session_bus == nullptr) return;
+  self->watcher_watch_id = g_bus_watch_name_on_connection(
+      self->session_bus, "org.kde.StatusNotifierWatcher",
+      G_BUS_NAME_WATCHER_FLAGS_NONE, watcher_appeared_cb, watcher_vanished_cb,
+      self, nullptr);
+  self->host_unregistered_id = g_dbus_connection_signal_subscribe(
+      self->session_bus, nullptr, "org.kde.StatusNotifierWatcher",
+      "StatusNotifierHostUnregistered", "/StatusNotifierWatcher", nullptr,
+      G_DBUS_SIGNAL_FLAGS_NONE, host_unregistered_cb, self, nullptr);
+}
+
 // Called when the first Flutter frame is received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  self->first_frame_done = TRUE;
   if (self->start_minimized) {
     // Started at login: stay in the notification area. Without a visible
-    // icon the window must remain reachable, so it is shown anyway.
-    if (!tray_visible(self)) {
-      gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
-    }
+    // icon the window must remain reachable, so it is shown anyway, after
+    // the same grace as a lost host: at login the panel's tray applet often
+    // registers its host a moment after the watcher and the interface.
+    if (!tray_visible(self)) schedule_host_check(self);
     return;
   }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -186,6 +266,7 @@ static void my_application_activate(GApplication* application) {
   geometry.min_height = 560;
   gtk_window_set_geometry_hints(window, nullptr, &geometry, GDK_HINT_MIN_SIZE);
   g_signal_connect(window, "delete-event", G_CALLBACK(window_delete_cb), self);
+  watch_status_notifier_hosts(self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -254,6 +335,20 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->host_check_id != 0) {
+    g_source_remove(self->host_check_id);
+    self->host_check_id = 0;
+  }
+  if (self->watcher_watch_id != 0) {
+    g_bus_unwatch_name(self->watcher_watch_id);
+    self->watcher_watch_id = 0;
+  }
+  if (self->host_unregistered_id != 0 && self->session_bus != nullptr) {
+    g_dbus_connection_signal_unsubscribe(self->session_bus,
+                                         self->host_unregistered_id);
+    self->host_unregistered_id = 0;
+  }
+  g_clear_object(&self->session_bus);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);

@@ -28,8 +28,13 @@ class DaemonChannel {
   /// Widget and controller tests replace the service with method-channel
   /// doubles under the channel names shared with Windows
   /// (test/flutter_test_config.dart turns this on). The socket transport
-  /// itself is covered by test/daemon_channel_test.dart.
+  /// itself is covered by test/linux_platform_test.dart and
+  /// test/linux_mode_test.dart.
   static bool debugRouteThroughMethodChannels = false;
+
+  /// Tests that run the Linux interface against a fake service point every
+  /// channel at its temporary socket (test/linux_mode_test.dart).
+  static String? debugSocketPathOverride;
 
   static const _testChannelNames = {
     'wireguard': 'com.fuzevpn/windows_wireguard',
@@ -39,6 +44,17 @@ class DaemonChannel {
   };
   static const protocolVersion = 1;
   static const _maxResponseBytes = 512 * 1024;
+
+  /// Connections the interface starts carry `"detach": true`: the service
+  /// completes them even if this process exits meanwhile, which would
+  /// otherwise close the socket and cancel the request (the Quit dialog
+  /// promises that the installed service keeps an operation it received).
+  /// Disconnect still cancels them. The `fuzevpn` command sends no flag, so
+  /// that Ctrl+C keeps cancelling its own connection.
+  static const _detachedMethods = {
+    'wireguard': {'connect', 'reconnect'},
+    'openvpn': {'connect', 'importAndConnect', 'reconnect'},
+  };
 
   final String channel;
   final String socketPath;
@@ -88,7 +104,10 @@ class DaemonChannel {
     final Socket socket;
     try {
       socket = await Socket.connect(
-        InternetAddress(socketPath, type: InternetAddressType.unix),
+        InternetAddress(
+          debugSocketPathOverride ?? socketPath,
+          type: InternetAddressType.unix,
+        ),
         0,
         timeout: const Duration(seconds: 3),
       );
@@ -105,7 +124,7 @@ class DaemonChannel {
         'v': protocolVersion,
         'channel': channel,
         'method': method,
-        'args': ?arguments,
+        'args': ?_withDetach(method, arguments),
       });
       try {
         socket.add(utf8.encode('$request\n'));
@@ -142,6 +161,15 @@ class DaemonChannel {
     } finally {
       socket.destroy();
     }
+  }
+
+  Object? _withDetach(String method, Object? arguments) {
+    if (!(_detachedMethods[channel]?.contains(method) ?? false)) {
+      return arguments;
+    }
+    if (arguments == null) return const {'detach': true};
+    if (arguments is Map) return {...arguments, 'detach': true};
+    return arguments;
   }
 
   static Future<String> _readLine(Stream<List<int>> stream) async {

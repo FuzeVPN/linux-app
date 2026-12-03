@@ -44,6 +44,7 @@ class _TrayApp extends AppController {
   bool unknown = false;
   bool commandRunning = false;
   bool otherSession = false;
+  bool ownerAway = false;
   final commands = <String>[];
 
   @override
@@ -59,8 +60,13 @@ class _TrayApp extends AppController {
   @override
   bool get runtimeOwnedByAnotherUser => otherSession;
   @override
+  bool get runtimeOwnerAway => otherSession && ownerAway;
+  @override
   bool get canDisconnectVpn =>
-      cancellable || (!busy && (requiresDisconnect || unknown));
+      cancellable ||
+      (!busy &&
+          (!otherSession || runtimeOwnerAway) &&
+          (requiresDisconnect || unknown || runtimeOwnerAway));
 
   @override
   Future<void> quickConnect() async => commands.add('quickConnect');
@@ -191,6 +197,29 @@ void main() {
       ..changed();
     await tester.pump();
     expect(menus.last.disabled('connection'), isTrue);
+  });
+
+  testWidgets('another account’s protection whose owner is away can be '
+      'released from the menu', (tester) async {
+    if (!Platform.isWindows) return;
+    final (app, controller) = await start(
+      tester,
+      arrange: (app) => app
+        ..otherSession = true
+        ..vpnStatus = VpnStatus.error,
+    );
+    // Its owner still has a session: nothing is offered.
+    expect(menus.last.disabled('connection'), isTrue);
+
+    app
+      ..ownerAway = true
+      ..changed();
+    await tester.pump();
+    expect(menus.last.label('connection'), 'Déconnecter');
+    expect(menus.last.disabled('connection'), isFalse);
+    expect(menus.last.item('disconnect'), isNull);
+    await click(tester, controller, 'connection');
+    expect(app.commands, ['disconnectVpn']);
   });
 
   testWidgets('the startup attempt shows its live state before the '

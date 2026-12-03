@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:tray_manager/tray_manager.dart' as tray;
 
 import '../app_controller.dart';
+import '../brand_config.dart';
 import '../l10n/app_localizations.dart';
 import 'models.dart';
 import 'vpn_notification_policy.dart';
@@ -34,6 +35,9 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   // A click acts on it, never on a toggle evaluated at click time: a menu
   // that went stale can then neither start nor stop the VPN the wrong way.
   _ConnectionItemIntent _connectionItemIntent = _ConnectionItemIntent.connect;
+  // The last menu sent, and the generation it was sent under.
+  int? _appliedMenuGeneration;
+  String? _appliedMenuSignature;
 
   Future<void> initialize() async {
     if (!Platform.isWindows && !Platform.isLinux) return;
@@ -45,7 +49,14 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     _controller.addListener(_onControllerChanged);
     _previousStatus = _controller.vpnStatus;
     try {
-      await tray.trayManager.setIcon(_iconPath());
+      // A stable StatusNotifierItem Id keeps the user's tray settings
+      // across launches on Linux; the title names the entry and describes
+      // the icon to screen readers.
+      await tray.trayManager.setIcon(
+        _iconPath(),
+        id: 'com.fuzevpn.FuzeVPN',
+        title: BrandConfig.appName,
+      );
       if (generation != _generation) return;
       await _setToolTip('FuzeVPN');
       if (generation != _generation) return;
@@ -184,7 +195,11 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     // A running connection, reconnection or renewal can be stopped from
     // here too; any other busy cause keeps the item off.
     final canCancel = _controller.canCancelConnection;
-    final stops = canCancel || _controller.requiresExplicitDisconnect;
+    // Another account's protection is only ever released, once its owner
+    // is away.
+    final ownerAway = _controller.runtimeOwnerAway;
+    final stops =
+        canCancel || _controller.requiresExplicitDisconnect || ownerAway;
     final intent = verificationPending
         ? _ConnectionItemIntent.retryVerification
         : stops
@@ -221,49 +236,63 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
             VpnStatus.disconnected => strings.text('VPN : non protégé'),
           };
 
+    final items = <tray.MenuItem>[
+      tray.MenuItem(key: 'open', label: strings.text('Ouvrir FuzeVPN')),
+      tray.MenuItem(label: status, disabled: true),
+      tray.MenuItem.separator(),
+      tray.MenuItem(
+        key: 'connection',
+        label: switch (intent) {
+          _ConnectionItemIntent.retryVerification => strings.text('Réessayer'),
+          _ConnectionItemIntent.stop => strings.text('Déconnecter'),
+          _ConnectionItemIntent.connect =>
+            signedIn
+                ? strings.text('Connexion rapide')
+                : strings.text('Se connecter'),
+        },
+        disabled:
+            (isBusy && !canCancel) ||
+            (_controller.runtimeOwnedByAnotherUser && !ownerAway),
+      ),
+      if (offersForcedStop)
+        tray.MenuItem(key: 'disconnect', label: strings.text('Déconnecter')),
+      tray.MenuItem(
+        key: 'locations',
+        label: strings.text('Choisir un emplacement'),
+      ),
+      tray.MenuItem(key: 'settings', label: strings.text('Réglages')),
+      tray.MenuItem(key: 'help', label: strings.text('Aide')),
+      tray.MenuItem.separator(),
+      tray.MenuItem(key: 'quit', label: strings.text('Quitter FuzeVPN')),
+    ];
+    // The controller notifies for many changes the menu does not show (a
+    // tunnel owned by another account is polled every few seconds). An
+    // identical menu is not sent again: the Linux host would otherwise
+    // rebuild its whole menu, with new item ids, at every notification.
+    // The menu the system holds keeps the ids the plugin resolves clicks
+    // with, and the intent recorded with it.
+    final signature = [
+      status,
+      intent.name,
+      for (final item in items)
+        '${item.type}|${item.key}|${item.label}|${item.disabled}',
+    ].join('\u001f');
+    if (generation == _appliedMenuGeneration &&
+        signature == _appliedMenuSignature) {
+      return;
+    }
+
     await _setToolTip('FuzeVPN — $status');
     if (!_isReady || generation != _generation) return;
 
     // Recorded in the same turn as the menu it describes replaces the
     // previous one: clicks are resolved against that menu.
     _connectionItemIntent = intent;
-    await tray.trayManager.setContextMenu(
-      tray.Menu(
-        items: [
-          tray.MenuItem(key: 'open', label: strings.text('Ouvrir FuzeVPN')),
-          tray.MenuItem(label: status, disabled: true),
-          tray.MenuItem.separator(),
-          tray.MenuItem(
-            key: 'connection',
-            label: switch (intent) {
-              _ConnectionItemIntent.retryVerification => strings.text(
-                'Réessayer',
-              ),
-              _ConnectionItemIntent.stop => strings.text('Déconnecter'),
-              _ConnectionItemIntent.connect =>
-                signedIn
-                    ? strings.text('Connexion rapide')
-                    : strings.text('Se connecter'),
-            },
-            disabled:
-                (isBusy && !canCancel) || _controller.runtimeOwnedByAnotherUser,
-          ),
-          if (offersForcedStop)
-            tray.MenuItem(
-              key: 'disconnect',
-              label: strings.text('Déconnecter'),
-            ),
-          tray.MenuItem(
-            key: 'locations',
-            label: strings.text('Choisir un emplacement'),
-          ),
-          tray.MenuItem(key: 'settings', label: strings.text('Réglages')),
-          tray.MenuItem(key: 'help', label: strings.text('Aide')),
-          tray.MenuItem.separator(),
-          tray.MenuItem(key: 'quit', label: strings.text('Quitter FuzeVPN')),
-        ],
-      ),
-    );
+    await tray.trayManager.setContextMenu(tray.Menu(items: items));
+    // Each new icon (initialization, recovery) runs under a new generation,
+    // so its first menu is always sent.
+    _appliedMenuGeneration = generation;
+    _appliedMenuSignature = signature;
   }
 
   @override

@@ -6,11 +6,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -56,6 +58,7 @@ func specVariants() map[string]RouteSpec {
 			Interface: testInterface,
 			Endpoints: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.7:1194")},
 			DNS:       []netip.Addr{netip.MustParseAddr("10.64.0.1")},
+			Networks:  []netip.Prefix{netip.MustParsePrefix("10.64.0.0/24")},
 			Split:     firewall.SplitExclude,
 			Ranges:    []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")},
 			AllowLAN:  true,
@@ -63,7 +66,7 @@ func specVariants() map[string]RouteSpec {
 		"include-ipv4-tunnel": {
 			Interface: testInterface,
 			Endpoints: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.7:51820")},
-			DNS:       []netip.Addr{netip.MustParseAddr("10.64.0.1")},
+			DNS:       []netip.Addr{netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("2001:4860:4860::8888")},
 			Split:     firewall.SplitInclude,
 			Ranges: []netip.Prefix{
 				netip.MustParsePrefix("203.0.113.0/24"),
@@ -75,7 +78,7 @@ func specVariants() map[string]RouteSpec {
 }
 
 func TestDesiredIPv4OnlyLayout(t *testing.T) {
-	routes, rules := testRouting().desired(testSpec(), 7)
+	routes, rules := testRouting().desired(testSpec(), 7, true)
 	got := describe(routes, rules)
 	want := []string{
 		"route 0.0.0.0/0 ifindex 7 table 26229",
@@ -95,22 +98,74 @@ func TestDesiredIPv4OnlyLayout(t *testing.T) {
 	}
 }
 
-// Remove must find everything desired installs, and the catch-all rule must
-// come after every exception of its family.
+// The network announced with the tunnel addresses stays in the tunnel ahead
+// of the local networks and exclusions: the addresses are host addresses, so
+// no prefix route of the interface in main carries it any more.
+func TestDesiredRoutesTunnelNetworks(t *testing.T) {
+	spec := RouteSpec{
+		Interface: testInterface,
+		Endpoints: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.7:51820")},
+		DNS:       []netip.Addr{netip.MustParseAddr("10.10.0.1")},
+		Networks: []netip.Prefix{
+			netip.MustParsePrefix("10.10.0.0/24"),
+			netip.MustParsePrefix("172.17.5.0/24"), // inside a local bridge
+			netip.MustParsePrefix("fd42::/64"),     // IPv4-only tunnel
+		},
+		Split:         firewall.SplitExclude,
+		Ranges:        []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
+		AllowLAN:      true,
+		LocalPrefixes: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")},
+	}
+	routes, rules := testRouting().desired(spec, 7, true)
+	got := describe(routes, rules)
+	for _, want := range []string{
+		"route 10.10.0.0/24 ifindex 7 table 26229",
+		"rule ipv4 5262: to 10.10.0.0/24 lookup 26229",
+		"rule ipv4 5264: to 10.0.0.0/8 lookup 254",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	for _, line := range got {
+		if strings.Contains(line, "172.17.5.0/24") || strings.Contains(line, "fd42::/64") {
+			t.Errorf("network kept despite a local bridge or an IPv4-only tunnel: %q", line)
+		}
+	}
+	// Included as a range: one route only.
+	spec.Split = firewall.SplitInclude
+	spec.Ranges = []netip.Prefix{netip.MustParsePrefix("10.10.0.0/24")}
+	routes, _ = testRouting().desired(spec, 7, true)
+	count := 0
+	for _, line := range describe(routes, nil) {
+		if line == "route 10.10.0.0/24 ifindex 7 table 26229" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("route of the tunnel network listed %d times, want once", count)
+	}
+}
+
+// Remove must find everything desired installs, even left over by a previous
+// run, and the catch-all rule must come after every exception of its family.
 func TestDesiredStaysRemovableAndOrdered(t *testing.T) {
 	r := testRouting()
 	for name, spec := range specVariants() {
-		routes, rules := r.desired(spec, 7)
+		routes, rules := r.desired(spec, 7, true)
 		for _, route := range routes {
 			if route.Table != r.Table {
 				t.Errorf("%s: route %s outside the FuzeVPN table", name, describeRoute(route))
 			}
 		}
 		last := map[int]int{}
+		fixed := r.fixedRules()
 		for _, rule := range rules {
-			if rule.Priority < r.PriorityBase || rule.Priority > r.PriorityBase+9 ||
-				(rule.Table != r.Table && rule.Table != unix.RT_TABLE_MAIN) {
-				t.Errorf("%s: rule %s not recognised by Remove", name, describeRule(rule))
+			// What a run that stopped without removing its routing left
+			// must be recognised at the next start.
+			if key := keyOfRule(rule); !r.inRange(rule) ||
+				!(fixed[key] || rule.Table == r.Table || r.specShaped(key)) {
+				t.Errorf("%s: rule %s not recognised by Remove after a restart", name, describeRule(rule))
 			}
 			if rule.Priority < last[rule.Family] {
 				t.Errorf("%s: rule %s installed after a higher priority", name, describeRule(rule))
@@ -129,7 +184,7 @@ func TestDesiredStaysRemovableAndOrdered(t *testing.T) {
 // builds them; both must give the same key, and nothing else may.
 func TestKeysMatchKernelForm(t *testing.T) {
 	r := testRouting()
-	routes, rules := r.desired(testSpec(), 7)
+	routes, rules := r.desired(testSpec(), 7, true)
 	defaultV4, unreachableV6 := routes[0], routes[1]
 	markV4, catchAllV4 := rules[0], rules[6]
 
@@ -184,6 +239,11 @@ func TestKeysMatchKernelForm(t *testing.T) {
 	if keyOfRule(listedRule) == keyOfRule(catchAllV4) {
 		t.Error("a narrower rule of another program stands in for the catch-all rule")
 	}
+	listedRule.IifName = ""
+	listedRule.Protocol = unix.RTPROT_STATIC
+	if keyOfRule(listedRule) == keyOfRule(catchAllV4) {
+		t.Error("a rule tagged by another program stands in for the catch-all rule")
+	}
 }
 
 // enterTestNetns moves the test goroutine into a fresh network namespace, so
@@ -194,6 +254,7 @@ func enterTestNetns(t *testing.T) int {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root (run inside unshare -n)")
 	}
+	forgetAllAdded()
 	runtime.LockOSThread()
 	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
 		t.Skipf("no private network namespace: %v", err)
@@ -470,7 +531,7 @@ func TestRoutingVerifyAfterApplyVariants(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 			assertComplete(t, r, spec)
-			routes, rules := r.desired(spec, 0)
+			routes, rules := r.desired(spec, 0, IPv6StackPresent())
 			if repaired, err := r.Repair(spec); err != nil || len(repaired) != 0 {
 				t.Fatalf("Repair on complete routing: %q, %v", repaired, err)
 			}
@@ -498,5 +559,554 @@ func TestVerifyWithoutTunnelInterface(t *testing.T) {
 	}
 	if _, err := testRouting().Repair(spec); err == nil {
 		t.Fatal("Repair succeeds without the tunnel interface")
+	}
+}
+
+// forgetAllAdded empties the record of the rules this process added, as a
+// restart of the daemon does.
+func forgetAllAdded() {
+	added.Lock()
+	added.rules = map[Routing]map[ruleKey]bool{}
+	added.Unlock()
+}
+
+// addDummy creates an interface that is up in the test namespace.
+func addDummy(t *testing.T, name string) int {
+	t.Helper()
+	if err := netlink.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: name}}); err != nil {
+		t.Fatalf("dummy link %s: %v", name, err)
+	}
+	link, err := netlink.LinkByName(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := netlink.LinkSetUp(link); err != nil {
+		t.Fatal(err)
+	}
+	return link.Attrs().Index
+}
+
+// mainRule builds a rule towards the main table, as another program would
+// add it.
+func mainRule(priority int, dst string) *netlink.Rule {
+	p := netip.MustParsePrefix(dst)
+	rule := netlink.NewRule()
+	rule.Family = familyOf(p)
+	rule.Priority = priority
+	rule.Dst = prefixToIPNet(p)
+	rule.Table = unix.RT_TABLE_MAIN
+	return rule
+}
+
+func hasRule(t *testing.T, rule *netlink.Rule) bool {
+	t.Helper()
+	list, err := netlink.RuleList(rule.Family)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, listed := range list {
+		if keyOfRule(&listed) == keyOfRule(rule) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTunnelAddr(t *testing.T) {
+	for _, c := range []struct {
+		prefix, want string
+		flags        int
+	}{
+		{"10.66.0.5/32", "10.66.0.5/32", unix.IFA_F_NOPREFIXROUTE},
+		{"192.168.1.77/24", "192.168.1.77/24", unix.IFA_F_NOPREFIXROUTE},
+		{"fd00::5/128", "fd00::5/128", unix.IFA_F_NOPREFIXROUTE | unix.IFA_F_NODAD},
+		{"fd00::5/64", "fd00::5/64", unix.IFA_F_NOPREFIXROUTE | unix.IFA_F_NODAD},
+		// An IPv4-mapped host prefix is an IPv4 host address, not a mask of
+		// 128 bits over 32 (which yields no mask at all).
+		{"::ffff:10.66.0.5/128", "10.66.0.5/32", unix.IFA_F_NOPREFIXROUTE},
+		{"::ffff:10.66.0.0/120", "10.66.0.0/24", unix.IFA_F_NOPREFIXROUTE},
+	} {
+		addr, err := tunnelAddr(netip.MustParsePrefix(c.prefix))
+		if err != nil {
+			t.Errorf("%s: %v", c.prefix, err)
+			continue
+		}
+		if got := addr.IPNet.String(); got != c.want || addr.Flags != c.flags {
+			t.Errorf("%s: assigned as %s flags %#x, want %s flags %#x", c.prefix, got, addr.Flags, c.want, c.flags)
+		}
+	}
+	for _, bad := range []netip.Prefix{{}, netip.MustParsePrefix("::ffff:0.0.0.0/80")} {
+		if _, err := tunnelAddr(bad); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestAbsentFamily(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{unix.EAFNOSUPPORT, true},
+		{fmt.Errorf("rule list: %w", unix.EOPNOTSUPP), true},
+		{unix.EPERM, false},
+		{fmt.Errorf("rule list: %w", unix.ENOBUFS), false},
+		{netlink.ErrDumpInterrupted, false},
+		{errors.New("address family not supported"), false},
+		{nil, false},
+	} {
+		if got := absentFamily(c.err); got != c.want {
+			t.Errorf("absentFamily(%v) = %v, want %v", c.err, got, c.want)
+		}
+	}
+}
+
+// A socket refused by a sandbox is no absent stack: the kernel must agree.
+func TestIPv6StackAbsent(t *testing.T) {
+	sandboxed := fmt.Errorf("socket: %w", unix.EAFNOSUPPORT)
+	for _, c := range []struct {
+		name                        string
+		socketErr, procErr, dumpErr error
+		want                        bool
+	}{
+		{"ipv6.disable=1", sandboxed, fs.ErrNotExist, unix.EAFNOSUPPORT, true},
+		{"RestrictAddressFamilies", sandboxed, nil, nil, false},
+		{"sandbox hiding /proc/net", sandboxed, fs.ErrNotExist, nil, false},
+		{"sandbox without netlink rules", sandboxed, nil, unix.EAFNOSUPPORT, false},
+		{"no file descriptor left", unix.EMFILE, fs.ErrNotExist, unix.EAFNOSUPPORT, false},
+		{"/proc unreadable", sandboxed, fs.ErrPermission, unix.EAFNOSUPPORT, false},
+	} {
+		if got := ipv6StackAbsent(c.socketErr, c.procErr, c.dumpErr); got != c.want {
+			t.Errorf("%s: absent = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The probe agrees with the kernel's own sign of an IPv6 stack.
+func TestIPv6StackPresentMatchesProc(t *testing.T) {
+	_, err := os.Stat("/proc/net/if_inet6")
+	if want := err == nil; IPv6StackPresent() != want {
+		t.Fatalf("IPv6StackPresent() = %v, /proc/net/if_inet6 present: %v", !want, want)
+	}
+}
+
+// Without an IPv6 stack the IPv6 objects are left out, the IPv4 ones stay.
+func TestDesiredWithoutIPv6Stack(t *testing.T) {
+	r := testRouting()
+	for name, spec := range specVariants() {
+		allRoutes, allRules := r.desired(spec, 7, true)
+		var wantRoutes []*netlink.Route
+		var wantRules []*netlink.Rule
+		for _, route := range allRoutes {
+			if route.Dst.IP.To4() != nil {
+				wantRoutes = append(wantRoutes, route)
+			}
+		}
+		for _, rule := range allRules {
+			if rule.Family == unix.AF_INET {
+				wantRules = append(wantRules, rule)
+			}
+		}
+		routes, rules := r.desired(spec, 7, false)
+		if got, want := describe(routes, rules), describe(wantRoutes, wantRules); !slices.Equal(got, want) {
+			t.Errorf("%s without IPv6:\n got %q\nwant %q", name, got, want)
+		}
+	}
+}
+
+// In inclusion mode with an IPv4-only tunnel, an IPv6 VPN DNS server must hit
+// an unreachable route of the table, never fall through to the main table.
+func TestDesiredIPv6DNSOfIPv4Tunnel(t *testing.T) {
+	routes, rules := testRouting().desired(specVariants()["include-ipv4-tunnel"], 7, true)
+	got := describe(routes, rules)
+	for _, want := range []string{
+		"route unreachable 2001:4860:4860::8888/128 table 26229",
+		"rule ipv6 5262: to 2001:4860:4860::8888/128 lookup 26229",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}
+
+// owned recognises the FuzeVPN rules by their full selector: a rule of
+// another program at a FuzeVPN priority is never FuzeVPN's, except that a
+// rule shaped like a spec exception is taken for a leftover of a previous run
+// when that run's fixed rules are still there and nothing was added yet.
+func TestOwnedSelectors(t *testing.T) {
+	defer forgetAllAdded()
+	r := testRouting()
+	_, rules := r.desired(testSpec(), 7, true)
+	catchAll := *rules[len(rules)-2]
+	admin := *mainRule(r.PriorityBase+5, "10.20.0.0/16")
+	adminIif := *mainRule(r.PriorityBase+4, "192.168.50.0/24")
+	adminIif.IifName = "eth9"
+	adminNoPort := *mainRule(r.PriorityBase+1, "192.0.2.1/32")
+	excluded := *mainRule(r.PriorityBase+5, "203.0.113.0/24")
+	ownTable := *mainRule(r.PriorityBase+2, "10.64.0.1/32")
+	ownTable.Table = r.Table
+	outside := *mainRule(r.PriorityBase+10, "10.30.0.0/16")
+	names := map[ruleKey]string{
+		keyOfRule(&catchAll): "catch-all", keyOfRule(&admin): "admin", keyOfRule(&adminIif): "admin-iif",
+		keyOfRule(&adminNoPort): "admin-no-port", keyOfRule(&excluded): "excluded",
+		keyOfRule(&ownTable): "own-table", keyOfRule(&outside): "outside",
+	}
+	ownedNames := func(present ...netlink.Rule) []string {
+		var got []string
+		for _, rule := range r.owned(present) {
+			got = append(got, names[keyOfRule(&rule)])
+		}
+		return got
+	}
+	all := []netlink.Rule{admin, adminIif, adminNoPort, excluded, outside}
+
+	forgetAllAdded()
+	if got := ownedNames(all...); len(got) != 0 {
+		t.Errorf("clean start: %q taken for FuzeVPN rules", got)
+	}
+	if got, want := ownedNames(append(slices.Clone(all), ownTable)...), []string{"admin", "excluded", "own-table"}; !slices.Equal(got, want) {
+		t.Errorf("leftovers with a rule to the table: %q, want %q", got, want)
+	}
+	if got, want := ownedNames(append(slices.Clone(all), catchAll)...), []string{"admin", "excluded", "catch-all"}; !slices.Equal(got, want) {
+		t.Errorf("leftovers with the catch-all rule: %q, want %q", got, want)
+	}
+	r.recordAdded(keyOfRule(&excluded))
+	r.recordAdded(keyOfRule(&catchAll))
+	if got, want := ownedNames(append(slices.Clone(all), catchAll)...), []string{"excluded", "catch-all"}; !slices.Equal(got, want) {
+		t.Errorf("rules added by this process: %q, want %q", got, want)
+	}
+}
+
+// A bridge appearing or the tunnel changing interface while the tunnel is up
+// changes only what differs: the catch-all rule and the default route never
+// leave, so traffic never falls through to the main table.
+func TestApplyChangesOnlyWhatDiffers(t *testing.T) {
+	tunnel := enterTestNetns(t)
+	r := testRouting()
+	spec := testSpec()
+	spec.LocalPrefixes = []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertComplete(t, r, spec)
+	events := watchRouting(t, r)
+
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply again: %v", err)
+	}
+	if added, deleted := events.drain(t); added != 0 || deleted != 0 {
+		t.Fatalf("Apply of the routing in place added %d and deleted %d objects", added, deleted)
+	}
+
+	// docker compose up and down: a bridge comes, another goes; and a second
+	// DNS server.
+	next := spec
+	next.LocalPrefixes = []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}
+	next.DNS = []netip.Addr{netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("10.64.0.2")}
+	if err := r.Apply(next); err != nil {
+		t.Fatalf("Apply after a bridge change: %v", err)
+	}
+	// Added: the route and the rule of 10.64.0.2, the rule of 172.18.0.0/16.
+	// Deleted: the rule of 172.17.0.0/16 only.
+	if added, deleted := events.drain(t); added != 3 || deleted != 1 {
+		t.Fatalf("Apply after a bridge change added %d and deleted %d objects, want 3 and 1", added, deleted)
+	}
+	assertComplete(t, r, next)
+	routes, rules := r.desired(next, tunnel, true)
+	assertOwned(t, r, len(rules), len(routes))
+	if !viaTunnel("1.1.1.1", tunnel) {
+		t.Fatal("traffic does not go through the tunnel after the bridge change")
+	}
+
+	// Another tunnel interface: its routes replace those of the old one in
+	// place, nothing is ever deleted.
+	other := addDummy(t, "fuzevpn-tun")
+	moved := next
+	moved.Interface = "fuzevpn-tun"
+	if err := r.Apply(moved); err != nil {
+		t.Fatalf("Apply on another interface: %v", err)
+	}
+	if _, deleted := events.drain(t); deleted != 0 {
+		t.Fatalf("Apply on another interface deleted %d objects", deleted)
+	}
+	assertComplete(t, r, moved)
+	assertOwned(t, r, len(rules), len(routes))
+	if !viaTunnel("1.1.1.1", other) {
+		t.Fatal("traffic does not go through the new tunnel interface")
+	}
+
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	assertOwned(t, r, 0, 0)
+}
+
+// Rules of another program at FuzeVPN priorities survive Apply and Remove,
+// even one FuzeVPN wanted too while it was there.
+func TestRoutingSparesRulesOfOtherPrograms(t *testing.T) {
+	enterTestNetns(t)
+	r := testRouting()
+	adminIif := mainRule(r.PriorityBase+4, "192.168.50.0/24")
+	adminIif.IifName = "eth9"
+	theirs := []*netlink.Rule{
+		mainRule(r.PriorityBase+5, "10.20.0.0/16"),
+		adminIif,
+		mainRule(r.PriorityBase+1, "192.0.2.1/32"),
+	}
+	for _, rule := range theirs {
+		if err := netlink.RuleAdd(rule); err != nil {
+			t.Fatalf("rule %s: %v", describeRule(rule), err)
+		}
+	}
+	spec := specVariants()["exclude-lan"]
+	spec.Ranges = append(slices.Clone(spec.Ranges), netip.MustParsePrefix("10.20.0.0/16"))
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertComplete(t, r, spec)
+	spec.Ranges = spec.Ranges[:len(spec.Ranges)-1]
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply without 10.20.0.0/16: %v", err)
+	}
+	assertComplete(t, r, spec)
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	for _, rule := range theirs {
+		if !hasRule(t, rule) {
+			t.Errorf("rule %s of another program deleted", describeRule(rule))
+		}
+	}
+	assertOwned(t, r, len(theirs), 0)
+}
+
+// The kernel deletes the first rule at the priority whose selectors include
+// those of the request. A rule of another program listed first, with the
+// selectors of a FuzeVPN rule plus an input interface, must survive Apply and
+// Remove, and the FuzeVPN rule must go all the same.
+func TestRoutingSparesShadowingRulesOfOtherPrograms(t *testing.T) {
+	enterTestNetns(t)
+	r := testRouting()
+	excludedIif := mainRule(r.PriorityBase+5, "203.0.113.0/24")
+	excludedIif.IifName = "eth9"
+	markIif := netlink.NewRule()
+	markIif.Family, markIif.Priority, markIif.Table = unix.AF_INET, r.PriorityBase, unix.RT_TABLE_MAIN
+	mask := uint32(0xffffffff)
+	markIif.Mark, markIif.Mask = r.Mark, &mask
+	markIif.IifName = "eth9"
+	theirs := []*netlink.Rule{excludedIif, markIif}
+	for _, rule := range theirs {
+		if err := netlink.RuleAdd(rule); err != nil {
+			t.Fatalf("rule %s: %v", describeRule(rule), err)
+		}
+	}
+	assertTheirs := func(when string) {
+		t.Helper()
+		for _, rule := range theirs {
+			if !hasRule(t, rule) {
+				t.Fatalf("%s: rule %s iif eth9 of another program deleted", when, describeRule(rule))
+			}
+		}
+	}
+
+	spec := specVariants()["exclude-lan"]
+	excluded := mainRule(r.PriorityBase+5, "203.0.113.0/24")
+	if spec.Ranges[0] != netip.MustParsePrefix("203.0.113.0/24") {
+		t.Fatalf("exclude-lan no longer excludes 203.0.113.0/24 first: %v", spec.Ranges)
+	}
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertComplete(t, r, spec)
+
+	// The user stops excluding the range: Apply deletes its rule.
+	narrower := spec
+	narrower.Ranges = spec.Ranges[1:]
+	if err := r.Apply(narrower); err != nil {
+		t.Fatalf("Apply without 203.0.113.0/24: %v", err)
+	}
+	assertTheirs("Apply")
+	if hasRule(t, excluded) {
+		t.Fatal("the FuzeVPN exclusion of 203.0.113.0/24 outlives the spec")
+	}
+	assertComplete(t, r, narrower)
+
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply with 203.0.113.0/24 again: %v", err)
+	}
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	assertTheirs("Remove")
+	assertOwned(t, r, len(theirs), 0)
+	if mine := r.addedRules(); len(mine) != 0 {
+		t.Fatalf("%d rules still recorded as added after Remove", len(mine))
+	}
+}
+
+// A run that stopped without removing its routing leaves it in place: the
+// next start removes all of it, though it no longer knows the spec.
+func TestRemoveCleansLeftoversOfAPreviousRun(t *testing.T) {
+	enterTestNetns(t)
+	r := testRouting()
+	if err := r.Apply(specVariants()["exclude-lan"]); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	forgetAllAdded() // the daemon restarts
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	assertOwned(t, r, 0, 0)
+
+	// Nothing left over: a rule shaped like an exclusion is another program's.
+	theirs := mainRule(r.PriorityBase+5, "10.20.0.0/16")
+	if err := netlink.RuleAdd(theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if !hasRule(t, theirs) {
+		t.Fatal("a rule of another program deleted at a clean start")
+	}
+}
+
+// In inclusion mode with an IPv4-only tunnel, the IPv6 VPN DNS server must
+// not be reached through the main table.
+func TestIPv6DNSOfIPv4TunnelNeverReachesMain(t *testing.T) {
+	enterTestNetns(t)
+	uplink := addDummy(t, "uplink0")
+	if err := netlink.RouteAdd(&netlink.Route{LinkIndex: uplink, Dst: prefixToIPNet(defaultPrefix(unix.AF_INET6))}); err != nil {
+		t.Fatalf("main IPv6 default route: %v", err)
+	}
+	if !viaTunnel("2001:4860:4860::8888", uplink) {
+		t.Fatal("the test uplink does not carry IPv6")
+	}
+	r := testRouting()
+	if err := r.Apply(specVariants()["include-ipv4-tunnel"]); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if viaTunnel("2001:4860:4860::8888", uplink) {
+		t.Fatal("the IPv6 VPN DNS server is reached through the main table")
+	}
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+}
+
+// Without an IPv6 stack, Apply, Verify and Remove work on IPv4 alone.
+func TestRoutingWithoutIPv6Stack(t *testing.T) {
+	tunnel := enterTestNetns(t)
+	defer func(probe func() bool) { ipv6Stack = probe }(ipv6Stack)
+	ipv6Stack = func() bool { return false }
+	r := testRouting()
+	spec := specVariants()["dual-stack"]
+	if err := r.Apply(spec); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertComplete(t, r, spec)
+	rules, routes := owned(t, r)
+	for _, rule := range rules {
+		if rule.Family != unix.AF_INET {
+			t.Errorf("IPv6 rule %s installed", describeRule(&rule))
+		}
+	}
+	for _, route := range routes {
+		if route.Family != unix.AF_INET {
+			t.Errorf("IPv6 route %s installed", describeRoute(&route))
+		}
+	}
+	wantRoutes, wantRules := r.desired(spec, tunnel, false)
+	assertOwned(t, r, len(wantRules), len(wantRoutes))
+	if err := r.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	assertOwned(t, r, 0, 0)
+}
+
+// The kernel adds no route to the prefix of a tunnel address in the main
+// table: it would pull the local networks, the excluded ranges and the
+// tunnel transport, which the rules send to the main table, into the tunnel.
+func TestAddAddressesAddNoPrefixRoute(t *testing.T) {
+	tunnel := enterTestNetns(t)
+	if err := AddAddresses(testInterface, []netip.Prefix{
+		netip.MustParsePrefix("192.168.1.77/24"),
+		netip.MustParsePrefix("200.0.0.1/1"),
+		netip.MustParsePrefix("fd00:66::5/64"),
+		netip.MustParsePrefix("::ffff:10.77.0.9/128"),
+	}); err != nil {
+		t.Fatalf("AddAddresses: %v", err)
+	}
+	for _, family := range families {
+		routes, err := netlink.RouteListFiltered(family, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, route := range routes {
+			// The kernel's own fe80::/64 of the interface is not an
+			// address prefix route.
+			dst := ipNetPrefix(route.Dst, route.Family)
+			if route.LinkIndex == tunnel && !dst.Addr().IsLinkLocalUnicast() {
+				t.Errorf("main table route %s through the tunnel", dst)
+			}
+		}
+	}
+	link, err := netlink.LinkByName(testInterface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapped := false
+	for _, addr := range addrs {
+		if addr.IPNet.String() == "10.77.0.9/32" {
+			mapped = true
+		}
+		if addr.Flags&unix.IFA_F_NOPREFIXROUTE == 0 && !addr.IP.IsLinkLocalUnicast() {
+			t.Errorf("address %s without IFA_F_NOPREFIXROUTE", addr.IPNet)
+		}
+	}
+	if !mapped {
+		t.Errorf("IPv4-mapped address not assigned as 10.77.0.9/32: %v", addrs)
+	}
+	if viaTunnel("192.168.1.10", tunnel) || viaTunnel("185.1.2.3", tunnel) {
+		t.Error("an address prefix routes traffic of the main table into the tunnel")
+	}
+}
+
+// Without an IPv6 stack the IPv6 tunnel addresses are skipped, not refused
+// with the tunnel.
+func TestAddAddressesWithoutIPv6Stack(t *testing.T) {
+	enterTestNetns(t)
+	defer func(probe func() bool) { ipv6Stack = probe }(ipv6Stack)
+	ipv6Stack = func() bool { return false }
+	addDummy(t, "fuzevpn-v4")
+	if err := AddAddresses("fuzevpn-v4", []netip.Prefix{
+		netip.MustParsePrefix("10.77.0.9/32"),
+		netip.MustParsePrefix("fd00:66::5/128"),
+	}); err != nil {
+		t.Fatalf("AddAddresses: %v", err)
+	}
+	link, err := netlink.LinkByName("fuzevpn-v4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ipv4 := false
+	for _, addr := range addrs {
+		switch {
+		case addr.IPNet.String() == "10.77.0.9/32":
+			ipv4 = true
+		case addr.IP.To4() == nil && !addr.IP.IsLinkLocalUnicast():
+			t.Errorf("IPv6 address %s assigned without an IPv6 stack", addr.IPNet)
+		}
+	}
+	if !ipv4 {
+		t.Errorf("IPv4 address not assigned: %v", addrs)
 	}
 }

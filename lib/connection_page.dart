@@ -50,9 +50,12 @@ class _ConnectionPage extends StatelessWidget {
           _ConnectionHero(
             controller: controller,
             state: state,
+            // Another account's protection can only be released, once its
+            // owner is away: the button then says Disconnect.
             enabled:
                 controller.isInitialized &&
-                !controller.runtimeOwnedByAnotherUser,
+                (!controller.runtimeOwnedByAnotherUser ||
+                    controller.runtimeOwnerAway),
           ),
           if (controller.isLocationMigrationActive ||
               controller.locationMigrationError != null) ...[
@@ -238,6 +241,12 @@ class _ConnectionHero extends StatelessWidget {
           !controller.requiresExplicitDisconnect &&
           (controller.vpnStatus == VpnStatus.preparing ||
               controller.vpnStatus == VpnStatus.connecting);
+      // Another account's protection whose owner is away is only ever
+      // released from here.
+      final disconnects =
+          stopsOperation ||
+          controller.requiresExplicitDisconnect ||
+          controller.runtimeOwnerAway;
       final action = FilledButton.icon(
         key: const ValueKey('connection-primary-action'),
         style: FilledButton.styleFrom(
@@ -268,7 +277,7 @@ class _ConnectionHero extends StatelessWidget {
               ? Icons.close
               : subscriptionRequired
               ? Icons.account_circle_outlined
-              : stopsOperation || controller.requiresExplicitDisconnect
+              : disconnects
               ? Icons.lock_open_outlined
               : controller.savedSessionVerificationPending
               ? Icons.refresh
@@ -282,7 +291,7 @@ class _ConnectionHero extends StatelessWidget {
                 ? 'Annuler'
                 : subscriptionRequired
                 ? 'Mon compte'
-                : stopsOperation || controller.requiresExplicitDisconnect
+                : disconnects
                 ? 'Déconnecter'
                 : controller.savedSessionVerificationPending
                 ? 'Réessayer'

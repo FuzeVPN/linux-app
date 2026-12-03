@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,9 @@ func TestConfigContainsServerVerification(t *testing.T) {
 		"allow-compression no\n",
 		"data-ciphers AES-256-GCM:CHACHA20-POLY1305\n",
 		"route-noexec\n",
+		"ifconfig-noexec\n",
+		"tun-mtu 1500\n",
+		`pull-filter ignore "tun-mtu"`,
 		`pull-filter ignore "redirect-gateway"`,
 		`pull-filter ignore "ifconfig-ipv6"`,
 		"<tls-crypt-v2>\n-----BEGIN OpenVPN tls-crypt-v2 client key-----",
@@ -72,8 +76,25 @@ func TestConfigContainsServerVerification(t *testing.T) {
 			t.Errorf("missing %q", fragment)
 		}
 	}
-	if strings.Contains(config, "comp-lzo") || strings.Contains(config, "compress") && !strings.Contains(config, "allow-compression no") {
-		t.Error("compression must stay disabled")
+	if compressionDirective.MatchString(config) {
+		t.Errorf("compression must stay disabled: %q", compressionDirective.FindString(config))
+	}
+}
+
+// compressionDirective matches a line that enables compression, whatever
+// its algorithm; "allow-compression no" is not one.
+var compressionDirective = regexp.MustCompile(`(?m)^\s*(compress|comp-lzo)\b`)
+
+func TestCompressionDirectiveDetected(t *testing.T) {
+	for _, line := range []string{"compress lz4-v2", "compress stub-v2", "compress", "comp-lzo", "comp-lzo no", "  compress lzo"} {
+		if !compressionDirective.MatchString("client\n" + line + "\nverb 3\n") {
+			t.Errorf("%q not detected", line)
+		}
+	}
+	for _, line := range []string{"allow-compression no", "# compress lz4", "comp-noadapt-x"} {
+		if compressionDirective.MatchString("client\n" + line + "\n") {
+			t.Errorf("%q detected", line)
+		}
 	}
 }
 

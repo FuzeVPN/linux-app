@@ -16,10 +16,6 @@ abstract final class PlatformFeatures {
   /// extension. Linux reports wait for a `linux` platform on the server.
   static bool get diagnosticReports => !isLinux;
 
-  /// The privileged runtime is a systemd service that keeps running when the
-  /// interface quits, like the installed Windows service.
-  static bool get installedService => isLinux;
-
   /// Interface texts name the running system.
   static String adaptWording(String text) =>
       isLinux ? text.replaceAll('Windows', 'Linux') : text;

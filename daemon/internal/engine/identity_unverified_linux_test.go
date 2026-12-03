@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/FuzeVPN/linux-app/daemon/internal/identity"
+	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
+)
+
+// switchableAccount resolves one directory-service account, or reports that
+// no account has its uid, as getent does while SSSD is not answering.
+type switchableAccount struct {
+	mu      sync.Mutex
+	visible bool
+}
+
+func (a *switchableAccount) set(visible bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.visible = visible
+}
+
+func (a *switchableAccount) lookup(uid uint32) (vault.Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.visible {
+		return vault.Account{}, vault.ErrNoAccount
+	}
+	return vault.Account{Name: "carol"}, nil
+}
+
+// TestUnverifiedAccountKeepsWireGuardIdentity: while the vault cannot verify
+// the caller's account, its identity is not taken for a damaged one, so it
+// is neither replaced nor does its replacement stop the caller's tunnel.
+func TestUnverifiedAccountKeepsWireGuardIdentity(t *testing.T) {
+	account := &switchableAccount{visible: true}
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(account.lookup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	caller := ipc.Caller{UID: 70001, GID: 70001}
+	ctx := context.Background()
+
+	before, ipcErr := e.wireGuardIdentity(ctx, caller, "getOrCreatePublicKey", "account-1")
+	if ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	cache := &wgReconnectCache{uid: caller.UID, account: "account-1"}
+	e.wgReconnect = cache
+
+	account.set(false)
+	for _, method := range []string{"getOrCreatePublicKey", "prepareIdentityForAccount", "recreateIdentityForAccount"} {
+		if _, ipcErr := e.wireGuardIdentity(ctx, caller, method, "account-1"); ipcErr != errStorage {
+			t.Fatalf("%s: got %v, want %v", method, ipcErr, errStorage)
+		}
+	}
+	if e.wgReconnect != cache {
+		t.Fatal("the identity must not have been replaced")
+	}
+
+	account.set(true)
+	after, ipcErr := e.wireGuardIdentity(ctx, caller, "getOrCreatePublicKey", "account-1")
+	if ipcErr != nil || after != before {
+		t.Fatalf("the identity must come back unchanged: %v %v %v", before, after, ipcErr)
+	}
+}
+
+// The boot connection of an account the vault cannot verify yet waits for
+// it: each turn reads the record again, and the run takes its configuration
+// once the account resolves. A record that is gone ends the run.
+func TestBootConnectionWaitsForAnUnverifiedAccount(t *testing.T) {
+	account := &switchableAccount{visible: true}
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(account.lookup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	caller := ipc.Caller{UID: 70001, GID: 70001}
+	if _, ipcErr := e.wireGuardIdentity(context.Background(), caller, "getOrCreatePublicKey", "account-1"); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	args := wgConnectArgs{Endpoint: "vpn.example.com:51820", Addresses: []string{"10.64.0.2/32"}}
+	if err := e.saveLastWireGuard(caller.UID, args, Options{KillSwitch: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	account.set(false)
+	var last lastWireGuard
+	if ready, ok := e.loadBootConnection(caller.UID, &last); ready || !ok {
+		t.Fatalf("unverified account: ready=%v ok=%v, want false true", ready, ok)
+	}
+	run := &bootRun{kind: bootAutoConnect, uid: caller.UID, unverified: true}
+	if !e.refreshBootConnection(run) || !run.unverified {
+		t.Fatal("the run must keep waiting while the account is unverified")
+	}
+
+	account.set(true)
+	if !e.refreshBootConnection(run) || run.unverified {
+		t.Fatal("the run must take its configuration once the account resolves")
+	}
+	if run.account != "account-1" || run.args.Endpoint != args.Endpoint || !run.opts.KillSwitch {
+		t.Fatalf("configuration not taken: %+v", run)
+	}
+
+	if err := v.Delete(caller.UID, lastWireGuardRecord); err != nil {
+		t.Fatal(err)
+	}
+	if e.refreshBootConnection(&bootRun{kind: bootAutoConnect, uid: caller.UID, unverified: true}) {
+		t.Fatal("a run without a record must end")
+	}
+}
+
+// F023: while the vault cannot verify the account, a connection reports
+// storage_failure, which the boot connection retries, and not
+// key_unavailable, which ends it for good. A missing identity is still
+// key_unavailable.
+func TestConnectKeyOfAnUnverifiedAccount(t *testing.T) {
+	account := &switchableAccount{visible: true}
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(account.lookup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	caller := ipc.Caller{UID: 70001, GID: 70001}
+	public, ipcErr := e.wireGuardIdentity(context.Background(), caller, "getOrCreatePublicKey", "account-1")
+	if ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	id, key, ipcErr := e.connectKey(caller.UID)
+	if ipcErr != nil || id.AccountID != "account-1" || public != key.PublicKey().String() {
+		t.Fatalf("verified account: identity of %q, key %s (want %v), %v", id.AccountID, key.PublicKey(), public, ipcErr)
+	}
+
+	account.set(false)
+	if _, _, ipcErr := e.connectKey(caller.UID); ipcErr != errStorage {
+		t.Fatalf("unverified account: %v, want %v", ipcErr, errStorage)
+	}
+
+	account.set(true)
+	if err := e.wgIDs.Delete(caller.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ipcErr := e.connectKey(caller.UID); ipcErr != errKeyUnavailable {
+		t.Fatalf("missing identity: %v, want %v", ipcErr, errKeyUnavailable)
+	}
+}
+
+// F023: a boot connection whose identity could not be read while the
+// account could not be verified waits for the account instead of giving up
+// for good, then connects once it resolves.
+func TestBootConnectionWaitsWhenItsIdentityCannotBeVerified(t *testing.T) {
+	attempts := bootTestDelays(t, 5*time.Millisecond, 5*time.Millisecond)
+	account := &switchableAccount{visible: true}
+	var calls atomic.Int32
+	saved := bootConnect
+	bootConnect = func(*Engine, context.Context, ipc.Caller, wgConnectArgs, Options) *ipc.Error {
+		if calls.Add(1) == 1 {
+			// The name service stops answering while the attempt reads the
+			// identity.
+			account.set(false)
+			return errKeyUnavailable
+		}
+		return nil
+	}
+	// Restored after the engine's cleanup, which waits for the run.
+	t.Cleanup(func() { bootConnect = saved })
+	e := bootTestEngine(t)
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(account.lookup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.vault, e.wgIDs, e.ovpnIDs = v, identity.WireGuardStore{Vault: v}, identity.OpenVPNStore{Vault: v}
+	const uid = 70001
+	bootTestRecords(t, e, uid)
+	run := &bootRun{kind: bootAutoConnect, uid: uid, account: "acct-1", args: bootTestArgs(t), opts: bootTestOptions}
+	e.launchBoot(context.Background(), run)
+
+	select {
+	case err := <-attempts:
+		if err != errKeyUnavailable {
+			t.Fatalf("first attempt: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("first attempt never made")
+	}
+	// Many retry delays: the run waits for the account, without attempts.
+	time.Sleep(100 * time.Millisecond)
+	if run.ctx.Err() != nil || run.settled.Load() {
+		t.Fatal("the boot connection gave up while the account could not be verified")
+	}
+	select {
+	case err := <-attempts:
+		t.Fatalf("attempt (%v) made while the account could not be verified", err)
+	default:
+	}
+
+	account.set(true)
+	select {
+	case err := <-attempts:
+		if err != nil {
+			t.Fatalf("attempt after the account resolved: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no attempt once the account resolved")
+	}
+	select {
+	case <-run.ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("boot connection still running after it connected")
+	}
+	if !run.settled.Load() {
+		t.Fatal("boot connection not settled after it connected")
+	}
+}
+
+// F023: a boot connection that went back to waiting for its account after
+// an attempt, and that ends once the account resolves because its record is
+// no longer usable (the identity is gone), releases the protection its
+// earlier attempts armed, as any abandoned boot connection does. A kill
+// switch restored from the previous run stays.
+func TestBootConnectionEndingInTheWaitReleasesItsProtection(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		name := "armed by the attempts"
+		if restored {
+			name = "restored kill switch"
+		}
+		t.Run(name, func(t *testing.T) {
+			attempts := bootTestDelays(t, 5*time.Millisecond, 5*time.Millisecond)
+			var removed error
+			stubTableRemoval(t, true, &removed)
+			account := &switchableAccount{visible: true}
+			var calls atomic.Int32
+			saved := bootConnect
+			bootConnect = func(e *Engine, _ context.Context, caller ipc.Caller, _ wgConnectArgs, _ Options) *ipc.Error {
+				switch calls.Add(1) {
+				case 1:
+					// The attempt arms the protection, then the handshake
+					// times out.
+					e.state.Lock()
+					if e.prot == nil {
+						e.prot = preparedProtection(caller.UID)
+					}
+					e.state.Unlock()
+					return errHandshake
+				case 2:
+					// The identity is gone and the name service stops
+					// answering while the attempt reads it.
+					if err := e.wgIDs.Delete(caller.UID); err != nil {
+						t.Error(err)
+					}
+					account.set(false)
+					return errKeyUnavailable
+				}
+				return errHandshake
+			}
+			// Restored after the engine's cleanup, which waits for the run.
+			t.Cleanup(func() { bootConnect = saved })
+			e := bootTestEngine(t)
+			v, err := vault.New(t.TempDir(), vault.WithAccountLookup(account.lookup))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.vault, e.wgIDs, e.ovpnIDs = v, identity.WireGuardStore{Vault: v}, identity.OpenVPNStore{Vault: v}
+			const uid = 70001
+			bootTestRecords(t, e, uid)
+			if restored {
+				e.state.Lock()
+				e.prot = preparedProtection(uid)
+				e.state.Unlock()
+			}
+			run := &bootRun{kind: bootAutoConnect, uid: uid, account: "acct-1", args: bootTestArgs(t), opts: bootTestOptions, restored: restored}
+			e.launchBoot(context.Background(), run)
+
+			for i := 1; i <= 2; i++ {
+				select {
+				case <-attempts:
+				case <-time.After(10 * time.Second):
+					t.Fatalf("attempt %d never made", i)
+				}
+			}
+			// Many retry delays: the run waits for the account with the
+			// protection in place.
+			time.Sleep(100 * time.Millisecond)
+			if run.ctx.Err() != nil || run.settled.Load() {
+				t.Fatal("the boot connection ended while the account could not be verified")
+			}
+			e.state.RLock()
+			armed := e.prot != nil
+			e.state.RUnlock()
+			if !armed {
+				t.Fatal("protection released while the boot connection waits for its account")
+			}
+
+			account.set(true)
+			select {
+			case <-run.ctx.Done():
+			case <-time.After(10 * time.Second):
+				t.Fatal("boot connection still running once its record is unusable")
+			}
+			if !run.settled.Load() {
+				t.Fatal("boot connection not settled after it was abandoned")
+			}
+			if n := calls.Load(); n != 2 {
+				t.Fatalf("%d attempts, want 2", n)
+			}
+			e.state.RLock()
+			armed = e.prot != nil
+			e.state.RUnlock()
+			if armed != restored {
+				t.Fatalf("protection armed = %v after the boot connection was abandoned, want %v", armed, restored)
+			}
+		})
+	}
+}

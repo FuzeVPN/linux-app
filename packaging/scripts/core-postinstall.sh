@@ -1,7 +1,26 @@
 #!/bin/sh
 # fuzevpn-core: enable the service on first installation, restart it on
 # upgrade. Works for dpkg ("configure" [old-version]) and rpm (1 or 2).
+#
+# Enabling only creates symbolic links and works without a running systemd
+# (chroot, image build with debootstrap, mkosi, dnf --installroot...), so it
+# is always done on first installation: the service then starts at the first
+# boot. Starting, restarting and reloading need a running systemd.
 set -e
+
+# Test hook (packaging/tests/run.sh): prefix of the paths below. Empty when
+# the package manager runs the script.
+root=${FUZEVPN_PKG_ROOT:-}
+
+# Starts or restarts a unit. On Debian, deb-systemd-invoke honours
+# policy-rc.d (image builders forbid starting services with it).
+invoke() {
+    if command -v deb-systemd-invoke >/dev/null 2>&1; then
+        deb-systemd-invoke "$@" >/dev/null 2>&1 || true
+    else
+        systemctl "$@" >/dev/null 2>&1 || true
+    fi
+}
 
 # Members of this group may control the VPN without a local desktop session
 # (servers, SSH): sudo usermod -aG fuzevpn USER
@@ -9,7 +28,9 @@ if ! getent group fuzevpn >/dev/null 2>&1; then
     groupadd --system fuzevpn >/dev/null 2>&1 || addgroup --system fuzevpn >/dev/null 2>&1 || true
 fi
 
-if [ -d /run/systemd/system ]; then
+running=0
+if [ -d "$root/run/systemd/system" ]; then
+    running=1
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
@@ -19,17 +40,40 @@ case "$1" in
     1) first_install=1 ;;
 esac
 # Reinstalled after a removal: enable the service again.
-if [ -e /var/lib/fuzevpn/.package-removed ]; then
+if [ -e "$root/var/lib/fuzevpn/.package-removed" ]; then
     first_install=1
-    rm -f /var/lib/fuzevpn/.package-removed
+    rm -f "$root/var/lib/fuzevpn/.package-removed"
 fi
 
-if [ -d /run/systemd/system ]; then
+if [ "$first_install" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl enable fuzevpnd-early-boot.service >/dev/null 2>&1 || true
+    systemctl enable fuzevpnd.service >/dev/null 2>&1 || true
+fi
+
+# The APT source of 1.0.0 named the key in /usr/share/keyrings; it now names
+# /etc/apt/keyrings. Another entry for the FuzeVPN repository that still
+# names the old path (written by hand or by a configuration tool) makes
+# `apt update` fail: "Conflicting values set for option Signed-By". Such a
+# file belongs to the administrator: point it out, never change it.
+apt_sources=$root/etc/apt/sources.list.d
+if [ "$1" = configure ] && [ -f "$apt_sources/fuzevpn.sources" ] &&
+    grep -q '^Signed-By: /etc/apt/keyrings/fuzevpn-archive-keyring.gpg$' "$apt_sources/fuzevpn.sources"; then
+    for file in "$root/etc/apt/sources.list" "$apt_sources"/*.list "$apt_sources"/*.sources; do
+        [ -f "$file" ] && [ "$file" != "$apt_sources/fuzevpn.sources" ] || continue
+        if grep -q '/usr/share/keyrings/fuzevpn-archive-keyring\.gpg' "$file"; then
+            echo "fuzevpn-core: ${file#"$root"} names /usr/share/keyrings/fuzevpn-archive-keyring.gpg." >&2
+            echo "fuzevpn-core: if it is an entry for the FuzeVPN repository, remove it (fuzevpn.sources" >&2
+            echo "fuzevpn-core: replaces it) or make it name /etc/apt/keyrings/fuzevpn-archive-keyring.gpg:" >&2
+            echo "fuzevpn-core: otherwise apt update fails (Conflicting values set for option Signed-By)." >&2
+        fi
+    done
+fi
+
+if [ "$running" = 1 ]; then
     if [ "$first_install" = 1 ]; then
-        systemctl enable fuzevpnd-early-boot.service >/dev/null 2>&1 || true
-        systemctl enable --now fuzevpnd.service >/dev/null 2>&1 || true
+        invoke start fuzevpnd.service
     else
-        systemctl try-restart fuzevpnd.service >/dev/null 2>&1 || true
+        invoke try-restart fuzevpnd.service
     fi
 fi
 exit 0

@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package ovpn
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+// testProcess returns a Process whose management interface is one end of a
+// pipe, with readManagement running, the other end, and the commands the
+// process sends to OpenVPN.
+func testProcess(t *testing.T) (*Process, net.Conn, <-chan string) {
+	t.Helper()
+	client, server := net.Pipe()
+	p := &Process{cmd: &exec.Cmd{}, mgmt: client, done: make(chan struct{}), stateChanged: make(chan struct{})}
+	commands := make(chan string, 16)
+	go func() {
+		scanner := bufio.NewScanner(server)
+		for scanner.Scan() {
+			commands <- scanner.Text()
+		}
+	}()
+	go p.readManagement()
+	t.Cleanup(func() {
+		close(p.done)
+		server.Close()
+		client.Close()
+	})
+	return p, server, commands
+}
+
+func send(t *testing.T, server net.Conn, line string) {
+	t.Helper()
+	_ = server.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	if _, err := fmt.Fprintf(server, "%s\n", line); err != nil {
+		t.Fatalf("management write: %v", err)
+	}
+}
+
+func waitStatus(t *testing.T, p *Process, timeout time.Duration, what string, ok func(Status) bool) Status {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		status := p.Snapshot()
+		if ok(status) {
+			return status
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: last status %+v", what, status)
+		}
+		select {
+		case <-status.Changed:
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// Every CONNECTED state, after an internal restart of OpenVPN, is counted and
+// brings its own addresses (OpenVPN 2.5+ reports the IPv6 one in the ninth
+// field); the failures of the previous attempts are forgotten.
+func TestManagementTracksEachConnection(t *testing.T) {
+	p, server, _ := testProcess(t)
+	send(t, server, ">STATE:1700000000,CONNECTING,,,,,,,")
+	send(t, server, ">STATE:1700000001,CONNECTED,SUCCESS,10.8.0.2,203.0.113.10,1194,198.51.100.7,40000,fd00:8::1000")
+	first := waitStatus(t, p, 2*time.Second, "first connection", func(s Status) bool { return s.Connected })
+	want := TunnelAddresses{IPv4: netip.MustParseAddr("10.8.0.2"), IPv6: netip.MustParseAddr("fd00:8::1000")}
+	if first.Connections != 1 || first.Addresses != want {
+		t.Fatalf("first connection: %+v", first)
+	}
+
+	send(t, server, ">STATE:1700000100,RECONNECTING,ping-restart,,,,,,")
+	waitStatus(t, p, 2*time.Second, "reconnecting", func(s Status) bool { return !s.Connected })
+	p.classifyLog("TLS Error: TLS key negotiation failed to occur within 60 seconds (check your network connectivity)")
+	if failure := p.Snapshot().Failure; failure != "openvpn_tls_handshake_failed" {
+		t.Fatalf("failure while reconnecting: %q", failure)
+	}
+	// The certificate is refused after the outage: the final failure
+	// replaces the transport one, and is not replaced in turn.
+	p.classifyLog("OpenSSL: error:0A000415:SSL routines::ssl/tls alert certificate expired:SSL alert number 45")
+	p.classifyLog("TLS Error: TLS handshake failed")
+	p.classifyLog("TLS Error: TLS key negotiation failed to occur within 60 seconds (check your network connectivity)")
+	if failure := p.Snapshot().Failure; failure != "openvpn_client_certificate_rejected" {
+		t.Fatalf("final failure after a transport one: %q", failure)
+	}
+
+	// Pulled options changed on restart: another address, no IPv6, and the
+	// 2.4 format without the IPv6 field.
+	send(t, server, ">STATE:1700000110,CONNECTED,SUCCESS,10.8.0.60,203.0.113.10,1194,198.51.100.7,40000")
+	second := waitStatus(t, p, 2*time.Second, "second connection", func(s Status) bool { return s.Connected })
+	if second.Connections != 2 || second.Addresses != (TunnelAddresses{IPv4: netip.MustParseAddr("10.8.0.60")}) || second.Failure != "" {
+		t.Fatalf("second connection: %+v", second)
+	}
+
+	// A repeated CONNECTED state is not a new connection.
+	send(t, server, ">STATE:1700000111,CONNECTED,SUCCESS,10.8.0.70,203.0.113.10,1194,,,")
+	send(t, server, ">BYTECOUNT:1,2")
+	if _, _, ok := waitCounters(t, p); !ok {
+		t.Fatal("byte counters not read")
+	}
+	if status := p.Snapshot(); status.Connections != 2 || status.Addresses.IPv4 != netip.MustParseAddr("10.8.0.60") {
+		t.Fatalf("repeated CONNECTED state counted: %+v", status)
+	}
+}
+
+func waitCounters(t *testing.T, p *Process) (uint64, uint64, bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if received, sent, ok := p.Counters(); ok {
+			return received, sent, ok
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return 0, 0, false
+}
+
+// OpenVPN holds again at each internal restart while the hold flag is set:
+// every hold it reports is released, or the tunnel would never come back.
+func TestManagementReleasesEveryHold(t *testing.T) {
+	p, server, commands := testProcess(t)
+	for i := 0; i < 2; i++ {
+		send(t, server, ">HOLD:Waiting for hold release:0")
+		select {
+		case command := <-commands:
+			if command != "hold release" {
+				t.Fatalf("hold %d answered with %q", i, command)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("hold %d not released", i)
+		}
+	}
+	_ = p
+}
+
+func TestHoldTime(t *testing.T) {
+	for line, want := range map[string]time.Duration{
+		">HOLD:Waiting for hold release:0":   0,
+		">HOLD:Waiting for hold release:10":  10 * time.Second,
+		">HOLD:Waiting for hold release:600": time.Minute,
+		">HOLD:Waiting for hold release":     0,
+		">HOLD:Waiting for hold release:-3":  0,
+	} {
+		if got := holdTime(line); got != want {
+			t.Errorf("%q: %v, want %v", line, got, want)
+		}
+	}
+}
+
+func TestClassifyLog(t *testing.T) {
+	for line, want := range map[string]string{
+		"net_addr_v6_add: fd00:8::1000/64 dev fuzevpn-ovpn":                                                           "",
+		"Linux can't add IPv6 to interface fuzevpn-ovpn":                                                              "openvpn_network_configuration_failed",
+		"Linux can't add IP to interface fuzevpn-ovpn":                                                                "openvpn_network_configuration_failed",
+		"Linux can't bring fuzevpn-ovpn up":                                                                           "openvpn_network_configuration_failed",
+		"Linux ip addr add failed: external program exited with error status: 2":                                      "openvpn_network_configuration_failed",
+		"Options error: option 'nobind' cannot be used in this context ([PUSH-OPTIONS])":                              "",
+		"Options error: Unrecognized option or missing or extra parameter(s) in [PUSH-OPTIONS]:3: x":                  "",
+		"Options error: Unrecognized option or missing or extra parameter(s) in profile.conf:9: disable-dco (2.5.11)": "openvpn_dco_profile_incompatible",
+		"Options error: --tls-crypt-v2 fails with 'x': No such file or directory":                                     "openvpn_client_config_failed",
+		"VERIFY ERROR: depth=0, error=certificate has expired: CN=node-01":                                            "openvpn_certificate_validation_failed",
+		"AUTH: Received control message: AUTH_FAILED":                                                                 "openvpn_client_certificate_rejected",
+		"ERROR: Cannot open TUN/TAP dev /dev/net/tun: No such file or directory (errno=2)":                            "openvpn_adapter_failed",
+	} {
+		p := &Process{stateChanged: make(chan struct{})}
+		p.classifyLog(line)
+		if got := p.Snapshot().Failure; got != want {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// Only a date refusal by the local verification of the server chain points
+// at the clock of this computer (contract C8); a refusal by the server, or a
+// certificate refused for another reason, does not.
+func TestCertificateDateRefused(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want bool
+	}{
+		{"2026-12-02 10:00:00 VERIFY ERROR: depth=1, error=certificate is not yet valid: CN=FuzeVPN CA, serial=1", true},
+		{"VERIFY ERROR: depth=0, error=certificate has expired: CN=node-01, serial=2", true},
+		{"VERIFY ERROR: depth=0, (flags=1) The certificate validity has expired", true},
+		{"VERIFY ERROR: depth=0, (flags=200) The certificate validity starts in the future", true},
+		{"VERIFY ERROR: depth=0, error=unable to get local issuer certificate: CN=node-01", false},
+		{"VERIFY X509NAME ERROR: CN=node-01, must be node-02", false},
+		{"OpenSSL: error:0A000415:SSL routines::ssl/tls alert certificate expired:SSL alert number 45", false},
+		{"TLS Error: TLS handshake failed", false},
+	} {
+		if got := CertificateDateRefused([]string{"Initialization Sequence Started", c.line}); got != c.want {
+			t.Errorf("%q: %v, want %v", c.line, got, c.want)
+		}
+	}
+	if CertificateDateRefused(nil) {
+		t.Error("empty log")
+	}
+}
+
+// OpenVPN logs a refused pushed option as an "Options error" and goes on to
+// CONNECTED: the wait must not give up on it.
+func TestPushedOptionErrorDoesNotFailConnection(t *testing.T) {
+	p, server, _ := testProcess(t)
+	p.classifyLog("2026-12-02 10:00:00 Options error: option 'nobind' cannot be used in this context ([PUSH-OPTIONS])")
+	// Even a configuration failure recorded meanwhile is not final.
+	p.mu.Lock()
+	p.failure = "openvpn_client_config_failed"
+	p.mu.Unlock()
+	result := make(chan error, 1)
+	go func() {
+		status, err := p.WaitConnected(context.Background(), 5*time.Second)
+		if err == nil && status.Addresses.IPv4 != netip.MustParseAddr("10.8.0.2") {
+			err = fmt.Errorf("addresses %+v", status.Addresses)
+		}
+		result <- err
+	}()
+	send(t, server, ">STATE:1700000000,ASSIGN_IP,,10.8.0.2,,,,,")
+	select {
+	case err := <-result:
+		t.Fatalf("WaitConnected returned before CONNECTED: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	send(t, server, ">STATE:1700000001,CONNECTED,SUCCESS,10.8.0.2,203.0.113.10,1194,,,")
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("WaitConnected did not return")
+	}
+}
+
+// The fatal message of OpenVPN when IPv6 is disabled on the computer is a
+// network configuration failure, final, not a transport failure.
+func TestFatalNetworkConfigurationIsFinal(t *testing.T) {
+	p, server, _ := testProcess(t)
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.WaitConnected(context.Background(), 10*time.Second)
+		result <- err
+	}()
+	send(t, server, ">FATAL:Linux can't add IPv6 to interface fuzevpn-ovpn")
+	select {
+	case err := <-result:
+		var failure *Failure
+		if !errors.As(err, &failure) || failure.Code != "openvpn_network_configuration_failed" {
+			t.Fatalf("got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a final failure did not end the wait")
+	}
+}
+
+// The output of OpenVPN reaches the service log, so the cause of a failure
+// code can be read in the journal.
+func TestOutputGoesToServiceLog(t *testing.T) {
+	var buffer bytes.Buffer
+	// slog.SetDefault also redirects the log package, which restoring the
+	// previous default logger does not undo.
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buffer, nil)))
+	defer func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	}()
+	p := &Process{stateChanged: make(chan struct{})}
+	p.drainOutput(strings.NewReader("OpenVPN 2.7.0 x86_64-pc-linux-gnu\nTLS Error: TLS handshake failed\n"))
+	if !strings.Contains(buffer.String(), "TLS Error: TLS handshake failed") {
+		t.Fatalf("service log: %q", buffer.String())
+	}
+	if lines := p.RecentLog(); len(lines) != 2 {
+		t.Fatalf("recent log: %q", lines)
+	}
+}

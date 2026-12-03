@@ -4,6 +4,7 @@ package identity
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -49,13 +50,39 @@ func TestOpenVPNKeyMatchesItsCertificateOnly(t *testing.T) {
 	if len(csr.Extensions) != 0 || len(csr.DNSNames) != 0 {
 		t.Fatal("the CSR must carry no extension or SAN")
 	}
-	if _, ok := csr.PublicKey.(*ecdsa.PublicKey); !ok {
-		t.Fatal("expected a P-256 key")
+	// The API contract is an ECDSA P-256 CSR signed with SHA-256 under the
+	// fixed label; sign below follows the CSR curve, so check it here.
+	public, ok := csr.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("expected a P-256 key, got %T", csr.PublicKey)
 	}
-	sign := func(public any) string {
+	if public.Curve != elliptic.P256() {
+		t.Fatalf("expected a P-256 key, got %s", public.Curve.Params().Name)
+	}
+	if csr.SignatureAlgorithm != x509.ECDSAWithSHA256 {
+		t.Fatalf("expected an ECDSA SHA-256 signature, got %v", csr.SignatureAlgorithm)
+	}
+	if csr.Subject.CommonName != "FuzeVPN Linux" {
+		t.Fatalf("unexpected subject %q", csr.Subject.String())
+	}
+	if len(csr.Subject.Names) != 1 {
+		t.Fatalf("the subject must only carry the common name: %q", csr.Subject.String())
+	}
+	keyBlock, _ := pem.Decode([]byte(key.KeyPEM))
+	if keyBlock == nil {
+		t.Fatal("unreadable private key")
+	}
+	private, err := x509.ParsePKCS8PrivateKey(keyBlock.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ecKey, ok := private.(*ecdsa.PrivateKey); !ok || !ecKey.PublicKey.Equal(public) {
+		t.Fatal("the private key must be the key of the CSR")
+	}
+	sign := func(subjectKey any) string {
 		caKey, _ := ecdsa.GenerateKey(csr.PublicKey.(*ecdsa.PublicKey).Curve, rand.Reader)
 		template := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "device"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
-		der, err := x509.CreateCertificate(rand.Reader, template, template, public, caKey)
+		der, err := x509.CreateCertificate(rand.Reader, template, template, subjectKey, caKey)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -70,12 +70,12 @@ func TestMatchLocation(t *testing.T) {
 		{ID: "paris-01", City: "Paris", CountryCode: "FR", DisplayName: "Paris"},
 	}
 	for query, want := range map[string]string{"paris-01": "paris-01", "Frankfurt": "frankfurt-01", "fr": "paris-01", "frank": "frankfurt-01"} {
-		got, ok := matchLocation(locations, query)
+		got, ok := matchLocation(locations, query, nil)
 		if !ok || got.ID != want {
 			t.Errorf("%s: got %q", query, got.ID)
 		}
 	}
-	if _, ok := matchLocation(locations, "tokyo"); ok {
+	if _, ok := matchLocation(locations, "tokyo", nil); ok {
 		t.Error("unknown location matched")
 	}
 }
