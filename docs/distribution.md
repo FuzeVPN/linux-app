@@ -208,7 +208,7 @@ gpg --armor --export-secret-keys <empreinte> > /chemin/hors/projet/fuzevpn-repo-
 ## Publication
 
 Automatique sur une étiquette `vX.Y.Z` (workflow `Linux`, job `publish`,
-environnement `release` avec approbation) :
+environnement `release`, sans approbation manuelle) :
 
 | Réglage GitHub | Contenu |
 | --- | --- |
