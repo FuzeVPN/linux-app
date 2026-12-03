@@ -8,8 +8,11 @@
 //
 //  1. loopback, packets marked by the daemon itself (tunnel transport,
 //     bootstrap DNS) or belonging to a connection opened from outside to
-//     this computer (its replies leave the way the request came), the tunnel
-//     interface once it exists, local container and VM bridges;
+//     this computer (its replies leave the way the request came; only
+//     unicast requests received from a network other than loopback, a
+//     tunnel or a local bridge, whose source is routed back through the
+//     interface they arrived on, never an ICMP error, see renderMarking),
+//     the tunnel interface once it exists, local container and VM bridges;
 //  2. the VPN server endpoints and the API addresses (TCP 443) needed to
 //     enroll before the tunnel exists;
 //  3. DHCP and IPv6 neighbour discovery, so the physical link stays usable;
@@ -176,14 +179,61 @@ func (p Policy) Render() (string, error) {
 // mark, so the policy rules route them back through the network they came
 // from instead of the tunnel, and the output chain lets them through.
 // Connections this computer opens are never marked.
+//
+// Marked replies leave outside the tunnel, so a connection is only marked
+// when its request really came from the network its replies will use:
+//
+//   - never when it arrives by loopback, a tunnel or a local container or VM
+//     bridge. A process, container or virtual machine of this computer could
+//     otherwise forge the source of a request (the address of a public
+//     server) and have the replies sent through the physical network,
+//     outside the tunnel and with the real address;
+//   - only for a packet addressed to this computer alone (packet type
+//     host). fib accepts any packet received by loopback or looped back by
+//     this computer as coming from the right interface. A process of this
+//     computer can send a datagram whose header names this computer and a
+//     forged source through a broadcast or multicast route: its local copy
+//     is looped back by the physical interface. The loopback interface is
+//     excluded by name, looped back copies by their packet type;
+//   - only for a packet of the connection itself, new or established, in
+//     its original direction. An ICMP error belongs to the connection it
+//     quotes, so its own source, which may pass the check, is not the
+//     address the replies go to;
+//   - only when the route back to the source, looked up with the mark as the
+//     replies will be (main table), leaves by the interface the request
+//     arrived on: a strict reverse path check, which also covers routed
+//     container and VM interfaces that are not bridges.
+//
+// fib uses the mark of the packet, so the packet is marked for the check
+// only and unmarked again whatever the result: only the connection keeps
+// the mark. The first packet of a connection thus leaves this chain
+// unmarked, because other software reads bits of the mark on it (CNI
+// portmap and kube-proxy masquerade packets carrying 0x2000 or 0x4000);
+// the following packets get the mark from the first rule. Only packets
+// carrying no mark are candidates, so the reset never erases a mark set by
+// other software (such a connection is left unmarked).
 func (p Policy) renderMarking(b *strings.Builder) {
 	if p.Mark == 0 || p.WithoutReplyMarking {
 		return
 	}
 	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
 	b.WriteString("\tchain prerouting {\n\t\ttype filter hook prerouting priority -150; policy accept;\n")
+	// Packets of marked connections, including the replies of a container
+	// behind a published port, which arrive by its bridge.
 	rule("ct mark 0x%x meta mark set 0x%x", p.Mark, p.Mark)
-	rule(`iifname != "%s" fib daddr type local ct direction original ct mark set 0x%x`, tunnelPattern, p.Mark)
+	rule(`iifname "lo" return`)
+	rule(`iifname "%s" return`, tunnelPattern)
+	for _, bridge := range p.LocalBridges {
+		rule(`iifname "%s" return`, bridge)
+	}
+	// Keep the "oif exists" spelling: recent nft lists it as "check
+	// exists", which older versions do not parse.
+	rule("meta mark 0x0 meta pkttype host ct state new,established ct direction original "+
+		"ct mark != 0x%x fib daddr type local "+
+		"meta mark set 0x%x fib saddr . mark . iif oif exists ct mark set 0x%x meta mark set 0x0",
+		p.Mark, p.Mark, p.Mark)
+	// The check failed: remove the provisional mark.
+	rule("ct mark != 0x%x meta mark 0x%x meta mark set 0x0", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
 	b.WriteString("\tchain mark_replies {\n\t\ttype route hook output priority -150; policy accept;\n")
 	rule("ct mark 0x%x meta mark set 0x%x", p.Mark, p.Mark)
