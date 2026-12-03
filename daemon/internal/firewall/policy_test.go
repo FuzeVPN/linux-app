@@ -4,6 +4,8 @@ package firewall
 
 import (
 	"net/netip"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -163,15 +165,201 @@ func TestForwardedTrafficUsesTheTunnel(t *testing.T) {
 	}
 }
 
+// markingRule is the rule marking a connection opened from outside: only a
+// unicast packet of the connection itself is a candidate, and it carries the
+// mark during the strict reverse path check only, so that the source is
+// looked up as the replies will be routed.
+const markingRule = "meta mark 0x0 meta pkttype host ct state new,established ct direction original " +
+	"ct mark != 0x6675 fib daddr type local " +
+	"meta mark set 0x6675 fib saddr . mark . iif oif exists ct mark set 0x6675 meta mark set 0x0"
+
+// resetRule clears the provisional mark of a packet that failed the check.
+const resetRule = "ct mark != 0x6675 meta mark 0x6675 meta mark set 0x0"
+
 func TestRepliesToIncomingConnectionsAreMarked(t *testing.T) {
 	script := mustRender(t, basePolicy())
-	indexOf(t, chain(t, script, "prerouting"), `iifname != "fuzevpn-*" fib daddr type local ct direction original ct mark set 0x6675`)
+	prerouting := chain(t, script, "prerouting")
+	indexOf(t, prerouting, "ct mark 0x6675 meta mark set 0x6675")
+	indexOf(t, prerouting, markingRule)
 	indexOf(t, chain(t, script, "mark_replies"), "ct mark 0x6675 meta mark set 0x6675")
 	input := chain(t, script, "input")
 	indexOf(t, input, `iifname "fuzevpn-*" ct state established,related accept`)
 	indexOf(t, input, `iifname "fuzevpn-*" drop`)
 	if strings.Contains(input, "\t\tdrop\n") {
 		t.Fatal("connections to this computer from its networks stay possible")
+	}
+}
+
+// A container, a virtual machine or a local process can forge the source of
+// a request; its replies must not be marked to leave outside the tunnel.
+func TestReplyMarkingExcludesLocalInterfaces(t *testing.T) {
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		p := basePolicy()
+		p.Phase = phase
+		p.Interface = "fuzevpn-wg"
+		p.LocalBridges = []string{"docker0", "virbr0"}
+		prerouting := chain(t, mustRender(t, p), "prerouting")
+		// Packets of connections already marked keep their mark first,
+		// whatever their interface: the replies of a container behind a
+		// published port arrive by its bridge.
+		established := indexOf(t, prerouting, "ct mark 0x6675 meta mark set 0x6675")
+		marking := indexOf(t, prerouting, markingRule)
+		for _, name := range []string{"lo", "fuzevpn-*", "docker0", "virbr0"} {
+			exclusion := indexOf(t, prerouting, `iifname "`+name+`" return`)
+			if !(established < exclusion && exclusion < marking) {
+				t.Fatalf("%s: %s must be excluded before the marking:\n%s", phase, name, prerouting)
+			}
+		}
+		if strings.Contains(prerouting, "iifname !=") {
+			t.Fatalf("%s: the old marking of every interface but the tunnel remains:\n%s", phase, prerouting)
+		}
+	}
+}
+
+// connectionMarking returns the only rule of the prerouting chain that sets
+// the connection mark.
+func connectionMarking(t *testing.T, prerouting string) string {
+	t.Helper()
+	var marking []string
+	for _, line := range strings.Split(prerouting, "\n") {
+		if strings.Contains(line, "ct mark set") {
+			marking = append(marking, strings.TrimSpace(line))
+		}
+	}
+	if len(marking) != 1 {
+		t.Fatalf("connections must only be marked by the checked rule, got %q", marking)
+	}
+	return marking[0]
+}
+
+func TestReplyMarkingRequiresStrictReversePath(t *testing.T) {
+	p := basePolicy()
+	p.LocalBridges = []string{"docker0"}
+	prerouting := chain(t, mustRender(t, p), "prerouting")
+	// The only rule setting the connection mark does so after the check.
+	rule := connectionMarking(t, prerouting)
+	if rule != markingRule {
+		t.Fatalf("connections must only be marked by the checked rule, got %q", rule)
+	}
+	set := strings.Index(rule, "meta mark set 0x6675")
+	check := strings.Index(rule, "fib saddr . mark . iif oif exists")
+	connection := strings.Index(rule, "ct mark set 0x6675")
+	if !(set < check && check < connection) {
+		t.Fatalf("the route back must be looked up with the mark, before marking the connection: %s", rule)
+	}
+	if !strings.HasPrefix(rule, "meta mark 0x0 ") {
+		t.Fatalf("a packet marked by other software must not be a candidate: %s", rule)
+	}
+	// A failed check must not leave the provisional mark on the packet.
+	reset := indexOf(t, prerouting, resetRule)
+	if reset < indexOf(t, prerouting, markingRule) || !strings.HasSuffix(prerouting, resetRule) {
+		t.Fatalf("the reset must follow the marking and end the chain:\n%s", prerouting)
+	}
+}
+
+// fib accepts a looped back packet whatever its source: the local copy of a
+// broadcast datagram forged by a process of this computer arrives by the
+// physical interface with a looped back packet type, never host. An ICMP
+// error belongs to the connection it quotes while its own source is
+// another address, which may pass the check. Neither may mark a connection.
+func TestReplyMarkingOnlyForUnicastPacketsOfTheConnection(t *testing.T) {
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		p := basePolicy()
+		p.Phase = phase
+		p.Interface = "fuzevpn-wg"
+		p.LocalBridges = []string{"docker0"}
+		rule := connectionMarking(t, chain(t, mustRender(t, p), "prerouting"))
+		set := strings.Index(rule, "meta mark set 0x6675")
+		for _, guard := range []string{"meta pkttype host", "ct state new,established", "ct direction original"} {
+			if i := strings.Index(rule, guard); i < 0 || i > set {
+				t.Fatalf("%s: %q must restrict the candidates before the check: %s", phase, guard, rule)
+			}
+		}
+		if strings.Contains(rule, "related") {
+			t.Fatalf("%s: a related packet must not mark a connection: %s", phase, rule)
+		}
+	}
+}
+
+// Only the connection keeps the mark: the first packet leaves the chain
+// unmarked. CNI portmap and kube-proxy masquerade packets carrying the mark
+// bits 0x2000 or 0x4000, both set in 0x6675, which would hide the client
+// address from the service behind a published port.
+func TestReplyMarkingLeavesTheFirstPacketUnmarked(t *testing.T) {
+	rule := connectionMarking(t, chain(t, mustRender(t, basePolicy()), "prerouting"))
+	if !strings.HasSuffix(rule, " ct mark set 0x6675 meta mark set 0x0") {
+		t.Fatalf("the provisional mark must be removed once the connection is marked: %s", rule)
+	}
+}
+
+func TestWithoutReplyMarking(t *testing.T) {
+	p := basePolicy()
+	p.WithoutReplyMarking = true
+	script := mustRender(t, p)
+	if strings.Contains(script, "chain prerouting") || strings.Contains(script, "chain mark_replies") {
+		t.Fatalf("marking chains must be omitted:\n%s", script)
+	}
+	// The daemon's own marked packets still leave.
+	indexOf(t, chain(t, script, "output"), "meta mark 0x6675 accept")
+}
+
+// TestRenderedPoliciesAcceptedByKernel loads rendered policies with the nft
+// of this system. Apply silently falls back to a policy without reply
+// marking when nft refuses the script, so a construct unknown to nft or to
+// the kernel would disable the marking without failing. The policies are
+// only loaded in a new, empty network namespace (unshare -n): never in the
+// network of the computer running the test. Needs root, nft and unshare.
+func TestRenderedPoliciesAcceptedByKernel(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	nft := ""
+	for _, candidate := range []string{"nft", "/usr/sbin/nft", "/sbin/nft"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			nft = path
+			break
+		}
+	}
+	unshare, err := exec.LookPath("unshare")
+	if nft == "" || err != nil {
+		t.Skip("needs nft and unshare")
+	}
+	if err := exec.Command(unshare, "-n", "true").Run(); err != nil {
+		t.Skipf("cannot create a network namespace: %v", err)
+	}
+	tunnel := func(p *Policy) { p.Phase = PhaseTunnel; p.Interface = "fuzevpn-wg" }
+	cases := map[string]func(*Policy){
+		"prepared": func(p *Policy) {},
+		"tunnel":   tunnel,
+		"tunnel bridges IPv6": func(p *Policy) {
+			tunnel(p)
+			p.TunnelIPv6 = true
+			p.LocalBridges = []string{"docker0", "virbr0"}
+		},
+		"exclusion": func(p *Policy) {
+			tunnel(p)
+			p.Split = SplitExclude
+			p.AllowLAN = true
+			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")}
+		},
+		"inclusion without kill switch": func(p *Policy) {
+			tunnel(p)
+			p.KillSwitch = false
+			p.Split = SplitInclude
+			p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("198.18.0.0/15")}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := basePolicy()
+			mutate(&p)
+			script := mustRender(t, p)
+			cmd := exec.Command(unshare, "-n", nft, "-f", "-")
+			cmd.Stdin = strings.NewReader(script)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("nft refused the policy: %v\n%s\n%s", err, out, script)
+			}
+		})
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -357,13 +358,20 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 	return nil, ipc.Errorf("not_implemented", "unknown channel")
 }
 
-// RunWatchdog keeps the protection and resolver configuration in place and
-// cleans up after an OpenVPN process that exited by itself. The whole table
-// is re-applied every minute, which also repairs a flushed chain.
+// RunWatchdog keeps the protection, the tunnel routing and the resolver
+// configuration in place and cleans up after an OpenVPN process that exited by
+// itself. The whole table is re-applied every minute, which also repairs a
+// flushed chain. Missing tunnel routes and policy rules (another network
+// manager such as systemd-networkd deletes foreign rules when it reloads) are
+// put back without removing the others first.
 func (e *Engine) RunWatchdog(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	tick := 0
+	// routingFault is the last failure to check or repair the tunnel routing
+	// and routingGap the last list of missing objects, each logged once while
+	// it persists.
+	routingFault, routingGap := "", ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -398,6 +406,31 @@ func (e *Engine) RunWatchdog(ctx context.Context) {
 				slog.Info("resolver configuration restored")
 			}
 		}
+		// Read after the OpenVPN cleanup above, which drops the routes. Every
+		// writer of e.route holds e.mu, so it cannot change before Unlock.
+		e.state.RLock()
+		route := e.route
+		e.state.RUnlock()
+		fault, gap := "", ""
+		if route != nil {
+			missing, err := e.routing.Verify(*route)
+			if err == nil && len(missing) > 0 {
+				gap = strings.Join(missing, ", ")
+				if gap != routingGap {
+					slog.Warn("tunnel routing incomplete; reinstalling", "missing", missing)
+				}
+				if _, err = e.routing.Repair(*route); err == nil && gap != routingGap {
+					slog.Info("tunnel routing reinstalled")
+				}
+			}
+			if err != nil {
+				fault = err.Error()
+				if fault != routingFault {
+					slog.Error("tunnel routing not verified or repaired", "error", err)
+				}
+			}
+		}
+		routingFault, routingGap = fault, gap
 		e.mu.Unlock()
 	}
 }
