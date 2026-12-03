@@ -67,6 +67,23 @@ type Caller struct {
 	UID uint32
 	GID uint32
 	PID int32
+	// Process ties PID to the process that opened the connection. It is nil
+	// for the requests the daemon makes on its own behalf.
+	Process Peer
+}
+
+// Peer is the process at the other end of a connection, as identified when
+// the connection was accepted. A pid alone names whichever process holds
+// that number now: the process that connected may have exited, and its
+// number may have been reused, while a child keeps the connection open.
+type Peer interface {
+	// StartTime returns the start time of the process recorded when the
+	// connection was accepted (field 22 of /proc/<pid>/stat), and false when
+	// the process could not be identified then.
+	StartTime() (uint64, bool)
+	// Current reports whether PID still designates that process, alive,
+	// with uid as its real and effective uid.
+	Current(uid uint32) bool
 }
 
 // IsRoot reports whether the caller runs as root.

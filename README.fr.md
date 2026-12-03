@@ -20,22 +20,28 @@ abonnement éligible.
 | Tunnel fractionné | exclusion ou inclusion de plages IPv4/IPv6 (16 max.), accès au réseau local optionnel |
 | Comptes | connexion par le navigateur (PKCE) ou e-mail/mot de passe, gestion des appareils, abonnement |
 | Confort | icône dans la barre système, notifications, lancement à l'ouverture de session, reconnexion après changement de réseau ou mise en veille, connexion au démarrage de l'ordinateur (`fuzevpn set autoconnect on`) |
-| Multi-utilisateur | chaque compte Unix a sa session et ses identités VPN ; un autre compte ne peut ni lire ni couper le VPN d'un utilisateur |
+| Multi-utilisateur | le VPN est commun à toute la machine : quand un compte est connecté, le trafic et le DNS de tous les comptes de l'ordinateur passent par ce tunnel, avec son emplacement et ses réglages de tunnel fractionné ; chaque compte Unix garde sa session FuzeVPN et ses clés VPN, que les autres comptes ne peuvent pas lire ; les autres comptes voient l'état du VPN (protocole, phase, kill switch, mode de tunnel fractionné) mais ne peuvent pas utiliser la session du propriétaire (voir l'[architecture](docs/architecture.md#droits) pour savoir qui peut le couper) |
 | Mises à jour | paquets `.deb` et `.rpm` signés, dépôts APT et DNF ajoutés automatiquement à l'installation |
 
 ## Installation
 
-Debian, Ubuntu, Linux Mint, Pop!_OS, elementary OS… :
+Debian 12+, Ubuntu 22.04+ et dérivées (Linux Mint, Pop!_OS,
+elementary OS…) :
 
 ```sh
 sudo apt install ./fuzevpn-core_*_amd64.deb ./fuzevpn_*_amd64.deb
 ```
 
-Fedora, RHEL, AlmaLinux, Rocky, openSUSE… :
+Fedora, RHEL, AlmaLinux et Rocky 9 (sur RHEL, AlmaLinux et Rocky, activez
+d'abord EPEL, par exemple `sudo dnf install epel-release` : la bibliothèque
+de l'icône et OpenVPN en viennent) :
 
 ```sh
 sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-*.x86_64.rpm
 ```
+
+Debian 11 et openSUSE ne sont pas pris en charge (voir
+[distribution](docs/distribution.md)).
 
 Le premier paquet installe aussi le dépôt signé : les versions suivantes
 arrivent avec les mises à jour du système (`apt upgrade`, `dnf upgrade`).

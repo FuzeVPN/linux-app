@@ -75,6 +75,12 @@ class ApiException implements Exception, DiagnosticFailureDetails {
     'runtime_unavailable',
     'service_configuration_mismatch',
     'service_unavailable',
+    // fuzevpnd found a captive portal while the protection is prepared.
+    'captive_portal_suspected',
+    // A clock the prepared protection keeps from synchronizing (fuzevpnd
+    // reports it from connection attempts; kept here so that it is never
+    // read as an unknown failure).
+    'clock_unsynchronized',
   };
 
   static ApiException _resolverFailure(Object error) {
@@ -290,6 +296,10 @@ class ApiClient {
             ? WireGuardBridge().resolveApiAddresses
             : null);
     if (_resolveApiAddresses != null) {
+      // dart:io would otherwise take a proxy from http_proxy/https_proxy
+      // (common on Linux) and the factory below refuses proxies: the API is
+      // always reached directly at the addresses the service resolved.
+      _client.findProxy = (_) => 'DIRECT';
       // HttpClient's custom connection factory owns TLS as well as TCP.
       // Connect to a native-resolved IP, then authenticate the ORIGINAL URI
       // hostname with RawSecureSocket.secure (including SNI). Never accept an

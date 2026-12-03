@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "Àkọọ́lẹ̀ mìíràn lórí kọ̀ǹpútà yìí ń lo VPN. Àkọọ́lẹ̀ náà lè dá a dúró láti inú ìgbà rẹ̀, tàbí alábòójútó lè ṣiṣẹ́ “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "A kò gba àkọọ́lẹ̀ Linux yìí láàyè láti ṣàkóso VPN. Ṣí ìgbà agbègbè kan lórí kọ̀ǹpútà, tàbí bẹ alábòójútó kan pé kí ó fi ọ́ kún ẹgbẹ́ fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Iṣẹ́ FuzeVPN kò dáhùn. Bẹ̀rẹ̀ rẹ̀ pẹ̀lú “sudo systemctl start fuzevpnd”. Bí nẹ́tíwọ́ọ̀kì bá ṣì wà ní dídínà, ṣiṣẹ́ “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "A kò fi OpenVPN sórí kọ̀ǹpútà yìí. Fi àpò openvpn sórí rẹ̀ (ẹ̀yà 2.5 tàbí èyí tó tuntun jù), lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "Olupèsè VPN kò fìdí ìsopọ̀ náà múlẹ̀. Ó ṣeé ṣe kí nẹ́tíwọ́ọ̀kì náà máa dí WireGuard: yan ibòmíràn tàbí ìlànà OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Ó dàbí pé nẹ́tíwọ́ọ̀kì yìí nílò ojú-ìwé ìwọlé. Ge ìsopọ̀ VPN láti mú ààbò kúrò, wọlé sí ojú-ìwé náà, lẹ́yìn náà tún VPN so pọ̀.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ó dàbí pé ọjọ́ tàbí àkókò kọ̀ǹpútà yìí kò tọ̀nà, a sì kọ ìsopọ̀ ààbò sí iṣẹ́ náà. Ṣàtúnṣe aago, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Olupèsè VPN kò fìdí ìsopọ̀ náà múlẹ̀, ó sì dàbí pé aago kọ̀ǹpútà yìí kò bá àkókò mu. Ge ìsopọ̀ VPN kí aago lè ṣe ìmúṣiṣẹ́pọ̀, tàbí ṣàtúnṣe ọjọ́ àti àkókò, lẹ́yìn náà tún so pọ̀.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "A kò lè mú ààbò kúrò: nẹ́tíwọ́ọ̀kì ṣì wà ní dídínà. Iṣẹ́ náà ń gbìyànjú lẹ́ẹ̀kan sí i; bí ìdínà bá ń bá a lọ, dá iṣẹ́ náà dúró pẹ̀lú “sudo systemctl stop fuzevpnd”, lẹ́yìn náà ṣiṣẹ́ “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Àkọọ́lẹ̀ mìíràn lórí kọ̀ǹpútà yìí ló di VPN mú, kò sì ní ìgbà tó ń ṣiṣẹ́ mọ́. “Gé ìsopọ̀” yóò tú u sílẹ̀."
 }

@@ -76,15 +76,21 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 	case "status":
 		return e.status(ctx, caller), nil
 	case "waitEvent":
-		wait, cancel := context.WithTimeout(ctx, 55*time.Second)
-		defer cancel()
-		return map[string]any{"event": e.events.wait(wait)}, nil
+		// The arguments are optional: without them, or when they do not
+		// decode, the call waits for the next event as before.
+		var args waitEventArgs
+		if !decode(req.Args, &args) {
+			args = waitEventArgs{}
+		}
+		return e.events.waitEvent(ctx, args, 55*time.Second), nil
 	case "setAutoConnect":
 		var args autoConnectArgs
 		if !decode(req.Args, &args) {
 			return nil, ipc.Errorf("invalid_argument", "missing value")
 		}
 		return nil, e.setAutoConnect(caller, args.Enabled)
+	case "forgetAccount":
+		return nil, e.forgetAccount(caller)
 	case "localDiagnostics":
 		return e.localDiagnostics(ctx, caller), nil
 	}
@@ -152,14 +158,11 @@ func (e *Engine) hello() map[string]any {
 	}
 }
 
-// status summarizes the engine for the command line client.
+// status summarizes the engine for the command line client. The protection
+// part comes from the same view as networkProtectionStatus.
 func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
+	view, protected := e.viewProtection(caller)
 	e.state.RLock()
-	var p *protection
-	if e.prot != nil {
-		copied := *e.prot
-		p = &copied
-	}
 	wgUp := e.wgTunnel != nil
 	ovpnProc := e.ovpnProc
 	dco := e.ovpnDCO
@@ -168,16 +171,20 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 		"protection":  nil,
 		"tunnel":      nil,
 		"autoConnect": e.autoConnectEnabledFor(caller.UID),
+		// No protection, but its table is still installed (contract C9).
+		"releasePending": e.releasePending(),
 	}
-	if p != nil {
+	if protected {
 		result["protection"] = map[string]any{
-			"protocol":           string(p.Protocol),
-			"phase":              string(p.Phase),
-			"killSwitch":         p.Options.KillSwitch,
-			"dnsProtection":      p.Options.DNSProtection,
-			"webRtcProtection":   p.Options.WebRTCProtection,
-			"splitTunnel":        string(p.Options.splitMode()),
-			"ownedByAnotherUser": p.Owner != caller.UID && !caller.IsRoot(),
+			"protocol":           string(view.protocol),
+			"phase":              string(view.phase),
+			"killSwitch":         view.blocking().KillSwitch,
+			"dnsProtection":      view.blocking().DNSProtection,
+			"webRtcProtection":   view.blocking().WebRTCProtection,
+			"splitTunnel":        string(view.options.splitMode()),
+			"ownedByAnotherUser": view.ownedByAnotherUser,
+			"ownerAway":          view.ownerAway,
+			"enforced":           view.enforced,
 		}
 	}
 	switch {
@@ -201,12 +208,13 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 }
 
 // localDiagnostics returns non-sensitive facts for a support report: no key,
-// address, certificate or account identifier.
+// address, certificate or account identifier. Any account may call it, so it
+// reads the cached table state (kept by every apply and by the watchdog)
+// instead of running nft as root on each request.
 func (e *Engine) localDiagnostics(ctx context.Context, caller ipc.Caller) map[string]any {
-	present, fwErr := firewall.Present(ctx)
 	result := e.hello()
 	result["status"] = e.status(ctx, caller)
-	result["firewallTablePresent"] = present && fwErr == nil
+	result["firewallTablePresent"] = e.fwPresent.Load()
 	result["dnsMode"] = e.dns.Mode()
 	result["wireguardInterface"] = netconf.LinkExists(wg.InterfaceName)
 	result["openvpnInterfaceKind"] = netconf.LinkKind(ovpn.InterfaceName)

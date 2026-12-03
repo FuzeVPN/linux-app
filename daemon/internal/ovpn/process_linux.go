@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vishvananda/netlink"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 )
@@ -102,6 +106,45 @@ type Failure struct {
 
 func (f *Failure) Error() string { return f.Code }
 
+// FinalFailure reports whether OpenVPN cannot recover from code by retrying:
+// the server or this client is refused, the interface or its configuration
+// failed, or the build cannot use the profile. Transport failures are not
+// final; OpenVPN retries them itself (connect-retry).
+func FinalFailure(code string) bool {
+	switch code {
+	case "openvpn_certificate_validation_failed", "openvpn_client_certificate_rejected",
+		"openvpn_adapter_failed", "openvpn_network_configuration_failed", "openvpn_dco_profile_incompatible":
+		return true
+	}
+	return false
+}
+
+// TunnelAddresses are the local tunnel addresses of a CONNECTED state. IPv6
+// is the zero Addr when the server assigned none.
+type TunnelAddresses struct {
+	IPv4 netip.Addr
+	IPv6 netip.Addr
+}
+
+// Status is a snapshot of the client.
+type Status struct {
+	// Connected is true while the last management state is CONNECTED and
+	// the process runs.
+	Connected bool
+	// Connections counts the CONNECTED states reached since the start. It
+	// grows at every internal restart of OpenVPN (ping-restart, restart
+	// pushed by the server...), after which the interface may have been
+	// recreated and the pushed addresses changed.
+	Connections uint64
+	// Addresses are those of the last CONNECTED state.
+	Addresses TunnelAddresses
+	// Failure is the first failure recorded since the last CONNECTED state,
+	// or the first final one (see FinalFailure) that came after it.
+	Failure string
+	// Changed is closed at the next change of the above.
+	Changed <-chan struct{}
+}
+
 // Process is one running OpenVPN client.
 type Process struct {
 	cmd    *exec.Cmd
@@ -111,7 +154,8 @@ type Process struct {
 
 	mu           sync.Mutex
 	state        string
-	localIP      string
+	addresses    TunnelAddresses
+	connections  uint64
 	received     uint64
 	sent         uint64
 	haveCounters bool
@@ -189,7 +233,12 @@ func Start(ctx context.Context, runDir string, config string, managementSocket s
 		}
 	}
 	go p.readManagement()
-	for _, command := range []string{"state on", "bytecount 1", "log on", "hold release"} {
+	// management-hold stops OpenVPN before its first connection, until the
+	// profile has been read. "hold off" keeps it from holding again at each
+	// internal restart (ping-restart, restart pushed by the server, server
+	// poll timeout), so it reconnects by itself with its connect-retry
+	// backoff; readManagement still releases any hold it reports.
+	for _, command := range []string{"state on", "bytecount 1", "log on", "hold off", "hold release"} {
 		if err := p.command(command); err != nil {
 			p.Kill()
 			return nil, &Failure{Code: "openvpn_core_stalled"}
@@ -226,8 +275,21 @@ func (p *Process) appendLog(line string) {
 }
 
 // drainOutput reads OpenVPN's output until EOF. Overlong lines are
-// truncated, never left unread: a blocked pipe would stall OpenVPN.
+// truncated, never left unread: a blocked pipe would stall OpenVPN. Every
+// line also goes to the service log, where an administrator finds the cause
+// behind a failure code (TLS error, refused option, interface failure). At
+// verb 3 OpenVPN writes no key material, and it redacts the auth tokens of
+// the pushed options it logs.
 func (p *Process) drainOutput(r io.Reader) {
+	pid := 0
+	if p.cmd != nil && p.cmd.Process != nil {
+		pid = p.cmd.Process.Pid
+	}
+	output := func(text string) {
+		slog.Info("openvpn", "pid", pid, "line", text)
+		p.appendLog(text)
+		p.classifyLog(text)
+	}
 	reader := bufio.NewReaderSize(r, 16*1024)
 	var line []byte
 	for {
@@ -237,8 +299,7 @@ func (p *Process) drainOutput(r io.Reader) {
 		}
 		if err != nil {
 			if len(line) > 0 {
-				p.appendLog(string(line))
-				p.classifyLog(string(line))
+				output(string(line))
 			}
 			return
 		}
@@ -247,16 +308,24 @@ func (p *Process) drainOutput(r io.Reader) {
 		}
 		text := string(line)
 		line = line[:0]
-		p.appendLog(text)
-		p.classifyLog(text)
+		output(text)
 	}
 }
 
 // classifyLog derives a failure code from OpenVPN messages. Only the first
-// meaningful failure is kept.
+// meaningful failure since the last CONNECTED state is kept, except that a
+// final failure replaces a recorded one that is not: a TLS error or an
+// outage before the certificate is refused must not hide the refusal, which
+// no retry recovers from.
+//
+// An option error about the pushed options ("[PUSH-OPTIONS]") is not a
+// failure: OpenVPN ignores the option and goes on to CONNECTED. Errors in the
+// profile itself make OpenVPN exit before its management socket answers,
+// which Start reports.
 func (p *Process) classifyLog(line string) {
 	code := ""
 	switch {
+	case strings.Contains(line, "[PUSH-OPTIONS]"):
 	case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "VERIFY X509NAME ERROR") ||
 		strings.Contains(line, "certificate verify failed"):
 		code = "openvpn_certificate_validation_failed"
@@ -271,13 +340,18 @@ func (p *Process) classifyLog(line string) {
 	case strings.Contains(line, "Cannot open TUN/TAP") || strings.Contains(line, "Cannot ioctl TUNSETIFF") ||
 		strings.Contains(line, "ERROR: Cannot open TUN"):
 		code = "openvpn_adapter_failed"
+	case strings.Contains(line, "Unrecognized option") && strings.Contains(line, "dco"):
+		code = "openvpn_dco_profile_incompatible"
 	case strings.Contains(line, "Options error"):
 		code = "openvpn_client_config_failed"
 	case strings.Contains(line, "Linux route add command failed") || strings.Contains(line, "Linux ip addr add failed") ||
-		strings.Contains(line, "net_addr_v4_add") && strings.Contains(line, "failed"):
+		strings.Contains(line, "net_addr_v4_add") && strings.Contains(line, "failed") ||
+		// The fatal netlink (sitnl) messages of OpenVPN 2.5 and later:
+		// "Linux can't add IP to interface", "Linux can't add IPv6 to
+		// interface", "Linux can't bring <dev> up", "Linux can't set mtu".
+		strings.Contains(line, "Linux can't add IP") || strings.Contains(line, "Linux can't bring") ||
+		strings.Contains(line, "Linux can't set mtu"):
 		code = "openvpn_network_configuration_failed"
-	case strings.Contains(line, "Unrecognized option") && strings.Contains(line, "dco"):
-		code = "openvpn_dco_profile_incompatible"
 	}
 	if strings.Contains(line, "Peer Connection Initiated") || strings.Contains(line, "TLS: Initial packet from") {
 		p.mu.Lock()
@@ -288,10 +362,66 @@ func (p *Process) classifyLog(line string) {
 		return
 	}
 	p.mu.Lock()
-	if p.failure == "" {
+	recorded := p.failure == "" || FinalFailure(code) && !FinalFailure(p.failure)
+	if recorded {
 		p.failure = code
 	}
 	p.mu.Unlock()
+	if recorded {
+		p.notify()
+	}
+}
+
+// CertificateDateRefused reports whether log (RecentLog) shows that this
+// computer refused a certificate of the server chain for its dates: not yet
+// valid, or expired. That verification uses the local clock, so such a
+// refusal usually means the clock is wrong. The messages are those of
+// OpenSSL and of mbed TLS builds; a refusal by the server ("alert
+// certificate expired") depends on its clock, not on ours, and does not
+// count.
+func CertificateDateRefused(log []string) bool {
+	for _, line := range log {
+		if !strings.Contains(line, "VERIFY ERROR") {
+			continue
+		}
+		if strings.Contains(line, "certificate is not yet valid") || strings.Contains(line, "certificate has expired") ||
+			strings.Contains(line, "validity starts in the future") || strings.Contains(line, "validity has expired") {
+			return true
+		}
+	}
+	return false
+}
+
+// parseTunnelAddress returns the address of a >STATE field, or the zero
+// Addr when the field is empty or not an address.
+func parseTunnelAddress(field string) netip.Addr {
+	addr, err := netip.ParseAddr(strings.TrimSpace(field))
+	if err != nil {
+		return netip.Addr{}
+	}
+	return addr.Unmap()
+}
+
+// holdTime is the wait OpenVPN suggests in ">HOLD:Waiting for hold
+// release:<seconds>", at most one minute.
+func holdTime(line string) time.Duration {
+	text := strings.TrimPrefix(line, ">HOLD:")
+	seconds, err := strconv.Atoi(strings.TrimSpace(text[strings.LastIndex(text, ":")+1:]))
+	if err != nil || seconds < 0 {
+		return 0
+	}
+	return time.Duration(min(seconds, 60)) * time.Second
+}
+
+// releaseHold answers a hold that OpenVPN reports despite "hold off", after
+// the wait it suggests (the connect-retry backoff it would apply itself).
+func (p *Process) releaseHold(wait time.Duration) {
+	select {
+	case <-time.After(wait):
+	case <-p.done:
+		return
+	}
+	_ = p.command("hold release")
 }
 
 func (p *Process) readManagement() {
@@ -304,10 +434,23 @@ func (p *Process) readManagement() {
 			fields := strings.Split(strings.TrimPrefix(line, ">STATE:"), ",")
 			if len(fields) >= 2 {
 				p.mu.Lock()
+				previous := p.state
 				p.state = fields[1]
 				if fields[1] == "CONNECTED" {
-					if len(fields) >= 4 {
-						p.localIP = fields[3]
+					// time,CONNECTED,detail,local tunnel IPv4,remote,
+					// remote port,local,local port,local tunnel IPv6
+					// (OpenVPN 2.5+). Recorded at each new connection:
+					// a restart may bring other pushed addresses.
+					if previous != "CONNECTED" {
+						p.connections++
+						p.failure = ""
+						p.addresses = TunnelAddresses{}
+						if len(fields) >= 4 {
+							p.addresses.IPv4 = parseTunnelAddress(fields[3])
+						}
+						if len(fields) >= 9 {
+							p.addresses.IPv6 = parseTunnelAddress(fields[8])
+						}
 					}
 					if p.connectedAt.IsZero() {
 						p.connectedAt = time.Now()
@@ -338,6 +481,8 @@ func (p *Process) readManagement() {
 			if len(parts) == 3 {
 				p.classifyLog(parts[2])
 			}
+		case strings.HasPrefix(line, ">HOLD:"):
+			go p.releaseHold(holdTime(line))
 		case strings.HasPrefix(line, ">FATAL:"):
 			p.classifyLog(line)
 			p.mu.Lock()
@@ -366,42 +511,56 @@ func (p *Process) classifyExit() error {
 }
 
 // WaitConnected blocks until OpenVPN reports CONNECTED and returns the
-// assigned IPv4 address, or a classified failure.
-func (p *Process) WaitConnected(ctx context.Context, timeout time.Duration) (localIP string, err error) {
+// status of that connection, with the assigned addresses, or a classified
+// failure.
+func (p *Process) WaitConnected(ctx context.Context, timeout time.Duration) (Status, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	for {
+		status := p.Snapshot()
 		p.mu.Lock()
-		state, local, failure, seen := p.state, p.localIP, p.failure, p.serverSeen
-		changed := p.stateChanged
+		seen := p.serverSeen
 		p.mu.Unlock()
-		if state == "CONNECTED" {
-			return local, nil
+		if status.Connected {
+			return status, nil
 		}
-		// A certificate failure is final; transport errors are retried by
-		// OpenVPN itself until the timeout.
-		if failure == "openvpn_certificate_validation_failed" || failure == "openvpn_client_certificate_rejected" ||
-			failure == "openvpn_client_config_failed" || failure == "openvpn_adapter_failed" ||
-			failure == "openvpn_dco_profile_incompatible" {
-			return "", &Failure{Code: failure}
+		// A final failure ends the wait; transport errors are retried by
+		// OpenVPN itself (connect-retry, no hold after the first) until the
+		// timeout.
+		if FinalFailure(status.Failure) {
+			return Status{}, &Failure{Code: status.Failure}
 		}
 		select {
 		case <-p.done:
-			return "", p.classifyExit()
+			return Status{}, p.classifyExit()
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return Status{}, ctx.Err()
 		case <-timer.C:
 			switch {
-			case failure != "":
-				return "", &Failure{Code: failure}
+			case status.Failure != "":
+				return Status{}, &Failure{Code: status.Failure}
 			case !seen:
-				return "", &Failure{Code: "openvpn_no_server_response"}
+				return Status{}, &Failure{Code: "openvpn_no_server_response"}
 			default:
-				return "", &Failure{Code: "openvpn_connection_timeout"}
+				return Status{}, &Failure{Code: "openvpn_connection_timeout"}
 			}
-		case <-changed:
+		case <-status.Changed:
 		case <-time.After(time.Second):
 		}
+	}
+}
+
+// Snapshot returns the current status of the client.
+func (p *Process) Snapshot() Status {
+	alive := p.Alive()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return Status{
+		Connected:   alive && p.state == "CONNECTED",
+		Connections: p.connections,
+		Addresses:   p.addresses,
+		Failure:     p.failure,
+		Changed:     p.stateChanged,
 	}
 }
 
@@ -482,6 +641,38 @@ func (p *Process) Kill() {
 		p.mgmt = nil
 	}
 	p.writeM.Unlock()
+}
+
+// ConfigureInterface assigns addresses to the OpenVPN interface as host
+// addresses (/32, /128), sets TunnelMTU and brings it up, which OpenVPN
+// leaves to the service (ifconfig-noexec; a pushed tun-mtu is ignored on
+// purpose, see Profile.Config). The VPN subnet is reached through the tunnel
+// routing table: no route of the main table points at the tunnel, whatever
+// netmask, topology or IPv6 prefix the server pushes. Assigning addresses
+// the interface already has changes nothing, so this also restores the
+// configuration after OpenVPN recreated the interface on a restart.
+func ConfigureInterface(addresses []netip.Addr) error {
+	prefixes := make([]netip.Prefix, 0, len(addresses))
+	for _, addr := range addresses {
+		addr = addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	if err := netconf.AddAddresses(InterfaceName, prefixes); err != nil {
+		return err
+	}
+	link, err := netlink.LinkByName(InterfaceName)
+	if err != nil {
+		return err
+	}
+	if link.Attrs().MTU != TunnelMTU {
+		if err := netlink.LinkSetMTU(link, TunnelMTU); err != nil {
+			return fmt.Errorf("mtu: %w", err)
+		}
+	}
+	if err := netlink.LinkSetUp(link); err != nil {
+		return fmt.Errorf("link up: %w", err)
+	}
+	return nil
 }
 
 // RecentLog returns the last OpenVPN output lines for local diagnostics.

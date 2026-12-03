@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "บัญชีอื่นในคอมพิวเตอร์เครื่องนี้กำลังใช้ VPN อยู่ บัญชีนั้นสามารถหยุด VPN จากเซสชันของตน หรือผู้ดูแลระบบสามารถเรียกใช้ “sudo fuzevpn disconnect” ได้",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "บัญชี Linux นี้ไม่ได้รับอนุญาตให้ควบคุม VPN เปิดเซสชันในเครื่องบนคอมพิวเตอร์ หรือขอให้ผู้ดูแลระบบเพิ่มคุณเข้ากลุ่ม fuzevpn",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "บริการ FuzeVPN ไม่ตอบสนอง เริ่มบริการด้วย “sudo systemctl start fuzevpnd” หากเครือข่ายยังถูกบล็อก ให้เรียกใช้ “sudo fuzevpnd --recover-network”",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "ไม่ได้ติดตั้ง OpenVPN ในคอมพิวเตอร์เครื่องนี้ ติดตั้งแพ็กเกจ openvpn (เวอร์ชัน 2.5 ขึ้นไป) แล้วลองอีกครั้ง",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "เซิร์ฟเวอร์ VPN ไม่ได้ยืนยันการเชื่อมต่อ เครือข่ายอาจบล็อก WireGuard อยู่ เลือกตำแหน่งอื่นหรือโปรโตคอล OpenVPN",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "เครือข่ายนี้ดูเหมือนจะต้องใช้หน้าลงชื่อเข้าใช้ ตัดการเชื่อมต่อ VPN เพื่อยกเลิกการป้องกัน ลงชื่อเข้าใช้ในหน้านั้น แล้วเชื่อมต่อ VPN อีกครั้ง",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "วันที่หรือเวลาของคอมพิวเตอร์เครื่องนี้ดูเหมือนจะไม่ถูกต้อง และการเชื่อมต่อที่ปลอดภัยไปยังบริการถูกปฏิเสธ แก้ไขนาฬิกา แล้วลองอีกครั้ง",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "เซิร์ฟเวอร์ VPN ไม่ได้ยืนยันการเชื่อมต่อ และนาฬิกาของคอมพิวเตอร์เครื่องนี้ดูเหมือนจะไม่ตรงเวลา ตัดการเชื่อมต่อ VPN เพื่อให้นาฬิกาซิงค์เวลา หรือแก้ไขวันที่และเวลา แล้วเชื่อมต่ออีกครั้ง",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ไม่สามารถยกเลิกการป้องกันได้ เครือข่ายยังคงถูกบล็อก บริการกำลังลองอีกครั้ง หากการบล็อกยังคงอยู่ ให้หยุดบริการด้วย “sudo systemctl stop fuzevpnd” แล้วเรียกใช้ “sudo fuzevpnd --recover-network”",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "บัญชีอื่นในคอมพิวเตอร์เครื่องนี้กำลังถือครอง VPN อยู่ และบัญชีนั้นไม่มีเซสชันที่ใช้งานอยู่แล้ว “ตัดการเชื่อมต่อ” จะปลดปล่อย VPN นี้"
 }

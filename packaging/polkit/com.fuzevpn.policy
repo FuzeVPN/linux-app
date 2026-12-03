@@ -7,6 +7,12 @@
   NetworkManager, a user of the active local session may control it; other
   accounts need to be root or members of the "fuzevpn" group. fuzevpnd asks
   without interaction: auth_admin therefore means "refused".
+
+  com.fuzevpn.control-own is asked only for what already belongs to the
+  caller: the tunnel and protection it holds, its own sign-in data. It keeps
+  working from an inactive local session (after switching to another user),
+  so the owner of a tunnel can keep it up; it never lets an account act on a
+  tunnel or protection held by someone else.
 -->
 <policyconfig>
   <vendor>FuzeVPN</vendor>
@@ -19,6 +25,17 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="com.fuzevpn.control-own">
+    <description>Keep up your own FuzeVPN connection</description>
+    <description xml:lang="fr">Maintenir sa propre connexion FuzeVPN</description>
+    <message>Authentication is required to keep up your FuzeVPN connection</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour maintenir votre connexion FuzeVPN</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>yes</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
   </action>

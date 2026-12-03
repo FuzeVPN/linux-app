@@ -26,6 +26,9 @@ type App struct {
 	Out     io.Writer
 	Err     io.Writer
 	daemon  ipc.Client
+
+	// sessions is the session renewal state of this run (session.go).
+	sessions *sessionRenewal
 }
 
 // New returns an App writing to the standard streams.
@@ -36,7 +39,8 @@ func New(version string) *App {
 const usage = `FuzeVPN for Linux
 
 Usage:
-  fuzevpn login [--email ADDRESS]     Sign in (browser by default)
+  fuzevpn login [--email ADDRESS] [--no-browser]
+                                      Sign in (browser of this computer by default)
   fuzevpn logout                      Sign out and disconnect
   fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn]
   fuzevpn disconnect                  Disconnect and remove the kill switch
@@ -111,14 +115,38 @@ func (a *App) Run(args []string) int {
 		return 2
 	}
 	if err != nil {
-		fmt.Fprintln(a.Err, describe(err))
+		err = a.diagnoseAPIFailure(ctx, err)
+		message := describe(err)
+		if hasServiceCode(err, "runtime_owned_by_another_user") && a.protectionLeftByAbsentOwner(ctx) {
+			message = ownerAwayMessage
+		}
+		fmt.Fprintln(a.Err, message)
 		return 1
 	}
 	return 0
 }
 
+// ownerAwayMessage replaces the ownership refusal when the account holding
+// the protection has no active session left: the service then lets any
+// authorized account release it with a plain disconnect.
+const ownerAwayMessage = "The VPN is held by another account of this computer that has no active session left. Release it with: fuzevpn disconnect"
+
+// protectionLeftByAbsentOwner reports a protection that belongs to another
+// account with no active session left (ownerAway), which this account may
+// release.
+func (a *App) protectionLeftByAbsentOwner(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	status, err := a.daemonStatus(ctx)
+	return err == nil && status.Protection != nil && status.Protection.OwnedByAnotherUser && status.Protection.OwnerAway
+}
+
 // describe turns an error into a readable sentence without secrets.
 func describe(err error) string {
+	var unreachable *apiUnreachable
+	if errors.As(err, &unreachable) {
+		return "The FuzeVPN API cannot be reached: " + unreachable.err.Error()
+	}
 	var ipcErr *ipc.Error
 	if errors.As(err, &ipcErr) {
 		if message, ok := serviceMessages[ipcErr.Code]; ok {
@@ -145,9 +173,11 @@ func describe(err error) string {
 var serviceMessages = map[string]string{
 	"broker_unavailable":            "The FuzeVPN service is not running. Start it with: sudo systemctl enable --now fuzevpnd",
 	"broker_response_timeout":       "The FuzeVPN service did not answer in time.",
-	"runtime_owned_by_another_user": "The VPN is controlled by another account of this computer.",
+	"runtime_owned_by_another_user": "The VPN is controlled by another account of this computer. That account can disconnect it, or an administrator can release it with: sudo fuzevpn disconnect",
 	"not_logged_in":                 "Not signed in. Run: fuzevpn login",
-	"tunnel_handshake_timeout":      "The VPN server did not confirm the connection. Try another location.",
+	"tunnel_handshake_timeout":      "The VPN server did not confirm the connection. Try another location; if this network requires a sign-in page, run `fuzevpn disconnect` and sign in first.",
+	"captive_portal_suspected":      "This network seems to require a sign-in page (captive portal), which the protection blocks. Run `fuzevpn disconnect`, sign in to the network in a browser, then connect again.",
+	"clock_unsynchronized":          "The VPN server did not confirm the connection, and the clock of this computer seems wrong. Run `fuzevpn disconnect` to let the clock synchronize (or set the date and time), then connect again.",
 	"endpoint_resolution_failed":    "The VPN server name could not be resolved. Check the network.",
 	"network_protection_failed":     "The network protection (nftables) could not be configured.",
 	"api_bootstrap_unavailable":     "The FuzeVPN API cannot be reached.",
@@ -184,13 +214,21 @@ func (a *App) apiClient(ctx context.Context, withSession bool) (*api.Client, err
 	resolve := func(ctx context.Context) ([]string, error) {
 		var addrs []string
 		err := a.daemon.Call(ctx, "wireguard", "resolveApiAddresses", nil, &addrs)
-		var ipcErr *ipc.Error
-		if errors.As(err, &ipcErr) && ipcErr.Code == "broker_unavailable" {
+		// Without the service, or for an account it does not let control
+		// the VPN (the public catalogue needs neither), the system resolver
+		// is used. Nothing leaks: while a protection blocks DNS outside the
+		// VPN, nftables drops those queries whoever sends them.
+		if hasServiceCode(err, "broker_unavailable", "permission_denied") {
 			return nil, nil
 		}
 		return addrs, err
 	}
-	return api.New(token, "FuzeVPN-Linux-CLI/"+a.Version, resolve), nil
+	client := api.New(token, "FuzeVPN-Linux-CLI/"+a.Version, resolve)
+	client.BaseURL = apiBaseURL
+	if withSession {
+		client.Renew = a.renewAfterUnauthorized
+	}
+	return client, nil
 }
 
 func onOff(value string) (bool, error) {
@@ -210,30 +248,152 @@ func yesNo(v bool) string {
 	return "off"
 }
 
-func (a *App) status(ctx context.Context) error {
-	var status struct {
-		Protection *struct {
-			Protocol           string `json:"protocol"`
-			Phase              string `json:"phase"`
-			KillSwitch         bool   `json:"killSwitch"`
-			DNSProtection      bool   `json:"dnsProtection"`
-			SplitTunnel        string `json:"splitTunnel"`
-			OwnedByAnotherUser bool   `json:"ownedByAnotherUser"`
-		} `json:"protection"`
-		Tunnel *struct {
-			Protocol       string `json:"protocol"`
-			Interface      string `json:"interface"`
-			Connected      bool   `json:"connected"`
-			DCO            bool   `json:"dco"`
-			ConnectedSince string `json:"connectedSince"`
-			Traffic        *struct {
-				Received uint64 `json:"received"`
-				Sent     uint64 `json:"sent"`
-			} `json:"traffic"`
-		} `json:"tunnel"`
-		AutoConnect bool `json:"autoConnect"`
+// protectionState is the protection reported by system.status.
+type protectionState struct {
+	Protocol           string `json:"protocol"`
+	Phase              string `json:"phase"`
+	KillSwitch         bool   `json:"killSwitch"`
+	DNSProtection      bool   `json:"dnsProtection"`
+	WebRTCProtection   bool   `json:"webRtcProtection"`
+	SplitTunnel        string `json:"splitTunnel"`
+	OwnedByAnotherUser bool   `json:"ownedByAnotherUser"`
+	// OwnerAway: the account holding the protection has no active session
+	// left, so any authorized account may release it (disconnect).
+	OwnerAway bool `json:"ownerAway"`
+	// Enforced is false while nftables does not hold the table of the
+	// protection (the service keeps applying it); the service then reports
+	// the blocking flags as false. A service that omits it enforces.
+	Enforced *bool `json:"enforced"`
+}
+
+// applied reports whether nftables holds the protection now.
+func (p *protectionState) applied() bool {
+	return p.Enforced == nil || *p.Enforced
+}
+
+// daemonState is the answer of system.status.
+type daemonState struct {
+	Protection *protectionState `json:"protection"`
+	Tunnel     *struct {
+		Protocol       string `json:"protocol"`
+		Interface      string `json:"interface"`
+		Connected      bool   `json:"connected"`
+		DCO            bool   `json:"dco"`
+		ConnectedSince string `json:"connectedSince"`
+		Traffic        *struct {
+			Received uint64 `json:"received"`
+			Sent     uint64 `json:"sent"`
+		} `json:"traffic"`
+	} `json:"tunnel"`
+	AutoConnect bool `json:"autoConnect"`
+	// ReleasePending: no protection is armed, but the service could not
+	// remove its table yet, so the network stays blocked while it retries.
+	ReleasePending bool `json:"releasePending"`
+}
+
+func (a *App) daemonStatus(ctx context.Context) (daemonState, error) {
+	var status daemonState
+	err := a.daemon.Call(ctx, "system", "status", nil, &status)
+	if p := status.Protection; err == nil && p != nil {
+		if p.OwnedByAnotherUser {
+			p.OwnedByAnotherUser, p.OwnerAway = a.protectionOwnedByAnotherUser(ctx, p.Protocol, p.OwnerAway)
+		} else {
+			p.OwnerAway = false
+		}
 	}
-	if err := a.daemon.Call(ctx, "system", "status", nil, &status); err != nil {
+	return status, err
+}
+
+// protectionOwnedByAnotherUser confirms an ownership reported by
+// system.status with the networkProtectionStatus of the protocol holding the
+// protection, and returns it with the ownerAway flag of that answer. That
+// answer also leaves out a protection restored from an unreadable record,
+// which any authorized account may release with a plain `fuzevpn
+// disconnect`, so such an account is not sent to an administrator. Without a
+// usable answer, the report of system.status (ownership, and away as it
+// gave it) stands.
+func (a *App) protectionOwnedByAnotherUser(ctx context.Context, protocol string, away bool) (owned, ownerAway bool) {
+	if protocol != "wireguard" && protocol != "openvpn" {
+		return true, away
+	}
+	var detail struct {
+		Active             bool `json:"active"`
+		OwnedByAnotherUser bool `json:"ownedByAnotherUser"`
+		OwnerAway          bool `json:"ownerAway"`
+	}
+	if a.daemon.Call(ctx, protocol, "networkProtectionStatus", nil, &detail) != nil || !detail.Active {
+		return true, away
+	}
+	return detail.OwnedByAnotherUser, detail.OwnedByAnotherUser && detail.OwnerAway
+}
+
+// blocked lists what a protection without tunnel still drops outside the VPN
+// when the kill switch is off, following the rules of the firewall package:
+// DNS with DNS protection; IPv6, which a tunnel being prepared never
+// carries, and UDP with WebRTC protection, except in inclusion mode where
+// only the listed ranges concern the VPN. A protection nftables does not
+// hold right now drops nothing.
+func (p *protectionState) blocked() []string {
+	if !p.applied() {
+		return nil
+	}
+	var blocked []string
+	if p.DNSProtection {
+		blocked = append(blocked, "DNS")
+	}
+	if p.SplitTunnel != "include" {
+		blocked = append(blocked, "IPv6")
+		if p.WebRTCProtection {
+			blocked = append(blocked, "UDP")
+		}
+	}
+	return blocked
+}
+
+func joinAnd(items []string) string {
+	if len(items) <= 1 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// disconnectedStatus describes a protection without a tunnel, with the
+// remedy that works for the account asking.
+func (p *protectionState) disconnectedStatus() string {
+	switch {
+	case p.OwnedByAnotherUser && p.OwnerAway:
+		return "Disconnected, network protection left by another account that has no active session (fuzevpn disconnect releases it)"
+	case p.OwnedByAnotherUser:
+		return "Disconnected, network protection kept by another account of this computer (an administrator can release it: sudo fuzevpn disconnect)"
+	case !p.applied():
+		return "Disconnected, network protection not applied right now (the service keeps retrying; fuzevpn disconnect releases it)"
+	case p.KillSwitch:
+		return "Disconnected, traffic blocked by the kill switch (fuzevpn disconnect releases it)"
+	}
+	if blocked := p.blocked(); len(blocked) > 0 {
+		return "Disconnected, partial protection active (" + joinAnd(blocked) + " blocked; fuzevpn disconnect releases it)"
+	}
+	return "Disconnected, protection armed (fuzevpn disconnect releases it)"
+}
+
+// afterFailure tells the owner of the protection what stays blocked after a
+// failed connection.
+func (p *protectionState) afterFailure() string {
+	if !p.applied() {
+		return "The network protection is not applied right now; the service keeps retrying. `fuzevpn disconnect` releases it."
+	}
+	if p.KillSwitch {
+		return "The kill switch keeps blocking traffic outside the VPN. `fuzevpn disconnect` restores the normal connection."
+	}
+	if blocked := p.blocked(); len(blocked) > 0 {
+		return "A partial protection stays active: " + joinAnd(blocked) + " outside the VPN stay blocked. `fuzevpn disconnect` restores the normal connection."
+	}
+	return "The protection stays armed. `fuzevpn disconnect` restores the normal connection."
+}
+
+func (a *App) status(ctx context.Context) error {
+	status, err := a.daemonStatus(ctx)
+	if err != nil {
 		return err
 	}
 	w := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
@@ -243,13 +403,29 @@ func (a *App) status(ctx context.Context) error {
 		fmt.Fprintln(w, "Status:\tConnected")
 	case status.Tunnel != nil:
 		fmt.Fprintln(w, "Status:\tConnecting")
-	case status.Protection != nil && status.Protection.KillSwitch:
-		fmt.Fprintln(w, "Status:\tDisconnected, traffic blocked by the kill switch (fuzevpn disconnect releases it)")
+	case status.Protection != nil:
+		fmt.Fprintf(w, "Status:\t%s\n", status.Protection.disconnectedStatus())
+	case status.ReleasePending:
+		fmt.Fprintln(w, "Status:\tDisconnected, network still blocked")
 	default:
 		fmt.Fprintln(w, "Status:\tDisconnected")
 	}
-	if location, ok, _ := a.readKey(ctx, "selected_location"); ok {
-		fmt.Fprintf(w, "Location:\t%s\n", location)
+	if status.ReleasePending {
+		// The recovery refuses to run beside the service, which holds the
+		// instance lock: the service is stopped first.
+		fmt.Fprintln(w, "Protection:\tcould not be removed yet: the network stays blocked. The service keeps retrying; if this lasts, stop the service and run the recovery: sudo systemctl stop fuzevpnd, then sudo fuzevpnd --recover-network")
+	}
+	// The location saved by this account says nothing of a tunnel another
+	// account holds: it is shown only for this account's own state (a
+	// protection without owner included, as daemonStatus confirmed it). The
+	// interface stores the API's location id as it came, so it is cleaned
+	// like every other API string before it reaches the terminal.
+	if p := status.Protection; p == nil || !p.OwnedByAnotherUser {
+		if location, ok, _ := a.readKey(ctx, "selected_location"); ok {
+			if location = api.Printable(location); location != "" {
+				fmt.Fprintf(w, "Location:\t%s\n", location)
+			}
+		}
 	}
 	if t := status.Tunnel; t != nil {
 		protocol := t.Protocol
@@ -267,12 +443,24 @@ func (a *App) status(ctx context.Context) error {
 		}
 	}
 	if p := status.Protection; p != nil {
-		fmt.Fprintf(w, "Kill switch:\t%s\n", yesNo(p.KillSwitch))
-		fmt.Fprintf(w, "DNS protection:\t%s\n", yesNo(p.DNSProtection))
+		// Without the table, the service reports every blocking flag as
+		// false: they are not applied, whatever the settings say.
+		state := yesNo
+		if !p.applied() {
+			state = func(bool) string { return "not applied" }
+		}
+		fmt.Fprintf(w, "Kill switch:\t%s\n", state(p.KillSwitch))
+		fmt.Fprintf(w, "DNS protection:\t%s\n", state(p.DNSProtection))
+		if !p.KillSwitch {
+			fmt.Fprintf(w, "WebRTC protection:\t%s\n", state(p.WebRTCProtection))
+		}
 		if p.SplitTunnel != "" && p.SplitTunnel != "off" {
 			fmt.Fprintf(w, "Split tunnel:\t%s\n", p.SplitTunnel)
 		}
-		if p.OwnedByAnotherUser {
+		switch {
+		case p.OwnedByAnotherUser && p.OwnerAway:
+			fmt.Fprintln(w, "Owner:\tanother account of this computer (no active session)")
+		case p.OwnedByAnotherUser:
 			fmt.Fprintln(w, "Owner:\tanother account of this computer")
 		}
 	}

@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "ບັນຊີອື່ນໃນຄອມພິວເຕີນີ້ກຳລັງໃຊ້ VPN. ບັນຊີນັ້ນສາມາດຢຸດມັນຈາກເຊດຊັນຂອງຕົນ, ຫຼື ຜູ້ເບິ່ງແຍງລະບົບສາມາດແລ່ນ “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "ບັນຊີ Linux ນີ້ບໍ່ໄດ້ຮັບອະນຸຍາດໃຫ້ຄວບຄຸມ VPN. ເປີດເຊດຊັນທ້ອງຖິ່ນໃນຄອມພິວເຕີ, ຫຼື ຂໍໃຫ້ຜູ້ເບິ່ງແຍງລະບົບເພີ່ມທ່ານເຂົ້າກຸ່ມ fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "ບໍລິການ FuzeVPN ບໍ່ຕອບສະໜອງ. ເລີ່ມມັນດ້ວຍ “sudo systemctl start fuzevpnd”. ຖ້າເຄືອຂ່າຍຍັງຖືກບລັອກ, ໃຫ້ແລ່ນ “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN ບໍ່ໄດ້ຕິດຕັ້ງໃນຄອມພິວເຕີນີ້. ຕິດຕັ້ງແພັກເກດ openvpn (ເວີຊັນ 2.5 ຫຼື ໃໝ່ກວ່າ), ແລ້ວລອງອີກຄັ້ງ.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "ເຊີບເວີ VPN ບໍ່ໄດ້ຢືນຢັນການເຊື່ອມຕໍ່. ເຄືອຂ່າຍອາດກຳລັງບລັອກ WireGuard: ເລືອກສະຖານທີ່ອື່ນ ຫຼື ໂປຣໂຕຄອນ OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "ເຄືອຂ່າຍນີ້ເບິ່ງຄືຕ້ອງການໜ້າເຂົ້າສູ່ລະບົບ. ຕັດການເຊື່ອມຕໍ່ VPN ເພື່ອຍົກເລີກການປ້ອງກັນ, ເຂົ້າສູ່ລະບົບໃນໜ້ານັ້ນ, ແລ້ວເຊື່ອມຕໍ່ VPN ຄືນ.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ວັນທີ ຫຼື ເວລາຂອງຄອມພິວເຕີນີ້ເບິ່ງຄືບໍ່ຖືກຕ້ອງ, ແລະ ການເຊື່ອມຕໍ່ທີ່ປອດໄພກັບບໍລິການຖືກປະຕິເສດ. ແກ້ໄຂໂມງ, ແລ້ວລອງອີກຄັ້ງ.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "ເຊີບເວີ VPN ບໍ່ໄດ້ຢືນຢັນການເຊື່ອມຕໍ່, ແລະ ໂມງຂອງຄອມພິວເຕີນີ້ເບິ່ງຄືບໍ່ຖືກເວລາ. ຕັດການເຊື່ອມຕໍ່ VPN ເພື່ອໃຫ້ໂມງຊິ້ງເວລາ, ຫຼື ແກ້ໄຂວັນທີ ແລະ ເວລາ, ແລ້ວເຊື່ອມຕໍ່ຄືນ.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ບໍ່ສາມາດຍົກເລີກການປ້ອງກັນໄດ້: ເຄືອຂ່າຍຍັງຖືກບລັອກຢູ່. ບໍລິການກຳລັງລອງໃໝ່; ຖ້າການບລັອກຍັງສືບຕໍ່, ໃຫ້ຢຸດບໍລິການດ້ວຍ “sudo systemctl stop fuzevpnd” ແລ້ວແລ່ນ “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ບັນຊີອື່ນໃນຄອມພິວເຕີນີ້ກຳລັງຖື VPN ໄວ້, ແລະ ບັນຊີນັ້ນບໍ່ມີເຊດຊັນທີ່ໃຊ້ງານຢູ່ອີກແລ້ວ. “ຕັດການເຊື່ອມຕໍ່” ຈະປົດປ່ອຍມັນ."
 }

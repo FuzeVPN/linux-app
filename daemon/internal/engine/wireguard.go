@@ -9,10 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
@@ -24,7 +27,8 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
-// Failure codes shared with the Windows client (wireguard_tunnel.cpp).
+// Failure codes shared with the Windows client (its native WireGuard
+// tunnel, in the Windows repository).
 var (
 	errKeyUnavailable = &ipc.Error{Code: "key_unavailable", Message: "The secure identity of this device cannot be used."}
 	errStorage        = &ipc.Error{Code: "storage_failure", Message: "FuzeVPN cannot prepare the secure configuration."}
@@ -53,7 +57,10 @@ type wgConnectArgs struct {
 }
 
 type wgPlan struct {
-	addresses  []netip.Prefix
+	addresses []netip.Prefix
+	// networks are the networks announced with the addresses (10.10.0.0/24
+	// for 10.10.0.2/24), routed into the tunnel (netconf.RouteSpec.Networks).
+	networks   []netip.Prefix
 	dns        []netip.Addr
 	peer       wgtypes.Key
 	host       string
@@ -62,6 +69,21 @@ type wgPlan struct {
 	tunnelIPv6 bool
 }
 
+// insideReserved reports whether p lies entirely in a range that is never
+// valid in a tunnel configuration: unspecified, loopback, multicast,
+// reserved or IPv4-mapped IPv6 space (forbiddenRanges).
+func insideReserved(p netip.Prefix) bool {
+	for _, reserved := range forbiddenRanges {
+		if p.Addr().BitLen() == reserved.Addr().BitLen() && p.Bits() >= reserved.Bits() && reserved.Contains(p.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+// parsePrefixList parses at most max prefixes. An IPv4-mapped IPv6 prefix is
+// refused: the kernel and wireguard-go read it as different families, and its
+// length does not fit an IPv4 mask.
 func parsePrefixList(values []string, max int) ([]netip.Prefix, bool) {
 	if len(values) == 0 || len(values) > max {
 		return nil, false
@@ -69,12 +91,65 @@ func parsePrefixList(values []string, max int) ([]netip.Prefix, bool) {
 	result := make([]netip.Prefix, 0, len(values))
 	for _, v := range values {
 		p, err := netip.ParsePrefix(strings.TrimSpace(v))
-		if err != nil {
+		if err != nil || p.Addr().Is4In6() || p.Addr().Zone() != "" || insideReserved(p) {
 			return nil, false
 		}
 		result = append(result, p)
 	}
 	return result, true
+}
+
+// privateIPv4Blocks are the IPv4 ranges a tunnel address may come from: RFC
+// 1918 and the carrier-grade NAT range (RFC 6598), which VPN services also
+// use for tunnel addresses.
+var privateIPv4Blocks = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+}
+
+// tunnelAddress validates an address of the tunnel interface and returns it
+// as a host prefix, with the network it announces when it is shorter. Like
+// the OpenVPN activation and the Dart model, the address is a private IPv4
+// address (any announced length within its private block) or an IPv6 unique
+// local address announced as /128. It is installed as /32 or /128 whatever
+// the announced length: all the tunnel routing goes through the FuzeVPN
+// table, and a prefix route of the interface in the main table would capture
+// what must bypass the tunnel (transport, local network, excluded ranges).
+// The announced network is routed through that table instead.
+func tunnelAddress(p netip.Prefix) (host, network netip.Prefix, ok bool) {
+	a := p.Addr()
+	switch {
+	case a.Is4():
+		inside := false
+		for _, block := range privateIPv4Blocks {
+			if block.Contains(a) && p.Bits() >= block.Bits() {
+				inside = true
+			}
+		}
+		if !inside {
+			return netip.Prefix{}, netip.Prefix{}, false
+		}
+	case a.Is6() && !a.Is4In6():
+		if !a.IsPrivate() || p.Bits() != 128 {
+			return netip.Prefix{}, netip.Prefix{}, false
+		}
+	default:
+		return netip.Prefix{}, netip.Prefix{}, false
+	}
+	host = netip.PrefixFrom(a, a.BitLen())
+	if p.Bits() < a.BitLen() {
+		network = p.Masked()
+	}
+	return host, network, true
+}
+
+// usableHost reports whether a can be the address of a DNS server or of the
+// endpoint: not unspecified, loopback, multicast, link-local or reserved.
+func usableHost(a netip.Addr) bool {
+	return a.IsValid() && a.Zone() == "" && !a.Is4In6() && !a.IsUnspecified() && !a.IsLoopback() &&
+		!a.IsMulticast() && !a.IsLinkLocalUnicast() && !insideReserved(netip.PrefixFrom(a, a.BitLen()))
 }
 
 func parseAddrList(values []string, max int) ([]netip.Addr, bool) {
@@ -87,9 +162,23 @@ func parseAddrList(values []string, max int) ([]netip.Addr, bool) {
 		if err != nil || a.Zone() != "" {
 			return nil, false
 		}
-		result = append(result, a.Unmap())
+		a = a.Unmap()
+		if !usableHost(a) {
+			return nil, false
+		}
+		result = append(result, a)
 	}
 	return result, true
+}
+
+// forbiddenEndpointPorts would let DNS leave the tunnel through the exception
+// of the endpoint (routing rule and firewall), which precede the DNS ones.
+var forbiddenEndpointPorts = map[uint64]bool{53: true, 853: true}
+
+// publicEndpoint applies to an address literal the filter netconf.Resolve
+// applies to resolved names: a public unicast address only.
+func publicEndpoint(a netip.Addr) bool {
+	return usableHost(a) && a.IsGlobalUnicast() && !a.IsPrivate()
 }
 
 func (a wgConnectArgs) plan() (wgPlan, bool) {
@@ -98,9 +187,21 @@ func (a wgConnectArgs) plan() (wgPlan, bool) {
 	if len(addresses) == 0 && a.Address != "" {
 		addresses = []string{a.Address}
 	}
-	var ok bool
-	if p.addresses, ok = parsePrefixList(addresses, 4); !ok {
+	announced, ok := parsePrefixList(addresses, 4)
+	if !ok {
 		return p, false
+	}
+	seen := map[netip.Addr]bool{}
+	for _, prefix := range announced {
+		host, network, ok := tunnelAddress(prefix)
+		if !ok || seen[host.Addr()] {
+			return p, false
+		}
+		seen[host.Addr()] = true
+		p.addresses = append(p.addresses, host)
+		if network.IsValid() && !slices.Contains(p.networks, network) {
+			p.networks = append(p.networks, network)
+		}
 	}
 	if p.dns, ok = parseAddrList(a.DNS, 8); !ok {
 		return p, false
@@ -114,11 +215,15 @@ func (a wgConnectArgs) plan() (wgPlan, bool) {
 	if err != nil || host == "" || len(host) > 253 || strings.ContainsAny(host, "% \t\r\n") {
 		return p, false
 	}
-	if literal, err := netip.ParseAddr(host); err == nil && literal.Zone() != "" {
-		return p, false
+	if literal, err := netip.ParseAddr(host); err == nil {
+		literal = literal.Unmap()
+		if !publicEndpoint(literal) || p.servesDNS(literal) {
+			return p, false
+		}
+		host = literal.String()
 	}
 	port, err := strconv.ParseUint(portText, 10, 16)
-	if err != nil || port == 0 {
+	if err != nil || port == 0 || forbiddenEndpointPorts[port] {
 		return p, false
 	}
 	p.host, p.port = host, uint16(port)
@@ -145,6 +250,142 @@ func (a wgConnectArgs) plan() (wgPlan, bool) {
 	return p, true
 }
 
+// servesDNS reports whether addr is one of the DNS servers of the plan: DNS
+// sent to the endpoint would leave the tunnel through its exception.
+func (p wgPlan) servesDNS(addr netip.Addr) bool {
+	for _, dns := range p.dns {
+		if dns == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutIPv6 is the plan for a computer where IPv6 is disabled by sysctl
+// (net.ipv6.conf.{all,default}.disable_ipv6): the new interface inherits
+// the setting and the kernel refuses its IPv6 addresses, so the tunnel
+// carries IPv4 only. The routing then makes IPv6 unreachable and the
+// protection keeps blocking it, as for an IPv4-only location; the peer's
+// allowed IPs are left as they are, since they assign no address. ok is
+// false when no IPv4 address remains.
+func (p wgPlan) withoutIPv6() (wgPlan, bool) {
+	keep := func(prefixes []netip.Prefix) []netip.Prefix {
+		var kept []netip.Prefix
+		for _, prefix := range prefixes {
+			if prefix.Addr().Is4() {
+				kept = append(kept, prefix)
+			}
+		}
+		return kept
+	}
+	p.addresses = keep(p.addresses)
+	p.networks = keep(p.networks)
+	p.tunnelIPv6 = false
+	return p, len(p.addresses) > 0
+}
+
+// hostAddresses are the tunnel addresses wg.Up assigns to the interface.
+func (p wgPlan) hostAddresses() []netip.Addr {
+	addrs := make([]netip.Addr, 0, len(p.addresses))
+	for _, prefix := range p.addresses {
+		addrs = append(addrs, prefix.Addr())
+	}
+	return addrs
+}
+
+// handshakeProbe is the address waitHandshake sends traffic to: the first
+// DNS server that the tunnel carries. Without IPv6 in the tunnel, an IPv6
+// server is unreachable and its probe would never start the handshake.
+func (p wgPlan) handshakeProbe() netip.Addr {
+	if !p.tunnelIPv6 {
+		for _, dns := range p.dns {
+			if dns.Is4() {
+				return dns
+			}
+		}
+	}
+	return p.dns[0]
+}
+
+// addressConflict reports whether a tunnel address lies in a network of this
+// computer (subnet of another interface, local container or VM bridge) or in
+// a range the user excluded from the tunnel. Such an address would shadow the
+// hosts of that network, or take over traffic that must stay outside the
+// tunnel.
+func addressConflict(addresses []netip.Prefix, local []netip.Prefix, opts Options) bool {
+	for _, address := range addresses {
+		for _, network := range keptOutside(local, opts) {
+			if network.Addr().BitLen() == address.Addr().BitLen() && network.Contains(address.Addr()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// keptOutside returns the networks that stay outside the tunnel: those of
+// this computer and, in exclusion mode, the excluded ranges.
+func keptOutside(local []netip.Prefix, opts Options) []netip.Prefix {
+	networks := append([]netip.Prefix(nil), local...)
+	if opts.splitMode() == firewall.SplitExclude {
+		networks = append(networks, opts.prefixes()...)
+	}
+	return networks
+}
+
+// routedNetworks returns the announced networks the tunnel may carry: those
+// that overlap no network kept outside the tunnel. An overlapping network is
+// left out rather than refused: its tunnel address, checked by
+// addressConflict, stays reachable through its host route.
+func routedNetworks(announced []netip.Prefix, local []netip.Prefix, opts Options) []netip.Prefix {
+	outside := keptOutside(local, opts)
+	var result []netip.Prefix
+	for _, network := range announced {
+		if slices.ContainsFunc(outside, func(p netip.Prefix) bool { return overlaps(network, p.Masked()) }) {
+			slog.Warn("announced tunnel network not routed: it overlaps a local network or an excluded range", "network", network)
+			continue
+		}
+		result = append(result, network)
+	}
+	return result
+}
+
+// localSubnets returns the subnets of the addresses of every interface but
+// loopback and the FuzeVPN tunnels, with those of the local bridges.
+func (e *Engine) localSubnets() []netip.Prefix {
+	result := e.bridgePrefixes()
+	links, err := netlink.LinkList()
+	if err != nil {
+		return result
+	}
+	for _, link := range links {
+		attrs := link.Attrs()
+		if attrs.Flags&net.FlagLoopback != 0 || attrs.Name == wg.InterfaceName || attrs.Name == ovpn.InterfaceName {
+			continue
+		}
+		addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			if addr.IPNet == nil {
+				continue
+			}
+			ip, ok := netip.AddrFromSlice(addr.IPNet.IP)
+			if !ok {
+				continue
+			}
+			ip = ip.Unmap()
+			ones, bits := addr.IPNet.Mask.Size()
+			if bits != ip.BitLen() {
+				ones = ip.BitLen()
+			}
+			result = append(result, netip.PrefixFrom(ip, ones).Masked())
+		}
+	}
+	return result
+}
+
 type wgReconnectCache struct {
 	uid       uint32
 	account   string
@@ -167,7 +408,10 @@ func decode(raw json.RawMessage, out any) bool {
 func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
 	switch req.Method {
 	case "resolveApiAddresses":
-		return e.resolveAPI(ctx)
+		// The arguments are optional: older clients send none.
+		var args resolveAPIArgs
+		_ = decode(req.Args, &args)
+		return e.resolveAPI(ctx, caller, args.APIUnreachable)
 	case "isConnected":
 		return e.wireGuardConnected(), nil
 	case "isNetworkProtectionActive":
@@ -189,7 +433,7 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		if err != nil {
 			return nil, errInvalidConfig
 		}
-		if err := e.lockFor(caller); err != nil {
+		if err := e.lockFor(ctx, caller); err != nil {
 			return nil, err
 		}
 		defer e.mu.Unlock()
@@ -200,6 +444,7 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		if err != nil || !decode(req.Args, &args) {
 			return nil, errInvalidConfig
 		}
+		e.forgetRestoredResumeFor(caller)
 		return nil, e.connectWireGuard(ctx, caller, args, opts)
 	case "reconnect":
 		return e.reconnectWireGuard(ctx, caller)
@@ -211,19 +456,32 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 	return nil, ipc.Errorf("not_implemented", "unknown method")
 }
 
+// wireGuardConnected reports whether the WireGuard tunnel carries the
+// traffic: protection in its tunnel phase on the WireGuard interface, routes
+// installed, and a handshake younger than handshakeFreshness. The age is
+// measured on a monotonic clock that counts suspend (wg.Stats.HandshakeAge),
+// so neither a change of the system clock nor a suspend keeps a dead tunnel
+// connected, and no change of the system clock ages a healthy one. An
+// interface left without routes or DNS (a failed connection, a switch to
+// OpenVPN) is not connected even if its handshakes go on.
 func (e *Engine) wireGuardConnected() bool {
 	e.state.RLock()
 	tunnel := e.wgTunnel
+	routed := e.prot != nil && e.prot.Phase == firewall.PhaseTunnel && e.iface == wg.InterfaceName && e.route != nil
 	e.state.RUnlock()
-	if tunnel == nil {
+	if tunnel == nil || !routed {
 		return false
 	}
 	stats, err := tunnel.Stats()
-	if err != nil || stats.LastHandshake.IsZero() {
+	if err != nil {
 		return false
 	}
-	return time.Since(stats.LastHandshake) < handshakeFreshness
+	return stats.HasHandshake && stats.HandshakeAge < handshakeFreshness
 }
+
+// sampleHandshake reads the counters of tunnel, which dates its last
+// handshake (the watchdog calls it on every pass); the tests replace it.
+var sampleHandshake = func(tunnel *wg.Tunnel) { _, _ = tunnel.Stats() }
 
 func (e *Engine) wireGuardTraffic(caller ipc.Caller) any {
 	e.state.RLock()
@@ -243,15 +501,21 @@ func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, metho
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	current, err := e.wgIDs.Load(caller.UID)
+	if errors.Is(err, vault.ErrAccountUnverified) {
+		// The account cannot be checked now (directory service not
+		// answering): the identity is not damaged, and replacing it would
+		// cut the caller's tunnel for a passing name-service failure.
+		slog.Warn("WireGuard identity unavailable", "error", err)
+		return nil, errStorage
+	}
 	exists := err == nil
 	damaged := err != nil && !errors.Is(err, vault.ErrNotFound)
 
 	replace := func() (identity.WireGuardIdentity, *ipc.Error) {
-		// A replaced identity can no longer carry the old tunnel.
-		e.stopWireGuardOwnedLocked(ctx, caller.UID)
-		e.state.Lock()
-		e.wgReconnect = nil
-		e.state.Unlock()
+		// A replaced identity can no longer carry the old tunnel, nor the
+		// configurations bound to the old key: the reconnection cache and
+		// the last configuration the boot connection would replay.
+		e.forgetWireGuardLocked(ctx, caller.UID)
 		created, err := e.wgIDs.Create(caller.UID, account)
 		if err != nil {
 			slog.Error("WireGuard identity not stored", "error", err)
@@ -299,18 +563,29 @@ func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, metho
 }
 
 func (e *Engine) resetWireGuardIdentity(ctx context.Context, caller ipc.Caller) *ipc.Error {
-	e.cancelOperation(caller)
+	e.cancelOperation(caller, false)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.stopWireGuardOwnedLocked(ctx, caller.UID)
-	e.state.Lock()
-	e.wgReconnect = nil
-	e.state.Unlock()
+	e.forgetWireGuardLocked(ctx, caller.UID)
 	if err := e.wgIDs.Delete(caller.UID); err != nil {
 		return errStorage
 	}
-	_ = e.vault.Delete(caller.UID, lastWireGuardRecord)
 	return nil
+}
+
+// forgetWireGuardLocked stops the WireGuard tunnel of uid and forgets the
+// configurations bound to its identity: its reconnection cache and its last
+// configuration. The tunnel and the cache of another account are left alone.
+func (e *Engine) forgetWireGuardLocked(ctx context.Context, uid uint32) {
+	e.stopWireGuardOwnedLocked(ctx, uid)
+	e.state.Lock()
+	if e.wgReconnect != nil && e.wgReconnect.uid == uid {
+		e.wgReconnect = nil
+	}
+	e.state.Unlock()
+	if err := e.vault.Delete(uid, lastWireGuardRecord); err != nil {
+		slog.Warn("last WireGuard configuration not removed", "error", err)
+	}
 }
 
 // stopWireGuardLocked removes the WireGuard interface (routes and DNS are
@@ -342,48 +617,156 @@ func (e *Engine) stopWireGuardOwnedLocked(ctx context.Context, uid uint32) {
 }
 
 func (e *Engine) connectWireGuard(parent context.Context, caller ipc.Caller, args wgConnectArgs, opts Options) *ipc.Error {
+	return e.connectWireGuardWith(parent, caller, args, opts, nil)
+}
+
+// errNothingToResume is what a reconnection gets when the configuration it
+// read went away, or was replaced, while it waited for the engine lock: a
+// disconnect released it, or another connection came first. It answers
+// false, as when there is nothing to reconnect, and never reaches a client.
+var errNothingToResume = &ipc.Error{Code: "nothing_to_resume", Message: "Nothing to reconnect."}
+
+// reconnected is the answer of a reconnection whose connection returned
+// ipcErr.
+func reconnected(ipcErr *ipc.Error) (any, *ipc.Error) {
+	switch {
+	case ipcErr == errNothingToResume:
+		return false, nil
+	case ipcErr != nil:
+		return nil, ipcErr
+	}
+	return true, nil
+}
+
+// resumeOptions returns the options of the protection of protocol in place,
+// or fallback without one. A reconnection uses them: the clients prepare the
+// protection with the current settings before they ask for it, and the
+// options cached with an older configuration must never replace them.
+func (e *Engine) resumeOptions(protocol Protocol, fallback Options) Options {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	if e.prot != nil && e.prot.Protocol == protocol {
+		return e.prot.Options
+	}
+	return fallback
+}
+
+// claimProtectionLocked gives the protection to caller before a connection.
+// The tunnel uses the identity of caller, so the protection, the tunnel and
+// its reconnection cache belong to the same account: root connecting with
+// its own FuzeVPN identity takes over the protection of another account,
+// whereas a prepareConnection of root alone keeps the owner (prepareLocked).
+func (e *Engine) claimProtectionLocked(caller ipc.Caller) {
+	e.state.Lock()
+	if e.prot != nil {
+		e.prot.Owner = caller.UID
+	}
+	e.state.Unlock()
+}
+
+// connectKey returns the WireGuard identity of uid and its private key for a
+// connection. An account the vault cannot verify now (directory service not
+// answering) gives storage_failure, as in wireGuardIdentity: the identity is
+// not missing, and the boot connection retries this code instead of giving
+// up for good, as it does on key_unavailable.
+func (e *Engine) connectKey(uid uint32) (identity.WireGuardIdentity, wgtypes.Key, *ipc.Error) {
+	id, err := e.wgIDs.Load(uid)
+	if errors.Is(err, vault.ErrAccountUnverified) {
+		slog.Warn("WireGuard identity unavailable: the account cannot be verified", "error", err)
+		return identity.WireGuardIdentity{}, wgtypes.Key{}, errStorage
+	}
+	if err != nil {
+		return identity.WireGuardIdentity{}, wgtypes.Key{}, errKeyUnavailable
+	}
+	key, err := id.Key()
+	if err != nil {
+		return identity.WireGuardIdentity{}, wgtypes.Key{}, errKeyUnavailable
+	}
+	return id, key, nil
+}
+
+// connectWireGuardWith connects with args. A reconnection passes current,
+// which tells, once the engine lock is held, whether the configuration it
+// read before is still the one to resume; when it is not, nothing changes
+// and the result is errNothingToResume. The options of a WireGuard
+// protection in place then win over opts.
+func (e *Engine) connectWireGuardWith(parent context.Context, caller ipc.Caller, args wgConnectArgs, opts Options, current func() bool) *ipc.Error {
 	plan, ok := args.plan()
 	if !ok {
 		return errInvalidConfig
+	}
+	if !ipv6Enabled() && slices.ContainsFunc(plan.addresses, func(p netip.Prefix) bool { return p.Addr().Is6() }) {
+		slog.Warn("IPv6 is disabled on this computer; WireGuard connects over IPv4 only")
+		if plan, ok = plan.withoutIPv6(); !ok {
+			slog.Warn("WireGuard configuration refused: IPv6 is disabled and it has no IPv4 address")
+			return errInvalidConfig
+		}
 	}
 	ctx, done, ipcErr := e.beginOperation(parent, caller)
 	if ipcErr != nil {
 		return ipcErr
 	}
 	defer done()
+	if current != nil {
+		if !current() {
+			return errNothingToResume
+		}
+		opts = e.resumeOptions(WireGuard, opts)
+	}
+	local := e.localSubnets()
+	if addressConflict(plan.addresses, local, opts) {
+		slog.Warn("WireGuard configuration refused: a tunnel address lies in a local network or an excluded range")
+		return errInvalidConfig
+	}
 
-	id, err := e.wgIDs.Load(caller.UID)
-	if err != nil {
-		return errKeyUnavailable
+	id, key, ipcErr := e.connectKey(caller.UID)
+	if ipcErr != nil {
+		return ipcErr
 	}
-	key, err := id.Key()
-	if err != nil {
-		return errKeyUnavailable
-	}
-	// Leave OpenVPN completely (tunnel, routes, DNS) before using WireGuard.
+	// Leave OpenVPN and the previous WireGuard tunnel completely (tunnel,
+	// routes, DNS, endpoint exception) before any step that can fail: a
+	// failure must never leave a tunnel up without its routes, which would
+	// keep reporting fresh handshakes while the traffic leaves outside it.
 	e.stopOpenVPNLocked()
+	e.stopWireGuardLocked()
+	e.state.Lock()
+	e.endpoints = nil
+	e.state.Unlock()
+	e.claimProtectionLocked(caller)
 	e.lowerToPreparedLocked(ctx)
 	if ipcErr := e.prepareLocked(ctx, caller, WireGuard, opts); ipcErr != nil {
 		return ipcErr
 	}
-	endpoints, err := netconf.Resolve(ctx, plan.host, e.cfg.Mark)
+	// fail stops what this connection started and keeps the protection in
+	// its prepared phase, without the exception of the endpoint.
+	fail := func(ipcErr *ipc.Error) *ipc.Error {
+		e.stopWireGuardLocked()
+		e.state.Lock()
+		e.endpoints = nil
+		e.state.Unlock()
+		e.lowerToPreparedLocked(ctx)
+		return ipcErr
+	}
+	endpoints, err := resolveMarked(ctx, plan.host, e.cfg.Mark)
 	if err != nil || len(endpoints) == 0 {
 		if ctx.Err() != nil {
 			return errTunnel
 		}
-		return errEndpoint
+		// In the prepared phase: a sign-in page may hold the network, and
+		// the reconnections the service makes reach no API that could tell.
+		return e.portalOr(ctx, errEndpoint)
 	}
 	endpoint := endpoints[0]
+	if plan.servesDNS(endpoint) {
+		slog.Warn("WireGuard configuration refused: a DNS server is the endpoint")
+		return errInvalidConfig
+	}
 	e.state.Lock()
 	e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: plan.port, Protocol: "udp"}}
 	e.state.Unlock()
 	if err := e.applyFirewall(ctx); err != nil {
-		return &ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."}
+		return fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
-
-	// Replace any previous WireGuard tunnel.
-	e.stopWireGuardLocked()
-	e.lowerToPreparedLocked(ctx)
 
 	tunnel, err := wg.Up(wg.Config{
 		PrivateKey:          key,
@@ -396,23 +779,19 @@ func (e *Engine) connectWireGuard(parent context.Context, caller ipc.Caller, arg
 	})
 	if err != nil {
 		slog.Error("WireGuard interface not created", "error", err)
-		return errTunnel
+		return fail(errTunnel)
 	}
 	e.state.Lock()
 	e.wgTunnel = tunnel
 	e.wgOwner = caller.UID
 	e.state.Unlock()
 
-	fail := func(ipcErr *ipc.Error) *ipc.Error {
-		e.stopWireGuardLocked()
-		e.lowerToPreparedLocked(ctx)
-		return ipcErr
-	}
 	spec := netconf.RouteSpec{
 		Interface:  wg.InterfaceName,
 		TunnelIPv6: plan.tunnelIPv6,
 		Endpoints:  []netip.AddrPort{netip.AddrPortFrom(endpoint, plan.port)},
 		DNS:        plan.dns,
+		Networks:   plan.networks, // filtered by applyRoutesLocked
 		Split:      opts.splitMode(),
 		Ranges:     opts.prefixes(),
 		AllowLAN:   opts.SplitLAN,
@@ -421,23 +800,23 @@ func (e *Engine) connectWireGuard(parent context.Context, caller ipc.Caller, arg
 		slog.Error("WireGuard routing failed", "error", err)
 		return fail(errTunnel)
 	}
-	if err := e.promoteLocked(ctx, wg.InterfaceName, plan.tunnelIPv6); err != nil {
+	if err := e.promoteLocked(ctx, wg.InterfaceName, plan.hostAddresses(), plan.tunnelIPv6); err != nil {
 		return fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
 	if err := e.dns.Apply(wg.InterfaceName, plan.dns); err != nil {
 		slog.Error("WireGuard DNS failed", "error", err)
 		return fail(errTunnel)
 	}
-	if !e.waitHandshake(ctx, tunnel, plan.dns[0]) {
+	if !e.waitHandshake(ctx, tunnel, plan.handshakeProbe()) {
 		if ctx.Err() != nil {
 			return fail(errTunnel)
 		}
-		return fail(errHandshake)
+		// Back in the prepared phase: a sign-in page may hold the network,
+		// or the clock may be wrong (contract C8).
+		return e.handshakeFailure(ctx, caller.UID, fail(errHandshake))
 	}
 	public, _ := id.PublicKey()
-	e.state.Lock()
-	e.wgReconnect = &wgReconnectCache{uid: caller.UID, account: id.AccountID, publicKey: public, args: args, opts: opts}
-	e.state.Unlock()
+	e.wireGuardConnectedLocked(&wgReconnectCache{uid: caller.UID, account: id.AccountID, publicKey: public, args: args, opts: opts})
 	if err := e.saveLastWireGuard(caller.UID, args, opts); err != nil {
 		slog.Warn("last WireGuard configuration not saved", "error", err)
 	}
@@ -467,12 +846,31 @@ func (e *Engine) waitHandshake(ctx context.Context, tunnel *wg.Tunnel, probe net
 	return false
 }
 
+// reconnectWireGuard reconnects caller with its cached configuration and the
+// options of the protection in place. Without a cache of caller (after a
+// restart of the service), it resumes the last configuration that connected
+// when the restored WireGuard protection of caller waits for it
+// (lastWireGuardFor).
+//
+// Both are read before the engine lock, which a disconnect or another
+// connection may hold: the connection checks again under the lock that the
+// same cache, or the same record still waiting, is to be resumed and that no
+// connection of either protocol succeeded since (connections), so a
+// reconnection queued behind an explicit disconnect never undoes it, and one
+// queued behind a newer connection never brings back the older server.
 func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any, *ipc.Error) {
 	e.state.RLock()
-	cache := e.wgReconnect
+	cache, seen := e.wgReconnect, e.connections
 	e.state.RUnlock()
 	if cache == nil || cache.uid != caller.UID {
-		return false, nil
+		last, ok := e.lastWireGuardFor(caller)
+		if !ok {
+			return false, nil
+		}
+		return reconnected(e.connectWireGuardWith(ctx, caller, last.Args, last.Options, func() bool {
+			again, ok := e.lastWireGuardFor(caller)
+			return ok && again.SavedAt.Equal(last.SavedAt) && !e.connectedSince(seen)
+		}))
 	}
 	id, err := e.wgIDs.Load(caller.UID)
 	if err != nil {
@@ -481,14 +879,85 @@ func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any
 	public, err := id.PublicKey()
 	if err != nil || id.AccountID != cache.account || public != cache.publicKey {
 		e.state.Lock()
-		e.wgReconnect = nil
+		if e.wgReconnect == cache {
+			e.wgReconnect = nil
+		}
 		e.state.Unlock()
 		return false, nil
 	}
-	if ipcErr := e.connectWireGuard(ctx, caller, cache.args, cache.opts); ipcErr != nil {
-		return nil, ipcErr
+	return reconnected(e.connectWireGuardWith(ctx, caller, cache.args, cache.opts, func() bool {
+		e.state.RLock()
+		defer e.state.RUnlock()
+		return e.wgReconnect == cache && e.connections == seen
+	}))
+}
+
+// wireGuardConnectedLocked records the reconnection cache of a WireGuard
+// connection that succeeded, ends the resumption of wireguard-last.json and
+// counts the connection.
+func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
+	e.state.Lock()
+	e.wgReconnect = cache
+	e.wgResumeLast = false
+	e.connections++
+	e.state.Unlock()
+}
+
+// connectedSince reports whether a connection of either protocol succeeded
+// since connections was seen. Only a connection holding the engine lock
+// changes the count, so the answer given to a caller holding that lock does
+// not change until it lets go.
+func (e *Engine) connectedSince(seen uint64) bool {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	return e.connections != seen
+}
+
+// forgetRestoredResume stops the resumption of wireguard-last.json once a
+// client asks for a new connection: a later reconnect must resume that one,
+// or nothing, never the configuration in place before it.
+func (e *Engine) forgetRestoredResume() {
+	e.state.Lock()
+	e.wgResumeLast = false
+	e.state.Unlock()
+}
+
+// forgetRestoredResumeFor is forgetRestoredResume for a connection request
+// of caller, which ends the resumption only if the ownership check will let
+// it through: another account's connect, refused with
+// runtime_owned_by_another_user, must not change the owner's state. The
+// resumption only lasts while the restored protection is in place, so the
+// answer cannot change before the request takes the engine lock.
+func (e *Engine) forgetRestoredResumeFor(caller ipc.Caller) {
+	if e.callerOwns(caller) {
+		e.forgetRestoredResume()
 	}
-	return true, nil
+}
+
+// lastWireGuardFor returns the last WireGuard configuration of caller that
+// a reconnection may resume: only while the WireGuard protection restored at
+// startup is in place and belongs to caller (wgResumeLast: not released,
+// no connection since, no new configuration asked for), and under the checks
+// of the boot connection (identity still bound to the account of the
+// configuration). The record outlives an explicit disconnect, which must not
+// let it come back later. A replaced or reset identity removes it, so it
+// never carries a configuration of an older key.
+func (e *Engine) lastWireGuardFor(caller ipc.Caller) (lastWireGuard, bool) {
+	e.state.RLock()
+	waiting := e.wgResumeLast && e.prot != nil && e.prot.Protocol == WireGuard &&
+		(e.prot.Owner == caller.UID || e.prot.Owner == ownerAnyone)
+	e.state.RUnlock()
+	var last lastWireGuard
+	if !waiting {
+		return last, false
+	}
+	if err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); err != nil {
+		return last, false
+	}
+	if last.AccountID == "" || e.wgIDs.BoundAccount(caller.UID) != last.AccountID {
+		return last, false
+	}
+	return last, true
 }
 
 // disconnect is the explicit user request to stop protocol.
@@ -509,11 +978,11 @@ func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any
 // Without a protection, only the tunnel of protocol is stopped if the other
 // one is up; otherwise everything is released.
 func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
-	if !e.callerOwns(caller) {
+	if !e.callerMayRelease(caller) {
 		return errOwnedByAnotherUser
 	}
-	e.cancelOperation(caller)
-	if err := e.lockFor(caller); err != nil {
+	e.cancelOperation(caller, true)
+	if err := e.lockForRelease(ctx, caller); err != nil {
 		return err
 	}
 	defer e.mu.Unlock()
@@ -556,6 +1025,14 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 		return nil
 	}
 	if ipcErr := e.releaseLocked(ctx); ipcErr != nil {
+		// The tunnels are stopped and the protection is gone even so: only
+		// the removal of the table or of the routing failed (a table left
+		// behind is reported as releasePending while the watchdog retries
+		// its removal). Without the event, the interface would take the
+		// explicit stop for an interruption and arm the protection again to
+		// reconnect.
+		slog.Info("disconnected, release incomplete", "protocol", string(protocol))
+		e.events.publish("tunnelDisconnected")
 		return ipcErr
 	}
 	slog.Info("disconnected", "protocol", string(protocol))
@@ -566,11 +1043,11 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 // suspend stops the tunnel of protocol and keeps the protection prepared,
 // for a server migration.
 func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
-	if !e.callerOwns(caller) {
+	if !e.callerMayRelease(caller) {
 		return errOwnedByAnotherUser
 	}
-	e.cancelOperation(caller)
-	if err := e.lockFor(caller); err != nil {
+	e.cancelOperation(caller, true)
+	if err := e.lockForRelease(ctx, caller); err != nil {
 		return err
 	}
 	defer e.mu.Unlock()

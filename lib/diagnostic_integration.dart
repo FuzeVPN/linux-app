@@ -631,6 +631,11 @@ extension AppDiagnostics on AppController {
   }
 
   void _bindDiagnosticSession() {
+    // Linux has no report upload yet, and its runner has no handler for the
+    // Windows diagnostic store and bridge channels: binding would only
+    // record a storage failure. `fuzevpn diagnostics` reads the service's
+    // own diagnostics (system.localDiagnostics) instead.
+    if (!PlatformFeatures.diagnosticReports) return;
     final account = profile?.userId;
     if (account == null || _disposed || _isSigningOut) return;
     if (diagnostics.accountId != null && diagnostics.accountId != account) {
@@ -688,7 +693,10 @@ extension AppDiagnostics on AppController {
     preparedDiagnosticReport = null;
     diagnosticResults = null;
     _diagnosticSupport = null;
-    unawaited(diagnostics.suspendSession(purge: purge));
+    // Nothing was bound on Linux (see _bindDiagnosticSession).
+    if (PlatformFeatures.diagnosticReports) {
+      unawaited(diagnostics.suspendSession(purge: purge));
+    }
   }
 
   Future<void> _resumeDiagnostics() async {

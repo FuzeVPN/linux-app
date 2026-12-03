@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "Akaụntụ ọzọ dị na kọmputa a na-eji VPN. Akaụntụ ahụ nwere ike ịkwụsị ya site na nnọkọ ya, ma ọ bụ onye nchịkwa nwere ike ịgba “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Anaghị ekwe ka akaụntụ Linux a chịkwaa VPN. Mepee nnọkọ mpaghara na kọmputa, ma ọ bụ rịọ onye nchịkwa ka ọ tinye gị n'otu fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Ọrụ FuzeVPN anaghị aza. Malite ya site na “sudo systemctl start fuzevpnd”. Ọ bụrụ na netwọkụ ka na-egbochi, gbaa “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "Etinyeghị OpenVPN na kọmputa a. Tinye ngwugwu openvpn (ụdị 2.5 ma ọ bụ nke ọhụrụ karị), wee nwaa ọzọ.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "Ihe nkesa VPN akwadoghị njikọ ahụ. Netwọkụ nwere ike na-egbochi WireGuard: họrọ ebe ọzọ ma ọ bụ usoro OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Ọ dị ka netwọkụ a chọrọ ibe nbanye. Kwụpụ VPN iji wepụ nchebe ahụ, banye na ibe ahụ, wee jikọọ VPN ọzọ.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ọ dị ka ụbọchị ma ọ bụ oge kọmputa a ezighi ezi, a jụkwara njikọ echekwara na ọrụ ahụ. Dozie elekere, wee nwaa ọzọ.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Ihe nkesa VPN akwadoghị njikọ ahụ, ọ dịkwa ka elekere kọmputa a anaghị egosi oge ziri ezi. Kwụpụ VPN ka elekere wee mekọrịta, ma ọ bụ dozie ụbọchị na oge, wee jikọọ ọzọ.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Enweghị ike iwepụ nchebe ahụ: netwọkụ ka na-egbochi. Ọrụ ahụ na-anwa ọzọ; ọ bụrụ na mgbochi ahụ adịgide, kwụsị ọrụ ahụ site na “sudo systemctl stop fuzevpnd”, wee gbaa “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Akaụntụ ọzọ dị na kọmputa a jidere VPN, ọ nweghịkwa nnọkọ na-arụ ọrụ ọzọ. “Kwụsị njikọ” na-ahapụ ya."
 }

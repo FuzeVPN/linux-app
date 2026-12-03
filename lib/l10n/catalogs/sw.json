@@ -890,5 +890,15 @@
   "{value} Ko": "{value}\u00a0KB",
   "{value} Mo": "{value}\u00a0MB",
   "{value} Go": "{value}\u00a0GB",
-  "{value} To": "{value}\u00a0TB"
+  "{value} To": "{value}\u00a0TB",
+  "Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».": "VPN inatumiwa na akaunti nyingine ya kompyuta hii. Akaunti hiyo inaweza kuisimamisha kutoka kwenye kipindi chake, au msimamizi anaweza kuendesha “sudo fuzevpn disconnect”.",
+  "Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.": "Akaunti hii ya Linux hairuhusiwi kudhibiti VPN. Fungua kipindi cha ndani kwenye kompyuta, au mwombe msimamizi akuongeze kwenye kikundi cha fuzevpn.",
+  "Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».": "Huduma ya FuzeVPN haijibu. Iwashe kwa “sudo systemctl start fuzevpnd”. Mtandao ukiendelea kuzuiwa, endesha “sudo fuzevpnd --recover-network”.",
+  "OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.": "OpenVPN haijasakinishwa kwenye kompyuta hii. Sakinisha kifurushi cha openvpn (toleo la 2.5 au jipya zaidi), kisha ujaribu tena.",
+  "Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.": "Seva ya VPN haikuthibitisha muunganisho. Huenda mtandao unazuia WireGuard: chagua eneo lingine au itifaki ya OpenVPN.",
+  "Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.": "Inaonekana mtandao huu unahitaji ukurasa wa kuingia. Tenganisha VPN ili kuondoa ulinzi, ingia kwenye ukurasa huo, kisha uunganishe VPN tena.",
+  "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Tarehe au saa ya kompyuta hii inaonekana si sahihi, na muunganisho salama kwa huduma umekataliwa. Rekebisha saa, kisha ujaribu tena.",
+  "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Seva ya VPN haikuthibitisha muunganisho, na saa ya kompyuta hii inaonekana si sahihi. Tenganisha VPN ili saa ijisawazishe, au rekebisha tarehe na saa, kisha uunganishe tena.",
+  "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ulinzi haukuweza kuondolewa: mtandao unaendelea kuzuiwa. Huduma inajaribu tena; kizuizi kikiendelea, simamisha huduma kwa “sudo systemctl stop fuzevpnd”, kisha endesha “sudo fuzevpnd --recover-network”.",
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN inashikiliwa na akaunti nyingine ya kompyuta hii ambayo haina tena kipindi kinachoendelea. “Kata muunganisho” huiachilia."
 }

@@ -128,7 +128,8 @@ class SecureStore {
     return value == null ? null : RenewableSession.decode(value);
   }
 
-  /// One atomic replacement of the record (see secure_store_channel.cpp).
+  /// One atomic replacement of the record (fuzevpnd replaces the file
+  /// atomically, like the Windows secure store).
   Future<void> saveRenewableSession(RenewableSession value) =>
       _write(_renewableSession, value.encode());
 

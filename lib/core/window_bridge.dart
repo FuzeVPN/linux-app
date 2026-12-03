@@ -10,6 +10,98 @@ import 'platform_features.dart';
 
 enum WindowsConnectivityEvent { networkAvailable, systemResumed }
 
+/// A tunnel change the Linux service announced. Another client (the
+/// `fuzevpn` command, root) acts on the same tunnel as this window.
+enum ServiceTunnelEvent { connected, disconnected }
+
+/// Follows a tunnel change the Linux service announced. [receivedAt] holds
+/// when each announcement handed over in this call arrived, on the clock
+/// given at registration: those that arrive while the handler still runs
+/// are handed over together once it returns, so their arrival, not their
+/// delivery, tells what this window was doing when the service sent them.
+typedef ServiceTunnelEventHandler =
+    Future<void> Function(ServiceTunnelEvent event, List<DateTime> receivedAt);
+
+/// Position in the service's event stream (`waitEvent`). The service numbers
+/// its events and keeps the last ones: a request naming the last event
+/// received gets those published since at once, so nothing published while
+/// the previous one was handled is lost. A service that does not number its
+/// events (or a restarted one, with another epoch) is simply waited on.
+/// Public for its tests only.
+class ServiceEventCursor {
+  int? _seq;
+  String? _epoch;
+
+  /// The arguments of the next `waitEvent`, or null before any numbered
+  /// response.
+  Map<String, Object?>? get request {
+    final seq = _seq;
+    final epoch = _epoch;
+    if (seq == null || epoch == null) return null;
+    return {'after': seq, 'epoch': epoch};
+  }
+
+  /// Records a response and returns the event it carries, or null when it
+  /// carries none or one already received.
+  String? accept(Map<Object?, Object?>? response) {
+    if (response == null) return null;
+    final event = response['event'];
+    final seq = response['seq'];
+    final epoch = response['epoch'];
+    if (seq is! int || epoch is! String || epoch.isEmpty) {
+      _seq = null;
+      _epoch = null;
+    } else if (epoch != _epoch) {
+      _seq = seq;
+      _epoch = epoch;
+    } else {
+      final last = _seq;
+      if (last != null && seq <= last) {
+        // Nothing newer: a timeout carries the current number.
+        return null;
+      }
+      _seq = seq;
+    }
+    return event is String && event != 'none' ? event : null;
+  }
+}
+
+/// Hands events over one at a time without making their source wait: those
+/// that arrive while one is handled are kept once per kind, in arrival
+/// order, and handed over when it returns. Public for its tests only.
+class CoalescingEventQueue<T extends Object> {
+  CoalescingEventQueue(this._deliver);
+
+  final Future<void> Function(T event) _deliver;
+  // Insertion-ordered: a kind already waiting keeps its place.
+  final _pending = <T>{};
+  bool _running = false;
+
+  void add(T event) {
+    _pending.add(event);
+    if (!_running) unawaited(_drain());
+  }
+
+  void clear() => _pending.clear();
+
+  Future<void> _drain() async {
+    _running = true;
+    try {
+      while (_pending.isNotEmpty) {
+        final next = _pending.first;
+        _pending.remove(next);
+        try {
+          await _deliver(next);
+        } catch (_) {
+          // The handler reports its own failures.
+        }
+      }
+    } finally {
+      _running = false;
+    }
+  }
+}
+
 /// Window, notification-area, startup and connectivity integration.
 ///
 /// The native runner implements the `fuzevpn/window` channel (show, quit,
@@ -89,7 +181,15 @@ class WindowBridge {
   Future<bool> isLaunchAtStartupEnabled() async {
     if (PlatformFeatures.isLinux) {
       final file = _linuxAutostartFile();
-      return file != null && await file.exists();
+      if (file == null) return false;
+      try {
+        return linuxAutostartEntryEnabled(await file.readAsString());
+      } on FileSystemException {
+        // Absent or unreadable: nothing starts FuzeVPN at login.
+        return false;
+      } on FormatException {
+        return false;
+      }
     }
     if (!Platform.isWindows) return false;
     return await _channel.invokeMethod<bool>('isLaunchAtStartupEnabled') ??
@@ -118,9 +218,77 @@ class WindowBridge {
     });
   }
 
+  /// The entry written in ~/.config/autostart when launch at login is on.
+  /// The installed launcher is /usr/bin/fuzevpn-gui; --minimized starts in
+  /// the notification area, as on Windows.
+  static const linuxAutostartEntry =
+      '[Desktop Entry]\n'
+      'Type=Application\n'
+      'Name=FuzeVPN\n'
+      'Exec=/usr/bin/fuzevpn-gui --minimized\n'
+      'Icon=com.fuzevpn.FuzeVPN\n'
+      'Terminal=false\n'
+      'X-GNOME-Autostart-enabled=true\n'
+      'X-GNOME-Autostart-Delay=3\n';
+
+  /// Whether an autostart entry really starts FuzeVPN at login. Desktop
+  /// session settings turn an entry off without deleting it, by writing
+  /// `Hidden=true` (XDG Autostart: the entry is then ignored, Xfce) or
+  /// `X-GNOME-Autostart-enabled=false` (GNOME, MATE, Cinnamon); an entry
+  /// edited to launch something else is not FuzeVPN's either.
+  static bool linuxAutostartEntryEnabled(String contents) {
+    var inMainGroup = false;
+    var launchesInterface = false;
+    for (final rawLine in contents.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      if (line.startsWith('[')) {
+        inMainGroup = line == '[Desktop Entry]';
+        continue;
+      }
+      if (!inMainGroup) continue;
+      final separator = line.indexOf('=');
+      if (separator <= 0) continue;
+      final key = line.substring(0, separator).trim();
+      final value = line.substring(separator + 1).trim();
+      switch (key) {
+        case 'Hidden':
+          if (value == 'true') return false;
+        case 'X-GNOME-Autostart-enabled':
+          if (value == 'false') return false;
+        case 'Exec':
+          launchesInterface = _launchesInterface(value);
+      }
+    }
+    return launchesInterface;
+  }
+
+  static bool _launchesInterface(String exec) {
+    final parts = exec.split(RegExp(r'\s+'));
+    var program = parts.isEmpty ? '' : parts.first;
+    // `env VAR=value program` is a common wrapper.
+    if (program == 'env' || program.endsWith('/env')) {
+      program = parts
+              .skip(1)
+              .where((part) => !part.contains('='))
+              .firstOrNull ??
+          '';
+    }
+    if (program.length >= 2 &&
+        (program.startsWith('"') || program.startsWith("'"))) {
+      program = program.substring(1, program.length - 1);
+    }
+    return program.split('/').last == 'fuzevpn-gui';
+  }
+
+  /// Tests replace the process environment read for the autostart
+  /// directory (XDG_CONFIG_HOME, HOME) with temporary directories.
+  static Map<String, String>? debugEnvironment;
+
   static File? _linuxAutostartFile() {
-    final configHome = Platform.environment['XDG_CONFIG_HOME'];
-    final home = Platform.environment['HOME'];
+    final environment = debugEnvironment ?? Platform.environment;
+    final configHome = environment['XDG_CONFIG_HOME'];
+    final home = environment['HOME'];
     final base = configHome != null && configHome.startsWith('/')
         ? configHome
         : home != null && home.startsWith('/')
@@ -140,19 +308,8 @@ class WindowBridge {
         return;
       }
       await file.parent.create(recursive: true);
-      // The installed launcher is /usr/bin/fuzevpn-gui; --minimized starts
-      // in the notification area, as on Windows.
-      await file.writeAsString(
-        '[Desktop Entry]\n'
-        'Type=Application\n'
-        'Name=FuzeVPN\n'
-        'Exec=/usr/bin/fuzevpn-gui --minimized\n'
-        'Icon=com.fuzevpn.FuzeVPN\n'
-        'Terminal=false\n'
-        'X-GNOME-Autostart-enabled=true\n'
-        'X-GNOME-Autostart-Delay=3\n',
-        flush: true,
-      );
+      // Replaces an entry a desktop turned off (Hidden=true...).
+      await file.writeAsString(linuxAutostartEntry, flush: true);
     } on FileSystemException {
       throw PlatformException(code: 'startup_update_failed');
     }
@@ -179,8 +336,25 @@ class WindowBridge {
   // share it, and it is removed once neither is registered.
   static Future<void> Function(WindowsConnectivityEvent event)?
   _connectivityHandler;
+  static ServiceTunnelEventHandler? _tunnelEventHandler;
+  static DateTime Function() _tunnelEventClock = DateTime.now;
+  // Arrival times of the tunnel announcements not handed over yet.
+  static final _tunnelEventReceipts = <ServiceTunnelEvent, List<DateTime>>{};
   static Future<void> Function()? _closeRequestHandler;
   static int _linuxListenerGeneration = 0;
+  static final _serviceEvents = CoalescingEventQueue<Object>(
+    _deliverServiceEvent,
+  );
+
+  static Future<void> _deliverServiceEvent(Object event) async {
+    switch (event) {
+      case final WindowsConnectivityEvent connectivity:
+        await _connectivityHandler?.call(connectivity);
+      case final ServiceTunnelEvent tunnel:
+        final receivedAt = _tunnelEventReceipts.remove(tunnel) ?? <DateTime>[];
+        await _tunnelEventHandler?.call(tunnel, receivedAt);
+    }
+  }
 
   static void _syncNativeEventHandler() {
     _channel.setMethodCallHandler(
@@ -209,28 +383,33 @@ class WindowBridge {
     }
   }
 
-  /// Long-polls the service for network and resume events.
+  /// Long-polls the service for network, resume and tunnel events. The next
+  /// request leaves at once: the handlers run meanwhile, one at a time, and
+  /// the service hands over what it published in between.
   static Future<void> _linuxConnectivityLoop(int generation) async {
     var failures = 0;
+    final cursor = ServiceEventCursor();
     while (generation == _linuxListenerGeneration) {
       try {
         final value = await _daemon.invokeMapMethod<Object?, Object?>(
           'waitEvent',
+          cursor.request,
         );
         failures = 0;
         if (generation != _linuxListenerGeneration) return;
-        final event = switch (value?['event']) {
+        final event = switch (cursor.accept(value)) {
           'networkAvailable' => WindowsConnectivityEvent.networkAvailable,
           'systemResumed' => WindowsConnectivityEvent.systemResumed,
+          'tunnelConnected' => ServiceTunnelEvent.connected,
+          'tunnelDisconnected' => ServiceTunnelEvent.disconnected,
           _ => null,
         };
-        if (event != null) {
-          try {
-            await _connectivityHandler?.call(event);
-          } catch (_) {
-            // The handler reports its own failures.
-          }
+        if (event is ServiceTunnelEvent) {
+          (_tunnelEventReceipts[event] ??= <DateTime>[]).add(
+            _tunnelEventClock(),
+          );
         }
+        if (event != null) _serviceEvents.add(event);
       } catch (_) {
         // Service restarting or unavailable: retry with a bounded delay.
         failures++;
@@ -259,9 +438,23 @@ class WindowBridge {
     _connectivityHandler = null;
     if (_linuxServiceEvents) {
       _linuxListenerGeneration++;
+      _serviceEvents.clear();
+      _tunnelEventReceipts.clear();
       return;
     }
     _syncNativeEventHandler();
+  }
+
+  /// Registers what follows the tunnel changes the Linux service announces
+  /// while the connectivity listener runs. Passing null removes it. Windows
+  /// has no other client of its service and announces none. Arrivals are
+  /// timed with [clock] (the system clock by default).
+  void setServiceTunnelEventHandler(
+    ServiceTunnelEventHandler? handler, {
+    DateTime Function()? clock,
+  }) {
+    _tunnelEventHandler = handler;
+    _tunnelEventClock = clock ?? DateTime.now;
   }
 
   /// Registers what answers a request to close the window that could not be
