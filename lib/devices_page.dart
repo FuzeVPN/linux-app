@@ -42,8 +42,14 @@ class DevicesPage extends StatelessWidget {
             )
           : !controller.devicesReachable
           ? _NoticeCard(
-              icon: Icons.cloud_off_outlined,
-              title: 'Service indisponible',
+              icon: controller.devicesReachability == ApiReachability.offline
+                  ? Icons.wifi_off_outlined
+                  : Icons.cloud_off_outlined,
+              // The device list's own failure, never the catalogue's: the
+              // controller already holds the matching text as the message.
+              title: controller.devicesReachability == ApiReachability.offline
+                  ? 'Hors ligne'
+                  : 'Service indisponible',
               message:
                   controller.deviceErrorMessage ??
                   'La liste de vos appareils ne peut pas être chargée pour le moment.',

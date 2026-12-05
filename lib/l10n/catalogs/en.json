@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "The date or time on this computer seems to be wrong, and the secure connection to the service was refused. Correct the clock, then try again.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "The VPN server did not confirm the connection, and this computer’s clock seems to be wrong. Disconnect the VPN to let the clock synchronize, or correct the date and time, then reconnect.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "The protection could not be removed: the network stays blocked. The service is retrying; if the block lasts, stop the service with “sudo systemctl stop fuzevpnd”, then run “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "The VPN is held by another account on this computer that no longer has an active session. “Disconnect” releases it."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "The VPN is held by another account on this computer that no longer has an active session. “Disconnect” releases it.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Fast and secure. Recommended for everyday use.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Proven, highly secure protocol that works on most networks.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Bypasses censorship and blocking by disguising the VPN as ordinary web traffic. Limited speed: use only as a fallback.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Chooses for you: WireGuard first, then OpenVPN, then Stealth if the connection is still blocked.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "No internet connection. Check your Wi-Fi or network cable, then try again.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "This computer is not connected to the internet. Locations will load once the connection is back.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "This computer is not connected to the internet. Your devices will load once the connection is back.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Your internet connection is working, but the FuzeVPN service cannot be reached. It may be blocked on this network.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Try the Stealth protocol in the connection settings.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth mode is not available for this account or device.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "A FuzeVPN update is required to use Stealth mode.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "No Stealth entry point could be reached. Try again later or choose another protocol.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "The saved Stealth credentials have expired, and the FuzeVPN service cannot be reached to renew them.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Too many Stealth requests. Try again in a moment.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "No protocol could establish the connection, including Stealth."
 }

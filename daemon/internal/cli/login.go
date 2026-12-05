@@ -325,7 +325,7 @@ func (a *App) logout(ctx context.Context) error {
 	// A renewable session is ended on the server with its refresh token; a
 	// classic one only exists here.
 	ended, revokeErr := a.endRenewableSession(ctx)
-	for _, key := range []string{"renewable_session", "access_token", "current_device_id"} {
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache"} {
 		if err := a.deleteKey(ctx, key); err != nil {
 			return err
 		}

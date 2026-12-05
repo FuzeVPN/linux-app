@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Дата або час на цьому комп’ютері, схоже, неправильні, і безпечне з’єднання зі службою було відхилено. Виправте годинник і спробуйте ще раз.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN-сервер не підтвердив з’єднання, а годинник цього комп’ютера, схоже, показує неправильний час. Від’єднайте VPN, щоб годинник міг синхронізуватися, або виправте дату й час, а потім під’єднайтеся знову.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Не вдалося зняти захист: мережа залишається заблокованою. Служба повторює спроби; якщо блокування триває, зупиніть службу командою «sudo systemctl stop fuzevpnd», потім виконайте «sudo fuzevpnd --recover-network».",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN утримує інший обліковий запис цього комп’ютера, який більше не має активного сеансу. «Відключити» звільняє його."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN утримує інший обліковий запис цього комп’ютера, який більше не має активного сеансу. «Відключити» звільняє його.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Швидко й безпечно. Рекомендовано для щоденного використання.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Перевірений і дуже надійний протокол, сумісний із більшістю мереж.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Обходить цензуру та блокування, маскуючи VPN під звичайний вебтрафік. Швидкість обмежена: використовуйте лише як резервний варіант.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Вибирає за вас: спочатку WireGuard, потім OpenVPN, а якщо підключення й далі заблоковане — Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Немає підключення до Інтернету. Перевірте Wi-Fi або мережевий кабель і спробуйте ще раз.",
+  "Hors ligne": "Не в мережі",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Цей комп’ютер не підключено до Інтернету. Розташування завантажаться, коли підключення відновиться.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Цей комп’ютер не підключено до Інтернету. Ваші пристрої завантажаться, коли підключення відновиться.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Підключення до Інтернету працює, але служба FuzeVPN недоступна. Можливо, її заблоковано в цій мережі.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Спробуйте протокол Stealth у налаштуваннях підключення.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Режим Stealth недоступний для цього облікового запису або пристрою.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Щоб використовувати режим Stealth, потрібно оновити FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Не вдалося зв’язатися з жодною точкою входу Stealth. Спробуйте ще раз пізніше або виберіть інший протокол.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Термін дії збережених даних доступу Stealth минув, а служба FuzeVPN недоступна для їх оновлення.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Забагато запитів Stealth. Повторіть спробу через кілька хвилин.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Жоден протокол, включно зі Stealth, не зміг установити підключення."
 }

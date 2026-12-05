@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "এই কম্পিউটারের তারিখ বা সময় ভুল বলে মনে হচ্ছে, এবং পরিষেবার সাথে নিরাপদ সংযোগ প্রত্যাখ্যান করা হয়েছে। ঘড়ি ঠিক করুন, তারপর আবার চেষ্টা করুন।",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN সার্ভার সংযোগ নিশ্চিত করেনি, এবং এই কম্পিউটারের ঘড়ি সঠিক সময়ে নেই বলে মনে হচ্ছে। ঘড়িকে সিঙ্ক্রোনাইজ হতে দিতে VPN সংযোগ বিচ্ছিন্ন করুন, অথবা তারিখ ও সময় ঠিক করুন, তারপর আবার সংযুক্ত করুন।",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "সুরক্ষা সরানো যায়নি: নেটওয়ার্ক অবরুদ্ধ রয়েছে। পরিষেবাটি আবার চেষ্টা করছে; অবরোধ চলতে থাকলে “sudo systemctl stop fuzevpnd” দিয়ে পরিষেবাটি বন্ধ করুন, তারপর “sudo fuzevpnd --recover-network” চালান।",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "এই কম্পিউটারের অন্য একটি অ্যাকাউন্ট VPN ধরে রেখেছে, যার আর কোনো সক্রিয় সেশন নেই। “সংযোগ বিচ্ছিন্ন করুন” এটি মুক্ত করে।"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "এই কম্পিউটারের অন্য একটি অ্যাকাউন্ট VPN ধরে রেখেছে, যার আর কোনো সক্রিয় সেশন নেই। “সংযোগ বিচ্ছিন্ন করুন” এটি মুক্ত করে।",
+  "Rapide et sécurisé. Recommandé au quotidien.": "দ্রুত ও নিরাপদ। প্রতিদিনের ব্যবহারের জন্য প্রস্তাবিত।",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "পরীক্ষিত ও অত্যন্ত নিরাপদ প্রোটোকল, বেশিরভাগ নেটওয়ার্কের সঙ্গে সামঞ্জস্যপূর্ণ।",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN-কে সাধারণ ওয়েব ট্রাফিকের মতো দেখিয়ে সেন্সরশিপ ও অবরোধ এড়িয়ে যায়। গতি সীমিত: শুধু বিকল্প হিসেবে ব্যবহার করুন।",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "আপনার হয়ে বেছে নেয়: প্রথমে WireGuard, তারপর OpenVPN, আর সংযোগ তবুও অবরুদ্ধ থাকলে Stealth।",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ইন্টারনেট সংযোগ নেই। আপনার Wi-Fi বা নেটওয়ার্ক কেবল পরীক্ষা করে আবার চেষ্টা করুন।",
+  "Hors ligne": "অফলাইন",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "এই কম্পিউটার ইন্টারনেটে সংযুক্ত নয়। সংযোগ ফিরে এলে অবস্থানগুলো লোড হবে।",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "এই কম্পিউটার ইন্টারনেটে সংযুক্ত নয়। সংযোগ ফিরে এলে আপনার ডিভাইসগুলো লোড হবে।",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "আপনার ইন্টারনেট সংযোগ কাজ করছে, কিন্তু FuzeVPN পরিষেবার সঙ্গে যোগাযোগ করা যাচ্ছে না। এই নেটওয়ার্কে হয়তো এটি অবরুদ্ধ।",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "সংযোগ সেটিংসে Stealth প্রোটোকল চেষ্টা করে দেখুন।",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "এই অ্যাকাউন্ট বা এই ডিভাইসের জন্য Stealth মোড উপলব্ধ নয়।",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth মোড ব্যবহার করতে FuzeVPN আপডেট করা প্রয়োজন।",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "কোনো Stealth প্রবেশবিন্দুর সঙ্গে যোগাযোগ করা যায়নি। পরে আবার চেষ্টা করুন বা অন্য প্রোটোকল বেছে নিন।",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "সংরক্ষিত Stealth অ্যাক্সেসের মেয়াদ শেষ হয়ে গেছে এবং সেগুলো নবায়নের জন্য FuzeVPN পরিষেবার সঙ্গে যোগাযোগ করা যাচ্ছে না।",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "অতিরিক্ত Stealth অনুরোধ। কিছুক্ষণ পর আবার চেষ্টা করুন।",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth সহ কোনো প্রোটোকলই সংযোগ স্থাপন করতে পারেনি।"
 }

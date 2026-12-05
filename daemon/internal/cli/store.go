@@ -201,12 +201,14 @@ func protectionArgs(sec security, split splitTunnel) map[string]any {
 	return args
 }
 
-// protocolPreference returns "auto", "wireguard" or "openvpn". Like the
-// interface, anything but "auto" or "openvpn" means WireGuard.
+// protocolPreference returns "auto", "wireguard", "openvpn" or "stealth".
+// Like the interface, anything else means WireGuard. "stealth" is kept, so
+// a choice made in the interface is never turned into a direct WireGuard
+// connection here (the command line refuses it, see errStealthUnsupported).
 func (a *App) protocolPreference(ctx context.Context) string {
 	raw, _, _ := a.readKey(ctx, "vpn_protocol")
 	switch raw {
-	case "openvpn", "auto":
+	case "openvpn", "auto", "stealth":
 		return raw
 	}
 	return "wireguard"

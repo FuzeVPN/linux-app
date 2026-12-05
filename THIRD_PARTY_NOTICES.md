@@ -13,6 +13,13 @@ Individual source files retain their own copyright and licence notices.
 | godbus/dbus | version in `daemon/go.sum` | BSD-2-Clause |
 | mdlayher/netlink, genetlink, socket; josharian/native | versions in `daemon/go.sum` | MIT |
 | golang.org/x/crypto, net, sync, sys, term | versions in `daemon/go.sum` | BSD-3-Clause and PATENTS |
+| Xray-core (`github.com/xtls/xray-core`), Stealth transport of `fuzevpnd` | v26.11.9 (commit `676eaf66f8f0`) with local patches; complete source in `third_party/xray-core/`, changes in its `FUZEVPN-PATCHES.md` | MPL-2.0, `licenses/github.com_xtls_xray-core/` |
+| xtls/reality | version in `daemon/go.sum` | MPL-2.0, with BSD-3-Clause for code derived from Go (`LICENSE-Go`) |
+| layeh.com/gopher-luar | version in `daemon/go.sum` | MPL-2.0 |
+| juju/ratelimit | version in `daemon/go.sum` | LGPL-3.0 with a static and dynamic linking exception |
+| apernet/quic-go, quic-go/qpack, refraction-networking/utls, yuin/gopher-lua, klauspost/cpuid, molecule-man/go-brrr, lukechampine.com/blake3 | versions in `daemon/go.sum` | MIT, or BSD-3-Clause for utls |
+| google/uuid, gorilla/websocket, miekg/dns, go4.org/netipx, klauspost/compress, google.golang.org/protobuf, golang.org/x/exp, text, crypto/x509roots/fallback | versions in `daemon/go.sum` | BSD-3-Clause or BSD-2-Clause (and PATENTS); klauspost/compress also includes Apache-2.0 and MIT code |
+| google.golang.org/grpc, pires/go-proxyproto | versions in `daemon/go.sum` | Apache-2.0 (and NOTICE) |
 | Go standard library and runtime | Go version of `daemon/go.mod` | BSD-3-Clause |
 | Flutter engine, framework and Dart packages | exact versions in `pubspec.lock` | `data/flutter_assets/NOTICES.Z` |
 | tray_manager | 0.5.3 with local fixes | MIT, `third_party/tray_manager/LICENSE` |

@@ -81,6 +81,9 @@ class ApiException implements Exception, DiagnosticFailureDetails {
     // reports it from connection attempts; kept here so that it is never
     // read as an unknown failure).
     'clock_unsynchronized',
+    // fuzevpnd could not resolve the API under the prepared protection and
+    // found this computer offline (no usable link or no default route).
+    'network_unavailable',
   };
 
   static ApiException _resolverFailure(Object error) {
@@ -1019,6 +1022,80 @@ class ApiClient {
     }
   }
 
+  /// `GET /v1/me/stealth`. Only a 404 means an API older than the stealth
+  /// mode (the caller then hides it); `{"available":false}` is a normal
+  /// answer.
+  Future<StealthAvailability> stealthAvailability(String token) async {
+    final response = await _request('GET', '/v1/me/stealth', token: token);
+    return _readStealthResponse(response, StealthAvailability.fromJson);
+  }
+
+  /// `POST /v1/devices/{id}/stealth`: the stealth entries of an enrolled
+  /// WireGuard device. It creates nothing and may be called again; the API
+  /// only answers transports listed in [transports]. A request the API
+  /// would refuse as malformed is refused here first, with its code
+  /// (`invalid_stealth_request`, never repeated as it is).
+  Future<StealthEntries> deviceStealthEntries({
+    required String token,
+    required String deviceId,
+    required List<String> transports,
+    required String engineVersion,
+  }) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(deviceId) ||
+        transports.isEmpty ||
+        transports.length > 8 ||
+        transports.toSet().length != transports.length ||
+        transports.any(
+          (type) => !RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(type),
+        ) ||
+        !isEngineVersion(engineVersion)) {
+      throw const ApiException(
+        statusCode: HttpStatus.badRequest,
+        errorCode: 'invalid_stealth_request',
+      );
+    }
+    final response = await _request(
+      'POST',
+      '/v1/devices/${Uri.encodeComponent(deviceId)}/stealth',
+      token: token,
+      body: {'transports': transports, 'engine_version': engineVersion},
+    );
+    return _readStealthResponse(
+      response,
+      (json) => StealthEntries.fromJson(json, expectedDeviceId: deviceId),
+    );
+  }
+
+  /// Both stealth routes answer 200 with `Cache-Control: no-store`; any
+  /// other success, or a body of the wrong shape, is
+  /// `invalid_stealth_response` and its content is never kept.
+  Future<T> _readStealthResponse<T>(
+    HttpClientResponse response,
+    T Function(Map<String, dynamic> json) parse,
+  ) async {
+    if (response.statusCode != HttpStatus.ok ||
+        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+      await _readResponseBody(response);
+      throw const ApiException(
+        statusCode: HttpStatus.badGateway,
+        errorCode: 'invalid_stealth_response',
+      );
+    }
+    try {
+      return parse(await _readJsonObject(response));
+    } on FormatException {
+      throw const ApiException(
+        statusCode: HttpStatus.badGateway,
+        errorCode: 'invalid_stealth_response',
+      );
+    } on TypeError {
+      throw const ApiException(
+        statusCode: HttpStatus.badGateway,
+        errorCode: 'invalid_stealth_response',
+      );
+    }
+  }
+
   static bool _hasNoStore(String? cacheControl) =>
       cacheControl
           ?.toLowerCase()
@@ -1185,6 +1262,10 @@ class ApiClient {
       '/v1/me' => 'account',
       '/v1/devices' => 'devices',
       '/v1/diagnostics' => 'diagnostic_report',
+      '/v1/me/stealth' => 'stealth',
+      final route
+          when route.startsWith('/v1/devices/') && route.endsWith('/stealth') =>
+        'stealth',
       final route when route.startsWith('/v1/devices/') => 'device_operation',
       _ => 'other',
     };

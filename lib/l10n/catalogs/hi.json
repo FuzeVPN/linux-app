@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "इस कंप्यूटर की तारीख या समय गलत लगता है, और सेवा से सुरक्षित कनेक्शन अस्वीकार कर दिया गया। घड़ी ठीक करें, फिर दोबारा प्रयास करें।",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN सर्वर ने कनेक्शन की पुष्टि नहीं की, और इस कंप्यूटर की घड़ी सही समय पर नहीं लगती। घड़ी को सिंक होने देने के लिए VPN डिस्कनेक्ट करें, या तारीख और समय ठीक करें, फिर दोबारा कनेक्ट करें।",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "सुरक्षा हटाई नहीं जा सकी: नेटवर्क अवरुद्ध है। सेवा फिर से प्रयास कर रही है; यदि अवरोध बना रहता है, तो “sudo systemctl stop fuzevpnd” से सेवा बंद करें, फिर “sudo fuzevpnd --recover-network” चलाएँ।",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "इस कंप्यूटर के किसी दूसरे खाते ने VPN को रोक रखा है, जिसका अब कोई सक्रिय सत्र नहीं है। “डिस्कनेक्ट करें” इसे मुक्त कर देता है।"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "इस कंप्यूटर के किसी दूसरे खाते ने VPN को रोक रखा है, जिसका अब कोई सक्रिय सत्र नहीं है। “डिस्कनेक्ट करें” इसे मुक्त कर देता है।",
+  "Rapide et sécurisé. Recommandé au quotidien.": "तेज़ और सुरक्षित। रोज़मर्रा के उपयोग के लिए अनुशंसित।",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "आज़माया हुआ और अत्यधिक सुरक्षित प्रोटोकॉल, जो अधिकांश नेटवर्क के साथ संगत है।",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN को सामान्य वेब ट्रैफ़िक जैसा दिखाकर सेंसरशिप और ब्लॉकिंग को बायपास करता है। गति सीमित है: केवल बैकअप के रूप में उपयोग करें।",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "आपके लिए चुनता है: पहले WireGuard, फिर OpenVPN, और कनेक्शन ब्लॉक रहने पर Stealth।",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "कोई इंटरनेट कनेक्शन नहीं है। अपना Wi-Fi या नेटवर्क केबल जाँचकर फिर प्रयास करें।",
+  "Hors ligne": "ऑफ़लाइन",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "यह कंप्यूटर इंटरनेट से कनेक्ट नहीं है। कनेक्शन वापस आने पर स्थान लोड हो जाएँगे।",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "यह कंप्यूटर इंटरनेट से कनेक्ट नहीं है। कनेक्शन वापस आने पर आपके डिवाइस लोड हो जाएँगे।",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "आपका इंटरनेट कनेक्शन काम कर रहा है, लेकिन FuzeVPN सेवा तक पहुँचा नहीं जा सका। हो सकता है कि यह इस नेटवर्क पर ब्लॉक हो।",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "कनेक्शन सेटिंग्स में Stealth प्रोटोकॉल आज़माएँ।",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth मोड इस खाते या डिवाइस के लिए उपलब्ध नहीं है।",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth मोड का उपयोग करने के लिए FuzeVPN अपडेट आवश्यक है।",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "किसी भी Stealth एंट्री पॉइंट तक पहुँचा नहीं जा सका। बाद में फिर प्रयास करें या कोई दूसरा प्रोटोकॉल चुनें।",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "सहेजी गई Stealth एक्सेस जानकारी की समय-सीमा समाप्त हो गई है, और उसे नवीनीकृत करने के लिए FuzeVPN सेवा तक पहुँचा नहीं जा सका।",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "बहुत अधिक Stealth अनुरोध। कुछ क्षण बाद फिर प्रयास करें।",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth सहित कोई भी प्रोटोकॉल कनेक्शन स्थापित नहीं कर सका।"
 }

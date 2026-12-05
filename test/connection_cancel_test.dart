@@ -22,6 +22,7 @@ import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 import 'package:fuzevpn_linux/main.dart';
 
 import 'device_enrollment_error_test.dart' as enrollment;
+import 'support/stealth_fakes.dart';
 
 const _location = Location(
   id: 'frankfurt-01',
@@ -167,7 +168,7 @@ class _RestingGuard {
   }
 }
 
-class _CancelApi extends ApiClient {
+class _CancelApi extends ApiClient with NoStealthApi {
   _CancelApi(this.log) : super(baseUri: Uri.parse('http://localhost/'));
 
   final List<String> log;
@@ -292,7 +293,7 @@ class _CancelApi extends ApiClient {
   }
 }
 
-class _CancelStore extends SecureStore {
+class _CancelStore extends SecureStore with NoStealthStore {
   _CancelStore({
     required this.protocol,
     required this.killSwitchSetting,
@@ -534,7 +535,8 @@ mixin _NativeState {
   }
 }
 
-class _CancelWireGuard extends WireGuardBridge with _NativeState {
+class _CancelWireGuard extends WireGuardBridge
+    with _NativeState, NoStealthWireGuard {
   _CancelWireGuard(this.log);
 
   @override

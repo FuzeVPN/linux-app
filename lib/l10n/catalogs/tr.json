@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Bu bilgisayarın tarihi veya saati yanlış görünüyor ve hizmete güvenli bağlantı reddedildi. Saati düzeltin, ardından tekrar deneyin.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN sunucusu bağlantıyı onaylamadı ve bu bilgisayarın saati doğru görünmüyor. Saatin eşitlenmesi için VPN bağlantısını kesin veya tarihi ve saati düzeltin, ardından yeniden bağlanın.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Koruma kaldırılamadı: ağ engelli kalıyor. Hizmet yeniden deniyor; engel sürerse hizmeti “sudo systemctl stop fuzevpnd” ile durdurun, ardından “sudo fuzevpnd --recover-network” komutunu çalıştırın.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN bu bilgisayardaki başka bir hesap tarafından tutuluyor ve bu hesabın artık etkin bir oturumu yok. “Bağlantıyı kes” onu serbest bırakır."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN bu bilgisayardaki başka bir hesap tarafından tutuluyor ve bu hesabın artık etkin bir oturumu yok. “Bağlantıyı kes” onu serbest bırakır.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Hızlı ve güvenli. Günlük kullanım için önerilir.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Kendini kanıtlamış, çok güvenli ve çoğu ağla uyumlu bir protokol.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN’i sıradan web trafiği gibi göstererek sansürü ve engellemeleri aşar. Hız sınırlıdır: yalnızca yedek olarak kullanın.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Sizin için seçer: önce WireGuard, sonra OpenVPN, bağlantı hâlâ engelliyse Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "İnternet bağlantısı yok. Wi-Fi’nizi veya ağ kablonuzu kontrol edip tekrar deneyin.",
+  "Hors ligne": "Çevrimdışı",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Bu bilgisayar İnternet’e bağlı değil. Konumlar, bağlantı geri geldiğinde yüklenecek.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Bu bilgisayar İnternet’e bağlı değil. Cihazlarınız, bağlantı geri geldiğinde yüklenecek.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "İnternet bağlantınız çalışıyor ancak FuzeVPN hizmetine ulaşılamıyor. Bu ağda engellenmiş olabilir.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Bağlantı ayarlarından Stealth protokolünü deneyin.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth modu bu hesap veya cihaz için kullanılamıyor.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth modunu kullanmak için FuzeVPN’in güncellenmesi gerekiyor.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Hiçbir Stealth giriş noktasına ulaşılamadı. Daha sonra tekrar deneyin veya başka bir protokol seçin.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Kayıtlı Stealth erişimlerinin süresi doldu ve bunları yenilemek için FuzeVPN hizmetine ulaşılamıyor.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Çok fazla Stealth isteği. Birkaç dakika sonra tekrar deneyin.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth dahil hiçbir protokol bağlantıyı kuramadı."
 }

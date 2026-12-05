@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'daemon_channel.dart';
 import 'models.dart';
+import 'platform_features.dart';
 import 'split_tunnel.dart';
 import 'traffic_statistics.dart';
 
@@ -10,6 +11,7 @@ import 'traffic_statistics.dart';
 /// the service's per-account store and are never returned to Dart.
 class WireGuardBridge {
   static const _channel = DaemonChannel('wireguard');
+  static const _system = DaemonChannel('system');
   bool _killSwitch = true;
   bool _dnsProtection = true;
   bool _webRtcProtection = true;
@@ -135,19 +137,69 @@ class WireGuardBridge {
       await _channel.invokeMethod<bool>('reconnect') ?? false;
 
   Future<void> connect(DeviceConfiguration configuration) =>
-      _channel.invokeMethod('connect', {
-        'deviceId': configuration.deviceId,
-        'address': configuration.address,
-        'addresses': configuration.effectiveAddresses,
-        'dns': configuration.dns,
-        'serverPublicKey': configuration.serverPublicKey,
-        'endpoint': configuration.endpoint,
-        'allowedIps': configuration.allowedIps,
-        'killSwitch': _killSwitch,
-        'dnsProtection': _dnsProtection,
-        'webRtcProtection': _webRtcProtection,
-        ..._splitTunnel,
-      });
+      _channel.invokeMethod('connect', _connectArguments(configuration));
+
+  /// Linux: the same WireGuard tunnel, whose packets fuzevpnd wraps in its
+  /// Xray engine towards [stealth]'s entries, tried in order. `endpoint`
+  /// stays the node's real WireGuard endpoint (the destination asked of the
+  /// entry); the service builds the loopback endpoint itself. Detached like
+  /// [connect]; the reconnect cache then reconnects through stealth.
+  Future<StealthConnectResult> connectStealth(
+    DeviceConfiguration configuration,
+    StealthEntries stealth,
+  ) async => StealthConnectResult.fromMap(
+    await _channel.invokeMapMethod<Object?, Object?>('connectStealth', {
+      ..._connectArguments(configuration),
+      'stealth': stealth.toDaemonArgs(),
+    }),
+  );
+
+  Map<String, Object> _connectArguments(DeviceConfiguration configuration) => {
+    'deviceId': configuration.deviceId,
+    'address': configuration.address,
+    'addresses': configuration.effectiveAddresses,
+    'dns': configuration.dns,
+    'serverPublicKey': configuration.serverPublicKey,
+    'endpoint': configuration.endpoint,
+    'allowedIps': configuration.allowedIps,
+    'killSwitch': _killSwitch,
+    'dnsProtection': _dnsProtection,
+    'webRtcProtection': _webRtcProtection,
+    ..._splitTunnel,
+  };
+
+  /// Whether the current WireGuard tunnel goes through the stealth engine.
+  /// Windows, and a Linux service older than the mode (`not_implemented`),
+  /// have none. Other failures remain exceptions: the state is unknown.
+  Future<StealthTunnelState> tunnelTransport() async {
+    if (!PlatformFeatures.isLinux) return StealthTunnelState.direct;
+    try {
+      return StealthTunnelState.fromMap(
+        await _channel.invokeMapMethod<Object?, Object?>('tunnelTransport'),
+      );
+    } on PlatformException catch (error) {
+      if (error.code == 'not_implemented') return StealthTunnelState.direct;
+      rethrow;
+    } on MissingPluginException {
+      return StealthTunnelState.direct;
+    }
+  }
+
+  /// The stealth engine fuzevpnd embeds, from `system.hello`. Null on
+  /// Windows and with a service older than the mode, which then is not
+  /// offered. A service that cannot be reached is an exception: whether it
+  /// has an engine is unknown.
+  Future<StealthEngineInfo?> stealthEngine() async {
+    if (!PlatformFeatures.isLinux) return null;
+    try {
+      return StealthEngineInfo.fromHello(
+        await _system.invokeMapMethod<Object?, Object?>('hello'),
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
 
   /// Stops the adapter without releasing the prepared WFP policy.

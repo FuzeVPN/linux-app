@@ -21,9 +21,12 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
 
-// lastWireGuardRecord keeps the last WireGuard configuration that connected.
-// It holds no secret: addresses, DNS servers, the server public key and the
-// endpoint. The private key stays in the identity record.
+// lastWireGuardRecord keeps the last WireGuard configuration that connected:
+// addresses, DNS servers, the server public key and the endpoint, and for a
+// Stealth connection its entries, whose credentials (uuid, REALITY public key
+// and short id) are secrets of the account. It is kept in the vault of the
+// account (root only, 0600) beside the identity, as the API asks of them;
+// the private key stays in the identity record.
 const lastWireGuardRecord = "wireguard-last.json"
 
 type lastWireGuard struct {
@@ -505,13 +508,13 @@ type bootRun struct {
 // account allowed to use them at that moment takes over from the boot
 // connection; other methods only act on the caller's own data.
 var bootSharedMethods = map[string]bool{
-	"prepareConnection": true, "connect": true, "importAndConnect": true, "reconnect": true,
+	"prepareConnection": true, "connect": true, "connectStealth": true, "importAndConnect": true, "reconnect": true,
 	"disconnect": true, "suspendForMigration": true,
 }
 
 // connectionMethods start a connection (beginOperation): once Shutdown has
 // begun, they are refused with service_stopping.
-var connectionMethods = map[string]bool{"connect": true, "importAndConnect": true, "reconnect": true}
+var connectionMethods = map[string]bool{"connect": true, "connectStealth": true, "importAndConnect": true, "reconnect": true}
 
 // supersedeBoot stops the boot connection when a client action of caller
 // takes over from it: any tunnel action of root or of the account of the
@@ -736,7 +739,9 @@ func (e *Engine) runBoot(run *bootRun) {
 				run.unverified = true
 				continue
 			}
-		case err.Code == errInvalidConfig.Code || err.Code == errKeyUnavailable.Code:
+		case err.Code == errInvalidConfig.Code || err.Code == errKeyUnavailable.Code || err.Code == errStealthExpired.Code:
+			// Expired Stealth entries never come back: only a client can
+			// ask the API for new ones.
 			run.settled.Store(true)
 			slog.Warn("boot connection abandoned", "kind", string(run.kind), "code", err.Code)
 			e.releaseBootProtection(run)
@@ -876,7 +881,8 @@ func (e *Engine) releaseBootProtection(run *bootRun) {
 // resumed: its tls-crypt-v2 client key is never written to disk.
 
 // resumeRecord is the connection to resume, in the state directory (root
-// only). Like wireguard-last.json it holds no secret.
+// only, 0600). Like wireguard-last.json it holds the credentials of the
+// Stealth entries of a Stealth connection, and no other secret.
 const resumeRecord = "resume.json"
 
 // resumeMaxAge bounds the stop of the service that a resume may follow.

@@ -103,8 +103,12 @@ extension IpFamilyApiValue on IpFamily {
 }
 
 /// User preference. `automatic` is resolved locally to a concrete protocol
-/// before any API or native tunnel call is made.
-enum VpnProtocolPreference { automatic, wireGuard, openVpn }
+/// before any API or native tunnel call is made. `stealth` is not a
+/// [VpnProtocol]: it is WireGuard (same device, key and peer) whose packets
+/// fuzevpnd wraps in its Xray engine, so the tunnel, its protection owner and
+/// the server vocabulary stay `wireguard`. Persisted as `'stealth'`; an older
+/// version reads that unknown value as WireGuard.
+enum VpnProtocolPreference { automatic, wireGuard, openVpn, stealth }
 
 enum LocationMigrationStatus { draining, activating, ready, blocked }
 
@@ -906,4 +910,698 @@ class UserProfile {
     firstName: json['first_name'] as String? ?? '',
     emailVerified: json['email_verified'] as bool? ?? false,
   );
+}
+
+/// The stealth transports this version knows, in the order fuzevpnd tries
+/// them for each entry. It is the capacity declared to the API, which never
+/// hands out a transport the application did not name.
+const stealthTransportTypes = <String>[
+  'vless-reality-raw',
+  'vless-reality-xhttp',
+];
+
+final _engineVersionPattern = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$');
+final _stealthTransportNamePattern = RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$');
+final _stealthIdentifierPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+final _stealthEntryIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,80}$');
+
+/// Three numbers of 1 to 3 digits, the only form of an engine version the
+/// API accepts and returns.
+bool isEngineVersion(Object? value) =>
+    value is String && _engineVersionPattern.hasMatch(value);
+
+/// Compares two Xray engine versions number by number, as the API does
+/// (`26.11.10` is newer than `26.11.9`): negative when [a] is older, zero
+/// when equal, positive when newer. Throws a [FormatException] for anything
+/// but three numbers of 1 to 3 digits.
+int compareEngineVersions(String a, String b) {
+  List<int> numbers(String value) {
+    if (!isEngineVersion(value)) {
+      throw const FormatException('Version du moteur furtif invalide.');
+    }
+    return value.split('.').map(int.parse).toList(growable: false);
+  }
+
+  final left = numbers(a);
+  final right = numbers(b);
+  for (var index = 0; index < 3; index++) {
+    final order = left[index].compareTo(right[index]);
+    if (order != 0) return order;
+  }
+  return 0;
+}
+
+/// An API instant: RFC 3339 with its zone (the API writes UTC, at the
+/// second). Null for anything else.
+DateTime? _stealthInstant(Object? value) {
+  if (value is! String ||
+      value.length > 64 ||
+      !RegExp(
+        r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$',
+      ).hasMatch(value)) {
+    return null;
+  }
+  return DateTime.tryParse(value)?.toUtc();
+}
+
+/// RFC 3339 in UTC at the second, the form fuzevpnd parses. Truncating a
+/// fraction only ever moves an expiry earlier.
+String _rfc3339Seconds(DateTime value) {
+  final utc = value.toUtc();
+  String two(int number) => number.toString().padLeft(2, '0');
+  return '${utc.year.toString().padLeft(4, '0')}-${two(utc.month)}-'
+      '${two(utc.day)}T${two(utc.hour)}:${two(utc.minute)}:'
+      '${two(utc.second)}Z';
+}
+
+/// `GET /v1/me/stealth`: whether the account is offered the stealth mode.
+/// `location_ids` only helps choosing a location: for a device already
+/// enrolled, the answer of `POST /v1/devices/{id}/stealth` decides.
+class StealthAvailability {
+  const StealthAvailability({
+    required this.available,
+    this.locationIds = const {},
+    this.transports = const [],
+    this.engineName,
+    this.engineMinVersion,
+  });
+
+  /// Exactly `{"available":false}`: mode off, account without the right or
+  /// without a usable entry.
+  static const unavailable = StealthAvailability(available: false);
+
+  final bool available;
+  final Set<String> locationIds;
+
+  /// What the account's entries offer, all nodes together; may name
+  /// transports this version does not know.
+  final List<String> transports;
+  final String? engineName;
+
+  /// Minimum Xray version of the application's engine: an entry silently
+  /// refuses an older one.
+  final String? engineMinVersion;
+
+  bool get offersKnownTransport =>
+      transports.any(stealthTransportTypes.contains);
+
+  factory StealthAvailability.fromJson(Map<String, dynamic> json) {
+    const invalid = FormatException('Disponibilité du mode furtif invalide.');
+    final available = json['available'];
+    if (available is! bool) throw invalid;
+    if (!available) return unavailable;
+    final locationIds = json['location_ids'];
+    final transports = json['transports'];
+    final engine = json['engine'];
+    if (locationIds is! List ||
+        locationIds.any(
+          (id) => id is! String || !_stealthIdentifierPattern.hasMatch(id),
+        ) ||
+        transports is! List ||
+        transports.any(
+          (type) =>
+              type is! String || !_stealthTransportNamePattern.hasMatch(type),
+        ) ||
+        engine is! Map) {
+      throw invalid;
+    }
+    final engineName = engine['name'];
+    final minVersion = engine['min_version'];
+    if (engineName is! String ||
+        !_stealthTransportNamePattern.hasMatch(engineName) ||
+        !isEngineVersion(minVersion)) {
+      throw invalid;
+    }
+    return StealthAvailability(
+      available: true,
+      locationIds: Set.unmodifiable(locationIds.cast<String>()),
+      transports: List.unmodifiable(transports.cast<String>()),
+      engineName: engineName,
+      engineMinVersion: minVersion as String,
+    );
+  }
+}
+
+/// One way to reach a stealth entry. [uuid], [publicKey] and [shortId] are
+/// bearer secrets shared by the accounts of the entry's group: they only
+/// open the WireGuard port of the entry's nodes, where the device key is
+/// still required, and are never displayed or logged.
+class StealthTransport {
+  const StealthTransport({
+    required this.type,
+    required this.uuid,
+    required this.serverName,
+    required this.publicKey,
+    required this.shortId,
+    this.fingerprint = 'chrome',
+    this.path,
+    this.mode,
+  });
+
+  final String type;
+  final String uuid;
+  final String serverName;
+  final String publicKey;
+  final String shortId;
+  final String fingerprint;
+
+  /// XHTTP only.
+  final String? path;
+  final String? mode;
+
+  /// Null for a type this version does not know: it is skipped, never an
+  /// error. A known type must be complete and well formed, with the rules of
+  /// fuzevpnd, which would otherwise refuse the whole connection.
+  static StealthTransport? fromJson(Object? json) {
+    const invalid = FormatException('Entrée furtive invalide.');
+    if (json is! Map) throw invalid;
+    final type = json['type'];
+    if (type is! String) throw invalid;
+    if (!stealthTransportTypes.contains(type)) return null;
+
+    String field(String key, bool Function(String value) valid) {
+      final value = json[key];
+      if (value is! String || !valid(value)) throw invalid;
+      return value;
+    }
+
+    final uuid = field(
+      'uuid',
+      (value) =>
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+          ).hasMatch(value) &&
+          value != '00000000-0000-0000-0000-000000000000',
+    );
+    final serverName = field('server_name', _isStealthServerName);
+    final publicKey = field('public_key', _isRealityPublicKey);
+    final shortId = field(
+      'short_id',
+      (value) => RegExp(r'^([0-9a-f]{2}){0,8}$').hasMatch(value),
+    );
+    final fingerprint = json.containsKey('fingerprint')
+        ? field('fingerprint', (value) => value == 'chrome')
+        : 'chrome';
+    final xhttp = type == 'vless-reality-xhttp';
+    return StealthTransport(
+      type: type,
+      uuid: uuid,
+      serverName: serverName,
+      publicKey: publicKey,
+      shortId: shortId,
+      fingerprint: fingerprint,
+      path: xhttp
+          ? field(
+              'path',
+              (value) => RegExp(r'^/[A-Za-z0-9/_-]{1,64}$').hasMatch(value),
+            )
+          : null,
+      mode: !xhttp
+          ? null
+          : json['mode'] == null
+          ? 'auto'
+          : field(
+              'mode',
+              (value) => const {
+                'auto',
+                'packet-up',
+                'stream-up',
+                'stream-one',
+              }.contains(value),
+            ),
+    );
+  }
+
+  Map<String, Object> toDaemonArgs() => {
+    'type': type,
+    'uuid': uuid,
+    'serverName': serverName,
+    'publicKey': publicKey,
+    'shortId': shortId,
+    'fingerprint': fingerprint,
+    'path': ?path,
+    'mode': ?mode,
+  };
+}
+
+/// A lowercase DNS name of 4 to 253 characters and at least two labels,
+/// never an address nor an all-digit name.
+bool _isStealthServerName(String value) {
+  if (value.length < 4 ||
+      value.length > 253 ||
+      InternetAddress.tryParse(value) != null ||
+      RegExp(r'^[0-9.]+$').hasMatch(value)) {
+    return false;
+  }
+  final labels = value.split('.');
+  return labels.length >= 2 &&
+      labels.every(
+        (label) =>
+            RegExp(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$').hasMatch(label),
+      );
+}
+
+/// The 43 base64url characters Xray prints, decoding strictly to 32 bytes.
+bool _isRealityPublicKey(String value) {
+  if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(value)) return false;
+  try {
+    final bytes = base64Url.decode('$value=');
+    return bytes.length == 32 &&
+        base64Url.encode(bytes).replaceAll('=', '') == value;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// A stealth entry (relay) and its transports, in the order to try them.
+class StealthEntry {
+  const StealthEntry({
+    required this.entryId,
+    required this.address,
+    required this.port,
+    required this.transports,
+    this.addressIpv6,
+  });
+
+  final String entryId;
+
+  /// IPv4 literal; fuzevpnd also requires a public address.
+  final String address;
+  final String? addressIpv6;
+  final int port;
+  final List<StealthTransport> transports;
+
+  /// Null when none of its transports is known to this version: the entry
+  /// is skipped, as fuzevpnd would skip it.
+  static StealthEntry? fromJson(Object? json) {
+    const invalid = FormatException('Entrée furtive invalide.');
+    if (json is! Map) throw invalid;
+    final entryId = json['entry_id'];
+    final address = json['address'];
+    final addressIpv6 = json['address_ipv6'];
+    final port = json['port'];
+    final rawTransports = json['transports'];
+    final ipv4 = address is String ? InternetAddress.tryParse(address) : null;
+    if (entryId is! String ||
+        !_stealthEntryIdPattern.hasMatch(entryId) ||
+        ipv4 == null ||
+        ipv4.type != InternetAddressType.IPv4 ||
+        ipv4.address != address ||
+        (addressIpv6 != null &&
+            (addressIpv6 is! String ||
+                addressIpv6.contains('%') ||
+                InternetAddress.tryParse(addressIpv6)?.type !=
+                    InternetAddressType.IPv6)) ||
+        port is! int ||
+        port < 1 ||
+        port > 65535 ||
+        rawTransports is! List ||
+        rawTransports.isEmpty ||
+        rawTransports.length > 8) {
+      throw invalid;
+    }
+    final transports = rawTransports
+        .map(StealthTransport.fromJson)
+        .whereType<StealthTransport>()
+        .toList(growable: false);
+    if (transports.map((transport) => transport.type).toSet().length !=
+        transports.length) {
+      throw invalid;
+    }
+    if (transports.isEmpty) return null;
+    return StealthEntry(
+      entryId: entryId,
+      address: address as String,
+      addressIpv6: addressIpv6 as String?,
+      port: port,
+      transports: List.unmodifiable(transports),
+    );
+  }
+
+  Map<String, Object> toDaemonArgs() => {
+    'entryId': entryId,
+    'address': address,
+    'addressIpv6': ?addressIpv6,
+    'port': port,
+    'transports': [
+      for (final transport in transports) transport.toDaemonArgs(),
+    ],
+  };
+}
+
+/// `POST /v1/devices/{id}/stealth`: the entries of one WireGuard device. The
+/// WireGuard configuration is not repeated: the one of `POST /v1/devices`
+/// stays in use, only its endpoint is replaced locally by fuzevpnd's engine.
+class StealthEntries {
+  const StealthEntries({
+    required this.deviceId,
+    required this.persistentKeepalive,
+    required this.entries,
+    required this.maxParallelConnections,
+    required this.refreshAfter,
+    required this.validUntil,
+    this.source = const {},
+  });
+
+  final String deviceId;
+  final int persistentKeepalive;
+  final List<StealthEntry> entries;
+  final int maxParallelConnections;
+
+  /// From then on the entries are requested again (through the open tunnel
+  /// when connected).
+  final DateTime refreshAfter;
+
+  /// No cached entry is tried from then on.
+  final DateTime validUntil;
+
+  /// The API answer as received, kept whole in the cache (the contract asks
+  /// to keep the entire response).
+  final Map<String, Object?> source;
+
+  bool usableAt(DateTime now) => now.toUtc().isBefore(validUntil);
+  bool refreshDueAt(DateTime now) => !now.toUtc().isBefore(refreshAfter);
+
+  /// Throws a [FormatException] on a wrong shape, another device, or 0 or
+  /// more than 3 entries. Transports of unknown types are dropped, and so is
+  /// an entry left without any.
+  factory StealthEntries.fromJson(
+    Map<String, dynamic> json, {
+    required String expectedDeviceId,
+  }) {
+    const invalid = FormatException('Entrées furtives invalides.');
+    final deviceId = json['device_id'];
+    final wireguard = json['wireguard'];
+    final rawEntries = json['entries'];
+    final policy = json['policy'];
+    final refreshAfter = _stealthInstant(json['refresh_after']);
+    final validUntil = _stealthInstant(json['valid_until']);
+    if (deviceId is! String ||
+        deviceId != expectedDeviceId ||
+        wireguard is! Map ||
+        rawEntries is! List ||
+        rawEntries.isEmpty ||
+        rawEntries.length > 3 ||
+        policy is! Map ||
+        refreshAfter == null ||
+        validUntil == null ||
+        refreshAfter.isAfter(validUntil)) {
+      throw invalid;
+    }
+    final keepalive = wireguard['persistent_keepalive'];
+    final maxConnections = policy['max_parallel_connections'];
+    final order = policy['order'];
+    if (keepalive is! int ||
+        (keepalive != 0 && (keepalive < 10 || keepalive > 120)) ||
+        maxConnections is! int ||
+        maxConnections < 1 ||
+        maxConnections > 3 ||
+        (order != null && order is! String)) {
+      throw invalid;
+    }
+    final entries = rawEntries
+        .map(StealthEntry.fromJson)
+        .whereType<StealthEntry>()
+        .toList(growable: false);
+    if (entries.isEmpty ||
+        entries.map((entry) => entry.entryId).toSet().length !=
+            entries.length) {
+      throw invalid;
+    }
+    return StealthEntries(
+      deviceId: deviceId,
+      persistentKeepalive: keepalive,
+      entries: List.unmodifiable(entries),
+      maxParallelConnections: maxConnections,
+      refreshAfter: refreshAfter,
+      validUntil: validUntil,
+      // A detached copy: the caller's map may change afterwards.
+      source: Map.unmodifiable(
+        jsonDecode(jsonEncode(json)) as Map<String, dynamic>,
+      ),
+    );
+  }
+
+  /// The `stealth` argument of fuzevpnd's `wireguard.connectStealth`.
+  Map<String, Object> toDaemonArgs() => {
+    'entries': [for (final entry in entries) entry.toDaemonArgs()],
+    'persistentKeepalive': persistentKeepalive,
+    'maxParallelConnections': maxParallelConnections,
+    'validUntil': _rfc3339Seconds(validUntil),
+  };
+
+  Set<String> get _credentials => {
+    for (final entry in entries)
+      for (final transport in entry.transports)
+        '${entry.entryId}\n${transport.uuid}\n${transport.shortId}',
+  };
+
+  /// Same entries with the same credentials (`entry_id`, `uuid`,
+  /// `short_id`): such an answer cannot fix entries that just failed, so
+  /// they are not requested again before [refreshAfter].
+  bool sameCredentials(StealthEntries other) {
+    final mine = _credentials;
+    final theirs = other._credentials;
+    return mine.length == theirs.length && mine.containsAll(theirs);
+  }
+}
+
+/// The `stealth` object of fuzevpnd's `system.hello`: its embedded engine.
+/// An older service has none and cannot offer the mode.
+class StealthEngineInfo {
+  const StealthEngineInfo({
+    required this.engine,
+    required this.version,
+    required this.transports,
+  });
+
+  final String engine;
+  final String version;
+  final List<String> transports;
+
+  /// What this application declares to the API: the transports both it and
+  /// the service know, in the application's order.
+  List<String> get supportedTransports =>
+      List.unmodifiable(stealthTransportTypes.where(transports.contains));
+
+  /// Null when [hello] carries no usable `stealth` object.
+  static StealthEngineInfo? fromHello(Map<Object?, Object?>? hello) {
+    final stealth = hello?['stealth'];
+    if (stealth is! Map) return null;
+    final engine = stealth['engine'];
+    final version = stealth['version'];
+    final transports = stealth['transports'];
+    if (engine != 'xray-core' ||
+        !isEngineVersion(version) ||
+        transports is! List ||
+        transports.any(
+          (type) =>
+              type is! String || !_stealthTransportNamePattern.hasMatch(type),
+        )) {
+      return null;
+    }
+    return StealthEngineInfo(
+      engine: engine as String,
+      version: version as String,
+      transports: List.unmodifiable(transports.cast<String>()),
+    );
+  }
+}
+
+String? _stealthEntryIdOrNull(Object? value) =>
+    value is String && _stealthEntryIdPattern.hasMatch(value) ? value : null;
+
+String? _stealthTransportOrNull(Object? value) =>
+    value is String && _stealthTransportNamePattern.hasMatch(value)
+    ? value
+    : null;
+
+/// The answer of a successful `wireguard.connectStealth`: the entry and
+/// transport that carried the handshake (no address, no secret). The tunnel
+/// is up whatever the answer holds, so an unexpected value is only dropped.
+class StealthConnectResult {
+  const StealthConnectResult({this.entryId, this.transport});
+
+  final String? entryId;
+  final String? transport;
+
+  factory StealthConnectResult.fromMap(Map<Object?, Object?>? value) =>
+      StealthConnectResult(
+        entryId: _stealthEntryIdOrNull(value?['entryId']),
+        transport: _stealthTransportOrNull(value?['transport']),
+      );
+}
+
+/// `wireguard.tunnelTransport`: whether the current WireGuard tunnel goes
+/// through fuzevpnd's stealth engine.
+class StealthTunnelState {
+  const StealthTunnelState({
+    required this.stealth,
+    this.entryId,
+    this.transport,
+  });
+
+  static const direct = StealthTunnelState(stealth: false);
+
+  final bool stealth;
+  final String? entryId;
+  final String? transport;
+
+  factory StealthTunnelState.fromMap(Map<Object?, Object?>? value) {
+    final stealth = value?['stealth'];
+    if (stealth is! bool) {
+      throw const FormatException('État du transport furtif invalide.');
+    }
+    if (!stealth) return direct;
+    return StealthTunnelState(
+      stealth: true,
+      entryId: _stealthEntryIdOrNull(value?['entryId']),
+      transport: _stealthTransportOrNull(value?['transport']),
+    );
+  }
+}
+
+/// The stealth cache of one device, stored under `stealth_cache` in the
+/// service's per-account vault, next to the WireGuard key: with it the app
+/// connects without the API (blocked on some networks) until [entries]
+/// expire. The vault belongs to a Linux user, not to a FuzeVPN account,
+/// hence the account and device checked on every read.
+class StealthCacheRecord {
+  const StealthCacheRecord({
+    required this.userId,
+    required this.deviceId,
+    required this.locationId,
+    required this.engineVersion,
+    required this.configuration,
+    required this.entries,
+    required this.receivedAt,
+    this.engineOutdatedVersion,
+  });
+
+  static const version = 1;
+
+  final String userId;
+  final String deviceId;
+
+  /// The location the device was enrolled on: the entries reach its node.
+  final String locationId;
+
+  /// Engine version declared when [entries] were requested.
+  final String engineVersion;
+
+  /// The configuration of `POST /v1/devices`, reused by a connection made
+  /// while the API cannot be reached.
+  final DeviceConfiguration configuration;
+  final StealthEntries entries;
+  final DateTime receivedAt;
+
+  /// Version the API refused with `stealth_engine_outdated`: never declared
+  /// again.
+  final String? engineOutdatedVersion;
+
+  bool usableAt(DateTime now) => entries.usableAt(now);
+
+  StealthCacheRecord withEngineOutdatedVersion(String? value) =>
+      StealthCacheRecord(
+        userId: userId,
+        deviceId: deviceId,
+        locationId: locationId,
+        engineVersion: engineVersion,
+        configuration: configuration,
+        entries: entries,
+        receivedAt: receivedAt,
+        engineOutdatedVersion: value,
+      );
+
+  String encode() => jsonEncode({
+    'version': version,
+    'userId': userId,
+    'deviceId': deviceId,
+    'locationId': locationId,
+    'engineVersion': engineVersion,
+    'configuration': {
+      'deviceId': configuration.deviceId,
+      'address': configuration.address,
+      'addresses': configuration.addresses,
+      'ipFamilies': [
+        for (final family in configuration.ipFamilies) family.apiValue,
+      ],
+      'dns': configuration.dns,
+      'serverPublicKey': configuration.serverPublicKey,
+      'endpoint': configuration.endpoint,
+      'allowedIps': configuration.allowedIps,
+    },
+    'entries': entries.source,
+    'receivedAt': _rfc3339Seconds(receivedAt),
+    'engineOutdatedVersion': ?engineOutdatedVersion,
+  });
+
+  /// Null when [value] is absent, unreadable, or belongs to another account
+  /// or device: the cache is then simply empty. Never repeats a stored value.
+  static StealthCacheRecord? decode(
+    String? value, {
+    required String userId,
+    required String deviceId,
+  }) {
+    if (value == null) return null;
+    try {
+      final json = jsonDecode(value);
+      if (json is! Map<String, dynamic> ||
+          json['version'] != version ||
+          json['userId'] != userId ||
+          json['deviceId'] != deviceId) {
+        return null;
+      }
+      final locationId = json['locationId'];
+      final engineVersion = json['engineVersion'];
+      final outdated = json['engineOutdatedVersion'];
+      final receivedAt = _stealthInstant(json['receivedAt']);
+      final stored = json['configuration'];
+      final rawEntries = json['entries'];
+      if (locationId is! String ||
+          !_stealthIdentifierPattern.hasMatch(locationId) ||
+          !isEngineVersion(engineVersion) ||
+          (outdated != null && !isEngineVersion(outdated)) ||
+          receivedAt == null ||
+          stored is! Map<String, dynamic> ||
+          stored['deviceId'] != deviceId ||
+          rawEntries is! Map<String, dynamic>) {
+        return null;
+      }
+      // Back to the API form, so that the enrollment rules check it again.
+      final addresses = stored['addresses'];
+      final configuration = DeviceConfiguration.fromJson({
+        'device_id': stored['deviceId'],
+        'address': stored['address'],
+        'dns': stored['dns'],
+        'server_public_key': stored['serverPublicKey'],
+        'endpoint': stored['endpoint'],
+        'allowed_ips': stored['allowedIps'],
+        if (addresses is! List || addresses.isNotEmpty) ...{
+          'addresses': addresses,
+          'ip_families': stored['ipFamilies'],
+        },
+      });
+      if (configuration.serverPublicKey.isEmpty ||
+          configuration.endpoint.isEmpty) {
+        return null;
+      }
+      return StealthCacheRecord(
+        userId: userId,
+        deviceId: deviceId,
+        locationId: locationId,
+        engineVersion: engineVersion as String,
+        configuration: configuration,
+        entries: StealthEntries.fromJson(
+          rawEntries,
+          expectedDeviceId: deviceId,
+        ),
+        receivedAt: receivedAt,
+        engineOutdatedVersion: outdated as String?,
+      );
+    } catch (_) {
+      // Unreadable: an empty cache. The error never repeats the value.
+      return null;
+    }
+  }
 }

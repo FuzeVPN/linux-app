@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "به نظر می‌رسد تاریخ یا ساعت این رایانه نادرست است و اتصال امن به سرویس رد شد. ساعت را اصلاح کنید و سپس دوباره تلاش کنید.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "سرور VPN اتصال را تأیید نکرد و به نظر می‌رسد ساعت این رایانه درست تنظیم نیست. اتصال VPN را قطع کنید تا ساعت همگام شود، یا تاریخ و ساعت را اصلاح کنید، سپس دوباره وصل شوید.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "محافظت برداشته نشد: شبکه همچنان مسدود است. سرویس دوباره تلاش می‌کند؛ اگر مسدودی ادامه یافت، سرویس را با “sudo systemctl stop fuzevpnd” متوقف کنید، سپس “sudo fuzevpnd --recover-network” را اجرا کنید.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "حساب دیگری در این رایانه VPN را در اختیار دارد که دیگر نشست فعالی ندارد. “قطع اتصال” آن را آزاد می‌کند."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "حساب دیگری در این رایانه VPN را در اختیار دارد که دیگر نشست فعالی ندارد. “قطع اتصال” آن را آزاد می‌کند.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "سریع و امن. پیشنهادشده برای استفادهٔ روزانه.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "پروتکلی آزموده و بسیار امن که با بیشتر شبکه‌ها سازگار است.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "با نمایش VPN به‌صورت ترافیک عادی وب، سانسور و مسدودسازی‌ها را دور می‌زند. سرعت محدود است: فقط به‌عنوان گزینهٔ پشتیبان استفاده کنید.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "به‌جای شما انتخاب می‌کند: ابتدا WireGuard، سپس OpenVPN و اگر اتصال همچنان مسدود بماند، Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "اتصال اینترنت وجود ندارد. Wi-Fi یا کابل شبکهٔ خود را بررسی کنید و دوباره تلاش کنید.",
+  "Hors ligne": "آفلاین",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "این رایانه به اینترنت متصل نیست. مکان‌ها پس از برقراری دوبارهٔ اتصال بارگیری می‌شوند.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "این رایانه به اینترنت متصل نیست. دستگاه‌های شما پس از برقراری دوبارهٔ اتصال بارگیری می‌شوند.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "اتصال اینترنت شما کار می‌کند، اما سرویس FuzeVPN در دسترس نیست. ممکن است در این شبکه مسدود شده باشد.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "پروتکل Stealth را در تنظیمات اتصال امتحان کنید.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "حالت Stealth برای این حساب یا این دستگاه در دسترس نیست.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "برای استفاده از حالت Stealth باید FuzeVPN را به‌روزرسانی کنید.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ارتباط با هیچ نقطهٔ ورود Stealth برقرار نشد. بعداً دوباره تلاش کنید یا پروتکل دیگری انتخاب کنید.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "دسترسی‌های ذخیره‌شدهٔ Stealth منقضی شده‌اند و سرویس FuzeVPN برای تمدید آن‌ها در دسترس نیست.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "درخواست‌های Stealth بیش از حد است. چند لحظه دیگر دوباره تلاش کنید.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "هیچ پروتکلی، از جمله Stealth، نتوانست اتصال را برقرار کند."
 }

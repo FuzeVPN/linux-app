@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "A data ou a hora deste computador parece incorreta, e a conexão segura com o serviço foi recusada. Corrija o relógio e tente novamente.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "O servidor VPN não confirmou a conexão, e o relógio deste computador não parece estar certo. Desconecte a VPN para deixar o relógio sincronizar, ou corrija a data e a hora, e depois reconecte.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Não foi possível remover a proteção: a rede continua bloqueada. O serviço está tentando novamente; se o bloqueio persistir, pare o serviço com “sudo systemctl stop fuzevpnd” e depois execute “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "A VPN está retida por outra conta deste computador, que não tem mais uma sessão ativa. “Desconectar” a libera."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "A VPN está retida por outra conta deste computador, que não tem mais uma sessão ativa. “Desconectar” a libera.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Rápido e seguro. Recomendado para o dia a dia.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Protocolo comprovado e muito seguro, compatível com a maioria das redes.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Contorna a censura e os bloqueios fazendo a VPN parecer tráfego web comum. Velocidade limitada: use apenas como reserva.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Escolhe por você: primeiro WireGuard, depois OpenVPN e, por fim, Stealth se a conexão continuar bloqueada.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Sem conexão com a Internet. Verifique seu Wi-Fi ou cabo de rede e tente novamente.",
+  "Hors ligne": "Sem conexão",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Este computador não está conectado à Internet. As localizações serão carregadas quando a conexão voltar.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Este computador não está conectado à Internet. Seus dispositivos serão carregados quando a conexão voltar.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Sua conexão com a Internet está funcionando, mas não foi possível acessar o serviço FuzeVPN. Ele pode estar bloqueado nesta rede.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Experimente o protocolo Stealth nas configurações de conexão.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "O modo Stealth não está disponível para esta conta ou este dispositivo.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "É necessário atualizar o FuzeVPN para usar o modo Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Não foi possível acessar nenhum ponto de entrada Stealth. Tente novamente mais tarde ou escolha outro protocolo.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Os acessos Stealth salvos expiraram e não é possível acessar o serviço FuzeVPN para renová-los.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Muitas solicitações Stealth. Tente novamente em instantes.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nenhum protocolo conseguiu estabelecer a conexão, incluindo o Stealth."
 }

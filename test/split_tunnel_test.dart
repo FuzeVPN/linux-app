@@ -7,6 +7,7 @@ import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 SplitTunnelRange _range(String text) => SplitTunnelRange.tryParse(text)!;
 
@@ -351,7 +352,7 @@ void main() {
   });
 }
 
-class _SplitStore extends SecureStore {
+class _SplitStore extends SecureStore with NoStealthStore {
   _SplitStore({this.fail = false});
 
   final bool fail;

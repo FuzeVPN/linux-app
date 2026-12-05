@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "此電腦的日期或時間似乎不正確，與服務的安全連線已遭拒絕。請校正時鐘，然後重試。",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 伺服器未確認連線，而且此電腦的時鐘似乎不準確。請中斷 VPN 連線以便時鐘同步，或校正日期和時間，然後重新連線。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "無法解除保護：網路仍遭封鎖。服務正在重試；如果封鎖持續，請先使用「sudo systemctl stop fuzevpnd」停止服務，然後執行「sudo fuzevpnd --recover-network」。",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此電腦上的另一個帳戶佔用著 VPN，但該帳戶已沒有作用中的工作階段。「中斷連線」可以釋放它。"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此電腦上的另一個帳戶佔用著 VPN，但該帳戶已沒有作用中的工作階段。「中斷連線」可以釋放它。",
+  "Rapide et sécurisé. Recommandé au quotidien.": "快速又安全。適合日常使用。",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "經過驗證且高度安全的通訊協定，與大多數網路相容。",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "將 VPN 偽裝成一般網頁流量，以繞過審查與封鎖。速度有限：僅作為備用方案使用。",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自動為您選擇：先使用 WireGuard，再使用 OpenVPN，若連線仍遭封鎖則使用 Stealth。",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "沒有網際網路連線。請檢查您的 Wi-Fi 或網路線，然後重試。",
+  "Hors ligne": "離線",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "此電腦未連線至網際網路。連線恢復後就會載入位置。",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "此電腦未連線至網際網路。連線恢復後就會載入您的裝置。",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "您的網際網路連線正常，但無法連線至 FuzeVPN 服務。此網路可能封鎖了該服務。",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "請在連線設定中嘗試 Stealth 通訊協定。",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "此帳戶或此裝置無法使用 Stealth 模式。",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "必須更新 FuzeVPN 才能使用 Stealth 模式。",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "無法連線至任何 Stealth 入口。請稍後重試，或選擇其他通訊協定。",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "已儲存的 Stealth 存取權限已過期，且無法連線至 FuzeVPN 服務以進行更新。",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth 要求過多。請稍後重試。",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "所有通訊協定（包括 Stealth）都無法建立連線。"
 }

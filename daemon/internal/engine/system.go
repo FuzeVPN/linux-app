@@ -93,6 +93,12 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		return nil, e.forgetAccount(caller)
 	case "localDiagnostics":
 		return e.localDiagnostics(ctx, caller), nil
+	case "connectivity":
+		// Any account may ask, without the engine lock: the clients tell
+		// "no Internet connection" from "the FuzeVPN API is blocked" when
+		// an API request fails. The probe is shared and cached, and its
+		// packets are marked, so it answers under any protection.
+		return map[string]any{"state": string(checkConnectivity(ctx, e.cfg.Mark))}, nil
 	}
 	return nil, ipc.Errorf("not_implemented", "unknown method")
 }
@@ -155,6 +161,7 @@ func (e *Engine) hello() map[string]any {
 		},
 		"openvpn":  openvpn,
 		"firewall": map[string]any{"nftables": firewall.Available()},
+		"stealth":  stealthHello(),
 	}
 }
 
@@ -164,6 +171,10 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	view, protected := e.viewProtection(caller)
 	e.state.RLock()
 	wgUp := e.wgTunnel != nil
+	transport := "direct"
+	if e.wgStealth != nil {
+		transport = "stealth"
+	}
 	ovpnProc := e.ovpnProc
 	dco := e.ovpnDCO
 	e.state.RUnlock()
@@ -189,7 +200,7 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	}
 	switch {
 	case wgUp:
-		tunnel := map[string]any{"protocol": "wireguard", "interface": wg.InterfaceName, "connected": e.wireGuardConnected()}
+		tunnel := map[string]any{"protocol": "wireguard", "interface": wg.InterfaceName, "connected": e.wireGuardConnected(), "transport": transport}
 		if traffic := e.wireGuardTraffic(caller); traffic != nil {
 			tunnel["traffic"] = traffic
 		}

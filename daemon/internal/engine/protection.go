@@ -226,6 +226,9 @@ func (e *Engine) firewallPolicy() (*protection, firewall.Policy) {
 		// marks every packet of its transport; OpenVPN with data channel
 		// offload does not.
 		policy.EndpointsMarked = p.Protocol == WireGuard
+		if e.wgStealth != nil {
+			policy.StealthPort = e.wgStealth.listen.Port()
+		}
 		policy.APIAddresses = e.apiAddrs.addresses()
 		policy.APIUIDs = apiUIDs(p.Owner, e.apiAddrs)
 		if p.Phase == firewall.PhaseTunnel && e.route != nil {
@@ -536,16 +539,21 @@ var (
 	// errCaptivePortal is contract C7 with the clients.
 	errCaptivePortal = &ipc.Error{Code: "captive_portal_suspected",
 		Message: "This network seems to require signing in on a web page. Disconnect to lift the protection, sign in, then connect again."}
+	// errNetworkUnavailable: this computer has no Internet connection
+	// (system.connectivity offline), which no other server, protocol or
+	// API request can help.
+	errNetworkUnavailable = &ipc.Error{Code: "network_unavailable", Message: "This computer is not connected to the Internet."}
 )
 
 // Indirections the tests replace.
 var (
-	resolveMarked   = netconf.Resolve
-	portalSuspected = netconf.CaptivePortalSuspected
-	removeTable     = firewall.Remove
-	nftAvailable    = firewall.Available
-	tablePresent    = firewall.Present
-	applyTable      = firewall.Apply
+	resolveMarked     = netconf.Resolve
+	portalSuspected   = netconf.CaptivePortalSuspected
+	checkConnectivity = netconf.CheckConnectivity
+	removeTable       = firewall.Remove
+	nftAvailable      = firewall.Available
+	tablePresent      = firewall.Present
+	applyTable        = firewall.Apply
 )
 
 // leavesSystemResolverOpen reports whether a prepared protection with these
@@ -584,6 +592,10 @@ type resolveAPIArgs struct {
 // While the protection blocks the network in its prepared phase, the portal
 // probe then runs first, and captive_portal_suspected replaces the answer
 // when it suggests a portal.
+//
+// A marked resolution that fails on a computer that is offline gives
+// network_unavailable instead of api_bootstrap_unavailable: the clients
+// then say there is no Internet connection, not that the API is blocked.
 func (e *Engine) resolveAPI(ctx context.Context, caller ipc.Caller, apiUnreachable bool) ([]string, *ipc.Error) {
 	e.state.RLock()
 	prepared := e.prot != nil && e.prot.Phase == firewall.PhasePrepared
@@ -608,7 +620,10 @@ func (e *Engine) resolveAPI(ctx context.Context, caller ipc.Caller, apiUnreachab
 	}
 	addrs, err := resolveMarked(ctx, e.cfg.APIHost, e.cfg.Mark)
 	if err != nil {
-		return nil, e.portalOr(ctx, errAPIBootstrap)
+		if portal := e.portalOr(ctx, nil); portal != nil {
+			return nil, portal
+		}
+		return nil, e.offlineOr(ctx, errAPIBootstrap)
 	}
 	e.state.Lock()
 	if e.prot == nil || e.prot.Phase != firewall.PhasePrepared {
@@ -682,6 +697,23 @@ func (e *Engine) portalOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
 	if portalSuspected(ctx, e.cfg.Mark) {
 		slog.Warn("captive portal suspected")
 		return errCaptivePortal
+	}
+	return fallback
+}
+
+// offlineOr returns network_unavailable instead of fallback when this
+// computer is offline (system.connectivity): no link or default route, or
+// no connectivity check answers. A failure there is not the server's, the
+// API's nor the protocol's. The check sends marked packets only, so it
+// answers whatever the protection blocks; a caller whose context ended
+// keeps fallback.
+func (e *Engine) offlineOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
+	if ctx.Err() != nil {
+		return fallback
+	}
+	if checkConnectivity(ctx, e.cfg.Mark) == netconf.ConnectivityOffline {
+		slog.Warn("this computer is offline")
+		return errNetworkUnavailable
 	}
 	return fallback
 }

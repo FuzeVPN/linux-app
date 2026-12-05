@@ -146,7 +146,8 @@ func (e *Engine) clockSuspect(uid uint32) string {
 // handshakeFailure is the error of a WireGuard connection of uid whose
 // handshake timed out, once the connection is back in its prepared phase.
 // The order is that of contract C8: captive_portal_suspected (a sign-in page
-// holds the network, C7), then clock_unsynchronized, then fallback
+// holds the network, C7), then clock_unsynchronized, then
+// network_unavailable when this computer is offline, then fallback
 // (tunnel_handshake_timeout).
 func (e *Engine) handshakeFailure(ctx context.Context, uid uint32, fallback *ipc.Error) *ipc.Error {
 	if portal := e.portalOr(ctx, nil); portal != nil {
@@ -159,7 +160,7 @@ func (e *Engine) handshakeFailure(ctx context.Context, uid uint32, fallback *ipc
 		slog.Warn("WireGuard handshake timed out and the clock seems wrong", "clock", reason)
 		return errClockUnsynchronized
 	}
-	return fallback
+	return e.offlineOr(ctx, fallback)
 }
 
 // openVPNFailure is the error of an OpenVPN connection that failed with

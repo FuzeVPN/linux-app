@@ -22,7 +22,8 @@ const (
 	portalHost     = "nmcheck.gnome.org"
 	portalPath     = "/check_network_status.txt"
 	portalExpected = "NetworkManager is online"
-	// portalTimeout bounds the whole probe, resolution included.
+	// portalTimeout bounds the whole probe, resolution included (and the
+	// connectivity probe, see connectivity_linux.go).
 	portalTimeout = 8 * time.Second
 	// portalCacheLife reuses a conclusive result, so repeated failures of
 	// the clients do not send a probe each.
@@ -32,6 +33,22 @@ const (
 	// new probe of its own.
 	portalRetryLife = 10 * time.Second
 )
+
+// connectivityCheck is a plain HTTP URL whose answer on an open Internet
+// connection is known: a connectivity check of the desktops.
+type connectivityCheck struct {
+	host, path string
+	// expected starts the body of the expected answer. Empty, the expected
+	// answer is 204 No Content or no content at all, as NetworkManager reads
+	// a check without "response".
+	expected string
+}
+
+// networkManagerCheck is the check of NetworkManager upstream (GNOME), the
+// one the portal probe fetches.
+var networkManagerCheck = connectivityCheck{host: portalHost, path: portalPath, expected: portalExpected}
+
+func (c connectivityCheck) url() string { return "http://" + c.host + c.path }
 
 // portalState holds the last result and the probe in flight. Its mutex is
 // never held across network I/O: one probe runs at a time, outside every
@@ -95,11 +112,18 @@ func runPortalProbe(mark uint32, done chan struct{}) {
 	close(done)
 }
 
-// probeNetwork fetches the connectivity check with marked sockets.
+// probeNetwork fetches the connectivity check of NetworkManager with marked
+// sockets.
 func probeNetwork(ctx context.Context, mark uint32) (bool, error) {
+	return probeCheck(ctx, mark, networkManagerCheck)
+}
+
+// probeCheck fetches check with marked sockets: it reports whether the
+// answer is a sign-in page's, and an error when nothing answered.
+func probeCheck(ctx context.Context, mark uint32, check connectivityCheck) (bool, error) {
 	// A portal often answers every name with an address of its own network:
 	// private addresses are kept, they are what the probe must reach.
-	addrs, err := lookupMarked(ctx, portalHost, mark, portalCandidate)
+	addrs, err := lookupMarked(ctx, check.host, mark, portalCandidate)
 	if err != nil {
 		return false, err
 	}
@@ -114,7 +138,7 @@ func probeNetwork(ctx context.Context, mark uint32) (bool, error) {
 	client := portalClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return MarkedDialer(mark, 3*time.Second).DialContext(ctx, "tcp", target)
 	})
-	return probePortal(ctx, client, "http://"+portalHost+portalPath)
+	return probePortal(ctx, client, check)
 }
 
 func portalCandidate(a netip.Addr) bool {
@@ -134,10 +158,10 @@ func portalClient(dial func(ctx context.Context, network, address string) (net.C
 	}
 }
 
-// probePortal fetches url and classifies the answer. An error means the
+// probePortal fetches check and classifies the answer. An error means the
 // probe could not conclude.
-func probePortal(ctx context.Context, client *http.Client, url string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func probePortal(ctx context.Context, client *http.Client, check connectivityCheck) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, check.url(), nil)
 	if err != nil {
 		return false, err
 	}
@@ -152,11 +176,11 @@ func probePortal(ctx context.Context, client *http.Client, url string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return portalResponse(resp.StatusCode, body), nil
+	return check.portal(resp.StatusCode, body), nil
 }
 
-// portalResponse tells a sign-in page from the expected answer.
-func portalResponse(status int, body []byte) bool {
+// portal tells a sign-in page from the expected answer of the check.
+func (c connectivityCheck) portal(status int, body []byte) bool {
 	switch {
 	case status >= 300 && status < 400:
 		// Redirected to the sign-in page.
@@ -167,7 +191,11 @@ func portalResponse(status int, body []byte) bool {
 		return false
 	case status >= 200 && status < 300:
 		// Any other content is the portal's.
-		return !strings.HasPrefix(string(bytes.TrimSpace(body)), portalExpected)
+		content := bytes.TrimSpace(body)
+		if c.expected == "" {
+			return len(content) != 0
+		}
+		return !strings.HasPrefix(string(content), c.expected)
 	}
 	// An error of the check server itself says nothing about a portal.
 	return false

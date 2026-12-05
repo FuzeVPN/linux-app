@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Data ose ora e këtij kompjuteri duket e pasaktë dhe lidhja e sigurt me shërbimin u refuzua. Korrigjoni orën, pastaj provoni përsëri.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Serveri VPN nuk e konfirmoi lidhjen dhe ora e këtij kompjuteri nuk duket e saktë. Shkëputni VPN-në për ta lënë orën të sinkronizohet, ose korrigjoni datën dhe orën, pastaj lidhuni përsëri.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Mbrojtja nuk mund të hiqej: rrjeti mbetet i bllokuar. Shërbimi po provon përsëri; nëse bllokimi vazhdon, ndaleni shërbimin me “sudo systemctl stop fuzevpnd”, pastaj ekzekutoni “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ja mbahet nga një llogari tjetër e këtij kompjuteri, e cila nuk ka më sesion aktiv. “Shkëputu” e çliron."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ja mbahet nga një llogari tjetër e këtij kompjuteri, e cila nuk ka më sesion aktiv. “Shkëputu” e çliron.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "I shpejtë dhe i sigurt. I rekomanduar për përdorim të përditshëm.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Protokoll i provuar dhe shumë i sigurt, i përputhshëm me shumicën e rrjeteve.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Anashkalon censurën dhe bllokimet duke e paraqitur VPN-në si trafik të zakonshëm uebi. Shpejtësi e kufizuar: përdoreni vetëm si rezervë.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Zgjedh për ju: fillimisht WireGuard, pastaj OpenVPN dhe më pas Stealth nëse lidhja mbetet e bllokuar.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Nuk ka lidhje interneti. Kontrolloni Wi-Fi-n ose kabllon e rrjetit dhe provoni përsëri.",
+  "Hors ligne": "Jashtë linje",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Ky kompjuter nuk është i lidhur me internetin. Vendndodhjet do të ngarkohen kur të rikthehet lidhja.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Ky kompjuter nuk është i lidhur me internetin. Pajisjet tuaja do të ngarkohen kur të rikthehet lidhja.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Lidhja juaj e internetit funksionon, por shërbimi FuzeVPN nuk mund të arrihet. Mund të jetë i bllokuar në këtë rrjet.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Provoni protokollin Stealth te cilësimet e lidhjes.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Modaliteti Stealth nuk është i disponueshëm për këtë llogari ose pajisje.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Për të përdorur modalitetin Stealth nevojitet një përditësim i FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Asnjë pikë hyrjeje Stealth nuk mund të arrihej. Provoni përsëri më vonë ose zgjidhni një protokoll tjetër.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Kredencialet e ruajtura Stealth kanë skaduar dhe shërbimi FuzeVPN nuk mund të arrihet për rinovimin e tyre.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Shumë kërkesa Stealth. Provoni përsëri pas pak.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Asnjë protokoll, përfshirë Stealth, nuk arriti të vendoste lidhjen."
 }

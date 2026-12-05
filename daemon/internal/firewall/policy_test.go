@@ -392,6 +392,11 @@ func policyCombinations() []combination {
 				{Addr: netip.MustParseAddr("::ffff:203.0.113.11"), Port: 53, Protocol: "udp"},
 			}
 		}},
+		{"stealth", func(p *Policy) {
+			p.StealthPort = 40123
+			p.Endpoints = nil
+			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
+		}},
 		{"openvpn", func(p *Policy) {
 			p.EndpointsMarked = false
 			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
@@ -465,6 +470,12 @@ func TestOutputOrderInEveryCombination(t *testing.T) {
 		fail := func(format string, args ...any) {
 			t.Helper()
 			t.Fatalf("%s: "+format+"\n%s", append(append([]any{c.name}, args...), script)...)
+		}
+		if p.StealthPort != 0 && p.Mark != 0 {
+			if rules[0] != fmt.Sprintf(`oifname "lo" udp dport %d meta mark != 0x%x drop`, p.StealthPort, p.Mark) {
+				fail("the port of the stealth engine must be guarded before loopback")
+			}
+			rules = rules[1:]
 		}
 		if rules[0] != `oifname "lo" accept` {
 			fail("loopback must come first")
@@ -850,6 +861,34 @@ func TestEndpointOnlyThroughTheMarkedTransport(t *testing.T) {
 			if phase == PhaseTunnel && exception < indexOf(t, output, `oifname != "fuzevpn-wg" udp dport { 53, 853 } drop`) {
 				t.Fatalf("the DNS restriction of the tunnel must precede the endpoint exception:\n%s", output)
 			}
+		}
+	}
+}
+
+// Only marked packets, those of WireGuard, reach the loopback port of the
+// Stealth engine: the rule precedes the acceptance of loopback, and exists
+// only with the engine.
+func TestStealthPortOnlyForMarkedPackets(t *testing.T) {
+	const guard = `oifname "lo" udp dport 40123 meta mark != 0x6675 drop`
+	p := basePolicy()
+	p.StealthPort = 40123
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		q := p
+		q.Phase = phase
+		q.Interface = "fuzevpn-wg"
+		output := chain(t, mustRender(t, q), "output")
+		if !hasRule(output, guard) || indexOf(t, output, guard) > indexOf(t, output, `oifname "lo" accept`) {
+			t.Fatalf("%s: the stealth port must be guarded before loopback:\n%s", phase, output)
+		}
+	}
+	for _, without := range []func(*Policy){
+		func(p *Policy) { p.StealthPort = 0 },
+		func(p *Policy) { p.Mark = 0 },
+	} {
+		q := p
+		without(&q)
+		if output := chain(t, mustRender(t, q), "output"); strings.Contains(output, "udp dport 40123") {
+			t.Fatalf("stealth port guarded without the engine or the mark:\n%s", output)
 		}
 	}
 }

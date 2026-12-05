@@ -11,7 +11,7 @@ import (
 // detachableMethods start a connection that the interface may ask to outlive
 // its own request.
 var detachableMethods = map[string]map[string]bool{
-	"wireguard": {"connect": true, "reconnect": true},
+	"wireguard": {"connect": true, "connectStealth": true, "reconnect": true},
 	"openvpn":   {"connect": true, "importAndConnect": true, "reconnect": true},
 }
 

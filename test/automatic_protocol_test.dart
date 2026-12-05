@@ -12,6 +12,7 @@ import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 void main() {
   const dualLocation = Location(
@@ -434,7 +435,7 @@ final _activation = OpenVpnActivation(
   notAfter: DateTime.utc(2099),
 );
 
-class AutomaticApi extends ApiClient {
+class AutomaticApi extends ApiClient with NoStealthApi {
   ApiException? registerError;
 
   @override
@@ -485,7 +486,7 @@ class AutomaticApi extends ApiClient {
   );
 }
 
-class AutomaticStore extends SecureStore {
+class AutomaticStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -524,7 +525,7 @@ class AutomaticStore extends SecureStore {
 }
 
 class AutomaticWireGuard extends WireGuardBridge
-    with NativeProtectionStatusFixture {
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   bool failConnect = false;
   bool failDisconnect = false;
   bool reportDisconnected = false;

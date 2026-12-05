@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Թվում է՝ այս համակարգչի ամսաթիվը կամ ժամը սխալ է, և ծառայության հետ անվտանգ կապը մերժվեց։ Ուղղեք ժամացույցը, ապա նորից փորձեք։",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN սերվերը չհաստատեց կապը, և թվում է՝ այս համակարգչի ժամացույցը ճիշտ ժամը ցույց չի տալիս։ Անջատեք VPN-ը, որպեսզի ժամացույցը համաժամացվի, կամ ուղղեք ամսաթիվն ու ժամը, ապա նորից միացեք։",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Պաշտպանությունը հնարավոր չեղավ հանել. ցանցը մնում է արգելափակված։ Ծառայությունը նորից է փորձում, և եթե արգելափակումը շարունակվի, դադարեցրեք ծառայությունը «sudo systemctl stop fuzevpnd» հրամանով, ապա գործարկեք «sudo fuzevpnd --recover-network»։",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ը պահում է այս համակարգչի մեկ այլ հաշիվ, որն այլևս ակտիվ սեանս չունի։ «Անջատվել» կոճակն այն ազատում է։"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ը պահում է այս համակարգչի մեկ այլ հաշիվ, որն այլևս ակտիվ սեանս չունի։ «Անջատվել» կոճակն այն ազատում է։",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Արագ և անվտանգ։ Առաջարկվում է ամենօրյա օգտագործման համար։",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Փորձված և շատ անվտանգ արձանագրություն, համատեղելի ցանցերի մեծ մասի հետ։",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Շրջանցում է գրաքննությունն ու արգելափակումները՝ VPN-ը ներկայացնելով որպես սովորական վեբ երթևեկություն։ Արագությունը սահմանափակ է. օգտագործեք միայն որպես պահուստային տարբերակ։",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ընտրում է ձեր փոխարեն. նախ WireGuard, ապա OpenVPN, իսկ եթե կապը դեռ արգելափակված է՝ Stealth։",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Ինտերնետ կապ չկա։ Ստուգեք Wi-Fi-ը կամ ցանցային մալուխը և փորձեք կրկին։",
+  "Hors ligne": "Անցանց",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Այս համակարգիչը միացված չէ ինտերնետին։ Տեղադրությունները կբեռնվեն, երբ կապը վերականգնվի։",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Այս համակարգիչը միացված չէ ինտերնետին։ Ձեր սարքերը կբեռնվեն, երբ կապը վերականգնվի։",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Ձեր ինտերնետ կապն աշխատում է, բայց FuzeVPN ծառայությունը հասանելի չէ։ Հնարավոր է, որ այն արգելափակված է այս ցանցում։",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Փորձեք Stealth արձանագրությունը միացման կարգավորումներում։",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth ռեժիմը հասանելի չէ այս հաշվի կամ սարքի համար։",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth ռեժիմն օգտագործելու համար անհրաժեշտ է թարմացնել FuzeVPN-ը։",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Չհաջողվեց կապվել Stealth մուտքի որևէ կետի հետ։ Փորձեք ավելի ուշ կամ ընտրեք այլ արձանագրություն։",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Պահված Stealth մուտքերի ժամկետն անցել է, իսկ FuzeVPN ծառայությունը հասանելի չէ դրանք թարմացնելու համար։",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Չափազանց շատ Stealth հարցումներ։ Մի փոքր անց կրկին փորձեք։",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ոչ մի արձանագրություն, ներառյալ Stealth-ը, չկարողացավ հաստատել կապը։"
 }

@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ఈ కంప్యూటర్ తేదీ లేదా సమయం తప్పుగా ఉన్నట్లు కనిపిస్తోంది, మరియు సేవకు సురక్షిత కనెక్షన్ తిరస్కరించబడింది. గడియారాన్ని సరిచేసి, మళ్లీ ప్రయత్నించండి.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN సర్వర్ కనెక్షన్‌ను నిర్ధారించలేదు, మరియు ఈ కంప్యూటర్ గడియారం సరైన సమయం చూపడం లేదని కనిపిస్తోంది. గడియారం సింక్ అవ్వడానికి VPN‌ను డిస్‌కనెక్ట్ చేయండి, లేదా తేదీ మరియు సమయాన్ని సరిచేయండి, ఆపై మళ్లీ కనెక్ట్ చేయండి.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "రక్షణను తొలగించలేకపోయాము: నెట్‌వర్క్ బ్లాక్ అయ్యే ఉంది. సేవ మళ్లీ ప్రయత్నిస్తోంది; బ్లాక్ కొనసాగితే, “sudo systemctl stop fuzevpnd” తో సేవను ఆపి, ఆ తర్వాత “sudo fuzevpnd --recover-network” ను అమలు చేయండి.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ఈ కంప్యూటర్‌లోని మరో ఖాతా VPN‌ను పట్టి ఉంచింది, దానికి ఇప్పుడు సక్రియ సెషన్ లేదు. “డిస్‌కనెక్ట్ చేయి” దాన్ని విడుదల చేస్తుంది."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ఈ కంప్యూటర్‌లోని మరో ఖాతా VPN‌ను పట్టి ఉంచింది, దానికి ఇప్పుడు సక్రియ సెషన్ లేదు. “డిస్‌కనెక్ట్ చేయి” దాన్ని విడుదల చేస్తుంది.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "వేగవంతమైనది, సురక్షితమైనది. రోజువారీ వినియోగానికి సిఫార్సు చేయబడింది.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "నిరూపితమైన, అత్యంత సురక్షితమైన ప్రోటోకాల్; చాలా నెట్‌వర్క్‌లకు అనుకూలమైనది.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPNను సాధారణ వెబ్ ట్రాఫిక్‌లా చూపించి సెన్సార్‌షిప్ మరియు బ్లాక్‌లను దాటవేస్తుంది. వేగం పరిమితం: ప్రత్యామ్నాయంగా మాత్రమే ఉపయోగించండి.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "మీ కోసం ఎంచుకుంటుంది: ముందుగా WireGuard, ఆపై OpenVPN, కనెక్షన్ ఇంకా బ్లాక్ అయి ఉంటే Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ఇంటర్నెట్ కనెక్షన్ లేదు. మీ Wi-Fi లేదా నెట్‌వర్క్ కేబుల్‌ను తనిఖీ చేసి, మళ్లీ ప్రయత్నించండి.",
+  "Hors ligne": "ఆఫ్‌లైన్",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ఈ కంప్యూటర్ ఇంటర్నెట్‌కు కనెక్ట్ కాలేదు. కనెక్షన్ తిరిగి వచ్చినప్పుడు స్థానాలు లోడ్ అవుతాయి.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ఈ కంప్యూటర్ ఇంటర్నెట్‌కు కనెక్ట్ కాలేదు. కనెక్షన్ తిరిగి వచ్చినప్పుడు మీ పరికరాలు లోడ్ అవుతాయి.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "మీ ఇంటర్నెట్ కనెక్షన్ పని చేస్తోంది, కానీ FuzeVPN సేవను చేరుకోవడం సాధ్యం కావడం లేదు. ఈ నెట్‌వర్క్‌లో అది బ్లాక్ అయి ఉండవచ్చు.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "కనెక్షన్ సెట్టింగ్‌లలో Stealth ప్రోటోకాల్‌ను ప్రయత్నించండి.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "ఈ ఖాతా లేదా ఈ పరికరానికి Stealth మోడ్ అందుబాటులో లేదు.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth మోడ్‌ను ఉపయోగించడానికి FuzeVPN నవీకరణ అవసరం.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ఏ Stealth ప్రవేశ కేంద్రాన్నీ చేరుకోవడం సాధ్యం కాలేదు. తర్వాత మళ్లీ ప్రయత్నించండి లేదా మరో ప్రోటోకాల్‌ను ఎంచుకోండి.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "సేవ్ చేసిన Stealth యాక్సెస్ వివరాల గడువు ముగిసింది, వాటిని పునరుద్ధరించడానికి FuzeVPN సేవను చేరుకోవడం సాధ్యం కావడం లేదు.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "చాలా ఎక్కువ Stealth అభ్యర్థనలు. కొంతసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealthతో సహా ఏ ప్రోటోకాల్ కూడా కనెక్షన్‌ను ఏర్పాటు చేయలేకపోయింది."
 }
