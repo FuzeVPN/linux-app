@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Taariikhda ama saacadda kombiyuutarkan waxay u muuqataa mid khaldan, xiriirka ammaanka ah ee adeeggana waa la diiday. Sax saacadda, kadibna isku day mar kale.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Server-ka VPN ma xaqiijin xiriirka, saacadda kombiyuutarkanna uma muuqato inay sax tahay. Ka jar VPN-ka si saacaddu isu waafajiso, ama sax taariikhda iyo waqtiga, kadibna dib u xiriir.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ilaalinta lama saari karin: shabakaddu weli way xiran tahay. Adeeggu wuu isku dayayaa mar kale; haddii xannibaaddu sii socoto, ku jooji adeegga “sudo systemctl stop fuzevpnd”, kadibna socodsii “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ka waxaa haysta akoon kale oo kombiyuutarkan ku jira, kaas oo aan hadda lahayn fadhi firfircoon. “Goy xiriirka” ayaa sii daaya."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ka waxaa haysta akoon kale oo kombiyuutarkan ku jira, kaas oo aan hadda lahayn fadhi firfircoon. “Goy xiriirka” ayaa sii daaya.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Degdeg oo ammaan ah. Lagu talinayaa isticmaalka maalinlaha ah.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Borotokool la tijaabiyay oo aad u ammaan ah, lana jaanqaada shabakadaha intooda badan.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Waxay ka gudubtaa faafreebka iyo xannibaadaha iyadoo VPN-ka u ekeysiisa taraafik Web oo caadi ah. Xawaare xaddidan: u isticmaal kayd ahaan oo keliya.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Adiga ayay kuu doorataa: marka hore WireGuard, kadib OpenVPN, kadibna Stealth haddii xiriirku sii xirnaado.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Ma jiro xiriir internet. Hubi Wi-Fi-gaaga ama fiilada shabakadda, kadib mar kale isku day.",
+  "Hors ligne": "Khadka ka baxsan",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Kombiyuutarkan kuma xiriirsana internetka. Goobaha waxaa la soo rari doonaa marka xiriirku soo laabto.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Kombiyuutarkan kuma xiriirsana internetka. Qalabkaaga waxaa la soo rari doonaa marka xiriirku soo laabto.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Xiriirkaaga internetku wuu shaqaynayaa, laakiin adeegga FuzeVPN lama gaari karo. Waxaa laga yaabaa in shabakaddan lagu xannibay.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Isku day borotokoolka Stealth ee dejinta xiriirka.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Habka Stealth looma heli karo akoonkan ama qalabkan.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Si loo isticmaalo habka Stealth, waxaa loo baahan yahay cusboonaysiin FuzeVPN ah.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Lama gaari karin wax barta gelitaanka Stealth ah. Mar kale isku day goor dambe ama dooro borotokool kale.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Gelitaannada Stealth ee la keydiyay way dhaceen, adeegga FuzeVPN-na lama gaari karo si loo cusboonaysiiyo.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Codsiyo Stealth oo aad u badan. Fadlan wax yar ka dib mar kale isku day.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ma jiro borotokool, oo uu ku jiro Stealth, oo samayn karay xiriirka."
 }

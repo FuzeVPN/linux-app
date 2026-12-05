@@ -690,6 +690,9 @@ func TestAPITransportFailureClassification(t *testing.T) {
 		&url.Error{Op: "Post", URL: "https://api.fuzevpn.com/v1/devices", Err: io.EOF},
 		&net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET},
 		io.ErrUnexpectedEOF,
+		// Offline or blocked: system.connectivity tells them apart.
+		&url.Error{Op: "Get", URL: "https://api.fuzevpn.com/v1/me", Err: &net.DNSError{Err: "no such host", Name: "api.fuzevpn.com"}},
+		&url.Error{Op: "Get", URL: "https://api.fuzevpn.com/v1/me", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ENETUNREACH}},
 	} {
 		if !apiTransportFailure(err) {
 			t.Errorf("%v: not a transport failure", err)
@@ -703,6 +706,10 @@ func TestAPITransportFailureClassification(t *testing.T) {
 		&url.Error{Op: "Get", URL: "https://api.fuzevpn.com/v1/me", Err: &ipc.Error{Code: "runtime_owned_by_another_user"}},
 		&url.Error{Op: "Get", URL: "https://api.fuzevpn.com/v1/me", Err: context.Canceled},
 		&apiUnreachable{err: io.EOF},
+		&apiUnreachable{err: io.EOF, connectivity: "online"},
+		// Diagnosed as offline (system.connectivity), or by the service.
+		errNetworkUnavailable,
+		&url.Error{Op: "Get", URL: "https://api.fuzevpn.com/v1/me", Err: &ipc.Error{Code: "network_unavailable"}},
 		errors.New("unexpected API response"),
 		// The sign-in receiver of this computer could not listen: not the API.
 		&net.OpError{Op: "listen", Net: "tcp4", Err: syscall.EADDRNOTAVAIL},

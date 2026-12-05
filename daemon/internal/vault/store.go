@@ -42,6 +42,9 @@ var AllowedKeys = map[string]bool{
 	"location_migration_user_id":            true,
 	"location_migration_state":              true,
 	"diagnostics_state":                     true,
+	// The Stealth entries of the device (JSON written by the interface),
+	// which hold credentials of the account.
+	"stealth_cache": true,
 }
 
 // ErrKeyNotAllowed is returned for a key outside AllowedKeys.

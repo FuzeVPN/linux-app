@@ -52,7 +52,7 @@ class DaemonChannel {
   /// Disconnect still cancels them. The `fuzevpn` command sends no flag, so
   /// that Ctrl+C keeps cancelling its own connection.
   static const _detachedMethods = {
-    'wireguard': {'connect', 'reconnect'},
+    'wireguard': {'connect', 'connectStealth', 'reconnect'},
     'openvpn': {'connect', 'importAndConnect', 'reconnect'},
   };
 

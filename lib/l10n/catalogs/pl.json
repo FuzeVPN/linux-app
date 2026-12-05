@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Data lub godzina na tym komputerze wydaje się nieprawidłowa, a bezpieczne połączenie z usługą zostało odrzucone. Popraw zegar, a następnie spróbuj ponownie.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Serwer VPN nie potwierdził połączenia, a zegar tego komputera prawdopodobnie wskazuje niewłaściwy czas. Rozłącz VPN, aby zegar mógł się zsynchronizować, lub popraw datę i godzinę, a następnie połącz się ponownie.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Nie udało się usunąć ochrony: sieć pozostaje zablokowana. Usługa ponawia próbę; jeśli blokada się utrzymuje, zatrzymaj usługę poleceniem „sudo systemctl stop fuzevpnd”, a następnie uruchom „sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN jest zajęty przez inne konto na tym komputerze, które nie ma już aktywnej sesji. „Rozłącz” go zwalnia."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN jest zajęty przez inne konto na tym komputerze, które nie ma już aktywnej sesji. „Rozłącz” go zwalnia.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Szybki i bezpieczny. Zalecany do codziennego użytku.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Sprawdzony i bardzo bezpieczny protokół, zgodny z większością sieci.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Omija cenzurę i blokady, upodabniając VPN do zwykłego ruchu internetowego. Ograniczona przepustowość: używaj tylko awaryjnie.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Wybór automatyczny: najpierw WireGuard, potem OpenVPN, a jeśli połączenie nadal jest blokowane, Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Brak połączenia z Internetem. Sprawdź Wi-Fi lub kabel sieciowy i spróbuj ponownie.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Ten komputer nie jest połączony z Internetem. Lokalizacje wczytają się po przywróceniu połączenia.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Ten komputer nie jest połączony z Internetem. Twoje urządzenia wczytają się po przywróceniu połączenia.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Połączenie z Internetem działa, ale usługa FuzeVPN jest nieosiągalna. Może być zablokowana w tej sieci.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Wypróbuj protokół Stealth w ustawieniach połączenia.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Tryb Stealth jest niedostępny dla tego konta lub urządzenia.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Do korzystania z trybu Stealth wymagana jest aktualizacja FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nie udało się połączyć z żadnym punktem wejścia Stealth. Spróbuj ponownie później lub wybierz inny protokół.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Zapisane dane dostępu Stealth wygasły, a usługa FuzeVPN jest nieosiągalna, więc nie można ich odnowić.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Zbyt wiele żądań Stealth. Spróbuj ponownie za chwilę.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Żaden protokół, łącznie ze Stealth, nie nawiązał połączenia."
 }

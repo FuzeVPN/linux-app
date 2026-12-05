@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Da alama kwanan wata ko lokacin wannan kwamfuta ba daidai ba ne, kuma an ƙi haɗin tsaro zuwa sabis ɗin. Gyara agogo, sannan ka sake gwadawa.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Sabar VPN ba ta tabbatar da haɗin ba, kuma da alama agogon wannan kwamfuta ba daidai yake ba. Cire haɗin VPN don agogo ya daidaita kansa, ko gyara kwanan wata da lokaci, sannan ka sake haɗawa.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ba a iya cire kariyar ba: hanyar sadarwa tana nan a toshe. Sabis ɗin yana sake gwadawa; idan toshewar ta ci gaba, dakatar da sabis ɗin da “sudo systemctl stop fuzevpnd”, sannan gudanar da “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Wani asusu na wannan kwamfuta yana riƙe da VPN, kuma ba shi da zama mai aiki yanzu. “Katse haɗi” yana sakin sa."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Wani asusu na wannan kwamfuta yana riƙe da VPN, kuma ba shi da zama mai aiki yanzu. “Katse haɗi” yana sakin sa.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Mai sauri kuma amintacce. Ana ba da shawarar sa don amfanin yau da kullum.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Ƙa'ida da aka tabbatar kuma mai tsaro sosai, wadda ke aiki da yawancin hanyoyin sadarwa.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Yana ƙetare takunkumi da toshewa ta hanyar sa VPN ya yi kama da zirga-zirgar yanar gizo ta yau da kullum. Saurin yana da iyaka: yi amfani da shi a matsayin madadin kawai.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Yana zaɓa maka: da farko WireGuard, sannan OpenVPN, sannan Stealth idan haɗin ya ci gaba da kasancewa a toshe.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Babu haɗin Intanet. Duba Wi-Fi ɗinka ko kebul ɗin hanyar sadarwa, sannan ka sake gwadawa.",
+  "Hors ligne": "Ba a kan layi ba",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Wannan kwamfuta ba ta haɗu da Intanet ba. Wurare za su loda idan haɗin ya dawo.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Wannan kwamfuta ba ta haɗu da Intanet ba. Na'urorinka za su loda idan haɗin ya dawo.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Haɗin Intanet ɗinka yana aiki, amma ba a iya isa ga sabis ɗin FuzeVPN ba. Wataƙila an toshe shi a wannan hanyar sadarwa.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Gwada ƙa'idar Stealth a cikin saitunan haɗi.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Yanayin Stealth ba ya samuwa ga wannan asusu ko wannan na'ura.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Ana buƙatar sabunta FuzeVPN don amfani da yanayin Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ba a iya isa ga kowace hanyar shiga ta Stealth ba. Sake gwadawa daga baya ko zaɓi wata ƙa'ida.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Bayanan shiga na Stealth da aka adana sun ƙare, kuma ba a iya isa ga sabis ɗin FuzeVPN don sabunta su ba.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Buƙatun Stealth sun yi yawa. Sake gwadawa nan da ɗan lokaci.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Babu ƙa'idar da ta iya kafa haɗin, har da Stealth."
 }

@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Tarehe au saa ya kompyuta hii inaonekana si sahihi, na muunganisho salama kwa huduma umekataliwa. Rekebisha saa, kisha ujaribu tena.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Seva ya VPN haikuthibitisha muunganisho, na saa ya kompyuta hii inaonekana si sahihi. Tenganisha VPN ili saa ijisawazishe, au rekebisha tarehe na saa, kisha uunganishe tena.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ulinzi haukuweza kuondolewa: mtandao unaendelea kuzuiwa. Huduma inajaribu tena; kizuizi kikiendelea, simamisha huduma kwa “sudo systemctl stop fuzevpnd”, kisha endesha “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN inashikiliwa na akaunti nyingine ya kompyuta hii ambayo haina tena kipindi kinachoendelea. “Kata muunganisho” huiachilia."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN inashikiliwa na akaunti nyingine ya kompyuta hii ambayo haina tena kipindi kinachoendelea. “Kata muunganisho” huiachilia.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Haraka na salama. Inapendekezwa kwa matumizi ya kila siku.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Itifaki iliyothibitishwa na salama sana, inayooana na mitandao mingi.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Hukwepa udhibiti na vizuizi kwa kuifanya VPN ionekane kama trafiki ya kawaida ya Wavuti. Kasi ni ndogo: tumia kama chaguo la dharura tu.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Inakuchagulia: WireGuard kwanza, kisha OpenVPN, kisha Stealth ikiwa muunganisho bado umezuiwa.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Hakuna muunganisho wa intaneti. Angalia Wi-Fi yako au kebo ya mtandao, kisha ujaribu tena.",
+  "Hors ligne": "Nje ya mtandao",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Kompyuta hii haijaunganishwa kwenye intaneti. Maeneo yatapakiwa muunganisho utakaporejea.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Kompyuta hii haijaunganishwa kwenye intaneti. Vifaa vyako vitapakiwa muunganisho utakaporejea.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Muunganisho wako wa intaneti unafanya kazi, lakini huduma ya FuzeVPN haifikiki. Huenda imezuiwa kwenye mtandao huu.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Jaribu itifaki ya Stealth katika mipangilio ya muunganisho.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Hali ya Stealth haipatikani kwa akaunti hii au kifaa hiki.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Sasisho la FuzeVPN linahitajika ili kutumia hali ya Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Hakuna sehemu ya kuingia ya Stealth iliyoweza kufikiwa. Jaribu tena baadaye au chagua itifaki nyingine.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Ufikiaji wa Stealth uliohifadhiwa umeisha muda wake na huduma ya FuzeVPN haifikiki ili kuusasisha.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Maombi mengi mno ya Stealth. Jaribu tena baada ya muda mfupi.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Hakuna itifaki iliyoweza kuanzisha muunganisho, ikiwemo Stealth."
 }

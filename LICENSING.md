@@ -16,7 +16,8 @@ licence requirements.
 
 | Material | Licence / location |
 | --- | --- |
-| Go modules compiled into `fuzevpnd` and `fuzevpn` (wireguard-go, wgctrl, netlink, dbus, golang.org/x) | MIT, Apache-2.0, BSD; shipped in `/usr/share/doc/fuzevpn-core/licenses/`, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
+| Go modules compiled into `fuzevpnd` and `fuzevpn` (wireguard-go, wgctrl, netlink, dbus, golang.org/x, and the dependencies of Xray-core) | MIT, Apache-2.0, BSD; xtls/reality and gopher-luar MPL-2.0; juju/ratelimit LGPL-3.0 with a linking exception; shipped in `/usr/share/doc/fuzevpn-core/licenses/`, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
+| Xray-core, including its FuzeVPN patches (Stealth transport of `fuzevpnd`) | MPL-2.0; complete source in `third_party/xray-core/` (`LICENSE`), changes in `FUZEVPN-PATCHES.md` and `FUZEVPN-PATCHES/` |
 | tray_manager, including its vendored fixes | MIT; `third_party/tray_manager/LICENSE` and `FUZEVPN-PATCHES.md` |
 | Archivo font | SIL Open Font License 1.1; `assets/fonts/Archivo-OFL.txt` |
 | Country flag images | Public domain as stated by Flagpedia; `assets/flags/`, provenance in `third_party/flags/NOTICE.md` |

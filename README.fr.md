@@ -6,14 +6,15 @@ Client VPN FuzeVPN pour Linux : interface graphique (la même que l'application
 Windows, traduite en 70 langues), commande `fuzevpn` pour le terminal et
 service système `fuzevpnd`. Il prend en charge **WireGuard** et **OpenVPN**,
 avec l'accélération **OpenVPN DCO** (data channel offload) lorsque le module
-noyau est présent. La connexion au service exige un compte FuzeVPN et un
+noyau est présent, ainsi que **Stealth**, un mode de secours pour les réseaux
+qui bloquent les VPN. La connexion au service exige un compte FuzeVPN et un
 abonnement éligible.
 
 ## Fonctions
 
 | Fonction | Détail |
 | --- | --- |
-| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; mode automatique : WireGuard puis OpenVPN |
+| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; Stealth : WireGuard enveloppé par un moteur Xray-core intégré au service (VLESS + REALITY sur TCP ou XHTTP vers une entrée Stealth, port 443), pour passer pour du trafic Web ordinaire ; débit limité, pour les réseaux qui censurent ou bloquent, dans l'application seulement pour l'instant, quand le compte et l'emplacement le proposent ; mode automatique : WireGuard, puis OpenVPN, puis Stealth si la connexion reste bloquée |
 | Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables |
 | Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel), IPv6 bloqué quand le serveur ne le fournit pas |
 | DNS | serveurs DNS du VPN via systemd-resolved, ou `/etc/resolv.conf` restauré à la déconnexion (même après un plantage) |
@@ -71,8 +72,8 @@ fuzevpn disconnect
 
 | Guide | Contenu |
 | --- | --- |
-| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, sécurité |
-| [Développement](docs/developpement.md) | Prérequis, compilation, tests |
+| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, mode Stealth, sécurité |
+| [Développement](docs/developpement.md) | Prérequis, compilation, Xray-core, tests |
 | [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
 
 ## Licence

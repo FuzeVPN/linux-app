@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "როგორც ჩანს, ამ კომპიუტერის თარიღი ან დრო არასწორია და სერვისთან უსაფრთხო კავშირი უარყოფილია. შეასწორეთ საათი და სცადეთ ხელახლა.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN სერვერმა კავშირი არ დაადასტურა და, როგორც ჩანს, ამ კომპიუტერის საათი არასწორ დროს აჩვენებს. გათიშეთ VPN, რომ საათი სინქრონიზდეს, ან შეასწორეთ თარიღი და დრო, შემდეგ კი ხელახლა დაუკავშირდით.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "დაცვის მოხსნა ვერ მოხერხდა: ქსელი დაბლოკილი რჩება. სერვისი ხელახლა ცდილობს; თუ დაბლოკვა გაგრძელდა, შეაჩერეთ სერვისი ბრძანებით „sudo systemctl stop fuzevpnd“, შემდეგ კი გაუშვით „sudo fuzevpnd --recover-network“.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ს ამ კომპიუტერის სხვა ანგარიში იკავებს, რომელსაც აქტიური სესია აღარ აქვს. „გათიშვა“ მას ათავისუფლებს."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ს ამ კომპიუტერის სხვა ანგარიში იკავებს, რომელსაც აქტიური სესია აღარ აქვს. „გათიშვა“ მას ათავისუფლებს.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "სწრაფი და უსაფრთხო. რეკომენდებულია ყოველდღიური გამოყენებისთვის.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "გამოცდილი და ძალიან უსაფრთხო პროტოკოლი, თავსებადია ქსელების უმეტესობასთან.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "გვერდს უვლის ცენზურასა და დაბლოკვებს, რადგან VPN-ს ჩვეულებრივ ვებტრაფიკად აჩვენებს. სიჩქარე შეზღუდულია: გამოიყენეთ მხოლოდ სარეზერვო ვარიანტად.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ირჩევს თქვენ ნაცვლად: ჯერ WireGuard, შემდეგ OpenVPN, ხოლო თუ კავშირი კვლავ დაბლოკილია — Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ინტერნეტკავშირი არ არის. შეამოწმეთ Wi-Fi ან ქსელის კაბელი და სცადეთ ხელახლა.",
+  "Hors ligne": "ხაზგარეშე",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ეს კომპიუტერი ინტერნეტთან არ არის დაკავშირებული. მდებარეობები ჩაიტვირთება, როცა კავშირი აღდგება.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ეს კომპიუტერი ინტერნეტთან არ არის დაკავშირებული. თქვენი მოწყობილობები ჩაიტვირთება, როცა კავშირი აღდგება.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "თქვენი ინტერნეტკავშირი მუშაობს, მაგრამ FuzeVPN სერვისი მიუწვდომელია. შესაძლოა, ის ამ ქსელში დაბლოკილია.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "სცადეთ Stealth პროტოკოლი კავშირის პარამეტრებში.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth რეჟიმი მიუწვდომელია ამ ანგარიშისთვის ან მოწყობილობისთვის.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth რეჟიმის გამოსაყენებლად საჭიროა FuzeVPN-ის განახლება.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Stealth-ის ვერცერთ შესასვლელ წერტილთან დაკავშირება ვერ მოხერხდა. მოგვიანებით სცადეთ ხელახლა ან აირჩიეთ სხვა პროტოკოლი.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "შენახულ Stealth წვდომებს ვადა გაუვიდა, ხოლო FuzeVPN სერვისი მიუწვდომელია მათ განსაახლებლად.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth-ის ძალიან ბევრი მოთხოვნა. მცირე ხანში სცადეთ ხელახლა.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "ვერცერთმა პროტოკოლმა, Stealth-ის ჩათვლით, ვერ დაამყარა კავშირი."
 }

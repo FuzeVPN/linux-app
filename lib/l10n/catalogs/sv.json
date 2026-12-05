@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Datorns datum eller tid verkar vara fel, och den säkra anslutningen till tjänsten nekades. Rätta klockan och försök sedan igen.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN-servern bekräftade inte anslutningen, och datorns klocka verkar gå fel. Koppla från VPN:en så att klockan kan synkroniseras, eller rätta datum och tid, och anslut sedan igen.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Skyddet kunde inte tas bort: nätverket förblir blockerat. Tjänsten försöker igen; om blockeringen kvarstår stoppar du tjänsten med ”sudo systemctl stop fuzevpnd” och kör sedan ”sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN:en hålls av ett annat konto på den här datorn som inte längre har någon aktiv session. ”Koppla från” frigör den."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN:en hålls av ett annat konto på den här datorn som inte längre har någon aktiv session. ”Koppla från” frigör den.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Snabbt och säkert. Rekommenderas för vardagsbruk.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Beprövat och mycket säkert protokoll, kompatibelt med de flesta nätverk.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Kringgår censur och blockeringar genom att få VPN-trafiken att se ut som vanlig webbtrafik. Begränsad hastighet: använd endast som reserv.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Väljer åt dig: först WireGuard, sedan OpenVPN och sist Stealth om anslutningen fortfarande blockeras.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Ingen internetanslutning. Kontrollera ditt Wi-Fi eller din nätverkskabel och försök igen.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Den här datorn är inte ansluten till internet. Platserna läses in när anslutningen är tillbaka.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Den här datorn är inte ansluten till internet. Dina enheter läses in när anslutningen är tillbaka.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Din internetanslutning fungerar, men FuzeVPN-tjänsten kan inte nås. Den kan vara blockerad i det här nätverket.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Prova protokollet Stealth i anslutningsinställningarna.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth-läget är inte tillgängligt för det här kontot eller den här enheten.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "En uppdatering av FuzeVPN krävs för att använda Stealth-läget.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ingen Stealth-ingångspunkt kunde nås. Försök igen senare eller välj ett annat protokoll.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "De sparade Stealth-åtkomsterna har gått ut och FuzeVPN-tjänsten kan inte nås för att förnya dem.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "För många Stealth-förfrågningar. Försök igen om en liten stund.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Inget protokoll kunde upprätta anslutningen, inte ens Stealth."
 }

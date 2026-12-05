@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Bigaragara ko itariki cyangwa isaha by'iyi mudasobwa bitari byo, kandi ukwihuza kwizewe kuri serivisi kwanze. Kosora isaha, hanyuma wongere ugerageze.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Seriveri ya VPN ntiyemeje ukwihuza, kandi bigaragara ko isaha y'iyi mudasobwa itari ku gihe nyacyo. Hagarika VPN kugira ngo isaha ihuze igihe, cyangwa ukosore itariki n'isaha, hanyuma wongere wihuze.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Uburinzi ntibwashoboye gukurwaho: urusobe rukomeje gufungwa. Serivisi irongera igerageza; niba ifungwa rikomeje, hagarika serivisi ukoresheje “sudo systemctl stop fuzevpnd”, hanyuma koresha “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ifashwe n'indi konti y'iyi mudasobwa itagifite isomo rikora. “Hagarika VPN” irayirekura."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ifashwe n'indi konti y'iyi mudasobwa itagifite isomo rikora. “Hagarika VPN” irayirekura.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Yihuta kandi irinzwe. Irasabwa gukoreshwa buri munsi.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Porotokole yageragejwe kandi irinzwe cyane, ikorana n'insobe nyinshi.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Irenga igenzura n'ibibuza, igatuma VPN isa n'urujya n'uruza rusanzwe rwa Web. Umuvuduko ni muke: ikoreshwe gusa nk'ingoboka.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Iguhitiramo: WireGuard mbere, hanyuma OpenVPN, hanyuma Stealth niba ukwihuza gukomeje gufungwa.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Nta interineti ihari. Reba Wi-Fi yawe cyangwa umugozi w'urusobe, hanyuma wongere ugerageze.",
+  "Hors ligne": "Nta murongo",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Iyi mudasobwa ntihujwe na interineti. Urutonde rw'ahantu ruzafungurwa igihe interineti izagaruka.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Iyi mudasobwa ntihujwe na interineti. Ibikoresho byawe bizafungurwa igihe interineti izagaruka.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Interineti yawe irakora, ariko serivisi ya FuzeVPN ntishobora kugerwaho. Ishobora kuba ifunzwe kuri uru rusobe.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Gerageza porotokole ya Stealth mu igenamiterere ryo kwihuza.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Uburyo bwa Stealth ntibuboneka kuri iyi konti cyangwa iki gikoresho.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Kugira ngo ukoreshe uburyo bwa Stealth, ugomba kuvugurura FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nta rwinjiriro rwa Stealth rwashoboye kugerwaho. Ongera ugerageze nyuma cyangwa uhitemo indi porotokole.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Uburenganzira bwa Stealth bwabitswe bwararangiye, kandi serivisi ya FuzeVPN ntishobora kugerwaho ngo ibuvugurure.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Ibisabwa bya Stealth ni byinshi cyane. Ongera ugerageze mu kanya.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nta porotokole n'imwe yashoboye kwihuza, harimo na Stealth."
 }

@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "נראה שהתאריך או השעה במחשב הזה שגויים, והחיבור המאובטח לשירות נדחה. יש לתקן את השעון ולנסות שוב.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "שרת ה-VPN לא אישר את החיבור, ונראה שהשעון של המחשב הזה אינו מכוון. יש לנתק את ה-VPN כדי לאפשר לשעון להסתנכרן, או לתקן את התאריך והשעה, ואז להתחבר מחדש.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "לא ניתן היה להסיר את ההגנה: הרשת נשארת חסומה. השירות מנסה שוב; אם החסימה נמשכת, יש לעצור את השירות באמצעות “sudo systemctl stop fuzevpnd” ולאחר מכן להריץ “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "חשבון אחר במחשב הזה מחזיק ב-VPN, ואין לו עוד הפעלה פעילה. “ניתוק” משחרר אותו."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "חשבון אחר במחשב הזה מחזיק ב-VPN, ואין לו עוד הפעלה פעילה. “ניתוק” משחרר אותו.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "מהיר ומאובטח. מומלץ לשימוש יומיומי.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "פרוטוקול מוכח ומאובטח מאוד, תואם לרוב הרשתות.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "עוקף צנזורה וחסימות על ידי הסוואת ה-VPN כתעבורת אינטרנט רגילה. מהירות מוגבלת: יש להשתמש בו כגיבוי בלבד.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "בוחר עבורך: קודם WireGuard, אחר כך OpenVPN, ולבסוף Stealth אם החיבור עדיין חסום.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "אין חיבור לאינטרנט. יש לבדוק את ה-Wi-Fi או את כבל הרשת ולנסות שוב.",
+  "Hors ligne": "לא מקוון",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "המחשב הזה אינו מחובר לאינטרנט. המיקומים ייטענו כשהחיבור יחזור.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "המחשב הזה אינו מחובר לאינטרנט. המכשירים שלך ייטענו כשהחיבור יחזור.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "החיבור לאינטרנט פועל, אך אין גישה לשירות FuzeVPN. ייתכן שהוא חסום ברשת הזו.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "יש לנסות את פרוטוקול Stealth בהגדרות החיבור.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "מצב Stealth אינו זמין עבור חשבון זה או מכשיר זה.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "נדרש עדכון של FuzeVPN כדי להשתמש במצב Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "לא ניתן היה להגיע לאף נקודת כניסה של Stealth. יש לנסות שוב מאוחר יותר או לבחור פרוטוקול אחר.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "פרטי הגישה השמורים של Stealth פגו, ואין גישה לשירות FuzeVPN כדי לחדש אותם.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "יותר מדי בקשות Stealth. יש לנסות שוב בעוד כמה רגעים.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "אף פרוטוקול לא הצליח ליצור את החיבור, כולל Stealth."
 }

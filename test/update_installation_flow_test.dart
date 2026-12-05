@@ -16,6 +16,7 @@ import 'package:fuzevpn_linux/main.dart';
 import 'package:fuzevpn_linux/windows_update_panel.dart';
 
 import 'support/audit_fixtures.dart';
+import 'support/stealth_fakes.dart';
 
 final release = WindowsUpdateRelease(
   version: WindowsUpdateVersion.parse('0.2.0'),
@@ -43,7 +44,7 @@ Widget localizedHost(Widget child) => MaterialApp(
   home: Scaffold(body: child),
 );
 
-class UpdateApi extends ApiClient {
+class UpdateApi extends ApiClient with NoStealthApi {
   WindowsUpdateRelease? candidate = release;
   @override
   Future<WindowsUpdateRelease?> latestWindowsUpdate({

@@ -13,6 +13,7 @@ import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 
 import '../automatic_protocol_test.dart' as fixtures;
+import 'stealth_fakes.dart';
 
 const source = Location(
   id: 'source',
@@ -81,7 +82,7 @@ class ProbeApi extends fixtures.AutomaticApi {
   }
 }
 
-class ProbeStore extends SecureStore {
+class ProbeStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override

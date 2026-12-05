@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "កាលបរិច្ឆេទ ឬម៉ោងរបស់កុំព្យូទ័រនេះហាក់ដូចជាមិនត្រឹមត្រូវ ហើយការតភ្ជាប់សុវត្ថិភាពទៅសេវាកម្មត្រូវបានបដិសេធ។ កែនាឡិកា រួចព្យាយាមម្ដងទៀត។",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "ម៉ាស៊ីនមេ VPN មិនបានបញ្ជាក់ការតភ្ជាប់ទេ ហើយនាឡិការបស់កុំព្យូទ័រនេះហាក់ដូចជាមិនត្រូវម៉ោង។ ផ្ដាច់ VPN ដើម្បីឱ្យនាឡិកាធ្វើសមកាលកម្ម ឬកែកាលបរិច្ឆេទ និងម៉ោង រួចតភ្ជាប់ឡើងវិញ។",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "មិនអាចដកការការពារចេញបានទេ៖ បណ្ដាញនៅតែត្រូវបានរារាំង។ សេវាកម្មកំពុងព្យាយាមម្ដងទៀត ប្រសិនបើការរារាំងនៅតែបន្ត សូមបញ្ឈប់សេវាកម្មដោយ “sudo systemctl stop fuzevpnd” រួចដំណើរការ “sudo fuzevpnd --recover-network”។",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "គណនីផ្សេងទៀតនៅលើកុំព្យូទ័រនេះកំពុងកាន់ VPN ហើយគណនីនោះលែងមានវគ្គសកម្មទៀតហើយ។ “ផ្ដាច់” នឹងដោះលែងវា។"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "គណនីផ្សេងទៀតនៅលើកុំព្យូទ័រនេះកំពុងកាន់ VPN ហើយគណនីនោះលែងមានវគ្គសកម្មទៀតហើយ។ “ផ្ដាច់” នឹងដោះលែងវា។",
+  "Rapide et sécurisé. Recommandé au quotidien.": "រហ័ស និងមានសុវត្ថិភាព។ ណែនាំសម្រាប់ការប្រើប្រាស់ប្រចាំថ្ងៃ។",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "ពិធីការដែលបានបញ្ជាក់ និងមានសុវត្ថិភាពខ្ពស់ ត្រូវគ្នាជាមួយបណ្ដាញភាគច្រើន។",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "ជៀសវាងការចាប់ពិរុទ្ធ និងការរារាំង ដោយធ្វើឱ្យ VPN មើលទៅដូចចរាចរណ៍គេហទំព័រធម្មតា។ ល្បឿនមានកំណត់៖ ប្រើតែជាជម្រើសបម្រុងប៉ុណ្ណោះ។",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ជ្រើសរើសជំនួសអ្នក៖ WireGuard មុន បន្ទាប់មក OpenVPN ហើយចុងក្រោយ Stealth ប្រសិនបើការតភ្ជាប់នៅតែត្រូវបានរារាំង។",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "គ្មានការតភ្ជាប់អ៊ីនធឺណិតទេ។ ពិនិត្យ Wi-Fi ឬខ្សែបណ្ដាញរបស់អ្នក រួចព្យាយាមម្ដងទៀត។",
+  "Hors ligne": "ក្រៅបណ្ដាញ",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "កុំព្យូទ័រនេះមិនបានភ្ជាប់អ៊ីនធឺណិតទេ។ ទីតាំងនឹងត្រូវផ្ទុក នៅពេលការតភ្ជាប់ត្រឡប់មកវិញ។",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "កុំព្យូទ័រនេះមិនបានភ្ជាប់អ៊ីនធឺណិតទេ។ ឧបករណ៍របស់អ្នកនឹងត្រូវផ្ទុក នៅពេលការតភ្ជាប់ត្រឡប់មកវិញ។",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "ការតភ្ជាប់អ៊ីនធឺណិតរបស់អ្នកដំណើរការ ប៉ុន្តែមិនអាចទាក់ទងសេវាកម្ម FuzeVPN បានទេ។ វាប្រហែលជាត្រូវបានរារាំងនៅលើបណ្ដាញនេះ។",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "សាកល្បងពិធីការ Stealth នៅក្នុងការកំណត់ការតភ្ជាប់។",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "របៀប Stealth មិនមានសម្រាប់គណនី ឬឧបករណ៍នេះទេ។",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "ត្រូវធ្វើបច្ចុប្បន្នភាព FuzeVPN ដើម្បីប្រើរបៀប Stealth។",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "មិនអាចទាក់ទងចំណុចចូល Stealth ណាមួយបានទេ។ សូមព្យាយាមម្ដងទៀតពេលក្រោយ ឬជ្រើសរើសពិធីការផ្សេង។",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "សិទ្ធិចូលប្រើ Stealth ដែលបានរក្សាទុកបានផុតកំណត់ ហើយមិនអាចទាក់ទងសេវាកម្ម FuzeVPN ដើម្បីបន្តវាបានទេ។",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "សំណើ Stealth ច្រើនពេក។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "គ្មានពិធីការណាមួយអាចបង្កើតការតភ្ជាប់បានទេ រួមទាំង Stealth ផងដែរ។"
 }

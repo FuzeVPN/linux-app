@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "यस कम्प्युटरको मिति वा समय गलत देखिन्छ, र सेवासँगको सुरक्षित जडान अस्वीकार गरियो। घडी मिलाउनुहोस्, त्यसपछि पुनः प्रयास गर्नुहोस्।",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN सर्भरले जडान पुष्टि गरेन, र यस कम्प्युटरको घडी सही समयमा छैन जस्तो देखिन्छ। घडीलाई सिङ्क्रोनाइज हुन दिन VPN विच्छेद गर्नुहोस्, वा मिति र समय मिलाउनुहोस्, त्यसपछि पुनः जडान गर्नुहोस्।",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "सुरक्षा हटाउन सकिएन: नेटवर्क अवरुद्ध नै छ। सेवाले पुनः प्रयास गरिरहेको छ; अवरोध जारी रहेमा “sudo systemctl stop fuzevpnd” बाट सेवा रोक्नुहोस्, त्यसपछि “sudo fuzevpnd --recover-network” चलाउनुहोस्।",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "यस कम्प्युटरको अर्को खाताले VPN समातिरहेको छ, जसको अब कुनै सक्रिय सत्र छैन। “विच्छेद गर्नुहोस्” ले यसलाई मुक्त गर्छ।"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "यस कम्प्युटरको अर्को खाताले VPN समातिरहेको छ, जसको अब कुनै सक्रिय सत्र छैन। “विच्छेद गर्नुहोस्” ले यसलाई मुक्त गर्छ।",
+  "Rapide et sécurisé. Recommandé au quotidien.": "छिटो र सुरक्षित। दैनिक प्रयोगका लागि सिफारिस गरिएको।",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "परीक्षित र अत्यन्त सुरक्षित प्रोटोकल, धेरैजसो नेटवर्कसँग मिल्ने।",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN लाई सामान्य वेब ट्राफिकजस्तो देखाएर सेन्सरसिप र अवरोधहरू छल्छ। गति सीमित छ: ब्याकअपका रूपमा मात्र प्रयोग गर्नुहोस्।",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "तपाईंका लागि छनोट गर्छ: पहिले WireGuard, त्यसपछि OpenVPN, अनि जडान अझै अवरुद्ध भए Stealth।",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "इन्टरनेट जडान छैन। आफ्नो Wi-Fi वा नेटवर्क केबल जाँचेर पुनः प्रयास गर्नुहोस्।",
+  "Hors ligne": "अफलाइन",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "यो कम्प्युटर इन्टरनेटमा जडान भएको छैन। जडान फर्किएपछि स्थानहरू लोड हुनेछन्।",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "यो कम्प्युटर इन्टरनेटमा जडान भएको छैन। जडान फर्किएपछि तपाईंका उपकरणहरू लोड हुनेछन्।",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "तपाईंको इन्टरनेट जडानले काम गरिरहेको छ, तर FuzeVPN सेवामा पुग्न सकिँदैन। यो यस नेटवर्कमा अवरुद्ध हुन सक्छ।",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "जडान सेटिङहरूमा Stealth प्रोटोकल प्रयास गर्नुहोस्।",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "यो खाता वा यो उपकरणका लागि Stealth मोड उपलब्ध छैन।",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth मोड प्रयोग गर्न FuzeVPN अद्यावधिक गर्नुपर्छ।",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "कुनै पनि Stealth प्रवेश बिन्दुमा पुग्न सकिएन। पछि पुनः प्रयास गर्नुहोस् वा अर्को प्रोटोकल छान्नुहोस्।",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "सुरक्षित गरिएका Stealth पहुँचहरूको म्याद सकियो र तिनलाई नवीकरण गर्न FuzeVPN सेवामा पुग्न सकिँदैन।",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "धेरै Stealth अनुरोधहरू भए। केही क्षणपछि पुनः प्रयास गर्नुहोस्।",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth सहित कुनै पनि प्रोटोकलले जडान स्थापना गर्न सकेन।"
 }

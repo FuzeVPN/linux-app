@@ -69,11 +69,16 @@ List<CountryLocationGroup> buildLocationDirectory(
 ///
 /// An existing compatible selection wins. Otherwise automatic mode prefers
 /// WireGuard; ties preserve the supplied order, without inferring performance.
+///
+/// The Stealth preference keeps the WireGuard locations listed in
+/// [stealthLocationIds] (`GET /v1/me/stealth`, never `supported_protocols`),
+/// or every WireGuard location while that list is not known (null).
 Location? preferredLocationForGroup(
   List<Location> orderedCandidates, {
   String? selectedLocationId,
   required VpnProtocolPreference protocolPreference,
   required bool openVpnRuntimeAvailable,
+  Set<String>? stealthLocationIds,
 }) {
   bool supportsPreference(Location location) => switch (protocolPreference) {
     VpnProtocolPreference.automatic =>
@@ -86,6 +91,9 @@ Location? preferredLocationForGroup(
     VpnProtocolPreference.openVpn =>
       openVpnRuntimeAvailable &&
           location.supportedProtocols.contains(VpnProtocol.openVpn),
+    VpnProtocolPreference.stealth =>
+      location.supportedProtocols.contains(VpnProtocol.wireGuard) &&
+          (stealthLocationIds?.contains(location.id) ?? true),
   };
 
   if (selectedLocationId != null) {

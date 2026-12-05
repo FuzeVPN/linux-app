@@ -446,6 +446,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 		"renewable_session": renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil),
 		"access_token":      accessOld,
 		"current_device_id": "device-1",
+		"stealth_cache":     `{"version":1}`,
 		"selected_location": "paris-01",
 	})
 	fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
@@ -463,7 +464,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 			t.Errorf("%s not called", call)
 		}
 	}
-	for _, key := range []string{"renewable_session", "access_token", "current_device_id"} {
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache"} {
 		if _, ok := service.get(key); ok {
 			t.Errorf("%s kept", key)
 		}

@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Tämän tietokoneen päivämäärä tai kellonaika näyttää olevan väärä, ja suojattu yhteys palveluun hylättiin. Korjaa kello ja yritä uudelleen.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN-palvelin ei vahvistanut yhteyttä, ja tämän tietokoneen kello näyttää olevan väärässä ajassa. Katkaise VPN-yhteys, jotta kello voi synkronoitua, tai korjaa päivämäärä ja kellonaika, ja yhdistä sitten uudelleen.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Suojausta ei voitu poistaa: verkko pysyy estettynä. Palvelu yrittää uudelleen; jos esto jatkuu, pysäytä palvelu komennolla ”sudo systemctl stop fuzevpnd” ja suorita sitten ”sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN:ää pitää varattuna toinen tämän tietokoneen tili, jolla ei ole enää aktiivista istuntoa. ”Katkaise yhteys” vapauttaa sen."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN:ää pitää varattuna toinen tämän tietokoneen tili, jolla ei ole enää aktiivista istuntoa. ”Katkaise yhteys” vapauttaa sen.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Nopea ja turvallinen. Suositellaan päivittäiseen käyttöön.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Hyväksi todettu ja erittäin turvallinen protokolla, joka toimii useimmissa verkoissa.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Kiertää sensuurin ja estot naamioimalla VPN:n tavalliseksi verkkoliikenteeksi. Rajoitettu nopeus: käytä vain varavaihtoehtona.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Valitsee puolestasi: ensin WireGuard, sitten OpenVPN ja lopuksi Stealth, jos yhteys on yhä estetty.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Ei internetyhteyttä. Tarkista Wi-Fi tai verkkokaapeli ja yritä sitten uudelleen.",
+  "Hors ligne": "Ei yhteyttä",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Tämä tietokone ei ole yhteydessä internetiin. Sijainnit latautuvat, kun yhteys palaa.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Tämä tietokone ei ole yhteydessä internetiin. Laitteesi latautuvat, kun yhteys palaa.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Internetyhteytesi toimii, mutta FuzeVPN-palveluun ei saada yhteyttä. Se saattaa olla estetty tässä verkossa.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Kokeile Stealth-protokollaa yhteysasetuksissa.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth-tila ei ole käytettävissä tälle tilille tai laitteelle.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth-tilan käyttö edellyttää FuzeVPN-päivitystä.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Yhteenkään Stealth-yhdyspisteeseen ei saatu yhteyttä. Yritä myöhemmin uudelleen tai valitse toinen protokolla.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Tallennetut Stealth-käyttöoikeudet ovat vanhentuneet, eikä FuzeVPN-palveluun saada yhteyttä niiden uusimiseksi.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Liian monta Stealth-pyyntöä. Yritä hetken kuluttua uudelleen.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Mikään protokolla ei pystynyt muodostamaan yhteyttä, ei myöskään Stealth."
 }

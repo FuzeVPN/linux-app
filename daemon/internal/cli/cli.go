@@ -42,7 +42,7 @@ Usage:
   fuzevpn login [--email ADDRESS] [--no-browser]
                                       Sign in (browser of this computer by default)
   fuzevpn logout                      Sign out and disconnect
-  fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn]
+  fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth]
   fuzevpn disconnect                  Disconnect and remove the kill switch
   fuzevpn status                      Connection and protection state
   fuzevpn locations [FILTER]          List the VPN locations
@@ -55,7 +55,8 @@ Usage:
       dns-protection on|off           Block DNS outside the VPN
       webrtc-protection on|off        Block UDP outside the VPN (kill switch off)
       auto-reconnect on|off           Reconnect after network changes (app)
-      protocol auto|wireguard|openvpn
+      protocol auto|wireguard|openvpn|stealth
+                                      (Stealth: FuzeVPN app only for now)
       autoconnect on|off              Connect when the computer starts
       lan on|off                      Allow the local network (split tunnel)
       split-tunnel on|off
@@ -145,6 +146,11 @@ func (a *App) protectionLeftByAbsentOwner(ctx context.Context) bool {
 func describe(err error) string {
 	var unreachable *apiUnreachable
 	if errors.As(err, &unreachable) {
+		if unreachable.connectivity == "online" {
+			// The cause stays: a wrong clock or a TLS-intercepting proxy
+			// fails the same way while the network is not to blame.
+			return apiBlockedMessage + " Cause: " + unreachable.err.Error()
+		}
 		return "The FuzeVPN API cannot be reached: " + unreachable.err.Error()
 	}
 	var ipcErr *ipc.Error
@@ -170,6 +176,10 @@ func describe(err error) string {
 	return "Error: " + err.Error()
 }
 
+// apiBlockedMessage describes an API request that failed at the transport
+// level while the service finds the Internet connection working.
+const apiBlockedMessage = "The FuzeVPN API cannot be reached although the Internet connection works (it may be blocked on this network)."
+
 var serviceMessages = map[string]string{
 	"broker_unavailable":            "The FuzeVPN service is not running. Start it with: sudo systemctl enable --now fuzevpnd",
 	"broker_response_timeout":       "The FuzeVPN service did not answer in time.",
@@ -181,6 +191,7 @@ var serviceMessages = map[string]string{
 	"endpoint_resolution_failed":    "The VPN server name could not be resolved. Check the network.",
 	"network_protection_failed":     "The network protection (nftables) could not be configured.",
 	"api_bootstrap_unavailable":     "The FuzeVPN API cannot be reached.",
+	"network_unavailable":           "This computer is not connected to the Internet.",
 	"openvpn_adapter_failed":        "OpenVPN could not start. Install OpenVPN 2.5 or later (2.6+ for DCO).",
 	"autoconnect_unavailable":       "Connect once with WireGuard before enabling the connection at startup.",
 	"permission_denied":             "This account may not control FuzeVPN. Use the account signed in at the computer, or ask an administrator: sudo usermod -aG fuzevpn $USER (then sign in again).",
@@ -284,6 +295,9 @@ type daemonState struct {
 			Received uint64 `json:"received"`
 			Sent     uint64 `json:"sent"`
 		} `json:"traffic"`
+		// Transport of a WireGuard tunnel: "stealth" or "direct" (absent
+		// from a service that predates the Stealth engine).
+		Transport string `json:"transport"`
 	} `json:"tunnel"`
 	AutoConnect bool `json:"autoConnect"`
 	// ReleasePending: no protection is armed, but the service could not
@@ -429,6 +443,9 @@ func (a *App) status(ctx context.Context) error {
 	}
 	if t := status.Tunnel; t != nil {
 		protocol := t.Protocol
+		if t.Protocol == "wireguard" && t.Transport == "stealth" {
+			protocol += " (stealth)"
+		}
 		if t.Protocol == "openvpn" {
 			if t.DCO {
 				protocol += " (DCO)"
@@ -650,8 +667,10 @@ func (a *App) set(ctx context.Context, args []string) error {
 			return err
 		}
 	case "protocol":
-		if value != "auto" && value != "wireguard" && value != "openvpn" {
-			return fmt.Errorf("protocol is auto, wireguard or openvpn")
+		// stealth is a choice of the interface too: stored, and refused by
+		// connect until the command line supports it.
+		if value != "auto" && value != "wireguard" && value != "openvpn" && value != "stealth" {
+			return fmt.Errorf("protocol is auto, wireguard, openvpn or stealth")
 		}
 		if err := a.writeKey(ctx, "vpn_protocol", value); err != nil {
 			return err

@@ -51,6 +51,28 @@ func TestStoreRefusesUnknownKeysAndLargeValues(t *testing.T) {
 	}
 }
 
+// The Stealth entries cached by the interface fit in one value, up to the
+// limit of every value.
+func TestStoreKeepsStealthCache(t *testing.T) {
+	s := newTestStore(t, t.TempDir(), 1000)
+	record := `{"version":1,"entries":{"entries":[]},"padding":"` + strings.Repeat("x", 2048) + `"}`
+	if err := s.Write(1000, "stealth_cache", record); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := s.Read(1000, "stealth_cache"); err != nil || !ok || value != record {
+		t.Fatalf("got %q %v %v", value, ok, err)
+	}
+	if err := s.Write(1000, "stealth_cache", strings.Repeat("x", MaxValueBytes+1)); !errors.Is(err, ErrValueTooLarge) {
+		t.Fatalf("oversized cache: %v", err)
+	}
+	if err := s.Delete(1000, "stealth_cache"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Read(1000, "stealth_cache"); ok {
+		t.Fatal("cache not deleted")
+	}
+}
+
 // TestStoreNullRecord: a record holding null decodes to a nil map; writing
 // into it must not panic (that would stop the whole service).
 func TestStoreNullRecord(t *testing.T) {

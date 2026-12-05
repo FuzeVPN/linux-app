@@ -296,47 +296,7 @@ class _SettingsPageState extends State<_SettingsPage> {
                 ),
             ],
           ),
-          _SettingsPanel(
-            icon: Icons.tune_outlined,
-            title: 'Protocole VPN',
-            subtitle: 'Choisissez le moteur VPN utilisé.',
-            children: [
-              _SettingsSegmentedControl<VpnProtocolPreference>(
-                segments: [
-                  ButtonSegment(
-                    value: VpnProtocolPreference.automatic,
-                    label: Text(context.tr('Automatique')),
-                  ),
-                  const ButtonSegment(
-                    value: VpnProtocolPreference.wireGuard,
-                    label: Text('WireGuard'),
-                  ),
-                  const ButtonSegment(
-                    value: VpnProtocolPreference.openVpn,
-                    label: Text('OpenVPN'),
-                  ),
-                ],
-                selected: {controller.protocolPreference},
-                onSelectionChanged:
-                    controller.requiresExplicitDisconnect ||
-                        controller.isConnectionBusy
-                    ? null
-                    : (value) => controller.setProtocolPreference(value.first),
-              ),
-              if (controller.protocolPreference ==
-                  VpnProtocolPreference.automatic) ...[
-                const SizedBox(height: 16),
-                Text(
-                  context.tr(
-                    'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.',
-                  ),
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ],
-          ),
+          _ProtocolPanel(controller: controller),
         ];
 
         final panels = switch (_category) {
@@ -636,6 +596,122 @@ class _SettingsPanel extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// The VPN protocol choice, one tile per protocol with its description.
+class _ProtocolPanel extends StatefulWidget {
+  const _ProtocolPanel({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_ProtocolPanel> createState() => _ProtocolPanelState();
+}
+
+class _ProtocolPanelState extends State<_ProtocolPanel> {
+  @override
+  void initState() {
+    super.initState();
+    // The Stealth mode may have been enabled for this account since its
+    // profile was loaded: ask each time the connection settings open, once
+    // the current frame is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(widget.controller.refreshStealthAvailability());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final enabled =
+        !controller.requiresExplicitDisconnect && !controller.isConnectionBusy;
+    final stealthOffered = controller.stealthOffered;
+    final stealthChosen =
+        controller.protocolPreference == VpnProtocolPreference.stealth;
+    // A saved Stealth preference keeps its tile, so that the group always
+    // shows the selected choice, even when the service has no engine known.
+    final stealthShown = stealthOffered || stealthChosen;
+    // Only the chosen Stealth preference explains why it cannot be used.
+    final stealthNote = stealthChosen
+        ? switch (controller.stealthStatus) {
+            StealthStatus.engineOutdated =>
+              'Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.',
+            StealthStatus.unavailable || StealthStatus.unsupportedService =>
+              'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.',
+            // No engine known: the service did not answer, or has none.
+            _ when !stealthOffered =>
+              'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.',
+            _ => null,
+          }
+        : null;
+    Widget tile(
+      VpnProtocolPreference value,
+      String title,
+      String description,
+    ) => RadioListTile<VpnProtocolPreference>(
+      key: ValueKey('protocol-preference-${value.name}'),
+      value: value,
+      enabled: enabled,
+      title: Text(title),
+      subtitle: Text(context.tr(description)),
+    );
+    return _SettingsPanel(
+      icon: Icons.tune_outlined,
+      title: 'Protocole VPN',
+      subtitle: 'Choisissez le moteur VPN utilisé.',
+      edgeToEdge: true,
+      children: [
+        RadioGroup<VpnProtocolPreference>(
+          groupValue: controller.protocolPreference,
+          onChanged: (value) {
+            if (value != null) controller.setProtocolPreference(value);
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              tile(
+                VpnProtocolPreference.automatic,
+                context.tr('Automatique'),
+                stealthOffered
+                    ? 'Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.'
+                    : 'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.',
+              ),
+              const Divider(height: 1),
+              tile(
+                VpnProtocolPreference.wireGuard,
+                'WireGuard',
+                'Rapide et sécurisé. Recommandé au quotidien.',
+              ),
+              const Divider(height: 1),
+              tile(
+                VpnProtocolPreference.openVpn,
+                'OpenVPN',
+                'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
+              ),
+              if (stealthShown) ...[
+                const Divider(height: 1),
+                tile(
+                  VpnProtocolPreference.stealth,
+                  'Stealth',
+                  'Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.',
+                ),
+                if (stealthNote != null)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      context.tr(stealthNote),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _SettingsSegmentedControl<T> extends StatelessWidget {

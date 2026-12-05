@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "የዚህ ኮምፒውተር ቀን ወይም ሰዓት የተሳሳተ ይመስላል፣ እና ከአገልግሎቱ ጋር ያለው ደህንነቱ የተጠበቀ ግንኙነት ተቀባይነት አላገኘም። ሰዓቱን ያስተካክሉ፣ ከዚያ እንደገና ይሞክሩ።",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "የ VPN አገልጋዩ ግንኙነቱን አላረጋገጠም፣ እና የዚህ ኮምፒውተር ሰዓት ትክክል አይመስልም። ሰዓቱ እንዲመሳሰል VPN ን ያላቅቁ፣ ወይም ቀኑን እና ሰዓቱን ያስተካክሉ፣ ከዚያ እንደገና ያገናኙ።",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ጥበቃው ሊወገድ አልቻለም፦ አውታረ መረቡ እንደታገደ ነው። አገልግሎቱ እንደገና እየሞከረ ነው፤ እገዳው ከቀጠለ አገልግሎቱን በ “sudo systemctl stop fuzevpnd” ያቁሙ፣ ከዚያ “sudo fuzevpnd --recover-network” ን ያሂዱ።",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ን በዚህ ኮምፒውተር ላይ ያለ ሌላ መለያ ይዞታል፤ ያ መለያ ከእንግዲህ ንቁ ክፍለ ጊዜ የለውም። “ግንኙነት አቋርጥ” ይለቀዋል።"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ን በዚህ ኮምፒውተር ላይ ያለ ሌላ መለያ ይዞታል፤ ያ መለያ ከእንግዲህ ንቁ ክፍለ ጊዜ የለውም። “ግንኙነት አቋርጥ” ይለቀዋል።",
+  "Rapide et sécurisé. Recommandé au quotidien.": "ፈጣን እና ደህንነቱ የተጠበቀ። ለዕለት ተዕለት አጠቃቀም ይመከራል።",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "የተረጋገጠ እና በጣም ደህንነቱ የተጠበቀ ፕሮቶኮል፣ ከአብዛኞቹ አውታረ መረቦች ጋር ተኳሃኝ።",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN ን እንደ ተራ የድር ትራፊክ በማስመሰል ሳንሱርን እና እገዳዎችን ያልፋል። ፍጥነቱ ውስን ነው፦ እንደ መጠባበቂያ ብቻ ይጠቀሙበት።",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ለእርስዎ ይመርጣል፦ መጀመሪያ WireGuard፣ ከዚያ OpenVPN፣ ግንኙነቱ አሁንም ከታገደ Stealth።",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "የበይነመረብ ግንኙነት የለም። የእርስዎን Wi-Fi ወይም የአውታረ መረብ ገመድ ያረጋግጡ፣ ከዚያ እንደገና ይሞክሩ።",
+  "Hors ligne": "ከመስመር ውጭ",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ይህ ኮምፒውተር ከበይነመረብ ጋር አልተገናኘም። ግንኙነቱ ሲመለስ ቦታዎቹ ይጫናሉ።",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ይህ ኮምፒውተር ከበይነመረብ ጋር አልተገናኘም። ግንኙነቱ ሲመለስ መሣሪያዎችዎ ይጫናሉ።",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "የበይነመረብ ግንኙነትዎ እየሰራ ነው፣ ነገር ግን የ FuzeVPN አገልግሎት ሊደረስበት አልቻለም። በዚህ አውታረ መረብ ላይ ታግዶ ሊሆን ይችላል።",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "በግንኙነት ቅንብሮች ውስጥ የ Stealth ፕሮቶኮልን ይሞክሩ።",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "የ Stealth ሁነታ ለዚህ መለያ ወይም ለዚህ መሣሪያ አይገኝም።",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "የ Stealth ሁነታን ለመጠቀም የ FuzeVPN ዝማኔ ያስፈልጋል።",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ምንም የ Stealth መግቢያ ነጥብ ሊደረስበት አልቻለም። ቆይተው እንደገና ይሞክሩ ወይም ሌላ ፕሮቶኮል ይምረጡ።",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "የተቀመጡት የ Stealth መዳረሻዎች ጊዜያቸው አልፏል፣ እነሱን ለማደስ ደግሞ የ FuzeVPN አገልግሎት ሊደረስበት አልቻለም።",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "በጣም ብዙ የ Stealth ጥያቄዎች። በጥቂት ጊዜ ውስጥ እንደገና ይሞክሩ።",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ን ጨምሮ ምንም ፕሮቶኮል ግንኙነቱን መመስረት አልቻለም።"
 }

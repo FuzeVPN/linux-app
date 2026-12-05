@@ -136,6 +136,12 @@ void main() {
       }
 
       expect(await argsOf('wireguard', 'reconnect'), {'detach': true});
+      expect(
+        await argsOf('wireguard', 'connectStealth', {'stealth': 's'}),
+        {'stealth': 's', 'detach': true},
+      );
+      expect(await argsOf('wireguard', 'tunnelTransport'), isNull);
+      expect(await argsOf('system', 'connectivity'), isNull);
       expect(await argsOf('openvpn', 'reconnect'), {'detach': true});
       expect(await argsOf('openvpn', 'importAndConnect', {'profile': 'p'}), {
         'profile': 'p',
