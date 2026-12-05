@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Dátum alebo čas tohto počítača sa zdá nesprávny a zabezpečené pripojenie k službe bolo odmietnuté. Opravte hodiny a skúste to znova.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Server VPN nepotvrdil pripojenie a hodiny tohto počítača zrejme neukazujú správny čas. Odpojte VPN, aby sa hodiny mohli synchronizovať, alebo opravte dátum a čas, a potom sa znova pripojte.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ochranu sa nepodarilo odstrániť: sieť zostáva zablokovaná. Služba to skúša znova; ak blokovanie pretrváva, zastavte službu príkazom „sudo systemctl stop fuzevpnd“ a potom spustite „sudo fuzevpnd --recover-network“.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN drží iný účet na tomto počítači, ktorý už nemá aktívnu reláciu. „Odpojiť“ ju uvoľní."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN drží iný účet na tomto počítači, ktorý už nemá aktívnu reláciu. „Odpojiť“ ju uvoľní.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Rýchly a bezpečný. Odporúčaný na každodenné používanie.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Osvedčený a veľmi bezpečný protokol, kompatibilný s väčšinou sietí.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Obchádza cenzúru a blokovanie tým, že VPN maskuje ako bežnú webovú prevádzku. Obmedzená rýchlosť: používajte iba ako záložnú možnosť.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Vyberá za vás: najprv WireGuard, potom OpenVPN a nakoniec Stealth, ak pripojenie zostáva zablokované.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Žiadne internetové pripojenie. Skontrolujte Wi-Fi alebo sieťový kábel a skúste to znova.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Tento počítač nie je pripojený na internet. Umiestnenia sa načítajú po obnovení pripojenia.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Tento počítač nie je pripojený na internet. Vaše zariadenia sa načítajú po obnovení pripojenia.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Vaše internetové pripojenie funguje, ale služba FuzeVPN je nedostupná. V tejto sieti môže byť zablokovaná.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Skúste protokol Stealth v nastaveniach pripojenia.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Režim Stealth nie je dostupný pre tento účet alebo toto zariadenie.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Na používanie režimu Stealth je potrebná aktualizácia FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nepodarilo sa spojiť so žiadnym vstupným bodom Stealth. Skúste to znova neskôr alebo vyberte iný protokol.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Uložené prístupové údaje Stealth vypršali a služba FuzeVPN je nedostupná na ich obnovenie.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Príliš veľa požiadaviek Stealth. Skúste to o chvíľu znova.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Žiadnemu protokolu sa nepodarilo nadviazať pripojenie, ani protokolu Stealth."
 }

@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "이 컴퓨터의 날짜 또는 시간이 잘못된 것 같으며 서비스에 대한 보안 연결이 거부되었습니다. 시계를 수정한 후 다시 시도하세요.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 서버가 연결을 확인하지 않았으며 이 컴퓨터의 시계가 맞지 않는 것 같습니다. 시계가 동기화되도록 VPN 연결을 끊거나 날짜와 시간을 수정한 다음 다시 연결하세요.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "보호를 해제할 수 없습니다. 네트워크가 계속 차단되어 있습니다. 서비스가 다시 시도하고 있습니다. 차단이 계속되면 “sudo systemctl stop fuzevpnd”로 서비스를 중지한 다음 “sudo fuzevpnd --recover-network”를 실행하세요.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "이 컴퓨터의 다른 계정이 VPN을 점유하고 있지만 해당 계정에는 더 이상 활성 세션이 없습니다. “연결 끊기”로 해제할 수 있습니다."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "이 컴퓨터의 다른 계정이 VPN을 점유하고 있지만 해당 계정에는 더 이상 활성 세션이 없습니다. “연결 끊기”로 해제할 수 있습니다.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "빠르고 안전합니다. 일상적인 사용에 권장됩니다.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "검증된 높은 보안성의 프로토콜로, 대부분의 네트워크와 호환됩니다.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN을 일반 웹 트래픽처럼 보이게 하여 검열과 차단을 우회합니다. 속도가 제한되므로 대체 수단으로만 사용하세요.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "자동으로 선택합니다. 먼저 WireGuard, 다음으로 OpenVPN을 사용하고, 연결이 계속 차단되면 Stealth를 사용합니다.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "인터넷에 연결되어 있지 않습니다. Wi-Fi 또는 네트워크 케이블을 확인한 후 다시 시도하세요.",
+  "Hors ligne": "오프라인",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "이 컴퓨터가 인터넷에 연결되어 있지 않습니다. 연결이 복구되면 위치를 불러옵니다.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "이 컴퓨터가 인터넷에 연결되어 있지 않습니다. 연결이 복구되면 장치 목록을 불러옵니다.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "인터넷 연결은 정상이지만 FuzeVPN 서비스에 연결할 수 없습니다. 이 네트워크에서 차단되었을 수 있습니다.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "연결 설정에서 Stealth 프로토콜을 사용해 보세요.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "이 계정 또는 장치에서는 Stealth 모드를 사용할 수 없습니다.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth 모드를 사용하려면 FuzeVPN 업데이트가 필요합니다.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Stealth 진입 지점에 연결할 수 없습니다. 나중에 다시 시도하거나 다른 프로토콜을 선택하세요.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "저장된 Stealth 액세스 정보가 만료되었으며, 이를 갱신할 FuzeVPN 서비스에 연결할 수 없습니다.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth를 포함한 모든 프로토콜로 연결하지 못했습니다."
 }

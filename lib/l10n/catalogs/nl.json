@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "De datum of tijd van deze computer lijkt onjuist en de beveiligde verbinding met de service is geweigerd. Corrigeer de klok en probeer het opnieuw.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "De VPN-server heeft de verbinding niet bevestigd en de klok van deze computer lijkt niet gelijk te lopen. Verbreek de VPN-verbinding zodat de klok kan synchroniseren, of corrigeer de datum en tijd, en maak daarna opnieuw verbinding.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "De bescherming kon niet worden verwijderd: het netwerk blijft geblokkeerd. De service probeert het opnieuw; blijft de blokkering bestaan, stop de service dan met “sudo systemctl stop fuzevpnd” en voer daarna “sudo fuzevpnd --recover-network” uit.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "De VPN wordt vastgehouden door een ander account op deze computer dat geen actieve sessie meer heeft. “Verbinding verbreken” geeft de VPN vrij."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "De VPN wordt vastgehouden door een ander account op deze computer dat geen actieve sessie meer heeft. “Verbinding verbreken” geeft de VPN vrij.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Snel en veilig. Aanbevolen voor dagelijks gebruik.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Beproefd en zeer veilig protocol, compatibel met de meeste netwerken.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Omzeilt censuur en blokkades door het VPN te vermommen als gewoon webverkeer. Beperkte snelheid: alleen als noodoplossing gebruiken.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Kiest voor je: eerst WireGuard, dan OpenVPN en daarna Stealth als de verbinding geblokkeerd blijft.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Geen internetverbinding. Controleer je Wi-Fi of netwerkkabel en probeer het opnieuw.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Deze computer is niet verbonden met internet. De locaties worden geladen zodra de verbinding terug is.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Deze computer is niet verbonden met internet. Je apparaten worden geladen zodra de verbinding terug is.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Je internetverbinding werkt, maar de FuzeVPN-service is niet bereikbaar. Mogelijk wordt deze op dit netwerk geblokkeerd.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Probeer het Stealth-protocol in de verbindingsinstellingen.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "De Stealth-modus is niet beschikbaar voor dit account of dit apparaat.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Er is een update van FuzeVPN nodig om de Stealth-modus te gebruiken.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Geen enkel Stealth-toegangspunt was bereikbaar. Probeer het later opnieuw of kies een ander protocol.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "De opgeslagen Stealth-toegangsgegevens zijn verlopen en de FuzeVPN-service is niet bereikbaar om ze te vernieuwen.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Te veel Stealth-verzoeken. Probeer het over enkele ogenblikken opnieuw.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Geen enkel protocol kon de verbinding tot stand brengen, ook Stealth niet."
 }

@@ -103,6 +103,10 @@ class SecureStore {
   static const _openVpnRenewalDevice = 'openvpn_renewal_device';
   static const _openVpnRenewalCsr = 'openvpn_renewal_csr_sha256';
   static const _openVpnEntries = [_openVpnRenewalDevice, _openVpnRenewalCsr];
+  // One JSON record (StealthCacheRecord): stealth entries carry bearer
+  // secrets, which the contract keeps with the WireGuard key.
+  static const _stealthCache = 'stealth_cache';
+  static const _maxStealthCacheBytes = 64 * 1024;
   static const _channel = DaemonChannel('store');
   // Serializes the record's read-modify-write updates.
   Future<void> _migrationStateUpdates = Future.value();
@@ -239,6 +243,37 @@ class SecureStore {
   Future<void> saveCurrentDeviceId(String value) =>
       _write(_currentDeviceId, value);
   Future<void> clearCurrentDeviceId() => _delete(_currentDeviceId);
+
+  /// The raw stealth cache record, or null. See [stealthCache].
+  Future<String?> readStealthCache() => _read(_stealthCache);
+
+  /// Replaces the stealth cache record (fuzevpnd refuses values over
+  /// 64 KiB; checked here first, without repeating the value).
+  Future<void> saveStealthCache(String value) async {
+    if (utf8.encode(value).length > _maxStealthCacheBytes) {
+      throw const FormatException('Cache du mode furtif trop volumineux.');
+    }
+    await _write(_stealthCache, value);
+  }
+
+  Future<void> clearStealthCache() => _delete(_stealthCache);
+
+  /// The stealth cache of [deviceId] for [userId]. A record that cannot be
+  /// read, or that belongs to another account or device, is an empty cache:
+  /// it only spares API requests, and the API remains the source.
+  Future<StealthCacheRecord?> stealthCache({
+    required String userId,
+    required String deviceId,
+  }) async {
+    final String? value;
+    try {
+      value = await readStealthCache();
+    } catch (_) {
+      return null;
+    }
+    return StealthCacheRecord.decode(value, userId: userId, deviceId: deviceId);
+  }
+
   Future<StoredLocationMigration?> locationMigration() async {
     final state = await _read(_migrationState);
     if (state != null) {

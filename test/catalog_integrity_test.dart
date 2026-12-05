@@ -42,7 +42,13 @@ void main() {
             reason: '$code: ${entry.key}',
           );
           if (code != 'fr') {
-            for (final name in ['FuzeVPN', 'WireGuard', 'OpenVPN', 'Windows']) {
+            for (final name in [
+              'FuzeVPN',
+              'WireGuard',
+              'OpenVPN',
+              'Stealth',
+              'Windows',
+            ]) {
               if (sourceCatalog[entry.key]!.contains(name)) {
                 expect(
                   entry.value,

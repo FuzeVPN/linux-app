@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Датум или време на овом рачунару изгледају нетачно, а безбедна веза са услугом је одбијена. Исправите сат, а затим покушајте поново.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN сервер није потврдио везу, а сат овог рачунара изгледа не показује тачно време. Прекините VPN везу да би се сат могао синхронизовати или исправите датум и време, а затим се поново повежите.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Заштиту није било могуће уклонити: мрежа остаје блокирана. Услуга покушава поново; ако блокада потраје, зауставите услугу командом „sudo systemctl stop fuzevpnd“, а затим покрените „sudo fuzevpnd --recover-network“.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN држи други налог на овом рачунару, који више нема активну сесију. „Прекини везу“ га ослобађа."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN држи други налог на овом рачунару, који више нема активну сесију. „Прекини везу“ га ослобађа.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Брз и безбедан. Препоручује се за свакодневну употребу.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Проверен и веома безбедан протокол, компатибилан са већином мрежа.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Заобилази цензуру и блокаде тако што VPN приказује као уобичајени веб саобраћај. Ограничена брзина: користите само као резервну опцију.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Бира уместо вас: прво WireGuard, затим OpenVPN, а онда Stealth ако веза остане блокирана.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Нема интернет везе. Проверите Wi-Fi или мрежни кабл, па покушајте поново.",
+  "Hors ligne": "Ван мреже",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Овај рачунар није повезан са интернетом. Локације ће се учитати када се веза врати.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Овај рачунар није повезан са интернетом. Ваши уређаји ће се учитати када се веза врати.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Ваша интернет веза ради, али услуга FuzeVPN није доступна. Можда је блокирана на овој мрежи.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Испробајте протокол Stealth у подешавањима везе.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Режим Stealth није доступан за овај налог или овај уређај.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "За коришћење режима Stealth потребно је ажурирање апликације FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ниједна улазна тачка Stealth није доступна. Покушајте касније или изаберите други протокол.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Сачувани приступни подаци за Stealth су истекли, а услуга FuzeVPN није доступна да их обнови.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Превише захтева за Stealth. Покушајте поново за неколико тренутака.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ниједан протокол није успео да успостави везу, укључујући Stealth."
 }

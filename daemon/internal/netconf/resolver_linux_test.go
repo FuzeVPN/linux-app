@@ -72,8 +72,8 @@ func TestPortalResponses(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := portalResponse(c.status, []byte(c.body)); got != c.suspected {
-				t.Fatalf("portalResponse(%d, %q) = %v", c.status, c.body, got)
+			if got := networkManagerCheck.portal(c.status, []byte(c.body)); got != c.suspected {
+				t.Fatalf("portal(%d, %q) = %v", c.status, c.body, got)
 			}
 		})
 	}
@@ -109,15 +109,15 @@ func TestProbePortalAgainstLocalServers(t *testing.T) {
 			return d.DialContext(ctx, "tcp", address)
 		}
 	}
-	url := "http://" + portalHost + portalPath
-	suspected, err := probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(portal.URL, "http://"))), url)
+	check := networkManagerCheck
+	suspected, err := probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(portal.URL, "http://"))), check)
 	if err != nil || !suspected {
 		t.Fatalf("portal: suspected=%v err=%v", suspected, err)
 	}
 	if got := <-requests; got != (seen{host: portalHost}) || len(requests) != 0 {
 		t.Fatalf("unexpected probe request: %+v (%d more)", got, len(requests))
 	}
-	suspected, err = probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(online.URL, "http://"))), url)
+	suspected, err = probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(online.URL, "http://"))), check)
 	if err != nil || suspected {
 		t.Fatalf("online: suspected=%v err=%v", suspected, err)
 	}
@@ -125,7 +125,7 @@ func TestProbePortalAgainstLocalServers(t *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	address := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
-	if suspected, err := probePortal(context.Background(), portalClient(dialTo(address)), url); err == nil || suspected {
+	if suspected, err := probePortal(context.Background(), portalClient(dialTo(address)), check); err == nil || suspected {
 		t.Fatalf("closed: suspected=%v err=%v", suspected, err)
 	}
 }

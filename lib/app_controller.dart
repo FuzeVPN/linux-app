@@ -12,6 +12,7 @@ import 'brand_config.dart';
 import 'core/api_client.dart';
 import 'core/browser_auth.dart';
 import 'core/connection_state_machine.dart';
+import 'core/connectivity_probe.dart';
 import 'core/daemon_channel.dart';
 import 'core/diagnostic_log.dart';
 import 'core/diagnostics_bridge.dart';
@@ -74,6 +75,39 @@ enum DeviceEnrollmentIssueKind {
   unknown,
 }
 
+/// What the settings say of the Stealth mode for this account and device.
+enum StealthStatus {
+  /// Not known yet: no answer from the service or the API so far.
+  unknown,
+  available,
+
+  /// Not offered to this account or device (mode off, no entry for it, or
+  /// a device the mode does not apply to).
+  unavailable,
+
+  /// The engine of the service is older than the API accepts.
+  engineOutdated,
+
+  /// An API older than the mode (404).
+  unsupportedService,
+}
+
+/// Why the API could not be reached the last time the catalogue or the
+/// devices were loaded.
+enum ApiReachability {
+  reachable,
+
+  /// This computer is not connected to the Internet.
+  offline,
+
+  /// The Internet works but the API cannot be reached (maybe blocked on
+  /// this network).
+  unreachable,
+
+  /// The service could not tell.
+  unknown,
+}
+
 class DeviceEnrollmentIssue {
   const DeviceEnrollmentIssue({
     required this.kind,
@@ -102,9 +136,11 @@ class AppController extends ChangeNotifier {
     Future<bool> Function(Uri)? browserLauncher,
     DateTime Function()? now,
     Duration Function()? elapsed,
+    ConnectivityProbe? connectivity,
   }) : _api = api ?? ApiClient(),
        _store = store ?? SecureStore(),
        _wireguard = wireguard ?? WireGuardBridge(),
+       _connectivity = connectivity ?? const ConnectivityProbe(),
        _openVpn = openVpn ?? OpenVpnBridge(),
        _window = window ?? const WindowBridge(),
        _browserAuth = browserAuth ?? BrowserAuth(),
@@ -140,6 +176,9 @@ class AppController extends ChangeNotifier {
   String? _profileSessionToken;
   Future<String?>? _sessionAccountCheck;
   final WireGuardBridge _wireguard;
+  // Tells an offline computer from an API that cannot be reached although
+  // the Internet works (see [_classifyApiFailure]).
+  final ConnectivityProbe _connectivity;
   final OpenVpnBridge _openVpn;
   final WindowBridge _window;
   final BrowserAuth _browserAuth;
@@ -553,10 +592,70 @@ class AppController extends ChangeNotifier {
       'La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.';
   static const _apiUnreachableMessage =
       'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.';
+  // fuzevpnd found no usable link or default route, or no check URL
+  // answered: the API is not at fault.
+  static const _offlineMessage =
+      'Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.';
+  // The Internet works, the API does not answer: censorship or a filtering
+  // network, which the Stealth mode may get through.
+  static const _apiBlockedMessage =
+      'Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.';
+  static const _stealthSuggestion =
+      'Essayez le protocole Stealth dans les réglages de connexion.';
+  static const _stealthUnavailableMessage =
+      'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.';
+  static const _stealthUpdateMessage =
+      'Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.';
+  static const _stealthEntriesFailedMessage =
+      'Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.';
+  static const _stealthEntriesExpiredMessage =
+      'Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.';
+  static const _stealthRateLimitedMessage =
+      'Trop de demandes Stealth. Réessayez dans quelques instants.';
+  static const _allProtocolsFailedMessage =
+      'Aucun protocole n’a pu établir la connexion, Stealth compris.';
   // Markers kept in _nativeConnectionFailure for an enrollment that never
   // reached the API, so that restoring the protection keeps the cause.
   static const _apiClockFailureCode = 'api_clock_rejected';
   static const _apiUnreachableFailureCode = 'api_unreachable';
+  // The connectivity check classified an API transport failure: offline
+  // (fuzevpnd's own code) or blocked although the Internet works.
+  static const _offlineFailureCode = 'network_unavailable';
+  static const _apiBlockedFailureCode = 'api_blocked';
+  // Stealth failures whose text a retained kill switch keeps, and the end of
+  // the automatic chain (WireGuard, OpenVPN, then Stealth).
+  static const _stealthUnavailableFailureCode = 'stealth_unavailable';
+  static const _stealthUpdateFailureCode = 'stealth_engine_outdated';
+  static const _stealthRateLimitedFailureCode = 'stealth_rate_limited';
+  static const _automaticChainFailureCode = 'automatic_chain_exhausted';
+
+  /// The text a retained kill switch keeps for the marker or native code of
+  /// the failed connection, or null for its own notice.
+  String? _keptFailureMessage(String? code) => switch (code) {
+    _apiClockFailureCode => _clockMessage,
+    _apiUnreachableFailureCode => _apiUnreachableMessage,
+    'tunnel_handshake_timeout' => _handshakeTimeoutMessage,
+    _offlineFailureCode => _offlineMessage,
+    _apiBlockedFailureCode => _apiBlockedNotice,
+    _stealthUnavailableFailureCode => _stealthUnavailableMessage,
+    _stealthUpdateFailureCode => _stealthUpdateMessage,
+    _stealthRateLimitedFailureCode => _stealthRateLimitedMessage,
+    'stealth_entries_failed' => _stealthEntriesFailedMessage,
+    'stealth_entries_expired' => _stealthEntriesExpiredMessage,
+    _automaticChainFailureCode => _allProtocolsFailedMessage,
+    _ => null,
+  };
+
+  /// The API blocked notice, with the Stealth suggestion when the mode is
+  /// offered and was not the one just used. One catalogued sentence per
+  /// line, each translated on its own.
+  String get _apiBlockedNotice =>
+      stealthOffered &&
+          protocolPreference != VpnProtocolPreference.stealth &&
+          !stealthActive &&
+          !_stealthAttemptRunning
+      ? '$_apiBlockedMessage\n$_stealthSuggestion'
+      : _apiBlockedMessage;
 
   /// The Linux text of a service authorization or availability code, or
   /// null (other codes, and Windows, keep their shared texts).
@@ -568,6 +667,7 @@ class AppController extends ChangeNotifier {
       _ => null,
     };
   }
+
   static const _localIdentityUnavailableMessage =
       'L’identité VPN enregistrée sur ce PC est illisible. Créez-en une nouvelle pour cet appareil uniquement.';
   // The native store cannot read this PC's WireGuard key or account binding:
@@ -597,6 +697,7 @@ class AppController extends ChangeNotifier {
     if (_profile?.userId != value?.userId) {
       _clearSubscriptionState();
       _clearDnsFilterState();
+      _clearStealthAccountState();
     }
     _profile = value;
   }
@@ -665,8 +766,191 @@ class AppController extends ChangeNotifier {
   int _devicesRefreshEpoch = 0;
   int _devicesMutationEpoch = 0;
   bool apiReachable = true;
+
+  /// Why the last catalogue or device refresh failed, from the service's
+  /// connectivity check ([ApiReachability.reachable] after a success).
+  ApiReachability apiReachability = ApiReachability.reachable;
   bool openVpnRuntimeAvailable = false;
   bool devicesReachable = true;
+
+  /// Why the last device refresh failed, as [apiReachability] for the
+  /// catalogue: each page's card says what happened to its own list.
+  ApiReachability devicesReachability = ApiReachability.reachable;
+
+  // Stealth mode: WireGuard whose packets fuzevpnd wraps in its Xray engine
+  // towards a stealth entry. The tunnel, its protection owner and the
+  // server vocabulary stay WireGuard; these only say how it is carried.
+  //
+  // The engine fuzevpnd embeds (system.hello): null on Windows, with an
+  // older service, or while it could not be read ([_stealthEngineRead]).
+  StealthEngineInfo? _stealthEngine;
+  bool _stealthEngineRead = false;
+  Future<StealthEngineInfo?>? _stealthEngineReading;
+  // GET /v1/me/stealth, null until it answered for this account.
+  StealthAvailability? _stealthAvailability;
+  Future<void>? _stealthAvailabilityRequest;
+  // The API is older than the mode (only a 404 says so).
+  bool _stealthServiceUnsupported = false;
+  // The cache record of this account's current device, as last read or
+  // written (null: not read yet, or none).
+  StealthCacheRecord? _stealthCache;
+  // An engine version the API refused (stealth_engine_outdated): never
+  // declared again, and the mode asks for an update while it runs.
+  String? _stealthEngineOutdatedVersion;
+  // The API gave no entry for this device and location (stealth_unavailable
+  // or device_not_wireguard without a usable cache): the automatic chain
+  // does not try the mode there; an explicit connection asks again.
+  ({String deviceId, String locationId})? _stealthRefused;
+  // A request the API refused as malformed is never repeated as it was.
+  ({String deviceId, String engineVersion})? _stealthBadRequest;
+  // Entries requested again after they all failed came back with the same
+  // credentials: no new request for that device before this instant.
+  ({String deviceId, DateTime until})? _stealthRefreshHeld;
+  // The API answered 429 to an entries request: its limit is shared by
+  // every device of the account, so none is sent before this instant
+  // (Retry-After).
+  DateTime? _stealthRequestsNotBefore;
+  // The renewal of the entries through the open tunnel in flight, and the
+  // earliest instant of the next one: a renewal that did not succeed is not
+  // repeated on every tunnel check.
+  bool _stealthRenewalRunning = false;
+  DateTime? _stealthRenewalNotBefore;
+  static const _stealthRenewalRetryDelay = Duration(minutes: 30);
+  // Whether the current WireGuard tunnel goes through the engine.
+  bool _stealthActive = false;
+  int _tunnelTransportEpoch = 0;
+  // The connection command that tried the mode: the API blocked notice then
+  // no longer suggests it.
+  int? _stealthAttemptOperation;
+  bool get _stealthAttemptRunning {
+    final operation = _stealthAttemptOperation;
+    return operation != null && _acceptConnectionOperation(operation);
+  }
+
+  // The connectivity check in flight, shared by concurrent failures, and
+  // the answer kept for the connection command that asked: one check per
+  // operation.
+  Future<ConnectivityState>? _connectivityCheck;
+  ({int operationId, Future<ConnectivityState> state})? _operationConnectivity;
+
+  /// The current WireGuard tunnel goes through the stealth engine.
+  bool get stealthActive =>
+      _stealthActive && activeProtocol == VpnProtocol.wireGuard;
+
+  /// The Stealth choice is shown: the service has an engine, and the mode is
+  /// offered to this account (or still usable from this device's cache).
+  /// It stays shown while it is the preference, so that its note can say
+  /// why it does not work.
+  bool get stealthOffered {
+    final engine = _stealthEngine;
+    if (engine == null || engine.supportedTransports.isEmpty) return false;
+    if (protocolPreference == VpnProtocolPreference.stealth) return true;
+    if (!_stealthEngineUsable || _stealthServiceUnsupported) return false;
+    return (_stealthAvailability?.available ?? false) ||
+        _usableStealthCacheFor(null) != null;
+  }
+
+  StealthStatus get stealthStatus {
+    if (_stealthServiceUnsupported) return StealthStatus.unsupportedService;
+    if (_stealthEngine == null) {
+      // fuzevpnd answered without an engine: it predates the mode, which
+      // an update brings. Unread, or on Windows, nothing is known.
+      return _stealthEngineRead && PlatformFeatures.isLinux
+          ? StealthStatus.engineOutdated
+          : StealthStatus.unknown;
+    }
+    if (!_stealthEngineUsable) return StealthStatus.engineOutdated;
+    final location = _requestedLocation;
+    final refused = _stealthRefused;
+    final refusedHere =
+        refused != null &&
+        refused.deviceId == currentDeviceId &&
+        (location == null || refused.locationId == location.id);
+    if (_usableStealthCacheFor(null) != null ||
+        ((_stealthAvailability?.available ?? false) && !refusedHere)) {
+      return StealthStatus.available;
+    }
+    if (_stealthAvailability != null || refusedHere) {
+      return StealthStatus.unavailable;
+    }
+    return StealthStatus.unknown;
+  }
+
+  /// The locations the Stealth preference may use, or null when it does not
+  /// restrict them (not known yet). For [preferredLocationForGroup].
+  ///
+  /// location_ids only lists the locations open to a new enrollment right
+  /// now (a full node or a late traffic report removes one): the location
+  /// this device is already enrolled on stays offered while the mode is,
+  /// and only `POST /v1/devices/{id}/stealth` decides there (contract).
+  Set<String>? get stealthLocationIds {
+    final availability = _stealthAvailability;
+    if (availability == null) return null;
+    final cached = _usableStealthCacheFor(null);
+    return {
+      if (availability.available) ...availability.locationIds,
+      if (availability.available) ?_enrolledLocationId,
+      ?cached?.locationId,
+    };
+  }
+
+  /// The location the current device is enrolled on, when known.
+  String? get _enrolledLocationId => currentDeviceId == null
+      ? null
+      : realDeviceLocation?.id ?? _currentDevice?.location?.id;
+
+  bool get _stealthEngineUsable {
+    final engine = _stealthEngine;
+    if (engine == null || engine.supportedTransports.isEmpty) return false;
+    if (engine.version == _stealthEngineOutdatedVersion) return false;
+    final minimum = _stealthAvailability?.engineMinVersion;
+    try {
+      return minimum == null ||
+          compareEngineVersions(engine.version, minimum) >= 0;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// The cache record of this account's current device while its entries
+  /// are valid, for [locationId] when given. Never reads the store.
+  StealthCacheRecord? _usableStealthCacheFor(String? locationId) {
+    final record = _stealthCache;
+    final userId = profile?.userId;
+    if (record == null ||
+        userId == null ||
+        record.userId != userId ||
+        record.deviceId != currentDeviceId ||
+        (locationId != null && record.locationId != locationId) ||
+        !record.usableAt(_now())) {
+      return null;
+    }
+    return record;
+  }
+
+  /// This account's current device held entries for [locationId] that
+  /// expired.
+  bool _expiredStealthCacheFor(String? locationId) {
+    final record = _stealthCache;
+    return locationId != null &&
+        record != null &&
+        record.userId == profile?.userId &&
+        record.deviceId == currentDeviceId &&
+        record.locationId == locationId &&
+        !record.usableAt(_now());
+  }
+
+  /// Whether [location] offers the Stealth mode: listed by the API, the
+  /// one this device is enrolled on, or reachable with this device's
+  /// cached entries. Unknown availability lets the entries request decide.
+  bool _locationOffersStealth(Location location) {
+    if (!location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
+      return false;
+    }
+    final allowed = stealthLocationIds;
+    return allowed == null || allowed.contains(location.id);
+  }
+
   String? revokingDeviceId;
   String? errorMessage;
   String? deviceErrorMessage;
@@ -714,10 +998,18 @@ class AppController extends ChangeNotifier {
   bool _bootstrapInvalidationDeferred = false;
   Future<String>? _deviceNameFuture;
   VpnProtocol? _automaticReconnectIntent;
+  // The WireGuard tunnel to reconnect went through the stealth engine: a
+  // new connection, when fuzevpnd's own reconnect cannot, goes through it
+  // again.
+  bool _reconnectThroughStealth = false;
   // On [_elapsed]'s monotonic clock: a wall-clock step (NTP after a resume,
   // a manual change) neither extends nor shortens the window.
   Duration _ignoreConnectivityEventsUntil = Duration.zero;
   bool _automaticWireGuardFallbackAllowed = false;
+  // The automatic chain's last step after the failure just seen: none (an
+  // account, device or local failure, a portal, the clock, offline), a
+  // stealth connection, or one from the cache only (the API is blocked).
+  _StealthFallback? _automaticStealthFallback;
   Future<void> _securitySettingsWriteQueue = Future.value();
   Future<void> _experienceSettingsWriteQueue = Future.value();
   bool _disposed = false;
@@ -1000,12 +1292,16 @@ class AppController extends ChangeNotifier {
     protocolPreference = switch (savedProtocol) {
       'auto' => VpnProtocolPreference.automatic,
       'openvpn' => VpnProtocolPreference.openVpn,
+      'stealth' => VpnProtocolPreference.stealth,
       _ => VpnProtocolPreference.wireGuard,
     };
     vpnProtocol = switch (protocolPreference) {
       VpnProtocolPreference.openVpn => VpnProtocol.openVpn,
+      // Stealth is a WireGuard transport, not a protocol of its own: the
+      // connection goes through the engine ([_startDeviceConnection]).
       VpnProtocolPreference.automatic ||
-      VpnProtocolPreference.wireGuard => VpnProtocol.wireGuard,
+      VpnProtocolPreference.wireGuard ||
+      VpnProtocolPreference.stealth => VpnProtocol.wireGuard,
     };
     final securityClock = Stopwatch()..start();
     _traceControllerPhase('startup', 'preferences_security', 'begin');
@@ -1115,7 +1411,11 @@ class AppController extends ChangeNotifier {
     // lock may outlive this window, and only the native cache can resume it.
     final runtimeClock = Stopwatch()..start();
     _traceControllerPhase('startup', 'runtime_observation', 'begin');
-    await Future.wait([_loadTunnelState(), _loadOpenVpnRuntime()]);
+    await Future.wait([
+      _loadTunnelState(),
+      _loadOpenVpnRuntime(),
+      _readStealthEngine(),
+    ]);
     // Preserve only the launch request that was deferred by an unavailable
     // service. A later preference change or an explicit retry is not a request
     // to connect automatically.
@@ -1145,6 +1445,12 @@ class AppController extends ChangeNotifier {
         vpnStatus == VpnStatus.blocked &&
         retainedProtocol != null) {
       _automaticReconnectIntent = retainedProtocol;
+      // fuzevpnd's reconnect replays the stealth arguments it cached; the
+      // transport of a tunnel left before this window opened is otherwise
+      // unknown, and the preference decides.
+      _reconnectThroughStealth =
+          retainedProtocol == VpnProtocol.wireGuard &&
+          protocolPreference == VpnProtocolPreference.stealth;
       // With no runtime process, the resume would start one: the intent
       // waits for the tunnel monitor to observe a runtime instead.
       if (!_retainedProtectionRuntimeAbsent) {
@@ -1320,6 +1626,9 @@ class AppController extends ChangeNotifier {
     currentDeviceId = null;
     realDeviceLocation = null;
     await _safe<void>(_store.clearCurrentDeviceId());
+    // The device is gone or its identity replaced: its stealth entries and
+    // configuration are of no use to the next one.
+    await _clearStealthCache();
   }
 
   /// Requests a new confirmation e-mail from the e-mail confirmation card.
@@ -1602,13 +1911,8 @@ class AppController extends ChangeNotifier {
     if (!runtimeOwnedByAnotherUser &&
         fullyBlocked &&
         failure?.operationId == operationId) {
-      if (failure?.code == _apiClockFailureCode) {
-        errorMessage = _clockMessage;
-      } else if (failure?.code == _apiUnreachableFailureCode) {
-        errorMessage = _apiUnreachableMessage;
-      } else if (failure?.code == 'tunnel_handshake_timeout') {
-        errorMessage = _handshakeTimeoutMessage;
-      }
+      // Also offline, the API blocked, and the Stealth mode's own causes.
+      errorMessage = _keptFailureMessage(failure?.code) ?? errorMessage;
     }
     if (!runtimeOwnedByAnotherUser &&
         failure?.operationId == operationId &&
@@ -1656,6 +1960,7 @@ class AppController extends ChangeNotifier {
               locations,
               protocolPreference: protocolPreference,
               openVpnRuntimeAvailable: openVpnRuntimeAvailable,
+              stealthLocationIds: stealthLocationIds,
             )
           : locations.where((item) => item.id == preferredId).firstOrNull;
       _locationSelectionUnavailable =
@@ -1664,6 +1969,7 @@ class AppController extends ChangeNotifier {
           ? preferredId
           : null;
       apiReachable = true;
+      apiReachability = ApiReachability.reachable;
       _traceControllerPhase(
         'locations',
         'catalogue_refresh',
@@ -1677,7 +1983,12 @@ class AppController extends ChangeNotifier {
         error,
         durationMs: clock.elapsedMilliseconds,
       );
-      if (current()) apiReachable = false;
+      if (current()) {
+        apiReachable = false;
+        // Offline or blocked: the page says which, from the service.
+        final connectivity = await _classifyApiFailure(error);
+        if (current()) apiReachability = _apiReachabilityOf(connectivity);
+      }
     } finally {
       if (!_disposed && epoch == _locationsRefreshEpoch) {
         isLoadingLocations = false;
@@ -1814,6 +2125,7 @@ class AppController extends ChangeNotifier {
         realDeviceLocation = currentLocation;
       }
       devicesReachable = true;
+      devicesReachability = ApiReachability.reachable;
       _traceControllerPhase(
         'devices',
         'device_catalogue_refresh',
@@ -1831,9 +2143,388 @@ class AppController extends ChangeNotifier {
       devicesReachable = false;
       deviceErrorMessage =
           'La liste de vos appareils ne peut pas être chargée pour le moment.';
+      final connectivity = await _classifyApiFailure(error);
+      if (!current()) return;
+      devicesReachability = _apiReachabilityOf(connectivity);
+      deviceErrorMessage = connectivity == ConnectivityState.offline
+          ? 'Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.'
+          : _connectivityMessage(connectivity) ?? deviceErrorMessage;
     } finally {
       finishLoading();
     }
+  }
+
+  /// The engine fuzevpnd embeds, read once from system.hello. A service
+  /// that cannot be reached leaves it unknown, and it is read again the
+  /// next time it is needed. Windows and an older service have none.
+  Future<StealthEngineInfo?> _readStealthEngine() {
+    if (_stealthEngineRead) return Future.value(_stealthEngine);
+    return _stealthEngineReading ??= () async {
+      try {
+        final engine = await _wireguard.stealthEngine();
+        if (!_disposed) {
+          _stealthEngine = engine;
+          _stealthEngineRead = true;
+        }
+        return engine;
+      } catch (error) {
+        _traceControllerFailure('runtime_state', 'stealth_engine', error);
+        return null;
+      } finally {
+        _stealthEngineReading = null;
+      }
+    }();
+  }
+
+  /// Reads `GET /v1/me/stealth` for the signed-in account, after its
+  /// profile is loaded and when the connection settings open. Only a 404
+  /// says that the API predates the mode; a transient failure (429, 5xx,
+  /// no answer) keeps what was known. Nothing is asked while the service
+  /// has no engine. Concurrent calls share one request.
+  Future<void> refreshStealthAvailability() {
+    if (_disposed || _isSigningOut) return Future.value();
+    if (profile == null) {
+      // Signed out, only the engine can be known: read again if startup
+      // could not, so that the settings show what a saved preference has.
+      if (_stealthEngineRead) return Future.value();
+      return _readStealthEngine().then((engine) {
+        if (engine != null && !_disposed) notifyListeners();
+      });
+    }
+    final running = _stealthAvailabilityRequest;
+    if (running != null) return running;
+    final request = _refreshStealthAvailability(_sessionEpoch, profile!.userId);
+    _stealthAvailabilityRequest = request;
+    // It never fails: every error is caught inside.
+    unawaited(
+      request.whenComplete(() {
+        if (identical(_stealthAvailabilityRequest, request)) {
+          _stealthAvailabilityRequest = null;
+        }
+      }),
+    );
+    return request;
+  }
+
+  Future<void> _refreshStealthAvailability(int epoch, String userId) async {
+    bool current() => _isCurrentSession(epoch, userId);
+    // Without an engine nothing is read, and nothing changes.
+    var engineFound = false;
+    try {
+      final engine = await _readStealthEngine();
+      if (engine == null || !current()) return;
+      engineFound = true;
+      final deviceId = currentDeviceId;
+      if (deviceId != null) {
+        await _stealthCacheFor(userId: userId, deviceId: deviceId);
+        if (!current()) return;
+      }
+      // Under a protection that keeps this window from the API, or while
+      // the runtime state is unknown, nothing is sent.
+      if (_subscriptionApiBlocked ||
+          (vpnStatus == VpnStatus.blocked &&
+              !_apiReachableUnderRetainedProtection)) {
+        return;
+      }
+      final token = await _accessToken();
+      if (token == null || !current()) return;
+      final availability = await _api.stealthAvailability(token);
+      if (!current()) return;
+      _stealthAvailability = availability;
+      _stealthServiceUnsupported = false;
+    } on ApiException catch (error) {
+      _traceControllerFailure('account', 'stealth_availability', error);
+      if (!current()) return;
+      if (error.observedHttpStatus == HttpStatus.notFound) {
+        _stealthServiceUnsupported = true;
+        _stealthAvailability = null;
+      } else if (error.statusCode == HttpStatus.conflict &&
+          error.observedHttpStatus == HttpStatus.conflict &&
+          error.errorCode == 'account_login_required') {
+        _stealthAvailability = StealthAvailability.unavailable;
+      }
+    } catch (error) {
+      _traceControllerFailure('account', 'stealth_availability', error);
+    } finally {
+      if (engineFound && !_disposed) notifyListeners();
+    }
+  }
+
+  /// The cache record of [deviceId] for [userId]: the one in memory, or
+  /// the store's. An unreadable record is an empty cache.
+  Future<StealthCacheRecord?> _stealthCacheFor({
+    required String userId,
+    required String deviceId,
+  }) async {
+    final known = _stealthCache;
+    if (known != null && known.userId == userId && known.deviceId == deviceId) {
+      return known;
+    }
+    final record = await _store.stealthCache(
+      userId: userId,
+      deviceId: deviceId,
+    );
+    if (record == null ||
+        _disposed ||
+        profile?.userId != userId ||
+        currentDeviceId != deviceId) {
+      return record;
+    }
+    _stealthCache = record;
+    _stealthEngineOutdatedVersion ??= record.engineOutdatedVersion;
+    return record;
+  }
+
+  /// Best effort: the cache only spares API requests.
+  Future<void> _saveStealthCache(StealthCacheRecord record) async {
+    _stealthCache = record;
+    try {
+      await _store.saveStealthCache(record.encode());
+    } catch (error) {
+      _traceControllerFailure('storage', 'stealth_cache', error);
+    }
+  }
+
+  Future<void> _clearStealthCache() async {
+    _stealthCache = null;
+    _stealthRefreshHeld = null;
+    // Only fuzevpnd stores one (Linux, with an engine); on Windows the key
+    // does not exist.
+    if (!PlatformFeatures.isLinux) return;
+    await _safe<void>(_store.clearStealthCache());
+  }
+
+  /// The API refused [version]: it is never declared again, and the cache
+  /// keeps the refusal for the next start.
+  Future<void> _rememberStealthEngineOutdated(String version) async {
+    _stealthEngineOutdatedVersion = version;
+    final record = _stealthCache;
+    if (record != null && record.engineOutdatedVersion != version) {
+      await _saveStealthCache(record.withEngineOutdatedVersion(version));
+    }
+  }
+
+  /// Reads whether the WireGuard tunnel just observed goes through the
+  /// stealth engine. A newer tunnel change, or a failed read, changes
+  /// nothing.
+  Future<void> _readTunnelTransport() async {
+    final epoch = _tunnelTransportEpoch;
+    try {
+      final transport = await _wireguard.tunnelTransport();
+      if (_disposed ||
+          epoch != _tunnelTransportEpoch ||
+          activeProtocol != VpnProtocol.wireGuard ||
+          _stealthActive == transport.stealth) {
+        return;
+      }
+      _stealthActive = transport.stealth;
+      notifyListeners();
+    } catch (_) {
+      // Unknown: the last known transport stays shown.
+    }
+  }
+
+  /// Asks fuzevpnd whether this computer is online. Concurrent failures
+  /// share one check, and a connection command asks once.
+  Future<ConnectivityState> _checkConnectivity({int? operationId}) {
+    final memo = _operationConnectivity;
+    if (operationId != null &&
+        memo != null &&
+        memo.operationId == operationId) {
+      return memo.state;
+    }
+    var state = _connectivityCheck;
+    if (state == null) {
+      final started = _connectivity.check().catchError(
+        (Object _) => ConnectivityState.unknown,
+      );
+      state = started;
+      _connectivityCheck = started;
+      unawaited(
+        started.whenComplete(() {
+          if (identical(_connectivityCheck, started)) {
+            _connectivityCheck = null;
+          }
+        }),
+      );
+    }
+    if (operationId != null) {
+      _operationConnectivity = (operationId: operationId, state: state);
+    }
+    return state;
+  }
+
+  /// An API request that failed on the way: no answer, a timeout, or a
+  /// resolution that failed for the network (not a portal, nor the local
+  /// service). A clock that made the TLS certificate look invalid is not
+  /// one: its own text tells the cause.
+  static bool _isApiTransportError(Object error) => switch (error) {
+    ApiException(observedHttpStatus: null, errorCode: 'request_timeout') =>
+      true,
+    ApiException(
+      observedHttpStatus: null,
+      errorCode: 'api_resolution_unavailable',
+      :final localErrorCode,
+    ) =>
+      const {
+        'api_bootstrap_unavailable',
+        'network_timeout',
+        'network_unavailable',
+      }.contains(localErrorCode),
+    ApiException() => false,
+    _ =>
+      _isApiTransportFailure(error) &&
+          _apiTransportFailureCode(error) != _apiClockFailureCode,
+  };
+
+  /// What an API failure says of this computer's connection: offline,
+  /// online (the API is blocked), behind a captive portal, or unknown (the
+  /// existing texts then stay). Null when [error] is not a transport
+  /// failure. fuzevpnd's network_unavailable needs no check.
+  Future<ConnectivityState?> _classifyApiFailure(
+    Object error, {
+    int? operationId,
+  }) async {
+    if (ConnectivityProbe.reportsOffline(error)) {
+      return ConnectivityState.offline;
+    }
+    if (!_isApiTransportError(error)) return null;
+    return _checkConnectivity(operationId: operationId);
+  }
+
+  /// The text of a classified API failure, or null to keep the existing
+  /// one.
+  String? _connectivityMessage(ConnectivityState? state) => switch (state) {
+    ConnectivityState.offline => _offlineMessage,
+    ConnectivityState.online => _apiBlockedNotice,
+    ConnectivityState.captivePortal => _captivePortalMessage,
+    _ => null,
+  };
+
+  static ApiReachability _apiReachabilityOf(ConnectivityState? state) =>
+      switch (state) {
+        ConnectivityState.offline => ApiReachability.offline,
+        ConnectivityState.online ||
+        ConnectivityState.captivePortal => ApiReachability.unreachable,
+        _ => ApiReachability.unknown,
+      };
+
+  /// While a stealth tunnel is open, renews its entries through it once
+  /// their refresh_after has passed (contract: "par le tunnel ouvert").
+  /// Checked when the tunnel comes up and on each healthy tunnel check,
+  /// against the wall clock so that a suspend is caught up; one renewal at
+  /// a time, none inside a Retry-After, and none again for
+  /// [_stealthRenewalRetryDelay] after one that did not succeed.
+  void _renewStealthEntriesIfDue() {
+    final record = _stealthCache;
+    final userId = profile?.userId;
+    final engine = _stealthEngine;
+    final now = _now();
+    final notBefore = _stealthRenewalNotBefore;
+    final badRequest = _stealthBadRequest;
+    if (_stealthRenewalRunning ||
+        !stealthActive ||
+        vpnStatus != VpnStatus.connected ||
+        record == null ||
+        userId == null ||
+        record.userId != userId ||
+        record.deviceId != currentDeviceId ||
+        !record.entries.refreshDueAt(now) ||
+        (notBefore != null && now.isBefore(notBefore)) ||
+        _stealthRequestsHeld ||
+        _stealthServiceUnsupported ||
+        (engine != null &&
+            (engine.version == _stealthEngineOutdatedVersion ||
+                (badRequest != null &&
+                    badRequest.deviceId == record.deviceId &&
+                    badRequest.engineVersion == engine.version)))) {
+      return;
+    }
+    // Held from the start: an answer that changes nothing, or a renewal
+    // that never got sent, is not tried again on the next check.
+    _stealthRenewalNotBefore = now.add(_stealthRenewalRetryDelay);
+    _stealthRenewalRunning = true;
+    unawaited(
+      _refreshStealthEntriesInBackground(
+        record,
+      ).whenComplete(() => _stealthRenewalRunning = false),
+    );
+  }
+
+  /// Requests the entries again once refresh_after has passed, through the
+  /// open tunnel. Nothing visible depends on it.
+  Future<void> _refreshStealthEntriesInBackground(
+    StealthCacheRecord record,
+  ) async {
+    final epoch = _sessionEpoch;
+    final userId = record.userId;
+    bool current() =>
+        _isCurrentSession(epoch, userId) &&
+        currentDeviceId == record.deviceId &&
+        stealthActive;
+    StealthEngineInfo? engine;
+    try {
+      engine = await _readStealthEngine();
+      if (engine == null ||
+          engine.version == _stealthEngineOutdatedVersion ||
+          _stealthRequestsHeld ||
+          !current()) {
+        return;
+      }
+      final token = await _accessToken();
+      if (token == null || !current()) return;
+      final entries = await _api.deviceStealthEntries(
+        token: token,
+        deviceId: record.deviceId,
+        transports: engine.supportedTransports,
+        engineVersion: engine.version,
+      );
+      if (!current()) return;
+      await _saveStealthCache(
+        StealthCacheRecord(
+          userId: userId,
+          deviceId: record.deviceId,
+          locationId: record.locationId,
+          engineVersion: engine.version,
+          configuration: record.configuration,
+          entries: entries,
+          receivedAt: _now(),
+          engineOutdatedVersion: _stealthEngineOutdatedVersion,
+        ),
+      );
+    } on ApiException catch (error) {
+      _traceControllerFailure('wireguard', 'stealth_refresh', error);
+      if (!_isCurrentSession(epoch, userId)) return;
+      _holdStealthRequestsAfter(error);
+      if (engine == null) return;
+      if (error.statusCode == HttpStatus.conflict &&
+          error.errorCode == 'stealth_engine_outdated') {
+        // The version this request declared, which the API refused: the
+        // cached record may hold an older one.
+        await _rememberStealthEngineOutdated(engine.version);
+      } else if (error.statusCode == HttpStatus.badRequest) {
+        _stealthBadRequest = (
+          deviceId: record.deviceId,
+          engineVersion: engine.version,
+        );
+      }
+    } catch (error) {
+      _traceControllerFailure('wireguard', 'stealth_refresh', error);
+    }
+  }
+
+  /// A 429 to an entries request: none is sent before its Retry-After (at
+  /// least a second; the API's window is one minute when it says nothing).
+  void _holdStealthRequestsAfter(ApiException error) {
+    if (error.observedHttpStatus != HttpStatus.tooManyRequests) return;
+    final seconds = (error.retryAfterSeconds ?? 60).clamp(1, 3600);
+    _stealthRequestsNotBefore = _now().add(Duration(seconds: seconds));
+  }
+
+  /// An entries request would fall inside the Retry-After of a 429.
+  bool get _stealthRequestsHeld {
+    final until = _stealthRequestsNotBefore;
+    return until != null && _now().isBefore(until);
   }
 
   bool _isCurrentSession(int epoch, String? userId) =>
@@ -1848,6 +2539,20 @@ class AppController extends ChangeNotifier {
     subscription = null;
     isLoadingSubscription = false;
     subscriptionErrorMessage = null;
+  }
+
+  /// What the API said of the Stealth mode belongs to one account. The
+  /// engine, and a version the API refused, belong to the service.
+  void _clearStealthAccountState() {
+    _stealthAvailability = null;
+    _stealthAvailabilityRequest = null;
+    _stealthServiceUnsupported = false;
+    _stealthCache = null;
+    _stealthRefused = null;
+    _stealthBadRequest = null;
+    _stealthRefreshHeld = null;
+    _stealthRequestsNotBefore = null;
+    _stealthRenewalNotBefore = null;
   }
 
   void _clearDnsFilterState() {
@@ -1936,11 +2641,18 @@ class AppController extends ChangeNotifier {
       if (error.isUnauthorized && !_hasLocalApiCause(error)) {
         await _safe<void>(_expireLocalSession());
       } else {
-        dnsFilterErrorMessage = _localApiFailureMessage(error) ?? failure;
+        final connectivity = await _classifyApiFailure(error);
+        if (!current()) return;
+        dnsFilterErrorMessage =
+            _connectivityMessage(connectivity) ??
+            _localApiFailureMessage(error) ??
+            failure;
       }
-    } catch (_) {
+    } catch (error) {
       if (!current()) return;
-      dnsFilterErrorMessage = failure;
+      final connectivity = await _classifyApiFailure(error);
+      if (!current()) return;
+      dnsFilterErrorMessage = _connectivityMessage(connectivity) ?? failure;
     } finally {
       if (current()) {
         isLoadingDnsFilter = false;
@@ -2060,7 +2772,10 @@ class AppController extends ChangeNotifier {
         await _safe<void>(_expireLocalSession());
         if (!_disposed) notifyListeners();
       } else {
+        final connectivity = await _classifyApiFailure(error);
+        if (!current()) return;
         subscriptionErrorMessage =
+            _connectivityMessage(connectivity) ??
             _localApiFailureMessage(error) ??
             'Les informations de votre abonnement ne peuvent pas être chargées pour le moment. Réessayez.';
       }
@@ -2072,7 +2787,10 @@ class AppController extends ChangeNotifier {
         durationMs: clock.elapsedMilliseconds,
       );
       if (!current()) return;
+      final connectivity = await _classifyApiFailure(error);
+      if (!current()) return;
       subscriptionErrorMessage =
+          _connectivityMessage(connectivity) ??
           'Les informations de votre abonnement ne peuvent pas être chargées pour le moment. Réessayez.';
     } finally {
       _traceControllerPhase(
@@ -2237,6 +2955,8 @@ class AppController extends ChangeNotifier {
     final linux = _linuxServiceMessage(code);
     if (linux != null) return linux;
     return switch (code) {
+      // fuzevpnd could not resolve the API and found this computer offline.
+      _offlineFailureCode => _offlineMessage,
       'api_bootstrap_unavailable' ||
       'api_resolution_unavailable' ||
       'api_resolver_invalid_response' ||
@@ -2357,6 +3077,9 @@ class AppController extends ChangeNotifier {
       );
       _bindDiagnosticSession();
       notifyListeners();
+      // Whether the account is offered the Stealth mode (only read when the
+      // service has an engine).
+      unawaited(refreshStealthAvailability());
     } on ApiException catch (error) {
       if (_disposed || _isSigningOut || sessionEpoch != _sessionEpoch) return;
       if (error.isUnauthorized && !_hasLocalApiCause(error)) {
@@ -2372,7 +3095,10 @@ class AppController extends ChangeNotifier {
         await _clearRejectedSavedSessionToken(sessionEpoch);
       } else {
         _sessionValidationPending = true;
+        final connectivity = await _classifyApiFailure(error);
+        if (_disposed || _isSigningOut || sessionEpoch != _sessionEpoch) return;
         _savedSessionVerificationErrorMessage =
+            _connectivityMessage(connectivity) ??
             _localApiFailureMessage(error) ??
             (error.errorCode == 'api_resolution_unavailable' ||
                     error.errorCode == 'request_timeout'
@@ -2390,13 +3116,16 @@ class AppController extends ChangeNotifier {
       // stays unverified until a later successful authentication check.
       if (!_disposed && !_isSigningOut && sessionEpoch == _sessionEpoch) {
         _sessionValidationPending = true;
+        final connectivity = await _classifyApiFailure(error);
+        if (_disposed || _isSigningOut || sessionEpoch != _sessionEpoch) return;
         _savedSessionVerificationErrorMessage =
-            error is SocketException ||
-                error is HttpException ||
-                error is HandshakeException ||
-                error is TimeoutException
-            ? 'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.'
-            : 'Le service de connexion est momentanément indisponible. Réessayez plus tard.';
+            _connectivityMessage(connectivity) ??
+            (error is SocketException ||
+                    error is HttpException ||
+                    error is HandshakeException ||
+                    error is TimeoutException
+                ? 'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.'
+                : 'Le service de connexion est momentanément indisponible. Réessayez plus tard.');
         _traceSavedSessionVerification(
           'saved_session_verification_pending',
           error: error,
@@ -2501,9 +3230,7 @@ class AppController extends ChangeNotifier {
     if (runningConnection != null) {
       _disconnectUnconfirmed = true;
       _invalidateConnectionOperation(state: VpnStatus.error);
-      unawaited(
-        _observeConnectionAfterSessionExpiry(runningConnection, epoch),
-      );
+      unawaited(_observeConnectionAfterSessionExpiry(runningConnection, epoch));
     }
     _clearSubscriptionState();
     _clearDnsFilterState();
@@ -2770,6 +3497,14 @@ class AppController extends ChangeNotifier {
       vpnStatus = observed;
       if (vpnStatus == VpnStatus.disconnected) {
         _runtimeInteractionStarted = false;
+      }
+      // Whether a WireGuard tunnel found running goes through the stealth
+      // engine is the service's to say.
+      _tunnelTransportEpoch++;
+      if (activeProtocol == VpnProtocol.wireGuard) {
+        unawaited(_readTunnelTransport());
+      } else {
+        _stealthActive = false;
       }
       if (activeProtocol != null) {
         _ignoreConnectivityEvents(const Duration(seconds: 10));
@@ -3225,6 +3960,9 @@ class AppController extends ChangeNotifier {
           errorMessage = null;
           notifyListeners();
         }
+        // A long stealth connection renews its entries through the tunnel
+        // once they are due, before the API may be out of reach.
+        _renewStealthEntriesIfDue();
         return;
       }
       _consecutiveHealthFailures = 0;
@@ -3235,6 +3973,8 @@ class AppController extends ChangeNotifier {
       _disconnectUnconfirmed = false;
       if (automaticReconnectEnabled && profile != null) {
         _automaticReconnectIntent = protocol;
+        _reconnectThroughStealth =
+            protocol == VpnProtocol.wireGuard && _stealthActive;
         _automaticReconnectAttempts = 0;
         // A fresh tunnel drop opens a new episode.
         _connectivityCycleRestarts = 0;
@@ -3576,10 +4316,19 @@ class AppController extends ChangeNotifier {
       }
     } on ApiException catch (error) {
       if (!_acceptConnectionOperation(operationId)) return;
-      await _handleLocationMigrationError(error);
-    } catch (_) {
+      await _handleLocationMigrationError(
+        error,
+        stillCurrent: () => _acceptConnectionOperation(operationId),
+      );
+    } catch (error) {
+      if (!_acceptConnectionOperation(operationId)) return;
+      final connectivity = await _classifyApiFailure(
+        error,
+        operationId: operationId,
+      );
       if (!_acceptConnectionOperation(operationId)) return;
       locationMigrationError =
+          _connectivityMessage(connectivity) ??
           'Le changement de serveur n’a pas pu être démarré. Réessayez plus tard.';
       locationMigrationMessage = null;
       notifyListeners();
@@ -3641,7 +4390,11 @@ class AppController extends ChangeNotifier {
           epoch != _migrationEpoch) {
         return;
       }
-      await _handleLocationMigrationError(error, keepResumeMarker: true);
+      await _handleLocationMigrationError(
+        error,
+        keepResumeMarker: true,
+        stillCurrent: () => epoch == _migrationEpoch,
+      );
     } catch (_) {
       if (!_isCurrentSession(sessionEpoch, activeProfile.userId) ||
           epoch != _migrationEpoch) {
@@ -3762,7 +4515,11 @@ class AppController extends ChangeNotifier {
           !_isCurrentSession(sessionEpoch, userId)) {
         return;
       }
-      await _handleLocationMigrationError(error, keepResumeMarker: true);
+      await _handleLocationMigrationError(
+        error,
+        keepResumeMarker: true,
+        stillCurrent: () => epoch == _migrationEpoch,
+      );
     } catch (_) {
       if (epoch != _migrationEpoch ||
           !_isCurrentSession(sessionEpoch, userId)) {
@@ -3833,6 +4590,10 @@ class AppController extends ChangeNotifier {
       if (!stillCurrent()) return;
       await _store.clearLocationMigration();
       if (!stillCurrent()) return;
+      // The cached stealth entries reach the source node: they are asked
+      // again for the destination.
+      await _clearStealthCache();
+      if (!stillCurrent()) return;
       _invalidateDeviceSnapshots();
       realDeviceLocation = target;
       selectedLocation = target;
@@ -3865,12 +4626,25 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// [stillCurrent] is the caller's own check (its connection command, or
+  /// the migration it follows): the connectivity check below can take
+  /// seconds, and a sign-out, another account or a newer migration meanwhile
+  /// must not receive this failure, nor a poll scheduled for it.
   Future<void> _handleLocationMigrationError(
     ApiException error, {
     bool keepResumeMarker = false,
+    required bool Function() stillCurrent,
   }) async {
-    final localMessage = _localApiFailureMessage(error);
+    final sessionEpoch = _sessionEpoch;
+    final userId = profile?.userId;
     _traceControllerFailure('account', 'location_migration', error);
+    // Offline or blocked: said as such, the rules below unchanged.
+    final connectivity = _isApiTransportError(error)
+        ? await _classifyApiFailure(error)
+        : null;
+    if (!_isCurrentSession(sessionEpoch, userId) || !stillCurrent()) return;
+    final localMessage =
+        _connectivityMessage(connectivity) ?? _localApiFailureMessage(error);
     if (keepResumeMarker &&
         (error.statusCode == 408 ||
             error.statusCode == 429 ||
@@ -3976,6 +4750,10 @@ class AppController extends ChangeNotifier {
       if (!current()) return;
       await _store.clearLocationMigration();
       if (!current()) return;
+      // As when a migration finishes: entries cached before it may reach
+      // the source node, which this device's peer no longer matches.
+      await _clearStealthCache();
+      if (!current()) return;
       _clearLocationMigrationState();
       selectedLocation = confirmedLocation;
       realDeviceLocation = confirmedLocation;
@@ -4051,6 +4829,7 @@ class AppController extends ChangeNotifier {
         VpnProtocolPreference.automatic => 'auto',
         VpnProtocolPreference.wireGuard => 'wireguard',
         VpnProtocolPreference.openVpn => 'openvpn',
+        VpnProtocolPreference.stealth => 'stealth',
       }),
       () {
         protocolPreference = value;
@@ -4179,8 +4958,7 @@ class AppController extends ChangeNotifier {
     }
     // The owner read now, not the last observation's.
     await _nativeProtectionActive(protocol);
-    if (!_acceptConnectionOperation(operationId) ||
-        runtimeOwnedByAnotherUser) {
+    if (!_acceptConnectionOperation(operationId) || runtimeOwnedByAnotherUser) {
       return false;
     }
     // A command starts in `preparing`, which only leads to `connected`
@@ -4347,6 +5125,7 @@ class AppController extends ChangeNotifier {
     _automaticReconnectTimer?.cancel();
     _automaticReconnectTimer = null;
     _automaticReconnectIntent = null;
+    _reconnectThroughStealth = false;
     _automaticReconnectAttempts = 0;
     _connectivityCycleRestarts = 0;
   }
@@ -4484,6 +5263,32 @@ class AppController extends ChangeNotifier {
     // launch connection it could start is not.
     await _recoverSavedSession(allowAutoConnect: !_userStoppedVpn);
     if (_disposed || _isSigningOut || runtimeOwnedByAnotherUser) return;
+    // The catalogue or the device list failed to load (offline, or the
+    // API out of reach): the network may be back, and nothing else would
+    // load them again, as both cards promise.
+    final mayReload =
+        isInitialized &&
+        !isConnectionBusy &&
+        !_runtimeVerificationPending &&
+        !_disconnectUnconfirmed &&
+        // Never into a protection that keeps this window from the API.
+        !(requiresExplicitDisconnect &&
+            vpnStatus != VpnStatus.connected &&
+            !_apiReachableUnderRetainedProtection);
+    if (mayReload && !apiReachable) {
+      unawaited(() async {
+        final epoch = _sessionEpoch;
+        final saved = await _safe(_store.selectedLocation());
+        if (_disposed || epoch != _sessionEpoch || apiReachable) return;
+        await refreshLocations(saved);
+      }());
+    }
+    if (mayReload &&
+        !devicesReachable &&
+        profile != null &&
+        !isLoadingDevices) {
+      unawaited(refreshDevices());
+    }
     if (!automaticReconnectEnabled ||
         (profile == null &&
             (_automaticReconnectIntent == null ||
@@ -4493,6 +5298,7 @@ class AppController extends ChangeNotifier {
     if (_elapsed() < _ignoreConnectivityEventsUntil) return;
     if (vpnStatus == VpnStatus.connected && activeProtocol != null) {
       _automaticReconnectIntent = activeProtocol;
+      _reconnectThroughStealth = stealthActive;
     }
     if (_automaticReconnectIntent == null ||
         _automaticReconnectInProgress ||
@@ -4779,6 +5585,9 @@ class AppController extends ChangeNotifier {
           await _startDeviceConnection(
             identityWasReset: false,
             forcedProtocol: protocol,
+            // A stealth tunnel comes back through the engine.
+            forcedStealth:
+                protocol == VpnProtocol.wireGuard && _reconnectThroughStealth,
             operationId: operationId,
           );
         }
@@ -5181,6 +5990,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       // The completed sign-in converts its session into a renewable one.
       unawaited(_safe(_sessions.current(session.accessToken, upgrade: true)));
+      unawaited(refreshStealthAvailability());
       return true;
     } on BrowserAuthException catch (error) {
       if (!current()) return false;
@@ -5195,8 +6005,13 @@ class AppController extends ChangeNotifier {
         browser && !credentialsAccepted ? _browserAuthStage : signInStage,
         error,
       );
+      final connectivity = await _classifyApiFailure(error);
+      if (!current()) return false;
+      final connectivityMessage = _connectivityMessage(connectivity);
       final localMessage = _localApiFailureMessage(error);
-      if (localMessage != null) {
+      if (connectivityMessage != null) {
+        errorMessage = connectivityMessage;
+      } else if (localMessage != null) {
         errorMessage = localMessage;
       } else if (browser && error.errorCode == 'desktop_auth_invalid_grant') {
         errorMessage =
@@ -5267,15 +6082,19 @@ class AppController extends ChangeNotifier {
         browser && !credentialsAccepted ? _browserAuthStage : signInStage,
         error,
       );
-      errorMessage = _signInFailureMessage(
-        credentialsAccepted: credentialsAccepted,
-        profileLoaded: profileLoaded,
-        networkFailure:
-            error is SocketException ||
-            error is HttpException ||
-            error is HandshakeException ||
-            error is TimeoutException,
-      );
+      final connectivity = await _classifyApiFailure(error);
+      if (!current()) return false;
+      errorMessage =
+          _connectivityMessage(connectivity) ??
+          _signInFailureMessage(
+            credentialsAccepted: credentialsAccepted,
+            profileLoaded: profileLoaded,
+            networkFailure:
+                error is SocketException ||
+                error is HttpException ||
+                error is HandshakeException ||
+                error is TimeoutException,
+          );
       notifyListeners();
       return false;
     } finally {
@@ -5599,9 +6418,15 @@ class AppController extends ChangeNotifier {
         VpnProtocolPreference.openVpn =>
           openVpnRuntimeAvailable &&
               location.supportedProtocols.contains(VpnProtocol.openVpn),
+        // A location the mode is not offered on is unsupported, as for a
+        // protocol (contract: never read from supported_protocols).
+        VpnProtocolPreference.stealth => _locationOffersStealth(location),
       };
 
   VpnProtocol? _protocolForLocation(Location location) {
+    if (protocolPreference == VpnProtocolPreference.stealth) {
+      return _locationOffersStealth(location) ? VpnProtocol.wireGuard : null;
+    }
     if (protocolPreference == VpnProtocolPreference.automatic) {
       if (location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
         return VpnProtocol.wireGuard;
@@ -5621,6 +6446,10 @@ class AppController extends ChangeNotifier {
 
   VpnProtocol? _protocolForConnection({VpnProtocol? forcedProtocol}) {
     if (forcedProtocol != null) return forcedProtocol;
+    // Stealth is WireGuard carried by the engine.
+    if (protocolPreference == VpnProtocolPreference.stealth) {
+      return VpnProtocol.wireGuard;
+    }
     if (protocolPreference != VpnProtocolPreference.automatic) {
       // Keep [vpnProtocol] as the concrete source for backwards-compatible
       // callers and for an in-progress manual location change.
@@ -6000,6 +6829,7 @@ class AppController extends ChangeNotifier {
         token,
         identityWasReset: true,
         operationId: operationId,
+        stealth: protocolPreference == VpnProtocolPreference.stealth,
       );
       if (_acceptConnectionOperation(operationId) &&
           vpnStatus != VpnStatus.connected) {
@@ -6025,10 +6855,14 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// [forcedStealth] reconnects a WireGuard tunnel through the stealth
+  /// engine whatever the preference (a tunnel the automatic chain carried
+  /// through it).
   Future<void> _startDeviceConnection({
     required bool identityWasReset,
     bool skipLocationMigrationCheck = false,
     VpnProtocol? forcedProtocol,
+    bool forcedStealth = false,
     int? operationId,
   }) async {
     _ignoreConnectivityEvents(const Duration(seconds: 12));
@@ -6049,6 +6883,10 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // The location this device was enrolled on before this attempt enrolls
+    // it on the requested one: there, the automatic chain's stealth step
+    // lets the entries request decide, whatever location_ids says.
+    final enrolledLocationId = _enrolledLocationId;
     final automaticAttempt =
         forcedProtocol == null &&
         protocolPreference == VpnProtocolPreference.automatic;
@@ -6082,6 +6920,12 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // Stealth: the Stealth preference (a location change or a reconnect
+    // keeps it), or a tunnel the automatic chain carried through it.
+    final stealth =
+        vpnProtocol == VpnProtocol.wireGuard &&
+        (forcedStealth || protocolPreference == VpnProtocolPreference.stealth);
+    if (stealth && !await _stealthConnectionAllowed(operationId)) return;
     if (vpnProtocol == VpnProtocol.openVpn && !openVpnRuntimeAvailable) {
       _transitionConnection(operationId, VpnStatus.error);
       _setOpenVpnIssue(
@@ -6164,10 +7008,12 @@ class AppController extends ChangeNotifier {
           await _disconnectProtocol(VpnProtocol.openVpn);
         }
         _automaticWireGuardFallbackAllowed = false;
+        _automaticStealthFallback = null;
         await _enrollAndConnect(
           token,
           identityWasReset: identityWasReset,
           operationId: operationId,
+          stealth: stealth,
         );
         if (automaticAttempt &&
             _acceptConnectionOperation(operationId) &&
@@ -6187,6 +7033,44 @@ class AppController extends ChangeNotifier {
           deviceEnrollmentIssue = null;
           notifyListeners();
           await _enrollAndConnectOpenVpn(token, operationId: operationId);
+        }
+        // Last, once: the envelope may get through what blocked WireGuard
+        // (and OpenVPN), or reach the node with the cached configuration
+        // while the API is blocked.
+        final stealthFallback = _automaticStealthFallback;
+        _automaticStealthFallback = null;
+        if (automaticAttempt &&
+            stealthFallback != null &&
+            _acceptConnectionOperation(operationId) &&
+            vpnStatus != VpnStatus.connected &&
+            await _stealthFallbackUsable(
+              cacheOnly: stealthFallback == _StealthFallback.cachedOnly,
+              enrolledLocationId: enrolledLocationId,
+              operationId: operationId,
+            )) {
+          vpnProtocol = VpnProtocol.wireGuard;
+          _transitionConnection(operationId, VpnStatus.preparing);
+          errorMessage = null;
+          deviceEnrollmentIssue = null;
+          notifyListeners();
+          // OpenVPN may own the prepared protection by now: the native swap
+          // keeps the traffic blocked while WireGuard takes it back.
+          if (killSwitchEnabled &&
+              _retainedProtectionProtocol != VpnProtocol.wireGuard &&
+              !await _prepareConnectionNetworkProtection(
+                VpnProtocol.wireGuard,
+                operationId: operationId,
+              )) {
+            return;
+          }
+          await _enrollAndConnect(
+            token,
+            identityWasReset: false,
+            operationId: operationId,
+            stealth: true,
+            cachedStealthOnly: stealthFallback == _StealthFallback.cachedOnly,
+            automaticChain: true,
+          );
         }
       } else {
         // The active tunnel was already stopped by the Disconnect action.
@@ -6235,57 +7119,112 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [stealth] carries the tunnel through fuzevpnd's stealth engine: the
+  /// same enrollment, then the device's stealth entries (cached or
+  /// requested) and `wireguard.connectStealth`. When the API cannot be
+  /// reached although the Internet works, the cached configuration and
+  /// entries of this device and location connect without it;
+  /// [cachedStealthOnly] goes there directly (the automatic chain, after
+  /// that failure). [automaticChain] marks the chain's last step, whose
+  /// tunnel failure says that every protocol failed.
   Future<void> _enrollAndConnect(
     String token, {
     required bool identityWasReset,
     bool allowOpenVpnProfileRelease = true,
     int? operationId,
+    bool stealth = false,
+    bool cachedStealthOnly = false,
+    bool automaticChain = false,
   }) async {
     var nativeConnectAttempted = false;
     if (!_acceptConnectionOperation(operationId)) return;
     _invalidateDeviceSnapshots();
     _nativeConnectionFailure = null;
+    if (stealth) _stealthAttemptOperation = operationId;
     await DiagnosticLog.record(
       area: 'wireguard',
       event: 'device_enrollment_started',
     );
     if (!_acceptConnectionOperation(operationId)) return;
     try {
-      // The native bridge creates and retains the private key. Dart receives
-      // the public key only, then asks the API for a short, complete tunnel
-      // configuration for the selected location.
-      final publicKey = await _wireguard.getOrCreatePublicKey(
-        accountId: profile!.userId,
-      );
-      if (!_acceptConnectionOperation(operationId)) return;
-      await DiagnosticLog.record(
-        area: 'wireguard',
-        event: 'local_identity_ready',
-      );
-      final registration = await _registerDevice(
-        token: token,
-        publicKey: publicKey,
-        operationId: operationId,
-      );
-      if (registration == null) return;
-      final configuration = registration.configuration;
-      if (!_acceptConnectionOperation(operationId)) return;
-      await DiagnosticLog.record(
-        area: 'wireguard',
-        event: 'api_configuration_received',
-      );
-      if (!_acceptConnectionOperation(operationId)) return;
-      currentDeviceId = configuration.deviceId;
-      if (!await _saveDeviceBinding(
-        configuration.deviceId,
-        protocol: VpnProtocol.wireGuard,
-        operationId: operationId,
-      )) {
-        // A local storage failure is not a WireGuard startup failure.
-        _automaticWireGuardFallbackAllowed = false;
-        return;
+      final DeviceConfiguration configuration;
+      StealthEntries? stealthEntries;
+      // The cache record a connection without the API uses.
+      StealthCacheRecord? offlineRecord;
+      if (cachedStealthOnly) {
+        offlineRecord = _usableStealthCacheFor(_requestedLocation?.id);
+        if (offlineRecord == null) {
+          _failStealth(operationId, 'stealth_entries_expired');
+          return;
+        }
+        configuration = offlineRecord.configuration;
+      } else {
+        // The native bridge creates and retains the private key. Dart
+        // receives the public key only, then asks the API for a short,
+        // complete tunnel configuration for the selected location.
+        final publicKey = await _wireguard.getOrCreatePublicKey(
+          accountId: profile!.userId,
+        );
+        if (!_acceptConnectionOperation(operationId)) return;
+        await DiagnosticLog.record(
+          area: 'wireguard',
+          event: 'local_identity_ready',
+        );
+        ({DeviceConfiguration configuration, bool requestedDualStack})?
+        registration;
+        try {
+          registration = await _registerDevice(
+            token: token,
+            publicKey: publicKey,
+            operationId: operationId,
+          );
+        } catch (error) {
+          if (!stealth) rethrow;
+          // The API is blocked: the configuration and entries this device
+          // received for this location reach the node without it.
+          offlineRecord = await _stealthCacheForBlockedApi(
+            error,
+            operationId: operationId,
+          );
+          if (offlineRecord == null) rethrow;
+        }
+        if (offlineRecord != null) {
+          configuration = offlineRecord.configuration;
+        } else {
+          if (registration == null) return;
+          configuration = registration.configuration;
+          if (!_acceptConnectionOperation(operationId)) return;
+          await DiagnosticLog.record(
+            area: 'wireguard',
+            event: 'api_configuration_received',
+          );
+          if (!_acceptConnectionOperation(operationId)) return;
+          currentDeviceId = configuration.deviceId;
+          if (!await _saveDeviceBinding(
+            configuration.deviceId,
+            protocol: VpnProtocol.wireGuard,
+            operationId: operationId,
+          )) {
+            // A local storage failure is not a WireGuard startup failure.
+            _automaticWireGuardFallbackAllowed = false;
+            _automaticStealthFallback = null;
+            return;
+          }
+          if (!_acceptConnectionOperation(operationId)) return;
+          if (stealth) {
+            stealthEntries = await _stealthEntriesForConnection(
+              token,
+              configuration,
+              locationId: _requestedLocation!.id,
+              operationId: operationId,
+            );
+            if (stealthEntries == null) return;
+            if (!_acceptConnectionOperation(operationId)) return;
+          }
+        }
       }
-      if (!_acceptConnectionOperation(operationId)) return;
+      if (offlineRecord != null) stealthEntries = offlineRecord.entries;
+      final locationId = _requestedLocation?.id;
       realDeviceLocation = _requestedLocation;
       nativeConnectAttempted = true;
       if (!_transitionConnection(operationId, VpnStatus.connecting)) return;
@@ -6298,17 +7237,41 @@ class AppController extends ChangeNotifier {
       // the new destination. Only a confirmed success can attest it again.
       if (!_acceptConnectionOperation(operationId)) return;
       _knownTunnelLocationIds.remove(VpnProtocol.wireGuard);
-      await _wireguard.connect(configuration);
+      StealthEntries? connectedEntries;
+      if (stealthEntries != null && locationId != null) {
+        connectedEntries = await _connectStealth(
+          configuration,
+          stealthEntries,
+          // Entries are requested again on failure only while the API
+          // answers.
+          token: offlineRecord == null ? token : null,
+          locationId: locationId,
+          operationId: operationId,
+        );
+      } else {
+        await _wireguard.connect(configuration);
+      }
       if (!_acceptConnectionOperation(operationId)) return;
       // The native connect call returns success only after Windows reports the
       // WireGuard service running and the requested protections are active.
       // A second SCM query from the unelevated UI can briefly be denied even
       // though that confirmed tunnel is already carrying traffic.
-      _markNativeConnected(VpnProtocol.wireGuard, operationId: operationId);
+      _markNativeConnected(
+        VpnProtocol.wireGuard,
+        operationId: operationId,
+        stealth: connectedEntries != null,
+      );
       await DiagnosticLog.record(
         area: 'wireguard',
         event: 'native_connect_acknowledged',
       );
+      if (connectedEntries != null && locationId != null) {
+        await _keepStealthCache(
+          configuration,
+          connectedEntries,
+          locationId: locationId,
+        );
+      }
     } on ApiException catch (error) {
       if (!_acceptConnectionOperation(operationId)) return;
       if (allowOpenVpnProfileRelease &&
@@ -6328,6 +7291,8 @@ class AppController extends ChangeNotifier {
             identityWasReset: identityWasReset,
             allowOpenVpnProfileRelease: false,
             operationId: operationId,
+            stealth: stealth,
+            automaticChain: automaticChain,
           );
           return;
         }
@@ -6349,6 +7314,8 @@ class AppController extends ChangeNotifier {
           token,
           identityWasReset: true,
           operationId: operationId,
+          stealth: stealth,
+          automaticChain: automaticChain,
         );
         return;
       }
@@ -6357,6 +7324,18 @@ class AppController extends ChangeNotifier {
         identityWasReset: identityWasReset,
         operationId: operationId,
       );
+      // The API was not reached while the Internet works (or the service
+      // cannot tell): the automatic chain may still connect from the cache.
+      if (!stealth &&
+          _acceptConnectionOperation(operationId) &&
+          _isApiTransportError(error) &&
+          !ConnectivityProbe.reportsOffline(error)) {
+        final connectivity = await _checkConnectivity(operationId: operationId);
+        if (connectivity == ConnectivityState.online ||
+            connectivity == ConnectivityState.unknown) {
+          _automaticStealthFallback = _StealthFallback.cachedOnly;
+        }
+      }
     } on PlatformException catch (error) {
       if (nativeConnectAttempted &&
           error.code != 'runtime_owned_by_another_user' &&
@@ -6372,25 +7351,41 @@ class AppController extends ChangeNotifier {
         return;
       }
       if (!_acceptConnectionOperation(operationId)) return;
-      _recordNativeConnectionFailure(operationId, error.code);
+      // The automatic chain ends with this tunnel failure: every protocol
+      // failed. Its own text stays for any other cause.
+      final chainExhausted =
+          automaticChain && _tunnelFailureCodes.contains(error.code);
+      _recordNativeConnectionFailure(
+        operationId,
+        chainExhausted ? _automaticChainFailureCode : error.code,
+      );
       await DiagnosticLog.recordFailure(
         area: 'wireguard',
         event: 'native_connect_failed',
         error: error,
       );
-      // OpenVPN cannot pass a captive portal either, nor fix the clock.
+      // OpenVPN cannot pass a captive portal either, nor fix the clock, nor
+      // reach anything offline. A stealth attempt is the chain's last.
       _automaticWireGuardFallbackAllowed =
+          !stealth &&
           error.code != 'runtime_owned_by_another_user' &&
+          error.code != _offlineFailureCode &&
           _liftProtectionMessage(error.code) == null;
+      _automaticStealthFallback =
+          !stealth && !_stealthCannotFollow.contains(error.code)
+          ? _StealthFallback.entries
+          : null;
       _transitionConnection(operationId, VpnStatus.error);
-      errorMessage = _wireGuardPlatformErrorMessage(error.code);
+      errorMessage = chainExhausted
+          ? _allProtocolsFailedMessage
+          : _wireGuardPlatformErrorMessage(error.code);
       if (error.code == 'key_unavailable') {
         deviceEnrollmentIssue = _localIdentityUnavailableIssue;
       }
     } catch (error) {
       if (!nativeConnectAttempted && _isApiTransportFailure(error)) {
         // The API was not reached (network, TLS, clock): not a native
-        // startup failure, so no automatic fallback, and the cause is shown.
+        // startup failure, so no OpenVPN fallback, and the cause is shown.
         if (!_acceptConnectionOperation(operationId)) return;
         await DiagnosticLog.recordFailure(
           area: 'wireguard',
@@ -6399,11 +7394,30 @@ class AppController extends ChangeNotifier {
           stage: 'enrollment',
         );
         _automaticWireGuardFallbackAllowed = false;
-        final marker = await _apiTransportFailureMarker(error);
+        final marker = await _apiTransportFailureMarker(
+          error,
+          operationId: operationId,
+        );
         if (!_acceptConnectionOperation(operationId)) return;
-        _recordNativeConnectionFailure(operationId, marker);
+        final apiOutOfReach =
+            marker == _apiBlockedFailureCode ||
+            marker == _apiUnreachableFailureCode;
+        // Blocked while the Internet works, or unknown: the automatic chain
+        // may still connect with the cached configuration and entries.
+        _automaticStealthFallback = !stealth && apiOutOfReach
+            ? _StealthFallback.cachedOnly
+            : null;
+        // A stealth connection whose cached entries for this location
+        // expired, with no API to renew them, says so.
+        final kept =
+            stealth &&
+                apiOutOfReach &&
+                _expiredStealthCacheFor(_requestedLocation?.id)
+            ? 'stealth_entries_expired'
+            : marker;
+        _recordNativeConnectionFailure(operationId, kept);
         _transitionConnection(operationId, VpnStatus.error);
-        errorMessage = _apiTransportFailureMarkerMessage(marker);
+        errorMessage = _apiTransportFailureMarkerMessage(kept);
         return;
       }
       if (nativeConnectAttempted &&
@@ -6424,10 +7438,504 @@ class AppController extends ChangeNotifier {
         event: 'native_connect_failed',
         code: 'unexpected_error',
       );
-      _automaticWireGuardFallbackAllowed = true;
+      _automaticWireGuardFallbackAllowed = !stealth;
+      _automaticStealthFallback = stealth ? null : _StealthFallback.entries;
       _transitionConnection(operationId, VpnStatus.error);
       errorMessage = _wireGuardPlatformErrorMessage('unexpected_error');
     }
+  }
+
+  /// A refusal of the account, its subscription or its device: no other
+  /// transport changes it.
+  static bool _isAccountRefusal(ApiException error) =>
+      error.isUnauthorized ||
+      error.statusCode == HttpStatus.forbidden ||
+      const {
+        'account_login_required',
+        'email_verification_required',
+        'subscription_required',
+        'device_limit',
+        'device_exists',
+        'device_identity_revoked',
+      }.contains(error.errorCode);
+
+  /// Tunnel failures of the automatic chain's last step that end it with
+  /// "every protocol failed": the envelope got no further than the others.
+  static const _tunnelFailureCodes = {
+    'stealth_entries_failed',
+    'stealth_entries_expired',
+    'tunnel_handshake_timeout',
+    'tunnel_failure',
+    'wireguard_start_failed',
+    'endpoint_resolution_failed',
+  };
+
+  /// Native failures the stealth envelope cannot fix: another account's
+  /// tunnel, a captive portal, the clock, no Internet, and this computer's
+  /// own identity, store, service or authorization.
+  static const _stealthCannotFollow = {
+    'runtime_owned_by_another_user',
+    'captive_portal_suspected',
+    'clock_unsynchronized',
+    _offlineFailureCode,
+    'key_unavailable',
+    'storage_error',
+    'storage_failure',
+    'permission_denied',
+    'broker_unavailable',
+    'installation_required',
+  };
+
+  /// An explicit stealth connection needs the service's engine, in a
+  /// version the API accepts, and a location the mode is offered on: the
+  /// attempt otherwise ends here, before any protection is prepared.
+  Future<bool> _stealthConnectionAllowed(int? operationId) async {
+    final engine = await _readStealthEngine();
+    if (!_acceptConnectionOperation(operationId)) return false;
+    String? refusal;
+    if (engine == null) {
+      // Unread: the service did not answer, which its own text says.
+      refusal = _stealthEngineRead
+          ? _stealthUpdateMessage
+          : _wireGuardPlatformErrorMessage('broker_unavailable');
+    } else if (!_stealthEngineUsable) {
+      refusal = _stealthUpdateMessage;
+    } else if (_stealthServiceUnsupported) {
+      refusal = _stealthUnavailableMessage;
+    } else {
+      final location = _requestedLocation!;
+      final userId = profile?.userId;
+      final deviceId = currentDeviceId;
+      if (userId != null && deviceId != null) {
+        await _stealthCacheFor(userId: userId, deviceId: deviceId);
+        if (!_acceptConnectionOperation(operationId)) return false;
+      }
+      // Which locations offer the mode, unless this one's cache is enough.
+      if (_usableStealthCacheFor(location.id) == null &&
+          _stealthAvailability == null) {
+        await refreshStealthAvailability();
+        if (!_acceptConnectionOperation(operationId)) return false;
+      }
+      if (_stealthServiceUnsupported) {
+        refusal = _stealthUnavailableMessage;
+      } else if (!_stealthEngineUsable) {
+        refusal = _stealthUpdateMessage;
+      } else if (!_locationOffersStealth(location)) {
+        refusal = 'Ce protocole n’est pas disponible sur cet emplacement.';
+      }
+    }
+    if (refusal == null) return true;
+    _transitionConnection(operationId, VpnStatus.error);
+    errorMessage = refusal;
+    notifyListeners();
+    return false;
+  }
+
+  /// Whether the automatic chain's stealth step can run for the requested
+  /// location: an engine the API accepts, then this device's valid cache,
+  /// or ([cacheOnly] false) a location the account is offered the mode on,
+  /// or the one the device was enrolled on before the chain
+  /// ([enrolledLocationId]).
+  Future<bool> _stealthFallbackUsable({
+    required bool cacheOnly,
+    required String? enrolledLocationId,
+    int? operationId,
+  }) async {
+    final engine = await _readStealthEngine();
+    if (!_acceptConnectionOperation(operationId) ||
+        engine == null ||
+        !_stealthEngineUsable ||
+        _stealthServiceUnsupported) {
+      return false;
+    }
+    final location = _requestedLocation;
+    final userId = profile?.userId;
+    final deviceId = currentDeviceId;
+    if (location == null ||
+        userId == null ||
+        !location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
+      return false;
+    }
+    if (deviceId != null) {
+      await _stealthCacheFor(userId: userId, deviceId: deviceId);
+      if (!_acceptConnectionOperation(operationId)) return false;
+    }
+    if (_usableStealthCacheFor(location.id) != null) return true;
+    if (cacheOnly) return false;
+    final refused = _stealthRefused;
+    if (refused != null &&
+        refused.deviceId == deviceId &&
+        refused.locationId == location.id) {
+      return false;
+    }
+    if (_stealthAvailability == null) {
+      await refreshStealthAvailability();
+      if (!_acceptConnectionOperation(operationId) ||
+          !_stealthEngineUsable ||
+          _stealthServiceUnsupported) {
+        return false;
+      }
+    }
+    final availability = _stealthAvailability;
+    // location_ids only says where a new enrollment may go: on the
+    // device's own location the entries request decides.
+    return availability != null &&
+        availability.available &&
+        availability.offersKnownTransport &&
+        (availability.locationIds.contains(location.id) ||
+            enrolledLocationId == location.id);
+  }
+
+  /// The cache record that connects without the API after [error], or
+  /// null: [error] must be a transport failure (never offline), the record
+  /// valid for this account, device and location, and the Internet working
+  /// (or, under an armed protection, the service unable to tell).
+  Future<StealthCacheRecord?> _stealthCacheForBlockedApi(
+    Object error, {
+    int? operationId,
+  }) async {
+    if (!_isApiTransportError(error) ||
+        ConnectivityProbe.reportsOffline(error) ||
+        !_stealthEngineUsable ||
+        _stealthServiceUnsupported) {
+      return null;
+    }
+    final location = _requestedLocation;
+    final userId = profile?.userId;
+    final deviceId = currentDeviceId;
+    if (location == null || userId == null || deviceId == null) return null;
+    await _stealthCacheFor(userId: userId, deviceId: deviceId);
+    if (!_acceptConnectionOperation(operationId)) return null;
+    final record = _usableStealthCacheFor(location.id);
+    if (record == null) return null;
+    final connectivity = await _checkConnectivity(operationId: operationId);
+    if (!_acceptConnectionOperation(operationId)) return null;
+    final blocked =
+        connectivity == ConnectivityState.online ||
+        (connectivity == ConnectivityState.unknown &&
+            _retainedProtectionProtocol != null);
+    return blocked ? record : null;
+  }
+
+  /// The stealth entries of [configuration]'s device for this connection:
+  /// the cached ones until their refresh_after, otherwise requested (and
+  /// cached with the configuration). A transient refusal falls back on
+  /// entries still valid; the others follow the contract. Null once the
+  /// failure is reported.
+  Future<StealthEntries?> _stealthEntriesForConnection(
+    String token,
+    DeviceConfiguration configuration, {
+    required String locationId,
+    int? operationId,
+  }) async {
+    final userId = profile?.userId;
+    final engine = _stealthEngine;
+    if (userId == null) return null;
+    if (engine == null || !_stealthEngineUsable) {
+      _failStealth(operationId, _stealthUpdateFailureCode);
+      return null;
+    }
+    final deviceId = configuration.deviceId;
+    await _stealthCacheFor(userId: userId, deviceId: deviceId);
+    if (!_acceptConnectionOperation(operationId)) return null;
+    final usable = _usableStealthCacheFor(locationId);
+    if (usable != null && !usable.entries.refreshDueAt(_now())) {
+      return usable.entries;
+    }
+    final badRequest = _stealthBadRequest;
+    if (badRequest != null &&
+        badRequest.deviceId == deviceId &&
+        badRequest.engineVersion == engine.version) {
+      // The same request was refused as malformed: never sent again.
+      if (usable != null) return usable.entries;
+      _failStealth(operationId, _stealthUnavailableFailureCode);
+      return null;
+    }
+    if (_stealthRequestsHeld) {
+      // Inside the Retry-After of a 429: the account's shared limit is not
+      // spent again.
+      if (usable != null) return usable.entries;
+      _failStealth(operationId, _stealthRateLimitedFailureCode);
+      return null;
+    }
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final entries = await _api.deviceStealthEntries(
+          token: token,
+          deviceId: deviceId,
+          transports: engine.supportedTransports,
+          engineVersion: engine.version,
+        );
+        if (!_acceptConnectionOperation(operationId)) return null;
+        _stealthRefused = null;
+        await _saveStealthCache(
+          StealthCacheRecord(
+            userId: userId,
+            deviceId: deviceId,
+            locationId: locationId,
+            engineVersion: engine.version,
+            configuration: configuration,
+            entries: entries,
+            receivedAt: _now(),
+            engineOutdatedVersion: _stealthEngineOutdatedVersion,
+          ),
+        );
+        if (!_acceptConnectionOperation(operationId)) return null;
+        return entries;
+      } on ApiException catch (error) {
+        if (!_acceptConnectionOperation(operationId)) return null;
+        await DiagnosticLog.recordFailure(
+          area: 'wireguard',
+          event: 'api_enrollment_failed',
+          error: error,
+          stage: 'enrollment',
+        );
+        if (!_acceptConnectionOperation(operationId)) return null;
+        // Nothing was handed out nor noted: asked again once.
+        if (attempt == 0 &&
+            error.statusCode == HttpStatus.conflict &&
+            error.observedHttpStatus == HttpStatus.conflict &&
+            error.errorCode == 'account_changed_concurrently') {
+          continue;
+        }
+        return _stealthEntriesRefused(
+          error,
+          usable: usable,
+          deviceId: deviceId,
+          locationId: locationId,
+          engineVersion: engine.version,
+          operationId: operationId,
+        );
+      } catch (error) {
+        if (!_acceptConnectionOperation(operationId)) return null;
+        // No answer: the entries still valid are tried.
+        if (usable != null) return usable.entries;
+        if (!_isApiTransportFailure(error)) rethrow;
+        await DiagnosticLog.recordFailure(
+          area: 'wireguard',
+          event: 'api_enrollment_failed',
+          error: error,
+          stage: 'enrollment',
+        );
+        final marker = await _apiTransportFailureMarker(
+          error,
+          operationId: operationId,
+        );
+        if (!_acceptConnectionOperation(operationId)) return null;
+        // Entries this device held for this location expired, and the
+        // API cannot renew them.
+        _failStealth(
+          operationId,
+          (marker == _apiBlockedFailureCode ||
+                      marker == _apiUnreachableFailureCode) &&
+                  _expiredStealthCacheFor(locationId)
+              ? 'stealth_entries_expired'
+              : marker,
+        );
+        return null;
+      }
+    }
+  }
+
+  /// A refusal of `POST /v1/devices/{id}/stealth`, per the contract.
+  Future<StealthEntries?> _stealthEntriesRefused(
+    ApiException error, {
+    required StealthCacheRecord? usable,
+    required String deviceId,
+    required String locationId,
+    required String engineVersion,
+    int? operationId,
+  }) async {
+    final observed = error.observedHttpStatus;
+    final code = error.errorCode;
+    if (observed == HttpStatus.notFound) {
+      // Only an API older than the mode answers 404 to a device it
+      // enrolled a moment ago: the mode is not offered.
+      _stealthServiceUnsupported = true;
+      _failStealth(operationId, _stealthUnavailableFailureCode, error: error);
+      return null;
+    }
+    if (observed == HttpStatus.conflict &&
+        (code == 'stealth_unavailable' || code == 'device_not_wireguard')) {
+      // Nothing new was handed out: entries still valid keep working.
+      if (code == 'stealth_unavailable' && usable != null) {
+        return usable.entries;
+      }
+      _stealthRefused = (deviceId: deviceId, locationId: locationId);
+      _failStealth(operationId, _stealthUnavailableFailureCode, error: error);
+      return null;
+    }
+    if (observed == HttpStatus.conflict && code == 'stealth_engine_outdated') {
+      await _rememberStealthEngineOutdated(engineVersion);
+      if (!_acceptConnectionOperation(operationId)) return null;
+      _failStealth(operationId, _stealthUpdateFailureCode, error: error);
+      return null;
+    }
+    if (observed == HttpStatus.tooManyRequests) {
+      _holdStealthRequestsAfter(error);
+      if (usable != null) return usable.entries;
+      _failStealth(operationId, _stealthRateLimitedFailureCode, error: error);
+      return null;
+    }
+    // A bad or intercepted answer (a proxy, a truncated body) is no
+    // refusal from the API: as for a 5xx, the cache stays usable.
+    final transient =
+        (observed != null && observed >= HttpStatus.internalServerError) ||
+        (observed == HttpStatus.conflict &&
+            code == 'account_changed_concurrently') ||
+        (observed == null && code == 'invalid_stealth_response') ||
+        _isApiTransportError(error);
+    if (transient && usable != null) return usable.entries;
+    if (error.statusCode == HttpStatus.badRequest) {
+      // An error of this application: the same request is not repeated.
+      _stealthBadRequest = (deviceId: deviceId, engineVersion: engineVersion);
+    }
+    // Session, subscription, account and server failures: the enrollment
+    // rules, unchanged.
+    await _handleDeviceEnrollmentError(
+      error,
+      identityWasReset: false,
+      operationId: operationId,
+    );
+    _automaticWireGuardFallbackAllowed = false;
+    _automaticStealthFallback = null;
+    return null;
+  }
+
+  /// Ends a stealth attempt with the text of [marker], kept over a
+  /// retained kill switch.
+  void _failStealth(int? operationId, String marker, {ApiException? error}) {
+    if (!_transitionConnection(operationId, VpnStatus.error)) return;
+    if (error != null) {
+      _diagnosticCandidate = _apiFailureDiagnostic(
+        error,
+        operation: _diagnosticOperation,
+        stage: 'enrollment',
+      );
+    }
+    _automaticWireGuardFallbackAllowed = false;
+    _automaticStealthFallback = null;
+    deviceEnrollmentIssue = null;
+    _recordNativeConnectionFailure(operationId, marker);
+    errorMessage =
+        _keptFailureMessage(marker) ??
+        _liftProtectionMessage(marker) ??
+        _apiUnreachableMessage;
+  }
+
+  /// `wireguard.connectStealth`, with the contract's rule when every entry
+  /// failed: while the API answers ([token]), the entries are requested
+  /// again at once, once per failure, and tried once more if the answer
+  /// changed them. The same entries with the same credentials are not
+  /// requested again before their refresh_after. Returns the entries the
+  /// tunnel came up with.
+  Future<StealthEntries> _connectStealth(
+    DeviceConfiguration configuration,
+    StealthEntries entries, {
+    required String? token,
+    required String locationId,
+    int? operationId,
+  }) async {
+    try {
+      await _wireguard.connectStealth(configuration, entries);
+      return entries;
+    } on PlatformException catch (error, stackTrace) {
+      final engine = _stealthEngine;
+      final userId = profile?.userId;
+      final deviceId = configuration.deviceId;
+      final held = _stealthRefreshHeld;
+      if (token == null ||
+          engine == null ||
+          userId == null ||
+          engine.version == _stealthEngineOutdatedVersion ||
+          !const {
+            'stealth_entries_failed',
+            'stealth_entries_expired',
+          }.contains(error.code) ||
+          !_acceptConnectionOperation(operationId) ||
+          _stealthRequestsHeld ||
+          (error.code == 'stealth_entries_failed' &&
+              held != null &&
+              held.deviceId == deviceId &&
+              _now().isBefore(held.until))) {
+        rethrow;
+      }
+      final StealthEntries fresh;
+      try {
+        fresh = await _api.deviceStealthEntries(
+          token: token,
+          deviceId: deviceId,
+          transports: engine.supportedTransports,
+          engineVersion: engine.version,
+        );
+      } catch (refreshError) {
+        _traceControllerFailure('wireguard', 'stealth_entries', refreshError);
+        if (refreshError is ApiException) {
+          _holdStealthRequestsAfter(refreshError);
+          if (refreshError.statusCode == HttpStatus.conflict &&
+              refreshError.errorCode == 'stealth_engine_outdated') {
+            await _rememberStealthEngineOutdated(engine.version);
+          }
+        }
+        // The tunnel's own failure is the outcome.
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      if (!_acceptConnectionOperation(operationId)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      await _saveStealthCache(
+        StealthCacheRecord(
+          userId: userId,
+          deviceId: deviceId,
+          locationId: locationId,
+          engineVersion: engine.version,
+          configuration: configuration,
+          entries: fresh,
+          receivedAt: _now(),
+          engineOutdatedVersion: _stealthEngineOutdatedVersion,
+        ),
+      );
+      if (error.code == 'stealth_entries_failed' &&
+          fresh.sameCredentials(entries)) {
+        // The API hands out a blocked entry while it stays active.
+        _stealthRefreshHeld = (deviceId: deviceId, until: fresh.refreshAfter);
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      if (!_acceptConnectionOperation(operationId)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      await _wireguard.connectStealth(configuration, fresh);
+      return fresh;
+    }
+  }
+
+  /// After a stealth tunnel came up: the cache keeps the configuration it
+  /// used (a new enrollment may have changed it), and entries due for
+  /// renewal are requested through the open tunnel.
+  Future<void> _keepStealthCache(
+    DeviceConfiguration configuration,
+    StealthEntries entries, {
+    required String locationId,
+  }) async {
+    final userId = profile?.userId;
+    final engine = _stealthEngine;
+    if (userId == null || engine == null) return;
+    final record = _stealthCache;
+    final sameEntries = record != null && identical(record.entries, entries);
+    final candidate = StealthCacheRecord(
+      userId: userId,
+      deviceId: configuration.deviceId,
+      locationId: locationId,
+      engineVersion: sameEntries ? record.engineVersion : engine.version,
+      configuration: configuration,
+      entries: entries,
+      receivedAt: sameEntries ? record.receivedAt : _now(),
+      engineOutdatedVersion: _stealthEngineOutdatedVersion,
+    );
+    if (record == null || candidate.encode() != record.encode()) {
+      await _saveStealthCache(candidate);
+    }
+    _renewStealthEntriesIfDue();
   }
 
   Future<bool> _recreateWireGuardIdentityForRecovery({int? operationId}) async {
@@ -6779,6 +8287,23 @@ class AppController extends ChangeNotifier {
         identityWasReset: identityWasReset,
         operationId: operationId,
       );
+      // An account or device refusal ends the automatic chain; an API out
+      // of reach while the Internet works leaves it the cache only.
+      if (_automaticStealthFallback != null &&
+          _acceptConnectionOperation(operationId)) {
+        if (_isApiTransportError(error)) {
+          final connectivity = ConnectivityProbe.reportsOffline(error)
+              ? ConnectivityState.offline
+              : await _checkConnectivity(operationId: operationId);
+          _automaticStealthFallback =
+              connectivity == ConnectivityState.online ||
+                  connectivity == ConnectivityState.unknown
+              ? _StealthFallback.cachedOnly
+              : null;
+        } else if (_isAccountRefusal(error)) {
+          _automaticStealthFallback = null;
+        }
+      }
     } on PlatformException catch (error) {
       if (nativeConnectAttempted &&
           error.code != 'runtime_owned_by_another_user' &&
@@ -6801,6 +8326,10 @@ class AppController extends ChangeNotifier {
         event: 'native_connect_failed',
         error: error,
       );
+      // What the envelope cannot fix ends the automatic chain here.
+      if (_stealthCannotFollow.contains(error.code)) {
+        _automaticStealthFallback = null;
+      }
       _transitionConnection(operationId, VpnStatus.error);
       errorMessage = _openVpnPlatformErrorMessage(error.code);
     } catch (error) {
@@ -6812,8 +8341,18 @@ class AppController extends ChangeNotifier {
           error: error,
           stage: 'enrollment',
         );
-        final marker = await _apiTransportFailureMarker(error);
+        final marker = await _apiTransportFailureMarker(
+          error,
+          operationId: operationId,
+        );
         if (!_acceptConnectionOperation(operationId)) return;
+        if (_automaticStealthFallback != null) {
+          _automaticStealthFallback =
+              marker == _apiBlockedFailureCode ||
+                  marker == _apiUnreachableFailureCode
+              ? _StealthFallback.cachedOnly
+              : null;
+        }
         _recordNativeConnectionFailure(operationId, marker);
         _transitionConnection(operationId, VpnStatus.error);
         errorMessage = _apiTransportFailureMarkerMessage(marker);
@@ -6868,26 +8407,35 @@ class AppController extends ChangeNotifier {
   /// fails, never see. Its captive_portal_suspected then replaces the
   /// marker: the portal advice is shown, kept over the kill switch text,
   /// and the other protocol is not tried.
-  Future<String> _apiTransportFailureMarker(Object error) async {
+  ///
+  /// Otherwise the service's connectivity check, asked once per operation,
+  /// tells an offline computer (network_unavailable) from an API blocked
+  /// while the Internet works; when it cannot tell, the marker stays.
+  Future<String> _apiTransportFailureMarker(
+    Object error, {
+    int? operationId,
+  }) async {
     final code = _apiTransportFailureCode(error);
-    if (code != _apiUnreachableFailureCode ||
-        !PlatformFeatures.isLinux ||
-        _retainedProtectionProtocol == null ||
-        runtimeOwnedByAnotherUser) {
-      return code;
+    if (code != _apiUnreachableFailureCode) return code;
+    if (PlatformFeatures.isLinux &&
+        _retainedProtectionProtocol != null &&
+        !runtimeOwnedByAnotherUser &&
+        await _wireguard.apiUnreachableSuggestsCaptivePortal()) {
+      return 'captive_portal_suspected';
     }
-    return await _wireguard.apiUnreachableSuggestsCaptivePortal()
-        ? 'captive_portal_suspected'
-        : code;
+    return switch (await _checkConnectivity(operationId: operationId)) {
+      ConnectivityState.offline => _offlineFailureCode,
+      ConnectivityState.online => _apiBlockedFailureCode,
+      ConnectivityState.captivePortal => 'captive_portal_suspected',
+      ConnectivityState.unknown => code,
+    };
   }
 
   /// The text of a marker [_apiTransportFailureMarker] returned.
-  static String _apiTransportFailureMarkerMessage(String marker) =>
-      switch (marker) {
-        _apiClockFailureCode => _clockMessage,
-        _apiUnreachableFailureCode => _apiUnreachableMessage,
-        _ => _liftProtectionMessage(marker) ?? _apiUnreachableMessage,
-      };
+  String _apiTransportFailureMarkerMessage(String marker) =>
+      _keptFailureMessage(marker) ??
+      _liftProtectionMessage(marker) ??
+      _apiUnreachableMessage;
 
   /// Returns the activation this connection imports, and whether it is a
   /// renewed one. A certificate that expires within [_openVpnRenewalWindow],
@@ -7627,12 +9175,24 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// [stealth]: a WireGuard tunnel this window brought up through the
+  /// stealth engine. A [cached] one (fuzevpnd's reconnect, a recovered
+  /// state) says nothing of its transport, which is read from the service.
   bool _markNativeConnected(
     VpnProtocol protocol, {
     int? operationId,
     bool cached = false,
+    bool stealth = false,
   }) {
     if (!_transitionConnection(operationId, VpnStatus.connected)) return false;
+    _tunnelTransportEpoch++;
+    if (protocol != VpnProtocol.wireGuard) {
+      _stealthActive = false;
+    } else if (!cached) {
+      _stealthActive = stealth;
+    } else {
+      unawaited(_readTunnelTransport());
+    }
     _runtimeInteractionStarted = true;
     _clearRuntimeVerification();
     _disconnectUnconfirmed = false;
@@ -7666,6 +9226,10 @@ class AppController extends ChangeNotifier {
     'tunnel_handshake_timeout' => _handshakeTimeoutMessage,
     'captive_portal_suspected' => _captivePortalMessage,
     'clock_unsynchronized' => _clockUnsynchronizedMessage,
+    // fuzevpnd found this computer offline after the tunnel failed.
+    _offlineFailureCode => _offlineMessage,
+    'stealth_entries_failed' => _stealthEntriesFailedMessage,
+    'stealth_entries_expired' => _stealthEntriesExpiredMessage,
     'key_unavailable' => _localIdentityUnavailableMessage,
     'storage_failure' =>
       'Windows n’a pas pu ouvrir le stockage protégé de WireGuard.',
@@ -7711,6 +9275,7 @@ class AppController extends ChangeNotifier {
     'runtime_owned_by_another_user' => _otherSessionMessage,
     'captive_portal_suspected' => _captivePortalMessage,
     'clock_unsynchronized' => _clockUnsynchronizedMessage,
+    _offlineFailureCode => _offlineMessage,
     'openvpn_profile_rejected' =>
       'Le profil OpenVPN reçu est invalide sur cet ordinateur.',
     'openvpn_certificate_validation_failed' =>
@@ -7772,6 +9337,8 @@ class AppController extends ChangeNotifier {
     }
     _clearRuntimeVerification();
     _runtimeInteractionStarted = false;
+    _tunnelTransportEpoch++;
+    _stealthActive = false;
     activeProtocol = null;
     _retainedProtectionProtocol = null;
     // Nothing is retained: whether a runtime exists no longer matters, and
@@ -7967,6 +9534,11 @@ class AppController extends ChangeNotifier {
     required bool identityWasReset,
     int? operationId,
   }) async {
+    // A request that never got an answer: offline, or blocked although the
+    // Internet works, as the service tells (asked once per operation).
+    final connectivity = _isApiTransportError(error)
+        ? await _classifyApiFailure(error, operationId: operationId)
+        : null;
     if (!_transitionConnection(operationId, VpnStatus.error)) return;
     _diagnosticCandidate = _apiFailureDiagnostic(
       error,
@@ -7976,6 +9548,18 @@ class AppController extends ChangeNotifier {
           : 'enrollment',
     );
     errorMessage = null;
+    final connectivityMessage = _connectivityMessage(connectivity);
+    if (connectivityMessage != null) {
+      deviceEnrollmentIssue = null;
+      errorMessage = connectivityMessage;
+      // Restoring a retained kill switch keeps this text.
+      _recordNativeConnectionFailure(operationId, switch (connectivity) {
+        ConnectivityState.offline => _offlineFailureCode,
+        ConnectivityState.online => _apiBlockedFailureCode,
+        _ => 'captive_portal_suspected',
+      });
+      return;
+    }
     final localMessage = _localApiFailureMessage(error);
     if (localMessage != null) {
       deviceEnrollmentIssue = null;
@@ -8254,6 +9838,7 @@ class AppController extends ChangeNotifier {
         _clearLocationMigrationState();
         await cleanup(_store.clearCurrentDeviceId);
         await cleanup(_store.clearLocationMigration);
+        await _clearStealthCache();
       }
       if (localCleanupFailed) {
         deviceErrorMessage =
@@ -8351,6 +9936,8 @@ class AppController extends ChangeNotifier {
       if (PlatformFeatures.isLinux) await _forgetServiceAccount();
       currentDeviceId = null;
       await _safe<void>(_store.clearCurrentDeviceId());
+      // The stealth entries and configuration are this account's.
+      await _clearStealthCache();
       profile = null;
       _profileSessionToken = null;
       devices = const [];
@@ -8526,6 +10113,16 @@ class AppController extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+/// How the automatic chain may still try the Stealth mode.
+enum _StealthFallback {
+  /// The tunnel failed: entries from the cache, or requested.
+  entries,
+
+  /// The API could not be reached while the Internet works: the cached
+  /// configuration and entries only.
+  cachedOnly,
 }
 
 /// One disconnect this window sent.

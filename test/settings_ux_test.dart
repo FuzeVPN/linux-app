@@ -77,7 +77,8 @@ void main() {
       find.widgetWithText(SwitchListTile, 'Reconnexion automatique'),
       findsOneWidget,
     );
-    expect(find.byType(SegmentedButton<VpnProtocolPreference>), findsOneWidget);
+    expect(find.byType(RadioGroup<VpnProtocolPreference>), findsOneWidget);
+    expect(find.byType(RadioListTile<VpnProtocolPreference>), findsNWidgets(3));
     expect(find.byType(SegmentedButton<ThemeMode>), findsNothing);
 
     await _select(tester, 'privacy');
@@ -167,14 +168,11 @@ void main() {
       findsOneWidget,
     );
     await _select(tester, 'connection');
-    expect(
-      tester
-          .widget<SegmentedButton<VpnProtocolPreference>>(
-            find.byType(SegmentedButton<VpnProtocolPreference>),
-          )
-          .onSelectionChanged,
-      isNull,
-    );
+    for (final tile in tester.widgetList<RadioListTile<VpnProtocolPreference>>(
+      find.byType(RadioListTile<VpnProtocolPreference>),
+    )) {
+      expect(tile.enabled, isFalse, reason: tile.value.name);
+    }
     expect(
       tester
           .widget<SwitchListTile>(

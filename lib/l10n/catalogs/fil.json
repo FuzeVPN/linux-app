@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Mukhang mali ang petsa o oras ng computer na ito, at tinanggihan ang secure na koneksyon sa serbisyo. Itama ang orasan, pagkatapos ay subukang muli.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Hindi kinumpirma ng VPN server ang koneksyon, at mukhang mali ang orasan ng computer na ito. Idiskonekta ang VPN para makapag-synchronize ang orasan, o itama ang petsa at oras, pagkatapos ay kumonektang muli.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Hindi maalis ang proteksyon: nananatiling naka-block ang network. Sinusubukan muli ng serbisyo; kung magpatuloy ang pag-block, ihinto ang serbisyo gamit ang “sudo systemctl stop fuzevpnd”, saka patakbuhin ang “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Hawak ng ibang account sa computer na ito ang VPN, at wala na itong aktibong session. Pinapalaya ito ng “Mag-disconnect”."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Hawak ng ibang account sa computer na ito ang VPN, at wala na itong aktibong session. Pinapalaya ito ng “Mag-disconnect”.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Mabilis at secure. Inirerekomenda para sa araw-araw na paggamit.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Subok at napaka-secure na protocol, compatible sa karamihan ng mga network.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Nilalampasan ang censorship at mga pag-block sa pamamagitan ng pagpapanggap ng VPN bilang karaniwang trapiko sa Web. Limitado ang bilis: gamitin lang bilang reserba.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Pumipili para sa iyo: WireGuard muna, pagkatapos OpenVPN, at Stealth kung naka-block pa rin ang koneksyon.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Walang koneksyon sa Internet. Suriin ang iyong Wi-Fi o network cable, pagkatapos ay subukan muli.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Hindi nakakonekta sa Internet ang computer na ito. Maglo-load ang mga lokasyon kapag bumalik ang koneksyon.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Hindi nakakonekta sa Internet ang computer na ito. Maglo-load ang iyong mga device kapag bumalik ang koneksyon.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Gumagana ang iyong koneksyon sa Internet, pero hindi maabot ang serbisyo ng FuzeVPN. Maaaring naka-block ito sa network na ito.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Subukan ang Stealth protocol sa mga setting ng koneksyon.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Hindi available ang Stealth mode para sa account o device na ito.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Kailangang i-update ang FuzeVPN para magamit ang Stealth mode.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Walang maabot na Stealth entry point. Subukan muli mamaya o pumili ng ibang protocol.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Nag-expire na ang mga naka-save na Stealth access at hindi maabot ang serbisyo ng FuzeVPN para i-renew ang mga ito.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Masyadong maraming kahilingan sa Stealth. Subukan muli pagkalipas ng ilang sandali.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Walang protocol na nakapagtatag ng koneksyon, kasama ang Stealth."
 }

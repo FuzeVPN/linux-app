@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ushbu kompyuterning sanasi yoki vaqti noto‘g‘ri ko‘rinadi va xizmatga xavfsiz ulanish rad etildi. Soatni to‘g‘rilang, so‘ng qayta urinib ko‘ring.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN serveri ulanishni tasdiqlamadi va bu kompyuterning soati to‘g‘ri vaqtni ko‘rsatmayotganga o‘xshaydi. Soat sinxronlanishi uchun VPN’ni uzing yoki sana va vaqtni to‘g‘rilang, so‘ng qayta ulaning.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Himoyani olib tashlab bo‘lmadi: tarmoq bloklanganicha qolmoqda. Xizmat qayta urinmoqda; agar bloklash davom etsa, xizmatni “sudo systemctl stop fuzevpnd” bilan to‘xtating, so‘ng “sudo fuzevpnd --recover-network” buyrug‘ini bajaring.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN’ni ushbu kompyuterdagi boshqa hisob band qilib turibdi, uning endi faol seansi yo‘q. “Ulanishni uzish” uni bo‘shatadi."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN’ni ushbu kompyuterdagi boshqa hisob band qilib turibdi, uning endi faol seansi yo‘q. “Ulanishni uzish” uni bo‘shatadi.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Tez va xavfsiz. Kundalik foydalanish uchun tavsiya etiladi.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Sinovdan o‘tgan va juda xavfsiz protokol, ko‘pchilik tarmoqlar bilan mos keladi.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN’ni oddiy veb-trafik kabi ko‘rsatib, senzura va bloklarni chetlab o‘tadi. Tezlik cheklangan: faqat zaxira sifatida foydalaning.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Siz uchun tanlaydi: avval WireGuard, keyin OpenVPN, ulanish hamon bloklangan bo‘lsa, Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Internet aloqasi yo‘q. Wi-Fi yoki tarmoq kabelingizni tekshirib, qayta urinib ko‘ring.",
+  "Hors ligne": "Oflayn",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Bu kompyuter internetga ulanmagan. Ulanish tiklangach, joylashuvlar yuklanadi.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Bu kompyuter internetga ulanmagan. Ulanish tiklangach, qurilmalaringiz yuklanadi.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Internet aloqangiz ishlayapti, ammo FuzeVPN xizmatiga ulanib bo‘lmayapti. U ushbu tarmoqda bloklangan bo‘lishi mumkin.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Ulanish sozlamalarida Stealth protokolini sinab ko‘ring.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth rejimi bu hisob yoki bu qurilma uchun mavjud emas.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth rejimidan foydalanish uchun FuzeVPN’ni yangilash kerak.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Hech bir Stealth kirish nuqtasiga ulanib bo‘lmadi. Keyinroq qayta urinib ko‘ring yoki boshqa protokolni tanlang.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Saqlangan Stealth kirish ma’lumotlari muddati tugagan va ularni yangilash uchun FuzeVPN xizmatiga ulanib bo‘lmayapti.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth so‘rovlari juda ko‘p. Birozdan keyin qayta urinib ko‘ring.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Hech bir protokol, jumladan Stealth ham, ulanishni o‘rnata olmadi."
 }

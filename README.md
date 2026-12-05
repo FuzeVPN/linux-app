@@ -6,14 +6,14 @@ The FuzeVPN VPN client for Linux: a graphical interface (the same as the
 Windows application, translated into 70 languages), the `fuzevpn` command for
 terminals and the `fuzevpnd` system service. It supports **WireGuard** and
 **OpenVPN**, with **OpenVPN DCO** (data channel offload) when the kernel
-module is present. Connecting requires a FuzeVPN account and an eligible
-subscription.
+module is present, and **Stealth**, a fallback for networks that block
+VPNs. Connecting requires a FuzeVPN account and an eligible subscription.
 
 ## Features
 
 | Feature | Details |
 | --- | --- |
-| Protocols | WireGuard (kernel, or the embedded implementation when the module is missing), OpenVPN 2.5+; DCO with OpenVPN 2.6+ and `ovpn-dco` (or the `ovpn` module of Linux 6.16+ with OpenVPN 2.7); automatic mode: WireGuard, then OpenVPN |
+| Protocols | WireGuard (kernel, or the embedded implementation when the module is missing), OpenVPN 2.5+; DCO with OpenVPN 2.6+ and `ovpn-dco` (or the `ovpn` module of Linux 6.16+ with OpenVPN 2.7); Stealth: WireGuard wrapped by an Xray-core engine built into the service (VLESS + REALITY over TCP or XHTTP to a stealth entry on port 443), so that it looks like ordinary web traffic; limited throughput, for censored or blocking networks, in the app only for now, when the account and location offer it; automatic mode: WireGuard, then OpenVPN, then Stealth if the connection is still blocked |
 | Kill switch | nftables, also enforced while connecting, while reconnecting and from boot, containers and virtual machines included; only an explicit disconnect releases it; the services of the computer (SSH...) stay reachable |
 | Leak protection | DNS (53/853 outside the tunnel), WebRTC (UDP outside the tunnel), IPv6 blocked when the server does not provide it |
 | DNS | VPN DNS servers through systemd-resolved, or `/etc/resolv.conf` restored on disconnect (even after a crash) |

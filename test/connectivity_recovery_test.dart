@@ -16,6 +16,7 @@ import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 const location = Location(
   id: 'frankfurt-01',
@@ -1266,7 +1267,7 @@ class _ConnectivityWindow extends WindowBridge {
   }
 }
 
-class _RecoveryStore extends SecureStore {
+class _RecoveryStore extends SecureStore with NoStealthStore {
   _RecoveryStore({
     required this.protocol,
     bool automaticReconnect = true,
@@ -1357,7 +1358,7 @@ class _RecoveryStore extends SecureStore {
   Future<void> saveVpnProtocol(String value) async {}
 }
 
-class _RecoveryApi extends ApiClient {
+class _RecoveryApi extends ApiClient with NoStealthApi {
   _RecoveryApi({this.trace, this.clock})
     : super(baseUri: Uri.parse('http://localhost/'));
 
@@ -1550,7 +1551,7 @@ class _RecoveryApi extends ApiClient {
 }
 
 class _RecoveryWireGuard extends WireGuardBridge
-    with NativeProtectionStatusFixture {
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   _RecoveryWireGuard({this.trace});
 
   final List<String>? trace;

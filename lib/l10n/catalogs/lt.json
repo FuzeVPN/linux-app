@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Atrodo, kad šio kompiuterio data arba laikas neteisingi, o saugus ryšys su tarnyba buvo atmestas. Pataisykite laikrodį ir bandykite dar kartą.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN serveris nepatvirtino ryšio, o šio kompiuterio laikrodis, atrodo, rodo netikslų laiką. Atjunkite VPN, kad laikrodis galėtų susisinchronizuoti, arba pataisykite datą ir laiką, tada vėl prisijunkite.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Apsaugos pašalinti nepavyko: tinklas lieka užblokuotas. Tarnyba bando dar kartą; jei blokavimas tęsiasi, sustabdykite tarnybą komanda „sudo systemctl stop fuzevpnd“, tada paleiskite „sudo fuzevpnd --recover-network“.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN laiko kita šio kompiuterio paskyra, kuri nebeturi aktyvaus seanso. „Atsijungti“ jį atlaisvina."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN laiko kita šio kompiuterio paskyra, kuri nebeturi aktyvaus seanso. „Atsijungti“ jį atlaisvina.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Greitas ir saugus. Rekomenduojamas kasdien.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Patikrintas ir labai saugus protokolas, suderinamas su daugeliu tinklų.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Apeina cenzūrą ir blokavimą, užmaskuodamas VPN kaip įprastą žiniatinklio srautą. Ribotas greitis: naudokite tik kaip atsarginį variantą.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Parenka už jus: pirmiausia WireGuard, tada OpenVPN, o jei ryšys vis dar blokuojamas – Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Nėra interneto ryšio. Patikrinkite Wi-Fi arba tinklo kabelį ir bandykite dar kartą.",
+  "Hors ligne": "Be ryšio",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Šis kompiuteris neprijungtas prie interneto. Vietovės bus įkeltos, kai ryšys atsikurs.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Šis kompiuteris neprijungtas prie interneto. Jūsų įrenginiai bus įkelti, kai ryšys atsikurs.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Interneto ryšys veikia, tačiau FuzeVPN tarnyba nepasiekiama. Ji gali būti užblokuota šiame tinkle.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Išbandykite Stealth protokolą ryšio nustatymuose.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth režimas nepasiekiamas šiai paskyrai arba šiam įrenginiui.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Norint naudoti Stealth režimą, reikia atnaujinti FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nepavyko pasiekti nė vieno Stealth įėjimo taško. Bandykite vėliau arba pasirinkite kitą protokolą.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Išsaugoti Stealth prieigos duomenys nebegalioja, o FuzeVPN tarnyba nepasiekiama, kad juos atnaujintų.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Per daug Stealth užklausų. Netrukus bandykite dar kartą.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nė vienam protokolui, įskaitant Stealth, nepavyko užmegzti ryšio."
 }

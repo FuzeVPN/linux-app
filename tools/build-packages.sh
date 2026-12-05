@@ -85,7 +85,11 @@ echo "==> Service and command line tool"
     cd daemon
     export CGO_ENABLED=0 GOOS=linux GOARCH
     ldflags="-s -w -X main.version=$VERSION"
-    go build -trimpath -ldflags "$ldflags" -o "$ROOT/build/pkg/$PKG_ARCH/fuzevpnd" ./cmd/fuzevpnd
+    # The build of the embedded Xray-core is its upstream commit
+    # (third_party/xray-core/FUZEVPN-PATCHES.md), not the FuzeVPN one it
+    # would read from the main module.
+    xray_build="-X github.com/xtls/xray-core/core.build=676eaf6"
+    go build -trimpath -ldflags "$ldflags $xray_build" -o "$ROOT/build/pkg/$PKG_ARCH/fuzevpnd" ./cmd/fuzevpnd
     go build -trimpath -ldflags "$ldflags" -o "$ROOT/build/pkg/$PKG_ARCH/fuzevpn" ./cmd/fuzevpn
 )
 

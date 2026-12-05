@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Šķiet, ka šī datora datums vai laiks ir nepareizs, un drošais savienojums ar pakalpojumu tika noraidīts. Izlabojiet pulksteni un mēģiniet vēlreiz.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN serveris neapstiprināja savienojumu, un šķiet, ka šī datora pulkstenis nerāda pareizu laiku. Atvienojiet VPN, lai pulkstenis varētu sinhronizēties, vai izlabojiet datumu un laiku, pēc tam izveidojiet savienojumu vēlreiz.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Aizsardzību neizdevās noņemt: tīkls paliek bloķēts. Pakalpojums mēģina vēlreiz; ja bloķēšana turpinās, apturiet pakalpojumu ar “sudo systemctl stop fuzevpnd”, pēc tam palaidiet “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN aizņem cits šī datora konts, kuram vairs nav aktīvas sesijas. “Atvienoties” to atbrīvo."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN aizņem cits šī datora konts, kuram vairs nav aktīvas sesijas. “Atvienoties” to atbrīvo.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Ātrs un drošs. Ieteicams ikdienai.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Pārbaudīts un ļoti drošs protokols, saderīgs ar lielāko daļu tīklu.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Apiet cenzūru un bloķēšanu, maskējot VPN kā parastu tīmekļa datplūsmu. Ierobežots ātrums: izmantojiet tikai kā rezerves variantu.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Izvēlas jūsu vietā: vispirms WireGuard, tad OpenVPN un pēc tam Stealth, ja savienojums joprojām ir bloķēts.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Nav interneta savienojuma. Pārbaudiet Wi-Fi vai tīkla kabeli un mēģiniet vēlreiz.",
+  "Hors ligne": "Bezsaistē",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Šis dators nav savienots ar internetu. Atrašanās vietas tiks ielādētas, kad savienojums atjaunosies.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Šis dators nav savienots ar internetu. Jūsu ierīces tiks ielādētas, kad savienojums atjaunosies.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Jūsu interneta savienojums darbojas, bet FuzeVPN pakalpojums nav sasniedzams. Iespējams, tas ir bloķēts šajā tīklā.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Izmēģiniet Stealth protokolu savienojuma iestatījumos.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth režīms nav pieejams šim kontam vai šai ierīcei.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Lai izmantotu Stealth režīmu, nepieciešams FuzeVPN atjauninājums.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Neizdevās sasniegt nevienu Stealth ieejas punktu. Mēģiniet vēlāk vai izvēlieties citu protokolu.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Saglabātajiem Stealth piekļuves datiem ir beidzies derīgums, un FuzeVPN pakalpojums nav sasniedzams, lai tos atjaunotu.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Pārāk daudz Stealth pieprasījumu. Drīz mēģiniet vēlreiz.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nevienam protokolam, ieskaitot Stealth, neizdevās izveidot savienojumu."
 }

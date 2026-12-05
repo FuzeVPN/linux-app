@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ഈ കമ്പ്യൂട്ടറിലെ തീയതിയോ സമയമോ തെറ്റാണെന്ന് തോന്നുന്നു, സേവനത്തിലേക്കുള്ള സുരക്ഷിത കണക്ഷൻ നിരസിക്കപ്പെട്ടു. ക്ലോക്ക് ശരിയാക്കി വീണ്ടും ശ്രമിക്കുക.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN സെർവർ കണക്ഷൻ സ്ഥിരീകരിച്ചില്ല, ഈ കമ്പ്യൂട്ടറിലെ ക്ലോക്ക് ശരിയായ സമയത്തല്ലെന്ന് തോന്നുന്നു. ക്ലോക്ക് സമന്വയിപ്പിക്കാൻ അനുവദിക്കുന്നതിന് VPN വിച്ഛേദിക്കുക, അല്ലെങ്കിൽ തീയതിയും സമയവും ശരിയാക്കുക, തുടർന്ന് വീണ്ടും കണക്റ്റ് ചെയ്യുക.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "സംരക്ഷണം നീക്കം ചെയ്യാനായില്ല: നെറ്റ്‌വർക്ക് തടഞ്ഞ നിലയിൽ തുടരുന്നു. സേവനം വീണ്ടും ശ്രമിക്കുന്നു; തടസ്സം തുടർന്നാൽ, “sudo systemctl stop fuzevpnd” ഉപയോഗിച്ച് സേവനം നിർത്തി, തുടർന്ന് “sudo fuzevpnd --recover-network” പ്രവർത്തിപ്പിക്കുക.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ഈ കമ്പ്യൂട്ടറിലെ മറ്റൊരു അക്കൗണ്ട് VPN കൈവശം വച്ചിരിക്കുന്നു, അതിന് ഇപ്പോൾ സജീവ സെഷനില്ല. “വിച്ഛേദിക്കുക” അത് സ്വതന്ത്രമാക്കുന്നു."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ഈ കമ്പ്യൂട്ടറിലെ മറ്റൊരു അക്കൗണ്ട് VPN കൈവശം വച്ചിരിക്കുന്നു, അതിന് ഇപ്പോൾ സജീവ സെഷനില്ല. “വിച്ഛേദിക്കുക” അത് സ്വതന്ത്രമാക്കുന്നു.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "വേഗതയേറിയതും സുരക്ഷിതവും. ദൈനംദിന ഉപയോഗത്തിന് ശുപാർശ ചെയ്യുന്നു.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "തെളിയിക്കപ്പെട്ടതും വളരെ സുരക്ഷിതവുമായ പ്രോട്ടോക്കോൾ, മിക്ക നെറ്റ്‌വർക്കുകളുമായും അനുയോജ്യം.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN-നെ സാധാരണ വെബ് ട്രാഫിക്കായി തോന്നിപ്പിച്ച് സെൻസർഷിപ്പും തടസ്സങ്ങളും മറികടക്കുന്നു. വേഗം പരിമിതം: ബദലായി മാത്രം ഉപയോഗിക്കുക.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "നിങ്ങൾക്കായി തിരഞ്ഞെടുക്കുന്നു: ആദ്യം WireGuard, തുടർന്ന് OpenVPN, കണക്ഷൻ ഇപ്പോഴും തടഞ്ഞിരിക്കുകയാണെങ്കിൽ Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ഇന്റർനെറ്റ് കണക്ഷനില്ല. നിങ്ങളുടെ Wi-Fi അല്ലെങ്കിൽ നെറ്റ്‌വർക്ക് കേബിൾ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.",
+  "Hors ligne": "ഓഫ്‌ലൈൻ",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ഈ കമ്പ്യൂട്ടർ ഇന്റർനെറ്റുമായി കണക്റ്റ് ചെയ്തിട്ടില്ല. കണക്ഷൻ തിരികെ വരുമ്പോൾ ലൊക്കേഷനുകൾ ലോഡ് ചെയ്യും.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ഈ കമ്പ്യൂട്ടർ ഇന്റർനെറ്റുമായി കണക്റ്റ് ചെയ്തിട്ടില്ല. കണക്ഷൻ തിരികെ വരുമ്പോൾ നിങ്ങളുടെ ഉപകരണങ്ങൾ ലോഡ് ചെയ്യും.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "നിങ്ങളുടെ ഇന്റർനെറ്റ് കണക്ഷൻ പ്രവർത്തിക്കുന്നുണ്ട്, പക്ഷേ FuzeVPN സേവനത്തിലേക്ക് എത്താനാവുന്നില്ല. ഈ നെറ്റ്‌വർക്കിൽ അത് തടഞ്ഞിരിക്കാം.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "കണക്ഷൻ ക്രമീകരണങ്ങളിൽ Stealth പ്രോട്ടോക്കോൾ പരീക്ഷിക്കുക.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "ഈ അക്കൗണ്ടിനോ ഈ ഉപകരണത്തിനോ Stealth മോഡ് ലഭ്യമല്ല.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth മോഡ് ഉപയോഗിക്കാൻ FuzeVPN അപ്‌ഡേറ്റ് ആവശ്യമാണ്.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ഒരു Stealth പ്രവേശന പോയിന്റിലും എത്താനായില്ല. പിന്നീട് വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ മറ്റൊരു പ്രോട്ടോക്കോൾ തിരഞ്ഞെടുക്കുക.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "സംരക്ഷിച്ച Stealth ആക്സസ് വിവരങ്ങൾ കാലഹരണപ്പെട്ടു, അവ പുതുക്കാൻ FuzeVPN സേവനത്തിലേക്ക് എത്താനാവുന്നില്ല.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "വളരെയധികം Stealth അഭ്യർത്ഥനകൾ. കുറച്ച് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ഉൾപ്പെടെ ഒരു പ്രോട്ടോക്കോളിനും കണക്ഷൻ സ്ഥാപിക്കാനായില്ല."
 }

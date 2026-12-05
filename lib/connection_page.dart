@@ -667,7 +667,10 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
               _ConnectionDetail(
                 icon: Icons.vpn_key_outlined,
                 label: context.tr('Protocole VPN'),
-                value: protocol == VpnProtocol.openVpn
+                // Stealth is a WireGuard transport, named after the mode.
+                value: controller.stealthActive
+                    ? 'Stealth'
+                    : protocol == VpnProtocol.openVpn
                     ? 'OpenVPN'
                     : 'WireGuard',
               ),

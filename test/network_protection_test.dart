@@ -8,6 +8,7 @@ import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -333,7 +334,7 @@ void main() {
 
 }
 
-class _ProtectionStore extends SecureStore {
+class _ProtectionStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -374,7 +375,7 @@ class _ProtectionStore extends SecureStore {
       automaticReconnectValue = value;
 }
 
-class _FailingProtectionStore extends SecureStore {
+class _FailingProtectionStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override

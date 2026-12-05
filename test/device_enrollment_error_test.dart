@@ -13,6 +13,7 @@ import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 void main() {
   const location = Location(
@@ -1634,7 +1635,7 @@ final fakeDualOpenVpnActivation = OpenVpnActivation(
   notAfter: DateTime.utc(2099),
 );
 
-class FakeApiClient extends ApiClient {
+class FakeApiClient extends ApiClient with NoStealthApi {
   @override
   Future<Subscription> subscription(String token) async => const Subscription(
     status: SubscriptionStatus.active,
@@ -1737,7 +1738,7 @@ class _DeviceNameWindow extends WindowBridge {
   Future<String> deviceName() async => 'FuzeVPN 1.2.3 -- Windows 11';
 }
 
-class FakeSecureStore extends SecureStore {
+class FakeSecureStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -1783,7 +1784,7 @@ class FakeSecureStore extends SecureStore {
 }
 
 class FakeWireGuardBridge extends WireGuardBridge
-    with NativeProtectionStatusFixture {
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   int resetCalls = 0;
   int recreateCalls = 0;
   int prepareCalls = 0;

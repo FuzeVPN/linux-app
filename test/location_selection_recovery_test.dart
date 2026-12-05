@@ -10,6 +10,7 @@ import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 
 import 'native_protection_status_fixture.dart';
+import 'support/stealth_fakes.dart';
 
 const _dual = Location(
   id: 'dual',
@@ -531,7 +532,7 @@ void main() {
   );
 }
 
-class _Api extends ApiClient {
+class _Api extends ApiClient with NoStealthApi {
   _Api() : super(baseUri: Uri.parse('http://synthetic.invalid/'));
   List<Location> catalogue = const [_dual, _wireGuardOnly, _openVpnOnly];
   VpnDevice? currentDevice = _device(_dual);
@@ -630,7 +631,7 @@ class _Api extends ApiClient {
   );
 }
 
-class _Store extends SecureStore {
+class _Store extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -675,7 +676,8 @@ class _Store extends SecureStore {
   }
 }
 
-class _WireGuard extends WireGuardBridge with NativeProtectionStatusFixture {
+class _WireGuard extends WireGuardBridge
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   bool connected = false;
   bool protectionActive = false;
   int suspendCalls = 0;

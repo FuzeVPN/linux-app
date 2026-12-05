@@ -4,7 +4,7 @@
 
 | Outil | Version |
 | --- | --- |
-| Go | celle de `daemon/go.mod` |
+| Go | celle de `daemon/go.mod` (1.27.4 ; avec `GOTOOLCHAIN=auto`, réglage par défaut de Go que certaines distributions remplacent par `local`, une version plus ancienne la télécharge) |
 | Flutter | 3.44.9 (Dart 3.12.2), comme l'application Windows |
 | Paquets Ubuntu/Debian pour l'interface | `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libayatana-appindicator3-dev` |
 | Paquets | `nfpm` (v2.48), `gpg` |
@@ -20,14 +20,25 @@ CGO_ENABLED=0 go build -o fuzevpnd ./cmd/fuzevpnd
 CGO_ENABLED=0 go build -o fuzevpn ./cmd/fuzevpn
 ```
 
+Le service embarque Xray-core pour le mode Stealth : `daemon/go.mod`
+remplace le module par la copie corrigée du dépôt (voir
+[Xray-core](#xray-core)), si bien qu'aucune autre source n'est compilée.
+Seul `fuzevpnd` le lie, par `internal/stealth` ; la commande ne doit jamais
+importer ce paquet (rien ne le vérifie encore automatiquement) :
+
+```sh
+go list -deps ./cmd/fuzevpn | grep internal/stealth   # ne doit rien afficher
+```
+
 Couverture réelle des tests Go :
 
 | Paquet | Tests |
 | --- | --- |
 | `firewall`, `ovpn`, `vault`, `identity`, `cli` | logique pure, aussi depuis Windows ou macOS ; `firewall` fait aussi accepter toutes ses règles rendues par `nft` et le noyau (root : chargées avec `nft -f` dans un espace de noms à part ; en CI, aussi vérifiées avec `nft -c` dans chaque conteneur d'installation) et `ovpn` connecte un client à un serveur OpenVPN local (root) |
-| `engine` | enregistrement de protection et options, autorisation (groupe, polkit, propriétaire absent, quotas des comptes, lecture de `login.defs`, `passwd` et `group` sans `getent`), connexion au démarrage et comptes non vérifiés, numérotation des événements (`waitEvent`), opérations détachées, plan WireGuard et repli IPv4, horloge suspecte après une poignée de main expirée (`clock_unsynchronized`), table restée après une déconnexion (`releasePending`) (sans root) ; mise en veille sur un bus D-Bus de test ; chien de garde, règles rendues selon le tunnel, exception de l'API, adresses de réseau, chemins root d'OpenVPN et de WireGuard, déconnexion et propriété de la protection (root) |
+| `engine` | enregistrement de protection et options, autorisation (groupe, polkit, propriétaire absent, quotas des comptes, lecture de `login.defs`, `passwd` et `group` sans `getent`), connexion au démarrage et comptes non vérifiés, numérotation des événements (`waitEvent`), opérations détachées, plan WireGuard et repli IPv4, horloge suspecte après une poignée de main expirée (`clock_unsynchronized`), ordinateur hors ligne (`network_unavailable`, `system.connectivity`), table restée après une déconnexion (`releasePending`), Stealth avec un faux moteur (contrôle des arguments, expiration, ordre et délais des essais, ordre des erreurs, méthodes, `hello` et `status`, port dans la politique du pare-feu, persistance, abandon de la connexion au démarrage) (sans root) ; mise en veille sur un bus D-Bus de test ; chien de garde, règles rendues selon le tunnel, exception de l'API, adresses de réseau, chemins root d'OpenVPN et de WireGuard, déconnexion et propriété de la protection, connexion Stealth avec un vrai pair WireGuard noyau et un relais UDP à la place du moteur (pas de règle 5261, paquet non marqué jeté vers le port local, moteur arrêté à la déconnexion ou après l'échec de tous les essais) (root) |
+| `stealth` | configuration Xray égale à celle qu'`infra/conf` construit depuis le JSON du client du laboratoire (deux transports, avec et sans `bbr`, 1 et 3 connexions), démarrage et arrêt, réutilisation du port local, paquet porté jusqu'à une fausse entrée locale par le crochet (deux transports), refus signalé vite, autres destinations refusées, connexions fermées par `Close`, journal vers slog, contrôle des transports (sans root, aussi depuis Windows) ; marque des sockets (posée en root, connexion non marquée refusée sans root ; ignoré hors Linux) |
 | `ipc` | quotas de connexions par compte, création et remplacement du socket, refus d'une autre version du protocole et d'une requête trop grande, identité du pair par pidfd et heure de démarrage (sans root) |
-| `netconf` | routage par marque : forme des objets (sans root), installation, vérification et réparation (root) ; `resolv.conf` et systemd-resolved (sauvegarde, restauration, reprise après plantage) ; sonde de portail captif contre des serveurs locaux |
+| `netconf` | routage par marque : forme des objets (sans root), installation, vérification et réparation (root) ; `resolv.conf` et systemd-resolved (sauvegarde, restauration, reprise après plantage) ; sonde de portail captif et sondes de connectivité contre des serveurs locaux, une seule sonde partagée ; liens et routes par défaut lus par netlink (root) |
 | `wg` | âge de la dernière poignée de main (horloge monotone) et cohérence des préfixes du tunnel (sans root) |
 | `api` | client du serveur FuzeVPN contre un serveur de test local : redirections refusées, hôte unique, validation des réponses, renouvellement et rotation de session (sans root) |
 | `cmd/fuzevpnd` | verrou d'instance unique (sans root) |
@@ -55,6 +66,42 @@ sudo ./fuzevpnd &                 # crée /run/fuzevpn/daemon.sock
 kill %1; wait                     # arrête le service : la récupération refuse de tourner à côté
 sudo ./fuzevpnd --recover-network # retire toutes les règles en cas de besoin
 ```
+
+## Xray-core
+
+`third_party/xray-core/` est le module Go `github.com/xtls/xray-core` épinglé
+(version `v1.260327.1-0.20261109052709-676eaf66f8f0`, commit `676eaf66f8f0`,
+étiquette `v26.11.9`, empreinte
+`h1:p2uoadP+ulClbJ9dn+QioF2SfBqRly6VoKJosHqwcRo=`), copié tel quel avec les
+correctifs de `third_party/xray-core/FUZEVPN-PATCHES/` appliqués
+(aujourd'hui `xray-udp-queue.patch`, qui agrandit deux files de l'entrée UDP
+sans lesquelles l'envoi de WireGuard s'effondre dans l'enveloppe).
+`third_party/xray-core/FUZEVPN-PATCHES.md` donne les mesures, la licence
+(MPL-2.0) et la procédure de mise à jour (nouvelle version et empreinte dans
+ce fichier, `tools/check-xray-tree.sh`, `daemon/go.mod` puis `go mod tidy`,
+et `core.build` de `tools/build-packages.sh`). Aucun autre fichier de ce
+répertoire ne doit différer du module d'origine :
+
+```sh
+tools/check-xray-tree.sh   # sh POSIX : exige Go, git, diff et l'accès au proxy de modules
+```
+
+Le script télécharge le module dans un cache vide, vérifie son empreinte
+auprès de la base de sommes de contrôle, applique les correctifs à une copie
+et la compare au répertoire (`diff -r`, hors `FUZEVPN-PATCHES*`).
+`.gitattributes` y désactive toute conversion de fin de ligne
+(`/third_party/xray-core/** -text`). Le `.gitignore` d'origine du module
+ignore deux de ses fichiers (`main/distro/debug/debug.go`,
+`common/buf/data/test_MultiBufferReadAllToByte.dat`) : ajouter le
+répertoire avec `git add -f third_party/xray-core`, sans quoi la
+vérification échoue ; le script prévient tant qu'ils ne sont pas suivis.
+Depuis Windows, le bit exécutable du script s'enregistre avec
+`git add --chmod=+x tools/check-xray-tree.sh` (l'intégration continue le
+lance avec `sh`).
+
+`tools/build-packages.sh` compile `fuzevpnd` avec
+`-X github.com/xtls/xray-core/core.build=676eaf6`, pour que le moteur
+annonce son commit d'origine et non celui de FuzeVPN.
 
 ## Interface
 
@@ -91,6 +138,11 @@ la levée de la protection d'un autre compte qui n'a plus de session
 (`ownerAway`). `test/service_tunnel_events_test.dart` couvre aussi les
 annonces de tunnel reçues pendant le démarrage et la fenêtre d'événements
 réseau ignorés, mesurée sur une horloge monotone.
+`test/stealth_controller_test.dart` couvre le contrôleur du mode Stealth
+(entrées et cache, erreurs de l'API, reconnexion, repli automatique, hors
+ligne ou API injoignable) et `test/stealth_ui_test.dart` les écrans (choix
+du protocole et notes, protocole affiché, cartes « Hors ligne »,
+emplacements sans Stealth).
 
 ## Paquets
 
@@ -116,8 +168,9 @@ vraie clé (exige `reprepro`, `createrepo-c`, `rpm` avec `rpmbuild`, `gpg`).
   échoue si un test ignoré en root n'a pas réussi sans root
   (`tools/check-root-skips.sh` : un test ignoré dans les deux passes n'a
   jamais tourné), ou si `engine`, `ipc`, `netconf`, `vault`, `firewall`,
-  `identity`, `ovpn`, `cli`, `wg`, `api` ou `cmd/fuzevpnd` n'a plus aucun
-  test ;
+  `identity`, `ovpn`, `cli`, `wg`, `api`, `stealth` ou `cmd/fuzevpnd` n'a
+  plus aucun test ; avant `go vet`, `tools/check-xray-tree.sh` vérifie que
+  `third_party/xray-core` est le module épinglé avec ses seuls correctifs ;
 - analyse et tests Flutter ;
 - test de `tools/publish-repos.sh` (`tools/test-publish-repos.sh`, avec des
   paquets générés et une clé jetable) ;
@@ -155,7 +208,12 @@ son commentaire.
 ## Ce que les tests ne couvrent pas
 
 Aucun test automatique n'établit un vrai tunnel : il faut une machine Linux
-(ou VM) avec un compte FuzeVPN de test. Les conteneurs d'installation n'ont
+(ou VM) avec un compte FuzeVPN de test. Le mode Stealth n'est jamais testé
+de bout en bout avec un vrai client et un vrai serveur Xray : les tests du
+paquet `stealth` s'arrêtent à une fausse entrée locale, et le test root de
+`engine` remplace le moteur par un relais UDP (dans un même processus, le
+crochet refuse toute destination autre que l'entrée du moteur en cours, et un
+seul moteur tourne à la fois). Les conteneurs d'installation n'ont
 pas de systemd : l'activation des unités et `try-restart` n'y sont pas
 vérifiés, ni la mise à niveau depuis la version publiée précédente. Le
 bac à sable de `fuzevpnd.service` (`CapabilityBoundingSet`,
@@ -164,8 +222,10 @@ bac à sable de `fuzevpnd.service` (`CapabilityBoundingSet`,
 lancent `fuzevpnd` directement et les tests Go tournent hors de l'unité.
 Parcours à vérifier avant une publication, avec le service lancé par
 l'unité du paquet (`systemctl start fuzevpnd`, jamais `fuzevpnd` à la main) :
-connexion WireGuard (module noyau et wireguard-go intégré) et OpenVPN (avec
-et sans module DCO), kill switch pendant la connexion et après un
+connexion WireGuard (module noyau et wireguard-go intégré), OpenVPN (avec
+et sans module DCO) et Stealth (TCP brut et XHTTP, repli d'une entrée
+injoignable sur la suivante, repli automatique sur un réseau qui bloque
+WireGuard et OpenVPN), messages hors ligne et API bloquée, kill switch pendant la connexion et après un
 redémarrage, fuite DNS (`resolvectl status`, test de fuite), tunnel
 fractionné, deux comptes Unix, interface sous Linux (voir plus haut), mise à
 niveau du paquet pendant une connexion, désinstallation. Après ces parcours,

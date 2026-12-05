@@ -15,8 +15,10 @@ license: MPL-2.0
 description: |-
   FuzeVPN service and command line tool
   fuzevpnd runs the WireGuard and OpenVPN tunnels (with OpenVPN data channel
-  offload when the kernel module is available), the kill switch, DNS and
-  WebRTC leak protection and split tunneling. The fuzevpn command signs in,
+  offload when the kernel module is available), the Stealth transport, which
+  carries WireGuard inside ordinary-looking HTTPS traffic on networks that
+  block VPNs (embedded Xray-core, VLESS and REALITY), the kill switch, DNS
+  and WebRTC leak protection and split tunneling. The fuzevpn command signs in,
   connects and changes settings from a terminal. Installing this package
   also enables the signed FuzeVPN update repository.
 depends:
