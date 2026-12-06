@@ -38,6 +38,30 @@ void main() {
   });
 
   group('service socket', () {
+    test('connections that may go through Stealth wait longer', () {
+      const regular = Duration(seconds: 90);
+      for (final method in ['connectStealth', 'reconnect']) {
+        expect(
+          DaemonChannel.responseTimeout('wireguard', method, regular),
+          DaemonChannel.longOperationTimeout,
+        );
+      }
+      expect(
+        DaemonChannel.responseTimeout('wireguard', 'connect', regular),
+        regular,
+      );
+      expect(
+        DaemonChannel.responseTimeout('openvpn', 'reconnect', regular),
+        regular,
+      );
+      // A longer wait chosen by the caller is kept.
+      const longer = Duration(minutes: 5);
+      expect(
+        DaemonChannel.responseTimeout('wireguard', 'connectStealth', longer),
+        longer,
+      );
+    });
+
     final unixSockets = Platform.isLinux || Platform.isMacOS;
     late Directory directory;
 
@@ -136,10 +160,10 @@ void main() {
       }
 
       expect(await argsOf('wireguard', 'reconnect'), {'detach': true});
-      expect(
-        await argsOf('wireguard', 'connectStealth', {'stealth': 's'}),
-        {'stealth': 's', 'detach': true},
-      );
+      expect(await argsOf('wireguard', 'connectStealth', {'stealth': 's'}), {
+        'stealth': 's',
+        'detach': true,
+      });
       expect(await argsOf('wireguard', 'tunnelTransport'), isNull);
       expect(await argsOf('system', 'connectivity'), isNull);
       expect(await argsOf('openvpn', 'reconnect'), {'detach': true});

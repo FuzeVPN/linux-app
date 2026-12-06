@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Calls the privileged FuzeVPN service (`fuzevpnd`) over its local socket.
@@ -55,6 +56,29 @@ class DaemonChannel {
     'wireguard': {'connect', 'connectStealth', 'reconnect'},
     'openvpn': {'connect', 'importAndConnect', 'reconnect'},
   };
+
+  /// How long the interface waits for the answer of a connection that may
+  /// go through Stealth: `connectStealth`, and `reconnect`, which replays
+  /// the last connection. The service gives the Stealth attempts 90 s, and
+  /// adds the setup of the tunnel and, when they all fail, the checks of a
+  /// sign-in page, the clock and the connectivity.
+  static const longOperationTimeout = Duration(seconds: 150);
+  static const _longOperations = {
+    'wireguard': {'connectStealth', 'reconnect'},
+  };
+
+  /// The time [method] of [channel] may take to answer: [timeout], or
+  /// [longOperationTimeout] for a connection that may go through Stealth.
+  @visibleForTesting
+  static Duration responseTimeout(
+    String channel,
+    String method,
+    Duration timeout,
+  ) =>
+      _longOperations[channel]?.contains(method) == true &&
+          longOperationTimeout > timeout
+      ? longOperationTimeout
+      : timeout;
 
   final String channel;
   final String socketPath;
@@ -134,7 +158,9 @@ class DaemonChannel {
       }
       final String line;
       try {
-        line = await _readLine(socket).timeout(timeout);
+        line = await _readLine(
+          socket,
+        ).timeout(responseTimeout(channel, method, timeout));
       } on TimeoutException {
         throw PlatformException(code: 'broker_response_timeout');
       }
@@ -152,7 +178,9 @@ class DaemonChannel {
         final code = error['code'];
         final message = error['message'];
         throw PlatformException(
-          code: code is String && code.isNotEmpty ? code : 'native_operation_failed',
+          code: code is String && code.isNotEmpty
+              ? code
+              : 'native_operation_failed',
           message: message is String ? message : null,
           details: error['details'],
         );
