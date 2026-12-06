@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
+import 'support/stealth_fakes.dart';
 
 void main() {
   test('résout les langues avec français comme repli', () {
@@ -176,7 +177,7 @@ void main() {
   });
 }
 
-class _LanguageStore extends SecureStore {
+class _LanguageStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override

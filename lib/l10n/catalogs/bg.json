@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Датата или часът на този компютър изглеждат неправилни и защитената връзка с услугата беше отказана. Коригирайте часовника и опитайте отново.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN сървърът не потвърди връзката, а часовникът на този компютър изглежда неверен. Прекъснете VPN, за да може часовникът да се синхронизира, или коригирайте датата и часа, след което се свържете отново.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Защитата не можа да бъде премахната: мрежата остава блокирана. Услугата опитва отново; ако блокирането продължи, спрете услугата с „sudo systemctl stop fuzevpnd“, след което изпълнете „sudo fuzevpnd --recover-network“.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN се задържа от друг акаунт на този компютър, който вече няма активна сесия. „Прекъсване“ го освобождава."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN се задържа от друг акаунт на този компютър, който вече няма активна сесия. „Прекъсване“ го освобождава.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Бърз и сигурен. Препоръчва се за ежедневна употреба.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Доказан и много сигурен протокол, съвместим с повечето мрежи.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Заобикаля цензурата и блокирането, като представя VPN връзката като обикновен уеб трафик. Ограничена скорост: използвайте само като резервен вариант.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Избира вместо вас: първо WireGuard, след това OpenVPN, а после Stealth, ако връзката остава блокирана.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Няма интернет връзка. Проверете Wi-Fi мрежата или мрежовия кабел и опитайте отново.",
+  "Hors ligne": "Офлайн",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Този компютър не е свързан с интернет. Местоположенията ще се заредят, когато връзката се възстанови.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Този компютър не е свързан с интернет. Устройствата ви ще се заредят, когато връзката се възстанови.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Интернет връзката ви работи, но услугата FuzeVPN е недостъпна. Възможно е да е блокирана в тази мрежа.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Опитайте протокола Stealth в настройките за връзка.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Режимът Stealth не е достъпен за този профил или това устройство.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "За да използвате режима Stealth, е необходима актуализация на FuzeVPN.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Не може да бъде достигната нито една входна точка на Stealth. Опитайте по-късно или изберете друг протокол.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Запазените данни за достъп до Stealth са изтекли, а услугата FuzeVPN е недостъпна, за да бъдат подновени.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Твърде много заявки за Stealth. Опитайте отново след малко.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Нито един протокол не успя да установи връзка, включително Stealth."
 }

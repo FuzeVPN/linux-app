@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ಈ ಕಂಪ್ಯೂಟರ್‌ನ ದಿನಾಂಕ ಅಥವಾ ಸಮಯ ತಪ್ಪಾಗಿರುವಂತೆ ತೋರುತ್ತದೆ, ಮತ್ತು ಸೇವೆಗೆ ಸುರಕ್ಷಿತ ಸಂಪರ್ಕವನ್ನು ನಿರಾಕರಿಸಲಾಗಿದೆ. ಗಡಿಯಾರವನ್ನು ಸರಿಪಡಿಸಿ, ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN ಸರ್ವರ್ ಸಂಪರ್ಕವನ್ನು ದೃಢೀಕರಿಸಲಿಲ್ಲ, ಮತ್ತು ಈ ಕಂಪ್ಯೂಟರ್‌ನ ಗಡಿಯಾರ ಸರಿಯಾದ ಸಮಯ ತೋರಿಸುತ್ತಿಲ್ಲವೆಂದು ತೋರುತ್ತದೆ. ಗಡಿಯಾರ ಸಿಂಕ್ ಆಗಲು VPN ಸಂಪರ್ಕ ಕಡಿತಗೊಳಿಸಿ, ಅಥವಾ ದಿನಾಂಕ ಮತ್ತು ಸಮಯವನ್ನು ಸರಿಪಡಿಸಿ, ನಂತರ ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ರಕ್ಷಣೆಯನ್ನು ತೆಗೆದುಹಾಕಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ನೆಟ್‌ವರ್ಕ್ ನಿರ್ಬಂಧಿತವಾಗಿಯೇ ಇದೆ. ಸೇವೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುತ್ತಿದೆ; ನಿರ್ಬಂಧ ಮುಂದುವರಿದರೆ, “sudo systemctl stop fuzevpnd” ಮೂಲಕ ಸೇವೆಯನ್ನು ನಿಲ್ಲಿಸಿ, ನಂತರ “sudo fuzevpnd --recover-network” ಅನ್ನು ಚಲಾಯಿಸಿ.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ಈ ಕಂಪ್ಯೂಟರ್‌ನ ಮತ್ತೊಂದು ಖಾತೆ VPN ಅನ್ನು ಹಿಡಿದಿಟ್ಟುಕೊಂಡಿದೆ, ಅದಕ್ಕೆ ಈಗ ಯಾವುದೇ ಸಕ್ರಿಯ ಸೆಷನ್ ಇಲ್ಲ. “ಸಂಪರ್ಕ ಕಡಿತಗೊಳಿಸಿ” ಅದನ್ನು ಬಿಡುಗಡೆ ಮಾಡುತ್ತದೆ."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ಈ ಕಂಪ್ಯೂಟರ್‌ನ ಮತ್ತೊಂದು ಖಾತೆ VPN ಅನ್ನು ಹಿಡಿದಿಟ್ಟುಕೊಂಡಿದೆ, ಅದಕ್ಕೆ ಈಗ ಯಾವುದೇ ಸಕ್ರಿಯ ಸೆಷನ್ ಇಲ್ಲ. “ಸಂಪರ್ಕ ಕಡಿತಗೊಳಿಸಿ” ಅದನ್ನು ಬಿಡುಗಡೆ ಮಾಡುತ್ತದೆ.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "ವೇಗವಾದ ಮತ್ತು ಸುರಕ್ಷಿತ. ದೈನಂದಿನ ಬಳಕೆಗೆ ಶಿಫಾರಸು ಮಾಡಲಾಗಿದೆ.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "ಸಾಬೀತಾದ ಮತ್ತು ಅತ್ಯಂತ ಸುರಕ್ಷಿತ ಪ್ರೋಟೋಕಾಲ್, ಹೆಚ್ಚಿನ ನೆಟ್‌ವರ್ಕ್‌ಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN ಅನ್ನು ಸಾಮಾನ್ಯ ವೆಬ್ ಸಂಚಾರದಂತೆ ತೋರಿಸಿ ಸೆನ್ಸಾರ್‌ಶಿಪ್ ಮತ್ತು ನಿರ್ಬಂಧಗಳನ್ನು ತಪ್ಪಿಸುತ್ತದೆ. ವೇಗ ಸೀಮಿತ: ಪರ್ಯಾಯವಾಗಿ ಮಾತ್ರ ಬಳಸಿ.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ನಿಮಗಾಗಿ ಆಯ್ಕೆಮಾಡುತ್ತದೆ: ಮೊದಲು WireGuard, ನಂತರ OpenVPN, ಸಂಪರ್ಕ ಇನ್ನೂ ನಿರ್ಬಂಧಿತವಾಗಿದ್ದರೆ Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ. ನಿಮ್ಮ Wi-Fi ಅಥವಾ ನೆಟ್‌ವರ್ಕ್ ಕೇಬಲ್ ಪರಿಶೀಲಿಸಿ, ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  "Hors ligne": "ಆಫ್‌ಲೈನ್",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ಈ ಕಂಪ್ಯೂಟರ್ ಇಂಟರ್ನೆಟ್‌ಗೆ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ. ಸಂಪರ್ಕ ಮರಳಿದಾಗ ಸ್ಥಳಗಳು ಲೋಡ್ ಆಗುತ್ತವೆ.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ಈ ಕಂಪ್ಯೂಟರ್ ಇಂಟರ್ನೆಟ್‌ಗೆ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ. ಸಂಪರ್ಕ ಮರಳಿದಾಗ ನಿಮ್ಮ ಸಾಧನಗಳು ಲೋಡ್ ಆಗುತ್ತವೆ.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "ನಿಮ್ಮ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತಿದೆ, ಆದರೆ FuzeVPN ಸೇವೆಯನ್ನು ತಲುಪಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ಈ ನೆಟ್‌ವರ್ಕ್‌ನಲ್ಲಿ ಅದು ನಿರ್ಬಂಧಿತವಾಗಿರಬಹುದು.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "ಸಂಪರ್ಕ ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ Stealth ಪ್ರೋಟೋಕಾಲ್ ಪ್ರಯತ್ನಿಸಿ.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "ಈ ಖಾತೆ ಅಥವಾ ಈ ಸಾಧನಕ್ಕೆ Stealth ಮೋಡ್ ಲಭ್ಯವಿಲ್ಲ.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth ಮೋಡ್ ಬಳಸಲು FuzeVPN ನವೀಕರಣ ಅಗತ್ಯವಿದೆ.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ಯಾವುದೇ Stealth ಪ್ರವೇಶ ಬಿಂದುವನ್ನು ತಲುಪಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಬೇರೆ ಪ್ರೋಟೋಕಾಲ್ ಆಯ್ಕೆಮಾಡಿ.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "ಉಳಿಸಿದ Stealth ಪ್ರವೇಶ ವಿವರಗಳ ಅವಧಿ ಮುಗಿದಿದೆ ಮತ್ತು ಅವುಗಳನ್ನು ನವೀಕರಿಸಲು FuzeVPN ಸೇವೆಯನ್ನು ತಲುಪಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "ಹಲವಾರು Stealth ವಿನಂತಿಗಳು. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ಸೇರಿದಂತೆ ಯಾವುದೇ ಪ್ರೋಟೋಕಾಲ್ ಸಂಪರ್ಕವನ್ನು ಸ್ಥಾಪಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
 }

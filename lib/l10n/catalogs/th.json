@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "วันที่หรือเวลาของคอมพิวเตอร์เครื่องนี้ดูเหมือนจะไม่ถูกต้อง และการเชื่อมต่อที่ปลอดภัยไปยังบริการถูกปฏิเสธ แก้ไขนาฬิกา แล้วลองอีกครั้ง",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "เซิร์ฟเวอร์ VPN ไม่ได้ยืนยันการเชื่อมต่อ และนาฬิกาของคอมพิวเตอร์เครื่องนี้ดูเหมือนจะไม่ตรงเวลา ตัดการเชื่อมต่อ VPN เพื่อให้นาฬิกาซิงค์เวลา หรือแก้ไขวันที่และเวลา แล้วเชื่อมต่ออีกครั้ง",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ไม่สามารถยกเลิกการป้องกันได้ เครือข่ายยังคงถูกบล็อก บริการกำลังลองอีกครั้ง หากการบล็อกยังคงอยู่ ให้หยุดบริการด้วย “sudo systemctl stop fuzevpnd” แล้วเรียกใช้ “sudo fuzevpnd --recover-network”",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "บัญชีอื่นในคอมพิวเตอร์เครื่องนี้กำลังถือครอง VPN อยู่ และบัญชีนั้นไม่มีเซสชันที่ใช้งานอยู่แล้ว “ตัดการเชื่อมต่อ” จะปลดปล่อย VPN นี้"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "บัญชีอื่นในคอมพิวเตอร์เครื่องนี้กำลังถือครอง VPN อยู่ และบัญชีนั้นไม่มีเซสชันที่ใช้งานอยู่แล้ว “ตัดการเชื่อมต่อ” จะปลดปล่อย VPN นี้",
+  "Rapide et sécurisé. Recommandé au quotidien.": "รวดเร็วและปลอดภัย แนะนำสำหรับการใช้งานประจำวัน",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "โปรโตคอลที่ผ่านการพิสูจน์แล้วและปลอดภัยสูง ใช้งานได้กับเครือข่ายส่วนใหญ่",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "หลบเลี่ยงการเซ็นเซอร์และการบล็อกโดยอำพราง VPN ให้ดูเหมือนการรับส่งข้อมูลเว็บทั่วไป ความเร็วจำกัด: ใช้เป็นทางสำรองเท่านั้น",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "เลือกให้คุณ: WireGuard ก่อน จากนั้น OpenVPN แล้วจึงใช้ Stealth หากการเชื่อมต่อยังถูกบล็อก",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ไม่มีการเชื่อมต่ออินเทอร์เน็ต ตรวจสอบ Wi-Fi หรือสายเครือข่าย แล้วลองอีกครั้ง",
+  "Hors ligne": "ออฟไลน์",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "คอมพิวเตอร์เครื่องนี้ไม่ได้เชื่อมต่ออินเทอร์เน็ต ตำแหน่งจะโหลดเมื่อการเชื่อมต่อกลับมา",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "คอมพิวเตอร์เครื่องนี้ไม่ได้เชื่อมต่ออินเทอร์เน็ต อุปกรณ์ของคุณจะโหลดเมื่อการเชื่อมต่อกลับมา",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "การเชื่อมต่ออินเทอร์เน็ตของคุณใช้งานได้ แต่ไม่สามารถติดต่อบริการ FuzeVPN ได้ บริการอาจถูกบล็อกบนเครือข่ายนี้",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "ลองใช้โปรโตคอล Stealth ในการตั้งค่าการเชื่อมต่อ",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "โหมด Stealth ไม่พร้อมใช้งานสำหรับบัญชีหรืออุปกรณ์นี้",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "ต้องอัปเดต FuzeVPN เพื่อใช้โหมด Stealth",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ไม่สามารถติดต่อจุดเข้าใช้งาน Stealth ใดได้ ลองอีกครั้งภายหลังหรือเลือกโปรโตคอลอื่น",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "ข้อมูลการเข้าถึง Stealth ที่บันทึกไว้หมดอายุแล้ว และไม่สามารถติดต่อบริการ FuzeVPN เพื่อต่ออายุได้",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "คำขอ Stealth มากเกินไป ลองอีกครั้งในอีกสักครู่",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "ไม่มีโปรโตคอลใดสร้างการเชื่อมต่อได้ รวมถึง Stealth"
 }

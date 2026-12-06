@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "此计算机的日期或时间似乎不正确，与服务的安全连接已被拒绝。请校正时钟，然后重试。",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 服务器未确认连接，而且此计算机的时钟似乎不准确。请断开 VPN 以便时钟同步，或校正日期和时间，然后重新连接。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "无法解除保护：网络仍被阻止。服务正在重试；如果阻止持续，请先使用“sudo systemctl stop fuzevpnd”停止服务，然后运行“sudo fuzevpnd --recover-network”。",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此计算机上的另一个账户占用着 VPN，但该账户已没有活动会话。“断开连接”可以释放它。"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此计算机上的另一个账户占用着 VPN，但该账户已没有活动会话。“断开连接”可以释放它。",
+  "Rapide et sécurisé. Recommandé au quotidien.": "快速安全，推荐日常使用。",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "久经考验、安全性高的协议，兼容大多数网络。",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "将 VPN 伪装成普通网页流量，以绕过审查和封锁。速度有限：仅作为备用方案使用。",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自动为您选择：先尝试 WireGuard，再尝试 OpenVPN，如果连接仍被阻止，则使用 Stealth。",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "没有互联网连接。请检查 Wi-Fi 或网线，然后重试。",
+  "Hors ligne": "离线",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "此电脑未连接到互联网。连接恢复后将加载位置。",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "此电脑未连接到互联网。连接恢复后将加载您的设备。",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "您的互联网连接正常，但无法访问 FuzeVPN 服务。该服务可能在此网络上被阻止。",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "请在连接设置中尝试 Stealth 协议。",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "此帐户或设备无法使用 Stealth 模式。",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "需要更新 FuzeVPN 才能使用 Stealth 模式。",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "无法连接到任何 Stealth 入口节点。请稍后重试或选择其他协议。",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "保存的 Stealth 访问凭据已过期，且无法访问 FuzeVPN 服务进行续期。",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth 请求过多。请稍后重试。",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "包括 Stealth 在内，所有协议都无法建立连接。"
 }

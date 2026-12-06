@@ -163,6 +163,9 @@ type Engine struct {
 	ovpnOwner     uint32
 	ovpnReconnect *ovpnReconnectCache
 	ovpnDCO       bool
+	// wgStealth is the Stealth transport of wgTunnel (stealth.go), nil for
+	// a direct tunnel.
+	wgStealth *stealthTunnel
 
 	// wgResumeLast allows a reconnection to resume wireguard-last.json: set
 	// only for a WireGuard protection restored at startup, until it is
@@ -458,14 +461,14 @@ func (e *Engine) cancelOperation(caller ipc.Caller, release bool) {
 
 // readOnlyMethods answer without authorization: status only.
 var readOnlyMethods = map[string]map[string]bool{
-	"system":    {"hello": true, "status": true, "waitEvent": true, "localDiagnostics": true},
-	"wireguard": {"isConnected": true, "isNetworkProtectionActive": true, "networkProtectionStatus": true, "trafficStatistics": true},
+	"system":    {"hello": true, "status": true, "waitEvent": true, "localDiagnostics": true, "connectivity": true},
+	"wireguard": {"isConnected": true, "isNetworkProtectionActive": true, "networkProtectionStatus": true, "trafficStatistics": true, "tunnelTransport": true},
 	"openvpn":   {"isAvailable": true, "isConnected": true, "isNetworkProtectionActive": true, "networkProtectionStatus": true, "trafficStatistics": true},
 }
 
 // userActionMethods change the tunnels on behalf of a user.
 var userActionMethods = map[string]bool{
-	"prepareConnection": true, "connect": true, "importAndConnect": true, "reconnect": true,
+	"prepareConnection": true, "connect": true, "connectStealth": true, "importAndConnect": true, "reconnect": true,
 	"disconnect": true, "suspendForMigration": true, "resetIdentity": true, "deleteProfile": true,
 }
 
@@ -567,6 +570,8 @@ func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
 	defer logPanic("watchdog")
 	// The table first, and without e.mu: a connection holds e.mu for up to
 	// 45 s (OpenVPN start, WireGuard endpoint resolution and handshake),
+	// a minute and a half and more through the Stealth entries
+	// (stealthOperationBudget),
 	// and the table must not stay away that long when another program
 	// flushes the ruleset. applyFirewall is serialized by fwMu and renders
 	// the latest state, so it may run beside the operation.

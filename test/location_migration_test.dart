@@ -8,10 +8,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
+import 'package:fuzevpn_linux/core/connectivity_probe.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 const frankfurt1 = Location(
   id: 'frankfurt-01',
@@ -692,6 +694,63 @@ void main() {
     },
   );
 
+  for (final switchesAccount in [false, true]) {
+    test('une migration sans réponse est classée par la connectivité, '
+        'jamais pour un autre compte (changement : $switchesAccount)', () async {
+      final api = MigrationApi(device: _device(frankfurt1))
+        ..startError = const ApiException(
+          statusCode: 408,
+          errorCode: 'request_timeout',
+        );
+      final probe = _GatedProbe();
+      final controller =
+          AppController(
+              api: api,
+              store: MigrationStore(),
+              wireguard: MigrationWireGuard(),
+              openVpn: MigrationOpenVpn(),
+              connectivity: probe,
+            )
+            ..profile = testProfile
+            ..locations = const [frankfurt1, frankfurt2]
+            ..selectedLocation = frankfurt1
+            ..currentDeviceId = 'device-1'
+            ..devices = [_device(frankfurt1)]
+            ..realDeviceLocation = frankfurt1
+            ..isLoadingLocations = false
+            ..vpnProtocol = VpnProtocol.openVpn;
+      addTearDown(controller.dispose);
+      await controller.prepareLocationChange(frankfurt2);
+
+      final starting = controller.startPreparedLocationMigration();
+      for (var turn = 0; turn < 1000 && probe.checks == 0; turn++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(probe.checks, 1);
+      // The connectivity check can take seconds: another account may be
+      // signed in meanwhile.
+      if (switchesAccount) {
+        controller.profile = const UserProfile(
+          userId: 'user-2',
+          email: 'other@example.test',
+          firstName: 'Other',
+          emailVerified: true,
+        );
+      }
+      probe.gate.complete(ConnectivityState.online);
+      await starting;
+
+      expect(api.startCalls, 1);
+      expect(
+        controller.locationMigrationError,
+        switchesAccount
+            ? isNull
+            : 'Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.',
+      );
+      expect(api.pollCalls, 0);
+    });
+  }
+
   test('les exceptions de migration ne contiennent aucun secret de tunnel', () {
     const exception = ApiException(
       statusCode: 503,
@@ -747,7 +806,7 @@ AppController _controller({
     ..isLoadingLocations = false;
 }
 
-class MigrationApi extends ApiClient {
+class MigrationApi extends ApiClient with NoStealthApi {
   MigrationApi({this.device}) : super(baseUri: Uri.parse('http://localhost/'));
 
   @override
@@ -834,6 +893,18 @@ class MigrationApi extends ApiClient {
   );
 }
 
+/// A connectivity check that answers when the test says so.
+class _GatedProbe extends ConnectivityProbe {
+  final gate = Completer<ConnectivityState>();
+  int checks = 0;
+
+  @override
+  Future<ConnectivityState> check() {
+    checks++;
+    return gate.future;
+  }
+}
+
 class _UnavailableDeviceMigrationApi extends MigrationApi {
   _UnavailableDeviceMigrationApi() : super(device: _device(frankfurt1));
 
@@ -863,7 +934,7 @@ class _CapacityRejectionWireGuard extends MigrationWireGuard {
       resetCalls++;
 }
 
-class MigrationStore extends SecureStore {
+class MigrationStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -902,7 +973,7 @@ class MigrationStore extends SecureStore {
 }
 
 class MigrationWireGuard extends WireGuardBridge
-    with NativeProtectionStatusFixture {
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   bool connected = false;
   bool protectionActive = false;
   int suspendCalls = 0;

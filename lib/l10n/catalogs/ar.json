@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "يبدو أن تاريخ هذا الكمبيوتر أو وقته غير صحيح، وقد رُفض الاتصال الآمن بالخدمة. صحّح الساعة، ثم حاول مرة أخرى.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "لم يؤكد خادم VPN الاتصال، ويبدو أن ساعة هذا الكمبيوتر غير مضبوطة. افصل VPN للسماح للساعة بالمزامنة، أو صحّح التاريخ والوقت، ثم أعد الاتصال.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "تعذّرت إزالة الحماية: لا تزال الشبكة محظورة. تعيد الخدمة المحاولة؛ إذا استمر الحظر، فأوقف الخدمة باستخدام “sudo systemctl stop fuzevpnd”، ثم شغّل “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "يحتجز حساب آخر على هذا الكمبيوتر شبكة VPN، ولم تعد لديه جلسة نشطة. يؤدي “قطع الاتصال” إلى تحريرها."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "يحتجز حساب آخر على هذا الكمبيوتر شبكة VPN، ولم تعد لديه جلسة نشطة. يؤدي “قطع الاتصال” إلى تحريرها.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "سريع وآمن. موصى به للاستخدام اليومي.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "بروتوكول موثوق وآمن جدًا، متوافق مع معظم الشبكات.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "يتجاوز الرقابة والحظر بإظهار VPN كأنه حركة مرور ويب عادية. السرعة محدودة: استخدمه كحل احتياطي فقط.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "يختار نيابةً عنك: WireGuard أولًا، ثم OpenVPN، ثم Stealth إذا ظل الاتصال محظورًا.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "لا يوجد اتصال بالإنترنت. تحقّق من شبكة Wi-Fi أو كابل الشبكة، ثم حاول مرة أخرى.",
+  "Hors ligne": "غير متصل",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "هذا الكمبيوتر غير متصل بالإنترنت. سيتم تحميل المواقع عند عودة الاتصال.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "هذا الكمبيوتر غير متصل بالإنترنت. سيتم تحميل أجهزتك عند عودة الاتصال.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "اتصالك بالإنترنت يعمل، لكن يتعذّر الوصول إلى خدمة FuzeVPN. ربما تكون محظورة على هذه الشبكة.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "جرّب بروتوكول Stealth في إعدادات الاتصال.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "وضع Stealth غير متاح لهذا الحساب أو هذا الجهاز.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "يلزم تحديث FuzeVPN لاستخدام وضع Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "تعذّر الوصول إلى أي نقطة دخول Stealth. حاول مرة أخرى لاحقًا أو اختر بروتوكولًا آخر.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "انتهت صلاحية بيانات وصول Stealth المحفوظة، ويتعذّر الوصول إلى خدمة FuzeVPN لتجديدها.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "طلبات Stealth كثيرة جدًا. حاول مرة أخرى بعد لحظات.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "لم يتمكن أي بروتوكول من إنشاء الاتصال، بما في ذلك Stealth."
 }

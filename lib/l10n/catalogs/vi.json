@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ngày hoặc giờ của máy tính này có vẻ không đúng, và kết nối an toàn tới dịch vụ đã bị từ chối. Hãy chỉnh lại đồng hồ, rồi thử lại.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Máy chủ VPN không xác nhận kết nối, và đồng hồ của máy tính này có vẻ không đúng giờ. Hãy ngắt kết nối VPN để đồng hồ được đồng bộ, hoặc chỉnh lại ngày và giờ, rồi kết nối lại.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Không thể gỡ bảo vệ: mạng vẫn bị chặn. Dịch vụ đang thử lại; nếu tình trạng chặn kéo dài, hãy dừng dịch vụ bằng “sudo systemctl stop fuzevpnd”, rồi chạy “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN đang bị một tài khoản khác trên máy tính này giữ, và tài khoản đó không còn phiên hoạt động nào. “Ngắt kết nối” sẽ giải phóng VPN."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN đang bị một tài khoản khác trên máy tính này giữ, và tài khoản đó không còn phiên hoạt động nào. “Ngắt kết nối” sẽ giải phóng VPN.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Nhanh và an toàn. Khuyên dùng hằng ngày.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Giao thức đã được kiểm chứng và rất an toàn, tương thích với hầu hết các mạng.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Vượt kiểm duyệt và chặn bằng cách ngụy trang VPN thành lưu lượng web thông thường. Tốc độ bị giới hạn: chỉ dùng làm phương án dự phòng.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Tự chọn cho bạn: WireGuard trước, sau đó OpenVPN, rồi Stealth nếu kết nối vẫn bị chặn.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Không có kết nối Internet. Hãy kiểm tra Wi-Fi hoặc cáp mạng rồi thử lại.",
+  "Hors ligne": "Ngoại tuyến",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Máy tính này chưa kết nối Internet. Các địa điểm sẽ được tải khi có kết nối trở lại.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Máy tính này chưa kết nối Internet. Các thiết bị của bạn sẽ được tải khi có kết nối trở lại.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Kết nối Internet của bạn vẫn hoạt động, nhưng không thể liên hệ dịch vụ FuzeVPN. Dịch vụ có thể bị chặn trên mạng này.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Hãy thử giao thức Stealth trong cài đặt kết nối.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Chế độ Stealth không khả dụng cho tài khoản hoặc thiết bị này.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Cần cập nhật FuzeVPN để sử dụng chế độ Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Không thể kết nối đến điểm truy cập Stealth nào. Hãy thử lại sau hoặc chọn giao thức khác.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Thông tin truy cập Stealth đã lưu đã hết hạn và không thể liên hệ dịch vụ FuzeVPN để gia hạn.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Quá nhiều yêu cầu Stealth. Hãy thử lại sau ít phút.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Không giao thức nào thiết lập được kết nối, kể cả Stealth."
 }

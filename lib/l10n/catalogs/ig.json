@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ọ dị ka ụbọchị ma ọ bụ oge kọmputa a ezighi ezi, a jụkwara njikọ echekwara na ọrụ ahụ. Dozie elekere, wee nwaa ọzọ.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Ihe nkesa VPN akwadoghị njikọ ahụ, ọ dịkwa ka elekere kọmputa a anaghị egosi oge ziri ezi. Kwụpụ VPN ka elekere wee mekọrịta, ma ọ bụ dozie ụbọchị na oge, wee jikọọ ọzọ.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Enweghị ike iwepụ nchebe ahụ: netwọkụ ka na-egbochi. Ọrụ ahụ na-anwa ọzọ; ọ bụrụ na mgbochi ahụ adịgide, kwụsị ọrụ ahụ site na “sudo systemctl stop fuzevpnd”, wee gbaa “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Akaụntụ ọzọ dị na kọmputa a jidere VPN, ọ nweghịkwa nnọkọ na-arụ ọrụ ọzọ. “Kwụsị njikọ” na-ahapụ ya."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Akaụntụ ọzọ dị na kọmputa a jidere VPN, ọ nweghịkwa nnọkọ na-arụ ọrụ ọzọ. “Kwụsị njikọ” na-ahapụ ya.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Ọ dị ọsọ ma dị nchebe. A na-atụ aro ya maka ojiji kwa ụbọchị.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Usoro a nwalere nke ọma ma dị nchebe nke ukwuu, nke na-arụ ọrụ na ọtụtụ netwọkụ.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Ọ na-agafe nnyocha na mgbochi site n'ime ka VPN yie mbufe data Web nkịtị. Ọsọ nwere oke: jiri ya naanị dị ka nhọrọ ndabere.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ọ na-ahọrọ maka gị: WireGuard mbụ, mgbe ahụ OpenVPN, mgbe ahụ Stealth ma ọ bụrụ na njikọ ka na-egbochi.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Enweghị njikọ ịntanetị. Lelee Wi-Fi gị ma ọ bụ eriri netwọkụ gị, wee gbalịa ọzọ.",
+  "Hors ligne": "Anọghị n'ịntanetị",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Kọmputa a ejikọghị na ịntanetị. A ga-ebu ọnọdụ mgbe njikọ laghachiri.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Kọmputa a ejikọghị na ịntanetị. A ga-ebu ngwaọrụ gị mgbe njikọ laghachiri.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Njikọ ịntanetị gị na-arụ ọrụ, mana enweghị ike iru ọrụ FuzeVPN. Enwere ike igbochi ya na netwọkụ a.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Nwalee usoro Stealth na ntọala njikọ.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Ụdị Stealth adịghị maka akaụntụ a ma ọ bụ ngwaọrụ a.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Achọrọ mmelite FuzeVPN iji jiri ụdị Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Enweghị ike iru ebe nbanye Stealth ọ bụla. Gbalịa ọzọ ma emechaa ma ọ bụ họrọ usoro ọzọ.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Ikike Stealth echekwara agwụla, enweghịkwa ike iru ọrụ FuzeVPN iji mee ha ọhụrụ.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Arịrịọ Stealth karịrị akarị. Gbalịa ọzọ n'oge na-adịghị anya.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ọ dịghị usoro nwere ike iguzobe njikọ, gụnyere Stealth."
 }

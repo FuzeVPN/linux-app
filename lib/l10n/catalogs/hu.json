@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "A számítógép dátuma vagy ideje helytelennek tűnik, és a szolgáltatáshoz való biztonságos kapcsolatot elutasították. Állítsa be az órát, majd próbálja újra.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "A VPN-kiszolgáló nem erősítette meg a kapcsolatot, és a számítógép órája nem tűnik pontosnak. Bontsa a VPN-kapcsolatot, hogy az óra szinkronizálódhasson, vagy állítsa be a dátumot és az időt, majd csatlakozzon újra.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "A védelmet nem sikerült eltávolítani: a hálózat blokkolva marad. A szolgáltatás újrapróbálkozik; ha a blokkolás tartós, állítsa le a szolgáltatást a „sudo systemctl stop fuzevpnd” paranccsal, majd futtassa a „sudo fuzevpnd --recover-network” parancsot.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "A VPN-t a számítógép egy másik fiókja tartja lefoglalva, amelynek már nincs aktív munkamenete. A „Leválasztás” felszabadítja."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "A VPN-t a számítógép egy másik fiókja tartja lefoglalva, amelynek már nincs aktív munkamenete. A „Leválasztás” felszabadítja.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Gyors és biztonságos. Mindennapi használatra ajánlott.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Bevált, nagyon biztonságos protokoll, amely a legtöbb hálózattal kompatibilis.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Megkerüli a cenzúrát és a blokkolásokat azáltal, hogy a VPN-t hétköznapi webes forgalomnak álcázza. Korlátozott sebesség: csak tartalékként használja.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ön helyett választ: először WireGuard, majd OpenVPN, végül Stealth, ha a kapcsolat továbbra is blokkolva van.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Nincs internetkapcsolat. Ellenőrizze a Wi-Fi-t vagy a hálózati kábelt, majd próbálkozzon újra.",
+  "Hors ligne": "Offline",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Ez a számítógép nem csatlakozik az internethez. A helyek a kapcsolat helyreállása után töltődnek be.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Ez a számítógép nem csatlakozik az internethez. Az eszközei a kapcsolat helyreállása után töltődnek be.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Az internetkapcsolata működik, de a FuzeVPN szolgáltatás nem érhető el. Lehet, hogy ezen a hálózaton blokkolva van.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Próbálja ki a Stealth protokollt a kapcsolati beállításokban.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "A Stealth mód nem érhető el ehhez a fiókhoz vagy eszközhöz.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "A Stealth mód használatához frissíteni kell a FuzeVPN-t.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Egyetlen Stealth belépési pont sem érhető el. Próbálkozzon újra később, vagy válasszon másik protokollt.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "A mentett Stealth-hozzáférések lejártak, és a FuzeVPN szolgáltatás nem érhető el a megújításukhoz.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Túl sok Stealth-kérés. Próbálkozzon újra néhány pillanat múlva.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Egyetlen protokoll sem tudta létrehozni a kapcsolatot, a Stealth protokollt is beleértve."
 }

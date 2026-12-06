@@ -40,6 +40,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             nftables iproute2 dbus util-linux openvpn iputils-ping
+      - name: Xray-core tree is the pinned module with its patches
+        # third_party/xray-core is built into the service: nothing in it may
+        # differ from upstream except FUZEVPN-PATCHES.
+        run: sh tools/check-xray-tree.sh
       - name: Vet
         working-directory: daemon
         run: go vet ./...
@@ -48,7 +52,7 @@ jobs:
         run: |
           # go test reports "no test files" and passes for a package without
           # any test: the packages of the root service must keep theirs.
-          missing=$(go list -f '{{if not (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}'             ./internal/engine ./internal/ipc ./internal/netconf ./internal/vault             ./internal/firewall ./internal/identity ./internal/ovpn ./internal/cli             ./internal/wg ./internal/api ./cmd/fuzevpnd)
+          missing=$(go list -f '{{if not (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}'             ./internal/engine ./internal/ipc ./internal/netconf ./internal/vault             ./internal/firewall ./internal/identity ./internal/ovpn ./internal/cli             ./internal/wg ./internal/api ./internal/stealth ./cmd/fuzevpnd)
           if [ -n "$missing" ]; then
             echo "::error::packages without tests: $missing"
             exit 1

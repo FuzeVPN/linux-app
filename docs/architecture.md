@@ -9,11 +9,12 @@
 | Service `fuzevpnd` | `daemon/cmd/fuzevpnd`, `daemon/internal/...` | Tunnels, kill switch, routage, DNS, identités VPN, stockage par compte | root (systemd) |
 | `fuzevpnd-early-boot` | même binaire, `--early-boot` | Réarme le kill switch avant le réseau au démarrage | root, unité oneshot |
 | OpenVPN | paquet `openvpn` de la distribution | Transport OpenVPN, lancé par le service ; DCO par le module noyau | root, enfant du service |
+| Moteur Stealth | `third_party/xray-core`, `daemon/internal/stealth` | Xray-core corrigé, lié dans le service seulement : enveloppe WireGuard pour le mode Stealth (voir [Mode furtif](#mode-furtif-stealth)) | root, dans le processus du service |
 
 L'interface et la commande appellent l'API FuzeVPN avec la session du
 compte. Le service n'appelle jamais l'API avec cette session : il reçoit
 seulement la configuration de tunnel (clé publique du serveur, adresses,
-certificat), comme le moteur Windows.
+certificat et, pour Stealth, les entrées), comme le moteur Windows.
 
 La commande partage la session de l'interface (même enregistrement
 `renewable_session` du stockage par compte) et suit le même contrat de
@@ -59,10 +60,15 @@ remplace `MethodChannel` côté Dart.
 
 | Canal | Méthodes |
 | --- | --- |
-| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics` |
+| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
 | `openvpn` | `resolveApiAddresses`, `isAvailable`, `prepareConnection`, `getOrCreateCsr`, `renewCsr`, `importAndConnect`, `reconnect`, `disconnect`, `suspendForMigration`, `deleteProfile`, statuts et compteurs |
 | `store` | `read`, `write`, `delete` sur une liste fermée de clés |
-| `system` | `hello`, `status`, `waitEvent` (changement de réseau, sortie de veille), `setAutoConnect`, `forgetAccount`, `localDiagnostics` |
+| `system` | `hello`, `status`, `waitEvent` (changement de réseau, sortie de veille), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
+
+Les méthodes ajoutées le sont sans changer la version du protocole (`v` vaut
+toujours 1) : un service plus ancien répond `not_implemented`, que
+l'interface et la commande lisent comme « pas de Stealth » ou « connectivité
+inconnue ».
 
 Un seul service tourne à la fois : chaque mode de `fuzevpnd`, y compris
 `--recover-network` et `--early-boot`, prend un verrou exclusif sur
@@ -94,10 +100,10 @@ globale préférée ; les adresses IPv6 temporaires de confidentialité, que le
 noyau renouvelle sur le même réseau, et celles encore en détection de
 doublon ne comptent pas.
 
-Les connexions que lance l'interface (`connect`, `importAndConnect`,
-`reconnect`) portent `"detach": true` : le service les mène à terme même si
-l'interface se ferme entre-temps, alors que la fermeture du socket annule
-sinon la requête. Quitter l'interface pendant « connexion en cours » laisse
+Les connexions que lance l'interface (`connect`, `connectStealth`,
+`importAndConnect`, `reconnect`) portent `"detach": true` : le service les
+mène à terme même si l'interface se ferme entre-temps, alors que la
+fermeture du socket annule sinon la requête. Quitter l'interface pendant « connexion en cours » laisse
 donc la connexion aboutir, comme l'annonce le dialogue de sortie. Une
 déconnexion, l'annulation par le même compte et l'arrêt du service
 l'interrompent toujours. La commande `fuzevpn` n'envoie pas ce drapeau :
@@ -297,8 +303,11 @@ par exemple), y compris pendant une connexion en cours. Si sa suppression
 qu'elle réussisse ; en attendant, le réseau reste bloqué et les statuts le
 disent (`releasePending`, voir plus bas). Ordre de la chaîne de sortie :
 
-1. boucle locale (dont le stub de systemd-resolved), paquets marqués par le
-   service (transport du tunnel et résolution DNS d'amorçage) ou appartenant
+1. boucle locale (dont le stub de systemd-resolved ; pendant une connexion
+   Stealth, une règle placée avant jette les paquets non marqués vers le
+   port local du moteur, voir [Mode furtif](#mode-furtif-stealth)), paquets
+   marqués par le service (transport du tunnel, connexions du moteur
+   Stealth vers son entrée et résolution DNS d'amorçage) ou appartenant
    à une connexion ouverte depuis l'extérieur vers cet ordinateur, ponts
    locaux de conteneurs et de machines virtuelles ;
 2. une fois le tunnel monté, quels que soient les réglages : DNS 53/853
@@ -314,9 +323,10 @@ disent (`releasePending`, voir plus bas). Ordre de la chaîne de sortie :
 6. serveur VPN (IP et port), sauf pour WireGuard avec une marque : les deux
    implémentations de WireGuard marquent tout leur transport, accepté à
    l'étape 1, et aucun autre processus ne profite alors de l'adresse et du
-   port du serveur. OpenVPN garde l'exception : avec le déchargement du canal
-   de données (DCO), le noyau envoie les paquets de données sans la marque
-   de la socket de contrôle. Placée après le blocage DNS (et, tunnel monté,
+   port du serveur (une connexion Stealth n'a pas non plus d'exception : le
+   tunnel n'envoie rien au serveur directement). OpenVPN garde
+   l'exception : avec le déchargement du canal de données (DCO), le noyau
+   envoie les paquets de données sans la marque de la socket de contrôle. Placée après le blocage DNS (et, tunnel monté,
    après la restriction DNS de l'étape 2), elle n'ouvre jamais le DNS, même
    pour un serveur sur le port 53 ;
 7. réseau local (s'il est autorisé, mode exclusion) et plages exclues ;
@@ -357,7 +367,10 @@ cause de l'horloge, mais quand la poignée de main WireGuard expire (connexion,
 `reconnect`, connexion au démarrage et reprise après redémarrage du
 service), il cherche la cause dans cet ordre : portail captif
 (`captive_portal_suspected`, voir plus bas), puis horloge suspecte
-(`clock_unsynchronized`), sinon `tunnel_handshake_timeout`. L'horloge est
+(`clock_unsynchronized`), puis ordinateur hors ligne
+(`network_unavailable`, voir la connectivité plus bas), sinon
+`tunnel_handshake_timeout` (`stealth_entries_failed` pour une connexion
+Stealth). L'horloge est
 suspecte quand l'heure est antérieure de plus de 2 min à l'enregistrement de
 la dernière connexion réussie du compte (`saved_at` de
 `wireguard-last.json`, écrit après la poignée de main), ou quand le noyau
@@ -510,6 +523,11 @@ toucher à l'exception. Une liste vide signifie toujours que rien ne bloque le
 résolveur du système. Une résolution terminée après une déconnexion ne
 laisse aucune adresse.
 
+Quand la résolution marquée échoue, la réponse est
+`captive_portal_suspected` si la sonde de portail en suggère un,
+`network_unavailable` si l'ordinateur est hors ligne (voir la connectivité
+plus bas), sinon `api_bootstrap_unavailable`.
+
 `resolveApiAddresses` (des deux canaux) accepte un argument facultatif
 `{"apiUnreachable": true}`, que les clients envoient une fois par tentative
 après une requête vers l'API échouée au niveau du transport (délai dépassé,
@@ -551,6 +569,43 @@ se reconnecter. Une seule sonde tourne à la fois, hors de tout verrou du
 service ; chaque appelant ne l'attend que dans la limite de son propre
 délai. Le résultat est gardé 30 s, et 10 s quand la sonde n'a rien pu
 conclure.
+
+Connectivité : `system.connectivity` dit si l'ordinateur atteint Internet,
+pour que les clients distinguent « pas de connexion Internet » de « service
+FuzeVPN injoignable » après une requête vers l'API échouée au niveau du
+transport. Ouvert à tous les comptes, sans polkit, il ne prend jamais le
+verrou du moteur et répond `{"state": "online" | "offline" |
+"captivePortal" | "unknown"}`. À chaque appel, sans cache ni paquet envoyé,
+le service interroge d'abord le noyau : hors ligne si aucun lien autre que
+la boucle locale et les interfaces `fuzevpn-*` n'est actif avec une adresse
+globale, ou si la table principale n'a aucune route par défaut (IPv4 ou
+IPv6). Sinon il interroge en même temps deux sondes de connectivité des
+bureaux, `http://nmcheck.gnome.org/check_network_status.txt` (celle de la
+sonde de portail) et `http://connectivity-check.ubuntu.com/` (réponse
+attendue : 204 ou un corps vide), avec le code de la sonde de portail :
+résolution et sockets marqués, aucune redirection suivie, aucune donnée de
+compte. La réponse est donc la même avec ou sans protection armée ou
+tunnel. Une réponse attendue suffit : `online`. Sinon une redirection, une
+réponse 511 ou un autre contenu donne `captivePortal`, et l'absence de toute
+réponse en 8 s `offline` ; une erreur HTTP du serveur de sonde (5xx) compte
+comme en ligne, puisque quelque chose a répondu. Le résultat est gardé 10 s,
+séparément de celui de la sonde de portail, et une seule sonde tourne à la
+fois, hors de tout verrou ; un appelant dont le délai expire avant reçoit
+`unknown`. Le service contacte donc `connectivity-check.ubuntu.com` (en plus
+de `nmcheck.gnome.org`) à la demande, jamais en continu.
+
+Le service s'en sert aussi : un ordinateur hors ligne donne le code
+`network_unavailable` au lieu de `api_bootstrap_unavailable` (résolution de
+l'API), de `endpoint_resolution_failed` (nom du point d'accès WireGuard, pour
+`connect`, `connectStealth`, `reconnect`, la connexion au démarrage et la
+reprise, toujours après la sonde de portail) et de `tunnel_handshake_timeout`
+ou `stealth_entries_failed` (après le portail et l'horloge). Quand un lien et
+une route par défaut existent mais que rien ne répond, un échec de poignée de
+main peut ainsi prendre jusqu'à 8 s de plus (sonde de portail, puis sonde de
+connectivité). Aucun autre serveur, protocole ou requête vers l'API n'y
+pouvant rien, les clients ne basculent pas sur un autre protocole sur ce
+code, et la connexion au démarrage continue ses tentatives. OpenVPN n'est
+pas concerné : ses échecs gardent leurs codes.
 
 Les statuts (`networkProtectionStatus` des deux protocoles, `system.status`
 et `localDiagnostics`) sont construits à partir du même état que les
@@ -608,8 +663,24 @@ propriétaire et `fuzevpn disconnect` suffit. Quand une requête vers l'API
 échec TLS), la commande demande une fois par tentative au service, par
 `resolveApiAddresses` avec `apiUnreachable: true`, si un portail captif
 l'explique : sur `captive_portal_suspected`, elle affiche le message du
-portail et ne rebascule pas sur OpenVPN ; sinon, elle dit que l'API est
-injoignable.
+portail et ne rebascule pas sur OpenVPN. Sinon, elle demande à
+`system.connectivity` si l'ordinateur atteint Internet : hors ligne, elle
+répond `network_unavailable` (« This computer is not connected to the
+Internet. »), sans essayer OpenVPN ; en ligne, elle dit que l'API est
+injoignable alors que la connexion Internet fonctionne (peut-être bloquée
+sur ce réseau) ; dans les autres cas, ou avec un service plus ancien
+(`not_implemented`), elle dit seulement que l'API est injoignable, comme
+avant.
+
+La commande ne contient pas le moteur Stealth et ne demande pas d'entrées à
+l'API. Elle garde `stealth` comme préférence de protocole (partagée avec
+l'interface) et l'accepte dans `fuzevpn set protocol` et `fuzevpn connect
+--protocol`, mais `fuzevpn connect` refuse alors, avant d'armer quoi que ce
+soit ou d'appeler l'API, par « Stealth mode is available in the FuzeVPN app;
+the command line does not support it yet. » : une connexion WireGuard
+directe trahirait ce choix sur un réseau qui la bloque. `fuzevpn status`
+affiche `wireguard (stealth)` quand le tunnel passe par le moteur
+(`"transport": "stealth"` de `system.status`).
 
 ## Routage
 
@@ -618,8 +689,8 @@ la table principale :
 
 | Priorité | Règle |
 | --- | --- |
-| 5260 | `fwmark 0x6675 lookup main` (transport du tunnel) |
-| 5261 | `to <serveur> ipproto udp dport <port> lookup main` (seul le transport du tunnel ; le reste du trafic vers cette IP passe par le tunnel) |
+| 5260 | `fwmark 0x6675 lookup main` (transport du tunnel, connexions du moteur Stealth vers son entrée) |
+| 5261 | `to <serveur> ipproto udp dport <port> lookup main` (seul le transport du tunnel ; le reste du trafic vers cette IP passe par le tunnel ; absente pour une connexion Stealth, dont le tunnel n'envoie rien au serveur directement) |
 | 5262 | `to <DNS du VPN> lookup 26229` (DNS toujours dans le tunnel) et `to <réseau du tunnel> lookup 26229` (réseau annoncé avec l'adresse WireGuard ou OpenVPN, par exemple 10.10.0.0/24) |
 | 5263 | `to fe80::/10, ff00::/8 lookup main` |
 | 5264 | `to <réseau local> lookup main` (si autorisé) et sous-réseaux des ponts locaux de conteneurs/VM (docker0, virbr0…) |
@@ -746,8 +817,11 @@ Interface `fuzevpn-wg` créée par netlink et configurée par `wgctrl`
 utilise wireguard-go intégré (TUN). Keepalive 25 s ; la connexion est
 confirmée par une poignée de main dans les 15 s, sinon
 `tunnel_handshake_timeout` (ou `captive_portal_suspected`, ou
-`clock_unsynchronized` quand l'horloge est suspecte : voir la protection
+`clock_unsynchronized` quand l'horloge est suspecte, ou
+`network_unavailable` quand l'ordinateur est hors ligne : voir la protection
 réseau). Le point d'accès est résolu par le service avec le DNS marqué.
+Une connexion Stealth (`connectStealth`) monte le même tunnel, avec un
+point d'accès sur la boucle locale : voir [Mode furtif](#mode-furtif-stealth).
 
 La configuration reçue est contrôlée par le service avant toute
 modification : adresses du tunnel IPv4 privées (RFC 1918 ou 100.64.0.0/10)
@@ -780,8 +854,10 @@ précédé.
 
 `reconnect` reprend la dernière configuration avec les options de la
 protection en place (celles que l'interface vient de préparer), jamais
-celles de l'ancienne connexion. Après un redémarrage du service, quand la
-protection WireGuard restaurée appartient à l'appelant, il reprend
+celles de l'ancienne connexion ; une connexion Stealth est reprise par
+Stealth (voir [Mode furtif](#mode-furtif-stealth)). Après un redémarrage
+du service, quand la protection WireGuard restaurée appartient à
+l'appelant, il reprend
 `wireguard-last.json` sous les mêmes conditions que la connexion au
 démarrage, tant que cette protection n'a pas été levée, qu'aucune connexion
 n'a réussi et qu'aucun client n'a demandé une nouvelle connexion. Une
@@ -795,6 +871,212 @@ déconnexion explicite ou derrière une connexion plus récente (WireGuard ou
 OpenVPN), il répond `false` sans rien armer, au lieu de défaire la
 déconnexion ou de ramener l'ancien serveur. Une identité recréée ou
 réinitialisée supprime aussi `wireguard-last.json`, lié à l'ancienne clé.
+
+## Mode furtif (Stealth)
+
+Stealth est un transport de WireGuard, pas un troisième protocole : même
+appareil, même clé et même configuration (`POST /v1/devices`), mais les
+paquets UDP de WireGuard passent par un moteur Xray-core intégré au service,
+qui les enveloppe en VLESS + REALITY, sur TCP brut ou sur XHTTP, vers une
+*entrée Stealth* (TCP 443) : le serveur lui-même, ou un relais. L'entrée les
+remet au point d'accès WireGuard habituel du serveur. L'API classe l'entrée
+du serveur avant celle du relais de secours ; l'application suit ce rang
+seulement, sans distinguer les deux. Vu du réseau, la connexion ressemble à du
+trafic Web ordinaire ; le débit est limité, c'est un mode de secours.
+
+Moteur : Xray-core 26.11.9, copie corrigée de `third_party/xray-core` (voir
+[développement](developpement.md#xray-core)), lié dans `fuzevpnd` seulement
+par le paquet `daemon/internal/stealth` ; la commande `fuzevpn` ne le
+contient pas. Il tourne dans le processus du service, sans fichier de
+configuration : la configuration est construite en mémoire (protobuf). Une
+entrée UDP `tunnel` (dokodemo) écoute sur `127.0.0.1:<port>`, et une sortie
+VLESS (`encryption: none`, sans flow, empreinte TLS `chrome`) va vers
+l'entrée. En XHTTP, `mode` et `path` viennent de l'API, et le nombre de
+connexions simultanées est borné par `maxParallelConnections` (1 à 3, 3 par
+défaut). Chaque connexion a un tampon de 512 Kio sur toutes les
+architectures (Xray en donne 4 Kio sur arm64), et le contrôle de congestion
+est `bbr` quand le noyau le propose
+(`/proc/sys/net/ipv4/tcp_available_congestion_control`). Le journal d'accès
+est coupé ; les avertissements d'Xray vont au journal du service et peuvent
+citer l'adresse de l'entrée. Un seul moteur tourne à la fois.
+
+Point d'accès sur la boucle locale : le client envoie toujours le vrai point
+d'accès du serveur (`endpoint`), résolu et contrôlé comme pour une connexion
+directe ; il devient la destination demandée à l'entrée. Le service choisit
+un port UDP libre de `127.0.0.1` pour la connexion (il le réserve puis le
+relâche : un autre processus qui le prendrait entre-temps ferait échouer les
+essais) et le donne à WireGuard comme point d'accès, noyau ou wireguard-go.
+Le keepalive est `persistentKeepalive` (10 à 120 s, 25 par défaut), qui
+garde ouverte l'association UDP de l'entrée.
+
+Marques et pare-feu : chaque connexion du moteur vers l'entrée (TCP brut et
+XHTTP) porte la marque du tunnel (`0x6675`) ; acceptée à l'étape 1 de la
+chaîne de sortie et envoyée dans la table principale par la règle 5260, elle
+ne repasse jamais par le tunnel qu'elle transporte. Un crochet installé une
+fois pour tout le processus remplace la fonction de connexion d'Xray : il
+refuse toute destination autre que l'entrée du moteur en cours, borne
+chaque connexion TCP à 4 s (Xray attend 16 s et réessaie), relit `SO_MARK`
+après la connexion et ferme une socket non marquée (Xray ne fait que
+journaliser un marquage échoué, faute de `CAP_NET_ADMIN` par exemple), puis
+signale chaque résultat à l'essai en cours. Une connexion Stealth n'a ni
+exception de point d'accès (étape 6) ni règle 5261. Tant qu'elle existe, la
+chaîne de sortie commence par
+
+```
+oifname "lo" udp dport <port> meta mark != 0x6675 drop
+```
+
+avant l'acceptation de la boucle locale : seul WireGuard, qui marque ses
+paquets, alimente le moteur ; un autre processus de l'ordinateur ne peut pas
+faire porter ses paquets jusqu'au serveur avec les accès des entrées. Le
+moteur fait partie du tunnel WireGuard dans l'état du service et s'arrête
+avec lui, sur tous les chemins d'arrêt (déconnexion, nouvelle connexion,
+échec, arrêt du service) ; ses connexions vers l'entrée sont fermées avec
+lui, XHTTP en gardant sinon d'inactives pendant plusieurs minutes.
+
+`wireguard.connectStealth` prend les arguments de `connect` et un objet
+`stealth` :
+
+```json
+"stealth": {
+  "entries": [{"entryId": "ent_…", "address": "203.0.113.24", "addressIpv6": "2001:db8::24", "port": 443,
+               "transports": [{"type": "vless-reality-raw", "uuid": "…", "serverName": "…", "publicKey": "…", "shortId": "…", "fingerprint": "chrome"},
+                              {"type": "vless-reality-xhttp", "uuid": "…", "serverName": "…", "publicKey": "…", "shortId": "…", "fingerprint": "chrome", "path": "/…", "mode": "auto"}]}],
+  "persistentKeepalive": 25,
+  "maxParallelConnections": 3,
+  "validUntil": "2026-12-16T10:00:00Z"
+}
+```
+
+Le service le contrôle avant toute modification, comme le reste de la
+configuration (`invalid_configuration`, dont le message nomme le champ,
+jamais sa valeur) : 1 à 3 entrées ; identifiant de 1 à 80 lettres,
+chiffres, `_` et `-` ; adresse IPv4 publique littérale (même règle que le
+point d'accès WireGuard), IPv6 facultative et publique (essayée après
+l'IPv4, voir l'ordre des essais) ; port 1 à 65535 ; 1 à 8 transports par entrée. Un type de
+transport inconnu est ignoré quels que soient ses champs, une entrée sans
+transport connu aussi ; s'il ne reste rien, la configuration est refusée.
+Pour un transport connu : uuid canonique en minuscules et non nul, clé
+publique en base64url sans remplissage de 32 octets, short id hexadécimal
+en minuscules de longueur paire (16 caractères au plus), nom de serveur DNS
+en minuscules de 4 à 253 caractères, deux étiquettes au moins, ni adresse IP
+ni dernière étiquette numérique, empreinte `chrome` (ou vide) ; en XHTTP,
+chemin `^/[A-Za-z0-9/_-]{1,64}$` et mode `auto`, `packet-up`, `stream-up` ou
+`stream-one` (vide : `auto`). `persistentKeepalive` vaut 0 (25 s) ou 10 à
+120, `maxParallelConnections` 0 (3) ou 1 à 3, `validUntil` est une date RFC
+3339.
+
+Ordre des essais : les entrées dans l'ordre reçu, chacune en TCP brut
+(`vless-reality-raw`) puis en XHTTP (`vless-reality-xhttp`), chaque
+transport sur l'adresse IPv4 de l'entrée puis sur son adresse IPv6
+(`addressIpv6`, facultative) avant le transport suivant ; tous sur le même
+port local, un moteur à la fois. Avec le serveur puis un relais qui ont
+chacun une IPv6 : serveur brut IPv4, serveur brut IPv6, serveur XHTTP IPv4,
+serveur XHTTP IPv6, puis le relais de même. Une adresse n'est essayée que
+si le réseau physique y mène : une fois le tunnel précédent et son routage
+retirés, le service demande
+au noyau une route vers chacune pour une socket marquée (connexion UDP, rien
+n'est envoyé), avec une adresse source globale ; sans IPv6 sur le réseau, les
+essais IPv6 sont sautés, et sur un réseau IPv6 seul, les essais IPv4. Si
+aucune adresse n'a de route, tous les essais restent (ils échouent aussitôt,
+et l'échec dit l'ordinateur hors ligne). Chaque connexion repart de la
+première entrée, reconnexion, connexion au démarrage et reprise comprises,
+même si un relais portait le tunnel précédent. Le service garde
+ce port réservé du premier moteur à l'arrêt du tunnel, entre deux essais
+compris : une socket du service (root, `SO_REUSEPORT`, connectée à sa
+propre adresse pour ne recevoir aucun paquet de WireGuard) dont chaque
+moteur rejoint le groupe ; un autre compte ne peut pas s'y lier. Si un
+moteur ne peut pas écouter sur ce port, le tunnel s'arrête aussitôt
+(`tunnel_failure`) plutôt que de laisser WireGuard envoyer à une socket
+qui n'est pas au service. Le premier moteur
+démarre avant l'interface WireGuard, pour que la première poignée de main
+passe sans attendre une nouvelle tentative. Un essai réussit quand
+WireGuard voit une poignée de main plus récente que son début, lue une fois
+le moteur de l'essai précédent arrêté ; une poignée de main arrivée pendant
+ce changement reste à l'essai précédent, qui reprend. Il dispose
+de 8 s (WireGuard relance sa poignée de main toutes les 5 s), et s'arrête
+aussitôt quand une connexion à l'entrée échoue (refus, ou rien en 4 s) sans
+qu'aucune n'ait réussi : l'entrée est injoignable depuis ce réseau. Les
+essais ensemble ont 96 s au plus, comptées à partir du premier (la
+résolution et la mise en place s'y ajoutent, et, quand tous échouent, la
+recherche d'une page de connexion, de l'horloge et de la connectivité) :
+assez pour les douze essais de 8 s du plus grand nombre d'entrées que
+remet l'API (trois : le serveur et deux relais, chacune avec ses deux
+transports en IPv4 et en IPv6), même quand chaque essai attend jusqu'au
+bout. L'interface attend
+150 s, au lieu de 90 s, la réponse de `connectStealth`, de `reconnect` (qui
+peut rejouer une connexion Stealth) et de tout autre appel des canaux
+`wireguard` et `openvpn` qui prend le verrou du service, qu'une connexion
+Stealth tient tout ce temps (la sienne, ou celle que le service lance à
+l'ouverture de session) ; seules les lectures d'état gardent 90 s. L'appel
+est détaché comme `connect`. Le journal
+nomme l'entrée, le transport et la famille d'adresse (`ipv4`, `ipv6`) de
+chaque essai échoué, jamais l'erreur, qui contient l'adresse de l'entrée.
+
+Réponse : `{"entryId": "ent_…", "transport": "vless-reality-raw"}`, sans
+adresse ni secret, puis l'événement `tunnelConnected`. Quand tous les
+essais échouent, la protection revient en `prepared` sans moteur, et
+l'erreur suit l'ordre de la poignée de main expirée :
+`captive_portal_suspected`, puis `clock_unsynchronized`, puis
+`network_unavailable` si l'ordinateur est hors ligne, sinon
+`stealth_entries_failed`.
+
+`wireguard.connect` n'utilise jamais Stealth : un champ `stealth` y est
+ignoré, comme avant. `wireguard.tunnelTransport`, ouvert à tous les comptes
+sans polkit, répond `{"stealth": true, "entryId": "ent_…", "transport":
+"vless-reality-xhttp"}` quand le tunnel WireGuard passe par le moteur,
+sinon `{"stealth": false}`. `system.hello` annonce le moteur (`"stealth":
+{"engine": "xray-core", "version": "26.11.9", "transports":
+["vless-reality-raw", "vless-reality-xhttp"]}`), et le `tunnel` WireGuard de
+`system.status` porte `"transport": "stealth"` ou `"direct"`.
+
+Secrets et expiration : l'uuid, la clé publique REALITY et le short id des
+transports sont des accès du compte. Les arguments Stealth font partie de
+ceux de la connexion WireGuard, si bien qu'ils sont gardés avec eux : cache
+de reconnexion (en mémoire), `wireguard-last.json` (répertoire du compte,
+root, `0600`) et `resume.json` (`0600`). `wireguard.reconnect`, la
+connexion au démarrage et la reprise après un redémarrage du service
+repassent donc par Stealth. `validUntil` est revérifié à chacune de ces
+connexions : passé, la réponse est `stealth_entries_expired` sans rien
+démarrer, et la connexion au démarrage comme la reprise abandonnent (seul
+un client peut demander de nouvelles entrées). `system.forgetAccount`
+supprime `wireguard-last.json` et les caches de reconnexion, donc ces
+accès ; il ne touche pas au stockage par compte.
+
+L'interface garde ses entrées dans la clé `stealth_cache` du stockage par
+compte (`store.json`, 64 Kio au plus) : compte, appareil, emplacement,
+version du moteur, configuration WireGuard et réponse de l'API. Elle les
+demande par `POST /v1/devices/{id}/stealth` (transports
+`vless-reality-raw` et `vless-reality-xhttp`, version du moteur annoncée
+par `system.hello`), les réutilise jusqu'à `refresh_after` et les renouvelle
+ensuite par le tunnel ouvert. Elle efface ce cache à la déconnexion du
+compte (`fuzevpn logout` aussi), à la suppression de cet appareil, quand
+l'identité est recréée et après une migration d'emplacement (les entrées
+visent l'ancien serveur). Quand toutes les entrées échouent, elle en
+redemande une fois ; si les accès sont les mêmes, elle n'en redemande pas
+avant `refresh_after`. Si l'API est injoignable alors que l'ordinateur est
+en ligne (ou que la connectivité est inconnue sous une protection armée),
+elle se connecte avec la configuration et les entrées du cache, tant
+qu'elles sont valides (`valid_until`) pour ce compte, cet appareil et cet
+emplacement. Une reconnexion après un changement de réseau garde le
+transport : si le `reconnect` du service échoue, l'interface refait une
+connexion Stealth.
+
+Le réglage « Protocole VPN » ne propose Stealth que si le service annonce
+le moteur. Il le propose alors quand Stealth est déjà le choix enregistré
+(une note sous le choix dit s'il faut mettre FuzeVPN à jour ou si le mode
+n'est pas disponible), sinon quand la version du moteur est acceptée par
+l'API et que l'API ouvre le mode au compte (`GET /v1/me/stealth`) ou qu'un
+cache valide existe pour cet appareil. En
+mode automatique, l'interface essaie WireGuard, puis OpenVPN une fois, puis
+Stealth une fois (directement après WireGuard quand l'emplacement ne
+propose pas OpenVPN), seulement après un échec de transport (poignée de main
+expirée, point d'accès introuvable, OpenVPN sans réponse…) ou une API
+injoignable alors que l'ordinateur est en ligne : jamais après une erreur
+de compte, d'abonnement ou d'appareil, `captive_portal_suspected`,
+`clock_unsynchronized`, `runtime_owned_by_another_user`, un ordinateur hors
+ligne ou une annulation. Les diagnostics continuent de dire `wireguard`
+pour un tunnel Stealth.
 
 ## OpenVPN et DCO
 
@@ -865,8 +1147,9 @@ seul compte, sans client :
 
 - la connexion interrompue par un redémarrage du service (mise à jour du
   paquet, `systemctl restart`). À l'arrêt, le service note le tunnel
-  WireGuard actif dans `/var/lib/fuzevpn/resume.json` (compte, configuration
-  sans secret, options, identifiant de démarrage du noyau). Le démarrage
+  WireGuard actif dans `/var/lib/fuzevpn/resume.json` (`0600` : compte,
+  configuration sans autre secret que les accès des entrées d'une connexion
+  Stealth, options, identifiant de démarrage du noyau). Le démarrage
   suivant le reprend s'il a lieu pendant le même démarrage de l'ordinateur,
   moins de 10 min après l'arrêt, que la connexion au démarrage soit activée
   ou non ; un redémarrage de l'ordinateur l'écarte, tout comme
@@ -921,16 +1204,21 @@ déconnexion…) d'un autre compte que les règles de propriété laissent passe
 Une requête refusée pour propriété ne les arrête pas. Cette condition est
 vérifiée de nouveau sous le verrou du moteur, juste avant chaque tentative :
 une tentative ne défait jamais ce qu'un client vient de faire. Une
-configuration invalide ou une identité absente arrête tout (une identité
-illisible parce que le coffre ne peut plus vérifier le compte n'est pas
-absente : la connexion attend le compte et réessaie) ; la protection
-installée par les tentatives est alors retirée, mais pas un kill switch
-restauré.
+configuration invalide, des entrées Stealth expirées
+(`stealth_entries_expired`) ou une identité absente arrêtent tout (une
+identité illisible parce que le coffre ne peut plus vérifier le compte
+n'est pas absente : la connexion attend le compte et réessaie) ; la
+protection installée par les tentatives est alors retirée, mais pas un kill
+switch restauré. Un ordinateur hors ligne (`network_unavailable`) n'arrête
+rien : les tentatives continuent.
 
 `system.forgetAccount`, envoyé à la déconnexion du compte (`fuzevpn logout`,
 interface), désactive la connexion au démarrage de l'appelant, supprime son
-`wireguard-last.json` et ses caches de reconnexion. Il ne touche ni à la
-protection, ni au tunnel en cours, ni aux données d'un autre compte.
+`wireguard-last.json` et ses caches de reconnexion (et donc les accès
+Stealth qu'ils contiennent). Il ne touche ni à la protection, ni au tunnel
+en cours, ni aux clés du stockage par compte, ni aux données d'un autre
+compte : `stealth_cache` est effacé par le client (l'interface, ou
+`fuzevpn logout` avec `current_device_id`).
 
 À l'arrêt (`SIGTERM`), le service arrête ses surveillances et refuse toute
 nouvelle opération, puis retire tunnels, routes et DNS (un kill switch armé
@@ -947,8 +1235,9 @@ abandonnent sans rien réinstaller.
 | Connexion navigateur | Utilise le client public `fuzevpn-windows` (seul client desktop enregistré par l'API) ; la page Web peut donc mentionner Windows. L'URL d'autorisation (state, défi PKCE) est lisible par tous dans `/proc/<pid>/cmdline` du navigateur : le rappel sur `127.0.0.1` n'est accepté que d'un socket du compte de l'interface (propriétaire lu dans `/proc/net/tcp` et `tcp6`), les autres sont refusés sans consommer la tentative ; `fuzevpn login` applique le même contrôle |
 | Session partagée avec `fuzevpn` | `fuzevpn login` écrit la même session par compte Unix. Avant un appel de compte, un jeton enregistré différent de celui du profil chargé est vérifié par `/me` : le même compte continue, un autre compte remplace le profil et ses appareils sans effacer sa session. Avant chaque connexion, l'interface lie l'identité du service au compte affiché (`prepareIdentityForAccount`), comme la commande |
 | Déconnexion du compte | Une fois la session effacée, appelle aussi `system.forgetAccount` : le service oublie la connexion au démarrage de ce compte, sa dernière configuration WireGuard et ses données de reconnexion (un service plus ancien répond `not_implemented`, ignoré) |
+| Mode Stealth | Linux seulement pour l'instant : le moteur est dans `fuzevpnd`. Sous Windows, l'interface ne trouve pas de moteur et ne propose pas le choix, et la connectivité vaut « inconnue » (messages inchangés) |
 | Proxy | L'API est toujours jointe directement aux adresses résolues par le service : `http_proxy`/`https_proxy` sont ignorés |
-| Textes | « Windows » est remplacé par « Linux » à l'affichage (`PlatformFeatures.adaptWording`). Les codes du service ont des textes Linux : `permission_denied` (groupe `fuzevpn` ou session locale active, y compris pour le stockage), `broker_unavailable` (`systemctl start fuzevpnd`, puis `fuzevpnd --recover-network`), OpenVPN absent (paquet `openvpn` 2.5+) ; le texte de `broker_unavailable` vaut aussi en cours de session (surveillance du tunnel, déconnexion restée sans réponse). `tunnel_handshake_timeout` (sous kill switch ; une protection partielle garde son texte, qui dit ce qui n'est pas bloqué), `captive_portal_suspected` et `clock_unsynchronized` ont un message propre, tout comme une protection dont la suppression est en attente (`releasePending`) ; un échec réseau ou TLS vers l'API pendant l'enrôlement l'indique (horloge fausse comprise) sans repli automatique vers OpenVPN, et, sous une protection retenue, l'interface demande une fois au service de sonder un portail captif (`resolveApiAddresses` avec `apiUnreachable: true`) pour donner le conseil du portail s'il en suggère un. La protection d'un autre compte qui n'a plus de session active (`ownerAway`) est présentée comme telle et « Déconnecter » (fenêtre, menu de la barre système, dialogue de sortie) la lève, sur les deux protocoles ; tant que ce compte a une session, l'interface n'offre rien et indique `sudo fuzevpn disconnect` |
+| Textes | « Windows » est remplacé par « Linux » à l'affichage (`PlatformFeatures.adaptWording`). Les codes du service ont des textes Linux : `permission_denied` (groupe `fuzevpn` ou session locale active, y compris pour le stockage), `broker_unavailable` (`systemctl start fuzevpnd`, puis `fuzevpnd --recover-network`), OpenVPN absent (paquet `openvpn` 2.5+) ; le texte de `broker_unavailable` vaut aussi en cours de session (surveillance du tunnel, déconnexion restée sans réponse). `tunnel_handshake_timeout` (sous kill switch ; une protection partielle garde son texte, qui dit ce qui n'est pas bloqué), `captive_portal_suspected` et `clock_unsynchronized` ont un message propre, tout comme une protection dont la suppression est en attente (`releasePending`) ; un échec réseau ou TLS vers l'API pendant l'enrôlement l'indique (horloge fausse comprise) sans repli automatique vers OpenVPN, et, sous une protection retenue, l'interface demande une fois au service de sonder un portail captif (`resolveApiAddresses` avec `apiUnreachable: true`) pour donner le conseil du portail s'il en suggère un. Après un échec de transport vers l'API (démarrage, connexion au compte, emplacements, appareils, abonnement, filtre DNS, enrôlement, migration), l'interface demande une fois `system.connectivity` : hors ligne (ou `network_unavailable`), elle dit que l'ordinateur n'est pas connecté à Internet (cartes « Hors ligne » des emplacements et des appareils) ; en ligne, que le service FuzeVPN est injoignable et peut-être bloqué sur ce réseau, avec la suggestion d'essayer Stealth quand il est proposé ; une réponse inconnue garde les messages existants. La protection d'un autre compte qui n'a plus de session active (`ownerAway`) est présentée comme telle et « Déconnecter » (fenêtre, menu de la barre système, dialogue de sortie) la lève, sur les deux protocoles ; tant que ce compte a une session, l'interface n'offre rien et indique `sudo fuzevpn disconnect` |
 | Mode portable | Inexistant : le service systemd joue le rôle du service Windows installé |
 | Barre système | Icône AppIndicator (KDE, Xfce, Cinnamon, MATE, Ubuntu…), menu au clic, sans info-bulle. L'icône a un identifiant stable (`com.fuzevpn.FuzeVPN`) et le titre « FuzeVPN », pour que l'hôte garde les réglages de l'utilisateur d'un lancement à l'autre ; le menu n'est renvoyé que lorsque son contenu change. Un hôte StatusNotifier n'est compté que si le watcher en déclare un enregistré (`IsStatusNotifierHostRegistered`). Sans hôte (GNOME sans extension, widget Barre système retiré), la fermeture de la fenêtre ouvre la confirmation de sortie au lieu de la masquer, et un lancement `--minimized` affiche la fenêtre si aucun hôte n'est apparu quelques secondes après la première image (le temps que le panneau charge sa Barre système à l'ouverture de session) ; si l'hôte ou le watcher disparaît alors que la fenêtre est masquée, elle est réaffichée après quelques secondes. Relancer l'application rouvre la fenêtre existante |
 | Lancement à l'ouverture de session | Entrée XDG `~/.config/autostart/com.fuzevpn.FuzeVPN.desktop`. L'option n'est affichée active que si l'entrée lance `fuzevpn-gui` et n'a été désactivée ni par `Hidden=true` ni par `X-GNOME-Autostart-enabled=false` (réglages de session du bureau) ; la réactiver réécrit l'entrée |

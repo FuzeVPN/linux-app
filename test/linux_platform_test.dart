@@ -38,6 +38,50 @@ void main() {
   });
 
   group('service socket', () {
+    test('calls that may wait for a Stealth connection wait longer', () {
+      const regular = Duration(seconds: 90);
+      // A connection, and the calls that take the lock of the service a
+      // connection through Stealth holds.
+      for (final (channel, method) in [
+        ('wireguard', 'connectStealth'),
+        ('wireguard', 'reconnect'),
+        ('wireguard', 'connect'),
+        ('wireguard', 'prepareConnection'),
+        ('wireguard', 'prepareIdentityForAccount'),
+        ('wireguard', 'getOrCreatePublicKey'),
+        ('wireguard', 'disconnect'),
+        ('openvpn', 'connect'),
+        ('openvpn', 'reconnect'),
+      ]) {
+        expect(
+          DaemonChannel.responseTimeout(channel, method, regular),
+          DaemonChannel.longOperationTimeout,
+          reason: '$channel.$method',
+        );
+      }
+      // Reads of the state, and the other channels.
+      for (final (channel, method) in [
+        ('wireguard', 'isConnected'),
+        ('wireguard', 'tunnelTransport'),
+        ('wireguard', 'trafficStatistics'),
+        ('openvpn', 'isAvailable'),
+        ('system', 'hello'),
+        ('store', 'read'),
+      ]) {
+        expect(
+          DaemonChannel.responseTimeout(channel, method, regular),
+          regular,
+          reason: '$channel.$method',
+        );
+      }
+      // A longer wait chosen by the caller is kept.
+      const longer = Duration(minutes: 5);
+      expect(
+        DaemonChannel.responseTimeout('wireguard', 'connectStealth', longer),
+        longer,
+      );
+    });
+
     final unixSockets = Platform.isLinux || Platform.isMacOS;
     late Directory directory;
 
@@ -136,6 +180,12 @@ void main() {
       }
 
       expect(await argsOf('wireguard', 'reconnect'), {'detach': true});
+      expect(await argsOf('wireguard', 'connectStealth', {'stealth': 's'}), {
+        'stealth': 's',
+        'detach': true,
+      });
+      expect(await argsOf('wireguard', 'tunnelTransport'), isNull);
+      expect(await argsOf('system', 'connectivity'), isNull);
       expect(await argsOf('openvpn', 'reconnect'), {'detach': true});
       expect(await argsOf('openvpn', 'importAndConnect', {'profile': 'p'}), {
         'profile': 'p',

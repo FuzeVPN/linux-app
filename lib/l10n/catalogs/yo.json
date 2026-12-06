@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Ó dàbí pé ọjọ́ tàbí àkókò kọ̀ǹpútà yìí kò tọ̀nà, a sì kọ ìsopọ̀ ààbò sí iṣẹ́ náà. Ṣàtúnṣe aago, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Olupèsè VPN kò fìdí ìsopọ̀ náà múlẹ̀, ó sì dàbí pé aago kọ̀ǹpútà yìí kò bá àkókò mu. Ge ìsopọ̀ VPN kí aago lè ṣe ìmúṣiṣẹ́pọ̀, tàbí ṣàtúnṣe ọjọ́ àti àkókò, lẹ́yìn náà tún so pọ̀.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "A kò lè mú ààbò kúrò: nẹ́tíwọ́ọ̀kì ṣì wà ní dídínà. Iṣẹ́ náà ń gbìyànjú lẹ́ẹ̀kan sí i; bí ìdínà bá ń bá a lọ, dá iṣẹ́ náà dúró pẹ̀lú “sudo systemctl stop fuzevpnd”, lẹ́yìn náà ṣiṣẹ́ “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Àkọọ́lẹ̀ mìíràn lórí kọ̀ǹpútà yìí ló di VPN mú, kò sì ní ìgbà tó ń ṣiṣẹ́ mọ́. “Gé ìsopọ̀” yóò tú u sílẹ̀."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Àkọọ́lẹ̀ mìíràn lórí kọ̀ǹpútà yìí ló di VPN mú, kò sì ní ìgbà tó ń ṣiṣẹ́ mọ́. “Gé ìsopọ̀” yóò tú u sílẹ̀.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Ó yára, ó sì ní ààbò. A dámọ̀ràn rẹ̀ fún lílò ojoojúmọ́.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Ìlànà tí a ti dánwò tí ó sì ní ààbò gidigidi, tí ó bá ọ̀pọ̀ nẹ́tíwọ́ọ̀kì mu.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Ó ń yẹra fún ìfòfindè àti ìdínà nípa mímú kí VPN dàbí ìrìnnà Wẹ́ẹ̀bù lásán. Ìyára kò pọ̀: lò ó fún ìgbà pàjáwìrì nìkan.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ó ń yàn fún ọ: WireGuard ní àkọ́kọ́, lẹ́yìn náà OpenVPN, lẹ́yìn náà Stealth bí ìsopọ̀ bá ṣì wà ní dídínà.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Kò sí ìsopọ̀ Íńtánẹ́ẹ̀tì. Ṣàyẹ̀wò Wi-Fi rẹ tàbí okùn nẹ́tíwọ́ọ̀kì rẹ, kí o sì gbìyànjú lẹ́ẹ̀kan sí i.",
+  "Hors ligne": "Kò sí lórí ayélujára",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Kọ̀ǹpútà yìí kò sopọ̀ mọ́ Íńtánẹ́ẹ̀tì. A ó gbé àwọn ibi jáde nígbà tí ìsopọ̀ bá padà.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Kọ̀ǹpútà yìí kò sopọ̀ mọ́ Íńtánẹ́ẹ̀tì. A ó gbé àwọn ẹ̀rọ rẹ jáde nígbà tí ìsopọ̀ bá padà.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Ìsopọ̀ Íńtánẹ́ẹ̀tì rẹ ń ṣiṣẹ́, ṣùgbọ́n a kò lè dé iṣẹ́ FuzeVPN. Ó ṣeé ṣe kí wọ́n ti dí i lórí nẹ́tíwọ́ọ̀kì yìí.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Gbìyànjú ìlànà Stealth nínú àwọn ètò ìsopọ̀.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Ipò Stealth kò sí fún àkọọ́lẹ̀ yìí tàbí ẹ̀rọ yìí.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Ó nílò ìmúdójúìwọ̀n FuzeVPN láti lo ipò Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "A kò lè dé ojú-ọ̀nà ìwọlé Stealth kankan. Gbìyànjú lẹ́ẹ̀kan sí i nígbà mìíràn tàbí yan ìlànà mìíràn.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Àwọn ìwọlé Stealth tí a fi pamọ́ ti parí, a kò sì lè dé iṣẹ́ FuzeVPN láti sọ wọ́n dọ̀tun.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Ìbéèrè Stealth ti pọ̀ jù. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i láìpẹ́.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Kò sí ìlànà kankan, títí kan Stealth, tó lè dá ìsopọ̀ náà sílẹ̀."
 }

@@ -626,6 +626,11 @@ class AppStrings {
     if (exact != null) return exact;
     final retry = _retryPattern.firstMatch(french);
     if (retry != null) return _retryDelay(retry.group(1)!);
+    // A controller notice may join catalogued sentences, one per line (the
+    // API blocked notice and its Stealth suggestion): each is translated.
+    if (french.contains('\n')) {
+      return french.split('\n').map(_text).join('\n');
+    }
     // Controllers retain their original messages for state comparisons. Translate
     // their interpolated forms only at rendering, preserving user data.
     for (final template in _legacyTemplates) {

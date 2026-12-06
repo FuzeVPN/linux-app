@@ -9,6 +9,7 @@ import 'package:fuzevpn_linux/core/windows_update_controller.dart';
 
 import 'windows_update_models_test.dart' show manifest;
 import 'support/audit_fixtures.dart';
+import 'support/stealth_fakes.dart';
 
 void main() {
   test(
@@ -149,7 +150,7 @@ void main() {
   });
 }
 
-class _Api extends ApiClient {
+class _Api extends ApiClient with NoStealthApi {
   _Api() : super(baseUri: Uri.parse('http://localhost/'));
 
   @override

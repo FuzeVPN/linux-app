@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Бұл компьютердің күні немесе уақыты қате сияқты, ал қызметке қауіпсіз қосылым қабылданбады. Сағатты түзетіп, қайталап көріңіз.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN сервері қосылымды растамады, ал бұл компьютердің сағаты дұрыс уақытты көрсетпейтін сияқты. Сағат синхрондалуы үшін VPN-ді ажыратыңыз немесе күн мен уақытты түзетіңіз, содан кейін қайта қосылыңыз.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Қорғанысты алу мүмкін болмады: желі бұғатталған күйде қалып отыр. Қызмет қайталап көруде; бұғаттау жалғасса, қызметті «sudo systemctl stop fuzevpnd» арқылы тоқтатыңыз, содан кейін «sudo fuzevpnd --recover-network» командасын орындаңыз.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ді осы компьютердегі басқа тіркелгі ұстап тұр, оның енді белсенді сеансы жоқ. «Ажырату» оны босатады."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ді осы компьютердегі басқа тіркелгі ұстап тұр, оның енді белсенді сеансы жоқ. «Ажырату» оны босатады.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Жылдам әрі қауіпсіз. Күнделікті пайдалануға ұсынылады.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Сыналған әрі өте қауіпсіз протокол, көптеген желілермен үйлесімді.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN-ді кәдімгі веб-трафик ретінде көрсетіп, цензура мен бұғаттауларды айналып өтеді. Жылдамдығы шектеулі: тек қосалқы нұсқа ретінде пайдаланыңыз.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Сіз үшін таңдайды: алдымен WireGuard, содан кейін OpenVPN, ал қосылым әлі де бұғатталса — Stealth.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Интернет қосылымы жоқ. Wi-Fi немесе желі кабелін тексеріп, қайталап көріңіз.",
+  "Hors ligne": "Желіден тыс",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Бұл компьютер интернетке қосылмаған. Қосылым қалпына келгенде орындар жүктеледі.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Бұл компьютер интернетке қосылмаған. Қосылым қалпына келгенде құрылғыларыңыз жүктеледі.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Интернет қосылымыңыз жұмыс істеп тұр, бірақ FuzeVPN қызметіне қол жеткізу мүмкін емес. Ол осы желіде бұғатталған болуы мүмкін.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Қосылым параметрлерінде Stealth протоколын қолданып көріңіз.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Stealth режимі бұл есептік жазба немесе құрылғы үшін қолжетімсіз.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth режимін пайдалану үшін FuzeVPN жаңартуы қажет.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ешбір Stealth кіру нүктесіне қосылу мүмкін болмады. Кейінірек қайталап көріңіз немесе басқа протокол таңдаңыз.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Сақталған Stealth кіру деректерінің мерзімі өтті, ал оларды жаңарту үшін FuzeVPN қызметіне қол жеткізу мүмкін емес.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth сұраулары тым көп. Біраздан кейін қайталап көріңіз.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ешбір протокол, соның ішінде Stealth те, қосылым орната алмады."
 }

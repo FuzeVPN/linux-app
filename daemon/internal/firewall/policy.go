@@ -6,6 +6,8 @@
 //
 // Output chain (traffic of this computer), first match wins:
 //
+//  0. while WireGuard goes through the Stealth engine, unmarked packets to
+//     its loopback port are dropped (StealthPort);
 //  1. loopback (the systemd-resolved stub among others), packets marked by
 //     the daemon itself (tunnel transport, bootstrap DNS) or belonging to a
 //     connection opened from outside to this computer (its replies leave the
@@ -119,6 +121,12 @@ type Policy struct {
 	// APIUIDs are the accounts whose sockets may reach APIAddresses, in
 	// addition to root: the API exception is not open to every process.
 	APIUIDs []uint32
+	// StealthPort is the loopback UDP port of the Stealth engine, which
+	// WireGuard uses as its endpoint (0 without it). Only packets carrying
+	// Mark may reach it: both WireGuard implementations mark theirs, and
+	// any other local process could otherwise have its packets carried to
+	// the server without the credentials of the entries.
+	StealthPort uint16
 }
 
 // LocalNetworks is the fixed list of non-routable ranges reachable when local
@@ -363,6 +371,10 @@ func (p Policy) renderMarking(b *strings.Builder) {
 func (p Policy) renderOutput(b *strings.Builder) {
 	b.WriteString("\tchain output {\n\t\ttype filter hook output priority -5; policy accept;\n")
 	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
+	if p.StealthPort != 0 && p.Mark != 0 {
+		// The replies of the engine leave from that port, not to it.
+		rule(`oifname "lo" udp dport %d meta mark != 0x%x drop`, p.StealthPort, p.Mark)
+	}
 	rule(`oifname "lo" accept`)
 	if p.Mark != 0 {
 		rule("meta mark 0x%x accept", p.Mark)

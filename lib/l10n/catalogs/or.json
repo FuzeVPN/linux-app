@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ଏହି କମ୍ପ୍ୟୁଟରର ତାରିଖ କିମ୍ବା ସମୟ ଭୁଲ ଥିବା ପରି ଲାଗୁଛି, ଏବଂ ସେବା ସହିତ ସୁରକ୍ଷିତ ସଂଯୋଗ ପ୍ରତ୍ୟାଖ୍ୟାନ ହେଲା। ଘଣ୍ଟା ଠିକ କରନ୍ତୁ, ତାପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN ସର୍ଭର ସଂଯୋଗକୁ ନିଶ୍ଚିତ କଲା ନାହିଁ, ଏବଂ ଏହି କମ୍ପ୍ୟୁଟରର ଘଣ୍ଟା ଠିକ ସମୟ ଦେଖାଉ ନଥିବା ପରି ଲାଗୁଛି। ଘଣ୍ଟାକୁ ସିଙ୍କ୍ରୋନାଇଜ ହେବାକୁ ଦେବା ପାଇଁ VPN ବିଚ୍ଛିନ୍ନ କରନ୍ତୁ, କିମ୍ବା ତାରିଖ ଓ ସମୟ ଠିକ କରନ୍ତୁ, ତାପରେ ପୁଣି ସଂଯୋଗ କରନ୍ତୁ।",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ସୁରକ୍ଷା ହଟାଯାଇପାରିଲା ନାହିଁ: ନେଟୱର୍କ ଅବରୁଦ୍ଧ ରହିଛି। ସେବା ପୁଣି ଚେଷ୍ଟା କରୁଛି; ଯଦି ଅବରୋଧ ଜାରି ରହେ, ତେବେ “sudo systemctl stop fuzevpnd” ଦ୍ୱାରା ସେବା ବନ୍ଦ କରନ୍ତୁ, ତାପରେ “sudo fuzevpnd --recover-network” ଚଲାନ୍ତୁ।",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ଏହି କମ୍ପ୍ୟୁଟରର ଅନ୍ୟ ଏକ ଆକାଉଣ୍ଟ VPN ଧରି ରଖିଛି, ଯାହାର ଆଉ କୌଣସି ସକ୍ରିୟ ସେସନ ନାହିଁ। “ସଂଯୋଗ ବିଚ୍ଛିନ୍ନ କରନ୍ତୁ” ଏହାକୁ ମୁକ୍ତ କରେ।"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ଏହି କମ୍ପ୍ୟୁଟରର ଅନ୍ୟ ଏକ ଆକାଉଣ୍ଟ VPN ଧରି ରଖିଛି, ଯାହାର ଆଉ କୌଣସି ସକ୍ରିୟ ସେସନ ନାହିଁ। “ସଂଯୋଗ ବିଚ୍ଛିନ୍ନ କରନ୍ତୁ” ଏହାକୁ ମୁକ୍ତ କରେ।",
+  "Rapide et sécurisé. Recommandé au quotidien.": "ଦ୍ରୁତ ଏବଂ ସୁରକ୍ଷିତ। ଦୈନନ୍ଦିନ ବ୍ୟବହାର ପାଇଁ ସୁପାରିଶ କରାଯାଏ।",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "ପରୀକ୍ଷିତ ଏବଂ ଅତ୍ୟନ୍ତ ସୁରକ୍ଷିତ ପ୍ରୋଟୋକଲ୍, ଅଧିକାଂଶ ନେଟୱର୍କ ସହ ସୁସଙ୍ଗତ।",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN କୁ ସାଧାରଣ ୱେବ୍ ଟ୍ରାଫିକ୍ ଭଳି ଦେଖାଇ ସେନ୍ସରସିପ୍ ଓ ଅବରୋଧକୁ ଏଡ଼ାଇଥାଏ। ସୀମିତ ଗତି: କେବଳ ବିକଳ୍ପ ଭାବେ ବ୍ୟବହାର କରନ୍ତୁ।",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ଆପଣଙ୍କ ପାଇଁ ବାଛେ: ପ୍ରଥମେ WireGuard, ତା'ପରେ OpenVPN, ଏବଂ ସଂଯୋଗ ଅବରୁଦ୍ଧ ରହିଲେ Stealth।",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ ନାହିଁ। ଆପଣଙ୍କ Wi-Fi କିମ୍ବା ନେଟୱର୍କ କେବୁଲ୍ ଯାଞ୍ଚ କରନ୍ତୁ, ତା'ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+  "Hors ligne": "ଅଫଲାଇନ୍",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ଏହି କମ୍ପ୍ୟୁଟର ଇଣ୍ଟରନେଟ୍ ସହ ସଂଯୁକ୍ତ ନାହିଁ। ସଂଯୋଗ ଫେରିଲେ ସ୍ଥାନଗୁଡ଼ିକ ଲୋଡ୍ ହେବ।",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ଏହି କମ୍ପ୍ୟୁଟର ଇଣ୍ଟରନେଟ୍ ସହ ସଂଯୁକ୍ତ ନାହିଁ। ସଂଯୋଗ ଫେରିଲେ ଆପଣଙ୍କ ଡିଭାଇସ୍‌ଗୁଡ଼ିକ ଲୋଡ୍ ହେବ।",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "ଆପଣଙ୍କ ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ କାମ କରୁଛି, କିନ୍ତୁ FuzeVPN ସେବାରେ ପହଞ୍ଚିହେଉନାହିଁ। ଏହି ନେଟୱର୍କରେ ଏହା ହୁଏତ ଅବରୋଧିତ।",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "ସଂଯୋଗ ସେଟିଂସ୍‌ରେ Stealth ପ୍ରୋଟୋକଲ୍ ଚେଷ୍ଟା କରନ୍ତୁ।",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "ଏହି ଆକାଉଣ୍ଟ କିମ୍ବା ଏହି ଡିଭାଇସ୍ ପାଇଁ Stealth ମୋଡ୍ ଉପଲବ୍ଧ ନାହିଁ।",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth ମୋଡ୍ ବ୍ୟବହାର ପାଇଁ FuzeVPN ଅପଡେଟ୍ ଆବଶ୍ୟକ।",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "କୌଣସି Stealth ପ୍ରବେଶ ବିନ୍ଦୁରେ ପହଞ୍ଚିହେଲା ନାହିଁ। ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ଅନ୍ୟ ପ୍ରୋଟୋକଲ୍ ବାଛନ୍ତୁ।",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "ସଞ୍ଚିତ Stealth ପ୍ରବେଶ ବିବରଣୀର ମିଆଦ ସରିଯାଇଛି ଏବଂ ସେଗୁଡ଼ିକୁ ନବୀକରଣ କରିବା ପାଇଁ FuzeVPN ସେବାରେ ପହଞ୍ଚିହେଉନାହିଁ।",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "ଅତ୍ୟଧିକ Stealth ଅନୁରୋଧ। କିଛି ସମୟ ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ସମେତ କୌଣସି ପ୍ରୋଟୋକଲ୍ ସଂଯୋଗ ସ୍ଥାପନ କରିପାରିଲା ନାହିଁ।"
 }

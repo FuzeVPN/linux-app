@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Calls the privileged FuzeVPN service (`fuzevpnd`) over its local socket.
@@ -52,9 +53,52 @@ class DaemonChannel {
   /// Disconnect still cancels them. The `fuzevpn` command sends no flag, so
   /// that Ctrl+C keeps cancelling its own connection.
   static const _detachedMethods = {
-    'wireguard': {'connect', 'reconnect'},
+    'wireguard': {'connect', 'connectStealth', 'reconnect'},
     'openvpn': {'connect', 'importAndConnect', 'reconnect'},
   };
+
+  /// How long the interface waits for the answer of a call of the tunnel
+  /// channels that may run or wait for a connection through Stealth:
+  /// `connectStealth`, `reconnect` (which replays the last connection), and
+  /// every other call that takes the lock of the service, which such a
+  /// connection holds, its own or the one the service starts at login. The
+  /// service gives the Stealth attempts 96 s, and adds the setup of the
+  /// tunnel and, when they all fail, the checks of a sign-in page, the
+  /// clock and the connectivity.
+  static const longOperationTimeout = Duration(seconds: 150);
+
+  /// The calls of the tunnel channels that only read the state of the
+  /// service, without its lock: they keep [timeout].
+  static const _stateReads = {
+    'wireguard': {
+      'isConnected',
+      'isNetworkProtectionActive',
+      'networkProtectionStatus',
+      'trafficStatistics',
+      'tunnelTransport',
+    },
+    'openvpn': {
+      'isAvailable',
+      'isConnected',
+      'isNetworkProtectionActive',
+      'networkProtectionStatus',
+      'trafficStatistics',
+    },
+  };
+
+  /// The time [method] of [channel] may take to answer: [timeout], or
+  /// [longOperationTimeout] for a call of a tunnel channel that may wait
+  /// for a connection through Stealth.
+  @visibleForTesting
+  static Duration responseTimeout(
+    String channel,
+    String method,
+    Duration timeout,
+  ) {
+    final reads = _stateReads[channel];
+    if (reads == null || reads.contains(method)) return timeout;
+    return longOperationTimeout > timeout ? longOperationTimeout : timeout;
+  }
 
   final String channel;
   final String socketPath;
@@ -134,7 +178,9 @@ class DaemonChannel {
       }
       final String line;
       try {
-        line = await _readLine(socket).timeout(timeout);
+        line = await _readLine(
+          socket,
+        ).timeout(responseTimeout(channel, method, timeout));
       } on TimeoutException {
         throw PlatformException(code: 'broker_response_timeout');
       }
@@ -152,7 +198,9 @@ class DaemonChannel {
         final code = error['code'];
         final message = error['message'];
         throw PlatformException(
-          code: code is String && code.isNotEmpty ? code : 'native_operation_failed',
+          code: code is String && code.isNotEmpty
+              ? code
+              : 'native_operation_failed',
           message: message is String ? message : null,
           details: error['details'],
         );

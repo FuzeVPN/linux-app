@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "ဤကွန်ပျူတာ၏ ရက်စွဲ သို့မဟုတ် အချိန် မှားနေပုံရပြီး ဝန်ဆောင်မှုသို့ လုံခြုံသော ချိတ်ဆက်မှုကို ငြင်းပယ်ခဲ့သည်။ နာရီကို ပြင်ပြီး ထပ်ကြိုးစားပါ။",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN ဆာဗာက ချိတ်ဆက်မှုကို အတည်မပြုခဲ့ဘဲ ဤကွန်ပျူတာ၏ နာရီလည်း အချိန်မှန်ပုံမရပါ။ နာရီ ချိန်ကိုက်နိုင်ရန် VPN ကို ချိတ်ဆက်မှုဖြုတ်ပါ သို့မဟုတ် ရက်စွဲနှင့် အချိန်ကို ပြင်ပါ၊ ထို့နောက် ပြန်ချိတ်ဆက်ပါ။",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ကာကွယ်မှုကို ဖယ်ရှား၍ မရပါ- ကွန်ရက် ဆက်လက်ပိတ်ဆို့နေသည်။ ဝန်ဆောင်မှုက ထပ်မံကြိုးစားနေသည်၊ ပိတ်ဆို့မှု ဆက်ရှိနေပါက “sudo systemctl stop fuzevpnd” ဖြင့် ဝန်ဆောင်မှုကို ရပ်တန့်ပြီးနောက် “sudo fuzevpnd --recover-network” ကို လုပ်ဆောင်ပါ။",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ဤကွန်ပျူတာရှိ အခြားအကောင့်တစ်ခုက VPN ကို ဆုပ်ကိုင်ထားပြီး ထိုအကောင့်တွင် အသက်ဝင်သော ဆက်ရှင် မရှိတော့ပါ။ “ချိတ်ဆက်မှုဖြတ်ရန်” က ၎င်းကို လွှတ်ပေးသည်။"
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ဤကွန်ပျူတာရှိ အခြားအကောင့်တစ်ခုက VPN ကို ဆုပ်ကိုင်ထားပြီး ထိုအကောင့်တွင် အသက်ဝင်သော ဆက်ရှင် မရှိတော့ပါ။ “ချိတ်ဆက်မှုဖြတ်ရန်” က ၎င်းကို လွှတ်ပေးသည်။",
+  "Rapide et sécurisé. Recommandé au quotidien.": "မြန်ဆန်ပြီး လုံခြုံသည်။ နေ့စဉ်အသုံးပြုရန် အကြံပြုထားသည်။",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "စမ်းသပ်အတည်ပြုထားပြီး အလွန်လုံခြုံသော protocol ဖြစ်၍ ကွန်ရက်အများစုနှင့် တွဲသုံးနိုင်သည်။",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN ကို သာမန် ဝဘ်အသွားအလာကဲ့သို့ ဟန်ဆောင်စေခြင်းဖြင့် ဆင်ဆာနှင့် ပိတ်ဆို့မှုများကို ကျော်လွှားသည်။ အမြန်နှုန်း ကန့်သတ်ထားသည်- အရန်အဖြစ်သာ အသုံးပြုပါ။",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "သင့်အတွက် ရွေးပေးသည်- ဦးစွာ WireGuard၊ ထို့နောက် OpenVPN၊ ချိတ်ဆက်မှု ဆက်လက်ပိတ်ဆို့ခံနေရပါက Stealth။",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "အင်တာနက်ချိတ်ဆက်မှု မရှိပါ။ Wi-Fi သို့မဟုတ် ကွန်ရက်ကြိုးကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။",
+  "Hors ligne": "အော့ဖ်လိုင်း",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "ဤကွန်ပျူတာသည် အင်တာနက်နှင့် ချိတ်ဆက်မထားပါ။ ချိတ်ဆက်မှု ပြန်ရလာသောအခါ တည်နေရာများကို ဖွင့်ပြပါမည်။",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "ဤကွန်ပျူတာသည် အင်တာနက်နှင့် ချိတ်ဆက်မထားပါ။ ချိတ်ဆက်မှု ပြန်ရလာသောအခါ သင့်စက်များကို ဖွင့်ပြပါမည်။",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "သင့်အင်တာနက်ချိတ်ဆက်မှု အလုပ်လုပ်နေသော်လည်း FuzeVPN ဝန်ဆောင်မှုကို ဆက်သွယ်မရပါ။ ဤကွန်ရက်တွင် ပိတ်ဆို့ထားနိုင်သည်။",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "ချိတ်ဆက်မှု ဆက်တင်များတွင် Stealth protocol ကို စမ်းကြည့်ပါ။",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "ဤအကောင့် သို့မဟုတ် ဤစက်အတွက် Stealth မုဒ်ကို မရရှိနိုင်ပါ။",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Stealth မုဒ်ကို အသုံးပြုရန် FuzeVPN ကို အပ်ဒိတ်လုပ်ရန် လိုအပ်သည်။",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "မည်သည့် Stealth ဝင်ပေါက်ကိုမျှ ဆက်သွယ်မရပါ။ နောက်မှ ထပ်ကြိုးစားပါ သို့မဟုတ် အခြား protocol ကို ရွေးပါ။",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "သိမ်းဆည်းထားသော Stealth အသုံးပြုခွင့်များ သက်တမ်းကုန်သွားပြီး ၎င်းတို့ကို သက်တမ်းတိုးရန် FuzeVPN ဝန်ဆောင်မှုကို ဆက်သွယ်မရပါ။",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth တောင်းဆိုမှု များလွန်းသည်။ ခဏအကြာတွင် ထပ်ကြိုးစားပါ။",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth အပါအဝင် မည်သည့် protocol ကမျှ ချိတ်ဆက်မှုကို မတည်ဆောက်နိုင်ပါ။"
 }

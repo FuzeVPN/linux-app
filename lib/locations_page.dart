@@ -63,6 +63,7 @@ class _LocationsPageState extends State<_LocationsPage> {
     selectedLocationId: widget.controller.selectedLocation?.id,
     protocolPreference: widget.controller.protocolPreference,
     openVpnRuntimeAvailable: widget.controller.openVpnRuntimeAvailable,
+    stealthLocationIds: widget.controller.stealthLocationIds,
   );
 
   VoidCallback? _select(Location? location) =>
@@ -259,6 +260,16 @@ class _LocationsPageState extends State<_LocationsPage> {
                 padding: EdgeInsets.all(72),
                 child: CircularProgressIndicator(),
               ),
+            )
+          : !controller.apiReachable &&
+                controller.apiReachability == ApiReachability.offline
+          ? _NoticeCard(
+              icon: Icons.wifi_off_outlined,
+              title: 'Hors ligne',
+              message:
+                  'Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.',
+              actionLabel: 'Réessayer',
+              onAction: controller.refreshLocations,
             )
           : !controller.apiReachable
           ? _NoticeCard(

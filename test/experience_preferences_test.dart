@@ -10,6 +10,7 @@ import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/stealth_fakes.dart';
 
 const _location1 = Location(
   id: 'frankfurt-01',
@@ -111,7 +112,7 @@ AppController _controller({
   window: window ?? _ExperienceWindow(),
 );
 
-class _ExperienceStore extends SecureStore {
+class _ExperienceStore extends SecureStore with NoStealthStore {
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -204,7 +205,7 @@ class _ExperienceWindow extends WindowBridge {
   void stopConnectivityListener() {}
 }
 
-class _ExperienceApi extends ApiClient {
+class _ExperienceApi extends ApiClient with NoStealthApi {
   @override
   Future<Subscription> subscription(String token) async => const Subscription(
     status: SubscriptionStatus.active,
@@ -238,7 +239,7 @@ class _ExperienceApi extends ApiClient {
 }
 
 class _ExperienceWireGuard extends WireGuardBridge
-    with NativeProtectionStatusFixture {
+    with NativeProtectionStatusFixture, NoStealthWireGuard {
   bool connected = false;
   int connectCalls = 0;
 

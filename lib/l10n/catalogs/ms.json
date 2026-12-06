@@ -900,5 +900,21 @@
   "La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.": "Tarikh atau masa komputer ini nampaknya salah, dan sambungan selamat ke perkhidmatan telah ditolak. Betulkan jam, kemudian cuba lagi.",
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Pelayan VPN tidak mengesahkan sambungan, dan jam komputer ini nampaknya tidak tepat. Putuskan VPN supaya jam dapat disegerakkan, atau betulkan tarikh dan masa, kemudian sambung semula.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Perlindungan tidak dapat dialih keluar: rangkaian kekal disekat. Perkhidmatan sedang mencuba semula; jika sekatan berterusan, hentikan perkhidmatan dengan “sudo systemctl stop fuzevpnd”, kemudian jalankan “sudo fuzevpnd --recover-network”.",
-  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN dipegang oleh akaun lain pada komputer ini yang tidak lagi mempunyai sesi aktif. “Putuskan sambungan” akan melepaskannya."
+  "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN dipegang oleh akaun lain pada komputer ini yang tidak lagi mempunyai sesi aktif. “Putuskan sambungan” akan melepaskannya.",
+  "Rapide et sécurisé. Recommandé au quotidien.": "Pantas dan selamat. Disyorkan untuk kegunaan harian.",
+  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Protokol yang terbukti dan sangat selamat, serasi dengan kebanyakan rangkaian.",
+  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Memintas penapisan dan sekatan dengan menyamarkan VPN sebagai trafik Web biasa. Kelajuan terhad: gunakan sebagai sandaran sahaja.",
+  "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Memilih untuk anda: WireGuard dahulu, kemudian OpenVPN, kemudian Stealth jika sambungan masih disekat.",
+  "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Tiada sambungan Internet. Semak Wi-Fi atau kabel rangkaian anda, kemudian cuba lagi.",
+  "Hors ligne": "Luar talian",
+  "Cet ordinateur n’est pas connecté à Internet. Les emplacements se chargeront au retour de la connexion.": "Komputer ini tidak disambungkan ke Internet. Lokasi akan dimuatkan apabila sambungan pulih.",
+  "Cet ordinateur n’est pas connecté à Internet. Vos appareils se chargeront au retour de la connexion.": "Komputer ini tidak disambungkan ke Internet. Peranti anda akan dimuatkan apabila sambungan pulih.",
+  "Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.": "Sambungan Internet anda berfungsi, tetapi perkhidmatan FuzeVPN tidak dapat dihubungi. Ia mungkin disekat pada rangkaian ini.",
+  "Essayez le protocole Stealth dans les réglages de connexion.": "Cuba protokol Stealth dalam tetapan sambungan.",
+  "Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.": "Mod Stealth tidak tersedia untuk akaun atau peranti ini.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.": "Kemas kini FuzeVPN diperlukan untuk menggunakan mod Stealth.",
+  "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Tiada titik masuk Stealth yang dapat dihubungi. Cuba lagi kemudian atau pilih protokol lain.",
+  "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Akses Stealth yang disimpan telah tamat tempoh dan perkhidmatan FuzeVPN tidak dapat dihubungi untuk memperbaharuinya.",
+  "Trop de demandes Stealth. Réessayez dans quelques instants.": "Terlalu banyak permintaan Stealth. Cuba lagi sebentar lagi.",
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Tiada protokol yang dapat mewujudkan sambungan, termasuk Stealth."
 }

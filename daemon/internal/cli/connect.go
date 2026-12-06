@@ -147,6 +147,12 @@ func chooseProtocol(preference string, location api.Location, openVPNReady bool)
 
 var errOpenVPNMissing = errors.New("OpenVPN is not installed: install OpenVPN 2.5 or later (2.6+ for DCO), or use --protocol wireguard")
 
+// errStealthUnsupported refuses the Stealth protocol, chosen with --protocol
+// or in the interface: the command line does not ask the API for stealth
+// entries yet, and a direct WireGuard connection instead would defeat the
+// choice on a network that blocks it.
+var errStealthUnsupported = errors.New("Stealth mode is available in the FuzeVPN app; the command line does not support it yet.")
+
 func offered(location api.Location) string {
 	if len(location.SupportedProtocols) == 0 {
 		return "wireguard"
@@ -166,11 +172,11 @@ func (a *App) openVPNAvailable(ctx context.Context) (bool, error) {
 
 func (a *App) connect(ctx context.Context, args []string) error {
 	fs := newFlags("connect")
-	protocolFlag := fs.String("protocol", "", "auto, wireguard or openvpn")
+	protocolFlag := fs.String("protocol", "", "auto, wireguard, openvpn or stealth")
 	var positional []string
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
-			return fmt.Errorf("usage: fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn]")
+			return fmt.Errorf("usage: fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth]")
 		}
 		args = fs.Args()
 		if len(args) > 0 {
@@ -184,8 +190,11 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	}
 	switch protocol {
 	case "auto", "wireguard", "openvpn":
+	case "stealth":
+		// Refused before anything is armed or asked of the API.
+		return errStealthUnsupported
 	default:
-		return fmt.Errorf("protocol is auto, wireguard or openvpn")
+		return fmt.Errorf("protocol is auto, wireguard, openvpn or stealth")
 	}
 	client, err := a.apiClient(ctx, true)
 	if err != nil {
@@ -278,7 +287,8 @@ func otherProtocolCannotHelp(err error) bool {
 		return false
 	}
 	return hasServiceCode(err, "runtime_owned_by_another_user", "permission_denied", "not_logged_in",
-		"captive_portal_suspected", "clock_unsynchronized", "network_protection_failed", "broker_unavailable")
+		"captive_portal_suspected", "clock_unsynchronized", "network_protection_failed", "broker_unavailable",
+		"network_unavailable")
 }
 
 // hasServiceCode reports whether err is a service error with one of codes.
@@ -298,7 +308,12 @@ func hasServiceCode(err error, codes ...string) bool {
 // apiUnreachable is an API request that failed before any answer, once the
 // service has been asked whether a captive portal explains it
 // (diagnoseAPIFailure): it is not asked again for the same failure.
-type apiUnreachable struct{ err error }
+// connectivity is what system.connectivity answered then ("online",
+// "captivePortal" or "unknown"; empty from a service that predates it).
+type apiUnreachable struct {
+	err          error
+	connectivity string
+}
 
 func (e *apiUnreachable) Error() string { return e.err.Error() }
 func (e *apiUnreachable) Unwrap() error { return e.err }
@@ -340,6 +355,11 @@ func apiTransportFailure(err error) bool {
 // and otherwise answers as without the flag (so does a service that predates
 // it). It returns captive_portal_suspected when the probe suggests a portal,
 // otherwise the failure marked as diagnosed; any other error unchanged.
+//
+// The service is then asked whether this computer reaches the Internet at
+// all (system.connectivity): offline gives network_unavailable, which no
+// other protocol can help; otherwise the answer tells describe whether the
+// API seems blocked on a working connection.
 func (a *App) diagnoseAPIFailure(ctx context.Context, err error) error {
 	if !apiTransportFailure(err) {
 		return err
@@ -348,10 +368,36 @@ func (a *App) diagnoseAPIFailure(ctx context.Context, err error) error {
 	defer cancel()
 	var addrs []string
 	probe := a.daemon.Call(ctx, "wireguard", "resolveApiAddresses", map[string]bool{"apiUnreachable": true}, &addrs)
-	if hasServiceCode(probe, "captive_portal_suspected") {
+	if hasServiceCode(probe, "captive_portal_suspected", "network_unavailable") {
 		return probe
 	}
-	return &apiUnreachable{err: err}
+	connectivity := a.connectivity(ctx)
+	if connectivity == "offline" {
+		return errNetworkUnavailable
+	}
+	return &apiUnreachable{err: err, connectivity: connectivity}
+}
+
+// errNetworkUnavailable is the error of the service for an offline
+// computer, used when system.connectivity says so.
+var errNetworkUnavailable = &ipc.Error{Code: "network_unavailable", Message: "This computer is not connected to the Internet."}
+
+// connectivity asks the service whether this computer reaches the Internet:
+// "online", "offline", "captivePortal" or "unknown". A service that predates
+// system.connectivity (not_implemented), or that fails, gives "": the
+// messages stay those of before.
+func (a *App) connectivity(ctx context.Context) string {
+	var answer struct {
+		State string `json:"state"`
+	}
+	if err := a.daemon.Call(ctx, "system", "connectivity", nil, &answer); err != nil {
+		return ""
+	}
+	switch answer.State {
+	case "online", "offline", "captivePortal", "unknown":
+		return answer.State
+	}
+	return ""
 }
 
 // explainRemainingProtection says, after a failed connection, what the
