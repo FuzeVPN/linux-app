@@ -570,7 +570,8 @@ func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
 	defer logPanic("watchdog")
 	// The table first, and without e.mu: a connection holds e.mu for up to
 	// 45 s (OpenVPN start, WireGuard endpoint resolution and handshake),
-	// a minute and more through the Stealth entries (stealthOperationBudget),
+	// a minute and a half and more through the Stealth entries
+	// (stealthOperationBudget),
 	// and the table must not stay away that long when another program
 	// flushes the ruleset. applyFirewall is serialized by fwMu and renders
 	// the latest state, so it may run beside the operation.

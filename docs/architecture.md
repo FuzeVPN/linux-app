@@ -996,9 +996,14 @@ ce changement reste à l'essai précédent, qui reprend. Il dispose
 de 8 s (WireGuard relance sa poignée de main toutes les 5 s), et s'arrête
 aussitôt quand une connexion à l'entrée échoue (refus, ou rien en 4 s) sans
 qu'aucune n'ait réussi : l'entrée est injoignable depuis ce réseau. Les
-essais ensemble ont 60 s au plus, comptées à partir du premier (la
-résolution et la mise en place s'y ajoutent), bien en deçà des 90 s
-qu'attend l'interface ; l'appel est détaché comme `connect`. Le journal
+essais ensemble ont 90 s au plus, comptées à partir du premier (la
+résolution et la mise en place s'y ajoutent, et, quand tous échouent, la
+recherche d'une page de connexion, de l'horloge et de la connectivité) :
+assez pour huit essais de 8 s, le serveur puis un relais en IPv4 et en IPv6,
+même quand chaque essai du serveur attend jusqu'au bout. L'interface attend
+la réponse de `connectStealth` et de `reconnect` (qui peut rejouer une
+connexion Stealth) 150 s, au lieu des 90 s des autres appels ; l'appel est
+détaché comme `connect`. Le journal
 nomme l'entrée, le transport et la famille d'adresse (`ipv4`, `ipv6`) de
 chaque essai échoué, jamais l'erreur, qui contient l'adresse de l'entrée.
 

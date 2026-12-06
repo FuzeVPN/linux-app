@@ -49,9 +49,13 @@ var (
 	// carry a handshake. WireGuard retries its handshake every 5 s, so an
 	// attempt sees at least one after the engine changed.
 	stealthAttemptBudget = 8 * time.Second
-	// stealthOperationBudget bounds all the attempts of one connection,
-	// well within the 90 s the interface waits for an answer.
-	stealthOperationBudget = 60 * time.Second
+	// stealthOperationBudget bounds all the attempts of one connection:
+	// with the node and a relay both on IPv4 and IPv6, eight attempts of
+	// stealthAttemptBudget, so that the last ones of the relay still run
+	// when every attempt of the node waits its whole budget. The interface
+	// waits 150 s for the answer of a connection that may go through
+	// Stealth (DaemonChannel.longOperationTimeout).
+	stealthOperationBudget = 90 * time.Second
 	// stealthProbeInterval is how often an attempt looks for a handshake
 	// and sends traffic into the tunnel, as waitHandshake does.
 	stealthProbeInterval = 500 * time.Millisecond

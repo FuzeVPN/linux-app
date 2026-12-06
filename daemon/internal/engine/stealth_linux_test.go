@@ -1076,3 +1076,16 @@ func TestBootAbandonsExpiredStealthEntries(t *testing.T) {
 		})
 	}
 }
+
+// The attempts of the node then a relay, both on IPv4 and IPv6, all fit in
+// one connection, which the interface waits 150 s for
+// (DaemonChannel.longOperationTimeout), setup and failure checks included.
+func TestStealthBudgetsFitEveryAttemptOfTheNodeAndARelay(t *testing.T) {
+	const attempts = 2 * 2 * 2 // entries × transports × address families
+	if stealthOperationBudget < attempts*stealthAttemptBudget {
+		t.Fatalf("operation budget %v below %d attempts of %v", stealthOperationBudget, attempts, stealthAttemptBudget)
+	}
+	if stealthOperationBudget > 100*time.Second {
+		t.Fatalf("operation budget %v leaves too little of the 150 s the interface waits", stealthOperationBudget)
+	}
+}
