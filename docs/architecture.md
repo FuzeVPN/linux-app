@@ -952,8 +952,8 @@ Le service le contrôle avant toute modification, comme le reste de la
 configuration (`invalid_configuration`, dont le message nomme le champ,
 jamais sa valeur) : 1 à 3 entrées ; identifiant de 1 à 80 lettres,
 chiffres, `_` et `-` ; adresse IPv4 publique littérale (même règle que le
-point d'accès WireGuard), IPv6 facultative et publique, ignorée pour
-l'instant ; port 1 à 65535 ; 1 à 8 transports par entrée. Un type de
+point d'accès WireGuard), IPv6 facultative et publique (essayée après
+l'IPv4, voir l'ordre des essais) ; port 1 à 65535 ; 1 à 8 transports par entrée. Un type de
 transport inconnu est ignoré quels que soient ses champs, une entrée sans
 transport connu aussi ; s'il ne reste rien, la configuration est refusée.
 Pour un transport connu : uuid canonique en minuscules et non nul, clé
@@ -973,7 +973,8 @@ transport sur l'adresse IPv4 de l'entrée puis sur son adresse IPv6
 port local, un moteur à la fois. Avec le serveur puis un relais qui ont
 chacun une IPv6 : serveur brut IPv4, serveur brut IPv6, serveur XHTTP IPv4,
 serveur XHTTP IPv6, puis le relais de même. Une adresse n'est essayée que
-si le réseau physique y mène : au début de la connexion, le service demande
+si le réseau physique y mène : une fois le tunnel précédent et son routage
+retirés, le service demande
 au noyau une route vers chacune pour une socket marquée (connexion UDP, rien
 n'est envoyé), avec une adresse source globale ; sans IPv6 sur le réseau, les
 essais IPv6 sont sautés, et sur un réseau IPv6 seul, les essais IPv4. Si
@@ -1001,9 +1002,12 @@ résolution et la mise en place s'y ajoutent, et, quand tous échouent, la
 recherche d'une page de connexion, de l'horloge et de la connectivité) :
 assez pour huit essais de 8 s, le serveur puis un relais en IPv4 et en IPv6,
 même quand chaque essai du serveur attend jusqu'au bout. L'interface attend
-la réponse de `connectStealth` et de `reconnect` (qui peut rejouer une
-connexion Stealth) 150 s, au lieu des 90 s des autres appels ; l'appel est
-détaché comme `connect`. Le journal
+150 s, au lieu de 90 s, la réponse de `connectStealth`, de `reconnect` (qui
+peut rejouer une connexion Stealth) et de tout autre appel des canaux
+`wireguard` et `openvpn` qui prend le verrou du service, qu'une connexion
+Stealth tient tout ce temps (la sienne, ou celle que le service lance à
+l'ouverture de session) ; seules les lectures d'état gardent 90 s. L'appel
+est détaché comme `connect`. Le journal
 nomme l'entrée, le transport et la famille d'adresse (`ipv4`, `ipv6`) de
 chaque essai échoué, jamais l'erreur, qui contient l'adresse de l'entrée.
 

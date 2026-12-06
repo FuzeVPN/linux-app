@@ -57,28 +57,48 @@ class DaemonChannel {
     'openvpn': {'connect', 'importAndConnect', 'reconnect'},
   };
 
-  /// How long the interface waits for the answer of a connection that may
-  /// go through Stealth: `connectStealth`, and `reconnect`, which replays
-  /// the last connection. The service gives the Stealth attempts 90 s, and
-  /// adds the setup of the tunnel and, when they all fail, the checks of a
-  /// sign-in page, the clock and the connectivity.
+  /// How long the interface waits for the answer of a call of the tunnel
+  /// channels that may run or wait for a connection through Stealth:
+  /// `connectStealth`, `reconnect` (which replays the last connection), and
+  /// every other call that takes the lock of the service, which such a
+  /// connection holds, its own or the one the service starts at login. The
+  /// service gives the Stealth attempts 90 s, and adds the setup of the
+  /// tunnel and, when they all fail, the checks of a sign-in page, the
+  /// clock and the connectivity.
   static const longOperationTimeout = Duration(seconds: 150);
-  static const _longOperations = {
-    'wireguard': {'connectStealth', 'reconnect'},
+
+  /// The calls of the tunnel channels that only read the state of the
+  /// service, without its lock: they keep [timeout].
+  static const _stateReads = {
+    'wireguard': {
+      'isConnected',
+      'isNetworkProtectionActive',
+      'networkProtectionStatus',
+      'trafficStatistics',
+      'tunnelTransport',
+    },
+    'openvpn': {
+      'isAvailable',
+      'isConnected',
+      'isNetworkProtectionActive',
+      'networkProtectionStatus',
+      'trafficStatistics',
+    },
   };
 
   /// The time [method] of [channel] may take to answer: [timeout], or
-  /// [longOperationTimeout] for a connection that may go through Stealth.
+  /// [longOperationTimeout] for a call of a tunnel channel that may wait
+  /// for a connection through Stealth.
   @visibleForTesting
   static Duration responseTimeout(
     String channel,
     String method,
     Duration timeout,
-  ) =>
-      _longOperations[channel]?.contains(method) == true &&
-          longOperationTimeout > timeout
-      ? longOperationTimeout
-      : timeout;
+  ) {
+    final reads = _stateReads[channel];
+    if (reads == null || reads.contains(method)) return timeout;
+    return longOperationTimeout > timeout ? longOperationTimeout : timeout;
+  }
 
   final String channel;
   final String socketPath;

@@ -468,6 +468,41 @@ func TestRootStealthStartsFromTheFirstEntryEveryTime(t *testing.T) {
 	}
 }
 
+// A new connection over a running tunnel looks the routes to the entries up
+// once that tunnel and its routing are gone: through its table, an address
+// family the network lacks would look routable.
+func TestRootStealthRoutesLookedUpWithoutTheOldTunnel(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	server := stealthRootPeerUp(t, e)
+	stealthRootRelays(t, func(a stealth.Attempt) bool {
+		return a.Entry.ID != "ent_a" || a.Transport.Type != stealth.TransportRaw
+	})
+	request := stealthTestRequest(t, stealthRootArgs(t, server))
+	if _, ipcErr := stealthTestCall(t, e, "connectStealth", request); ipcErr != nil {
+		t.Fatalf("first connection: %+v", ipcErr)
+	}
+	lookups := 0
+	stubStealthRoutes(t, func(netip.AddrPort) bool {
+		lookups++
+		e.state.RLock()
+		tunnel, route := e.wgTunnel, e.route
+		e.state.RUnlock()
+		if tunnel != nil || route != nil {
+			t.Errorf("route to an entry looked up beside the previous tunnel (tunnel %v, routes %v)", tunnel != nil, route != nil)
+		}
+		return true
+	})
+	if _, ipcErr := stealthTestCall(t, e, "connectStealth", request); ipcErr != nil {
+		t.Fatalf("second connection: %+v", ipcErr)
+	}
+	if lookups == 0 {
+		t.Fatal("no route looked up for the second connection")
+	}
+	disconnectTestStop(t, e, WireGuard)
+}
+
 // stealthBindEnv makes the test binary, run again as another account, try
 // to bind the port it names (TestStealthBindHelper).
 const stealthBindEnv = "FUZEVPN_TEST_STEALTH_BIND"
