@@ -744,8 +744,6 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		if sp.expired(stealthNow()) {
 			return nil, errStealthExpired
 		}
-		// From the first entry again, whichever carried the last tunnel.
-		sp = sp.usable(e.cfg.Mark)
 		stealthPlan = &sp
 	}
 	if !ipv6Enabled() && slices.ContainsFunc(plan.addresses, func(p netip.Prefix) bool { return p.Addr().Is6() }) {
@@ -829,6 +827,11 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: plan.port, Protocol: "udp"}}
 		e.state.Unlock()
 	} else {
+		// From the first entry again, whichever carried the last tunnel.
+		// The routes are looked up now that the previous tunnel and its
+		// routing are gone: through its table, an address family this
+		// network lacks would look routable.
+		*stealthPlan = stealthPlan.usable(e.cfg.Mark)
 		listen, reservation, err := stealthListen()
 		if err != nil {
 			slog.Error("no local port for the stealth engine", "error", err)

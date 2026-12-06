@@ -215,10 +215,11 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 // usable keeps the attempts whose address this network can use: the marked
 // sockets of the engine have a route to it (an IPv6 address needs IPv6 on
 // the physical network). When none has one, all are kept: the computer is
-// likely offline, the attempts fail at once, and the failure tells it.
+// likely offline, the attempts fail at once, and the failure tells it. The
+// caller looks the routes up once no tunnel of the service is up.
 func (p stealthPlan) usable(mark uint32) stealthPlan {
 	routable := make(map[netip.AddrPort]bool)
-	var kept []stealth.Attempt
+	var kept, skipped []stealth.Attempt
 	for _, attempt := range p.attempts {
 		to := netip.AddrPortFrom(attempt.Entry.Address, attempt.Entry.Port)
 		ok, seen := routable[to]
@@ -229,12 +230,17 @@ func (p stealthPlan) usable(mark uint32) stealthPlan {
 		if ok {
 			kept = append(kept, attempt)
 		} else {
-			slog.Info("stealth attempt skipped: no route to the entry", stealthAttemptAttrs(attempt)...)
+			skipped = append(skipped, attempt)
 		}
 	}
-	if len(kept) > 0 {
-		p.attempts = kept
+	if len(kept) == 0 {
+		slog.Info("no route to any stealth entry: every attempt is kept")
+		return p
 	}
+	for _, attempt := range skipped {
+		slog.Info("stealth attempt skipped: no route to the entry", stealthAttemptAttrs(attempt)...)
+	}
+	p.attempts = kept
 	return p
 }
 

@@ -38,22 +38,42 @@ void main() {
   });
 
   group('service socket', () {
-    test('connections that may go through Stealth wait longer', () {
+    test('calls that may wait for a Stealth connection wait longer', () {
       const regular = Duration(seconds: 90);
-      for (final method in ['connectStealth', 'reconnect']) {
+      // A connection, and the calls that take the lock of the service a
+      // connection through Stealth holds.
+      for (final (channel, method) in [
+        ('wireguard', 'connectStealth'),
+        ('wireguard', 'reconnect'),
+        ('wireguard', 'connect'),
+        ('wireguard', 'prepareConnection'),
+        ('wireguard', 'prepareIdentityForAccount'),
+        ('wireguard', 'getOrCreatePublicKey'),
+        ('wireguard', 'disconnect'),
+        ('openvpn', 'connect'),
+        ('openvpn', 'reconnect'),
+      ]) {
         expect(
-          DaemonChannel.responseTimeout('wireguard', method, regular),
+          DaemonChannel.responseTimeout(channel, method, regular),
           DaemonChannel.longOperationTimeout,
+          reason: '$channel.$method',
         );
       }
-      expect(
-        DaemonChannel.responseTimeout('wireguard', 'connect', regular),
-        regular,
-      );
-      expect(
-        DaemonChannel.responseTimeout('openvpn', 'reconnect', regular),
-        regular,
-      );
+      // Reads of the state, and the other channels.
+      for (final (channel, method) in [
+        ('wireguard', 'isConnected'),
+        ('wireguard', 'tunnelTransport'),
+        ('wireguard', 'trafficStatistics'),
+        ('openvpn', 'isAvailable'),
+        ('system', 'hello'),
+        ('store', 'read'),
+      ]) {
+        expect(
+          DaemonChannel.responseTimeout(channel, method, regular),
+          regular,
+          reason: '$channel.$method',
+        );
+      }
       // A longer wait chosen by the caller is kept.
       const longer = Duration(minutes: 5);
       expect(
