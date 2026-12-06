@@ -43,7 +43,8 @@ type Transport struct {
 	Mode        string `json:"mode,omitempty"` // XHTTP only
 }
 
-// Entry is one stealth entry (a relay, TCP 443 in practice).
+// Entry is one stealth entry: the node itself or a relay, TCP 443 in
+// practice. Address is the one address an attempt dials.
 type Entry struct {
 	ID         string
 	Address    netip.Addr

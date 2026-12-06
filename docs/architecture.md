@@ -878,8 +878,10 @@ Stealth est un transport de WireGuard, pas un troisième protocole : même
 appareil, même clé et même configuration (`POST /v1/devices`), mais les
 paquets UDP de WireGuard passent par un moteur Xray-core intégré au service,
 qui les enveloppe en VLESS + REALITY, sur TCP brut ou sur XHTTP, vers une
-*entrée Stealth* (relais, TCP 443). L'entrée les remet au point d'accès
-WireGuard habituel du serveur. Vu du réseau, la connexion ressemble à du
+*entrée Stealth* (TCP 443) : le serveur lui-même, ou un relais. L'entrée les
+remet au point d'accès WireGuard habituel du serveur. L'API classe l'entrée
+du serveur avant celle du relais de secours ; l'application suit ce rang
+seulement, sans distinguer les deux. Vu du réseau, la connexion ressemble à du
 trafic Web ordinaire ; le débit est limité, c'est un mode de secours.
 
 Moteur : Xray-core 26.11.9, copie corrigée de `third_party/xray-core` (voir
@@ -965,8 +967,20 @@ chemin `^/[A-Za-z0-9/_-]{1,64}$` et mode `auto`, `packet-up`, `stream-up` ou
 3339.
 
 Ordre des essais : les entrées dans l'ordre reçu, chacune en TCP brut
-(`vless-reality-raw`) puis en XHTTP (`vless-reality-xhttp`), toutes sur le
-même port local, un moteur à la fois, en IPv4 seulement. Le service garde
+(`vless-reality-raw`) puis en XHTTP (`vless-reality-xhttp`), chaque
+transport sur l'adresse IPv4 de l'entrée puis sur son adresse IPv6
+(`addressIpv6`, facultative) avant le transport suivant ; tous sur le même
+port local, un moteur à la fois. Avec le serveur puis un relais qui ont
+chacun une IPv6 : serveur brut IPv4, serveur brut IPv6, serveur XHTTP IPv4,
+serveur XHTTP IPv6, puis le relais de même. Une adresse n'est essayée que
+si le réseau physique y mène : au début de la connexion, le service demande
+au noyau une route vers chacune pour une socket marquée (connexion UDP, rien
+n'est envoyé), avec une adresse source globale ; sans IPv6 sur le réseau, les
+essais IPv6 sont sautés, et sur un réseau IPv6 seul, les essais IPv4. Si
+aucune adresse n'a de route, tous les essais restent (ils échouent aussitôt,
+et l'échec dit l'ordinateur hors ligne). Chaque connexion repart de la
+première entrée, reconnexion, connexion au démarrage et reprise comprises,
+même si un relais portait le tunnel précédent. Le service garde
 ce port réservé du premier moteur à l'arrêt du tunnel, entre deux essais
 compris : une socket du service (root, `SO_REUSEPORT`, connectée à sa
 propre adresse pour ne recevoir aucun paquet de WireGuard) dont chaque
@@ -985,8 +999,8 @@ qu'aucune n'ait réussi : l'entrée est injoignable depuis ce réseau. Les
 essais ensemble ont 60 s au plus, comptées à partir du premier (la
 résolution et la mise en place s'y ajoutent), bien en deçà des 90 s
 qu'attend l'interface ; l'appel est détaché comme `connect`. Le journal
-nomme l'entrée et le transport de chaque essai échoué, jamais l'erreur, qui
-contient l'adresse de l'entrée.
+nomme l'entrée, le transport et la famille d'adresse (`ipv4`, `ipv6`) de
+chaque essai échoué, jamais l'erreur, qui contient l'adresse de l'entrée.
 
 Réponse : `{"entryId": "ent_…", "transport": "vless-reality-raw"}`, sans
 adresse ni secret, puis l'événement `tunnelConnected`. Quand tous les
