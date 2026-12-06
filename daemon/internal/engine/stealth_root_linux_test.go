@@ -466,10 +466,40 @@ type stealthBind struct {
 	problem string
 }
 
-// bindAsNobody runs TestStealthBindHelper as uid 65534 and reports whether
-// it could bind listen. It may run outside the goroutine of the test.
-func bindAsNobody(listen netip.AddrPort) stealthBind {
-	cmd := exec.Command(os.Args[0], "-test.run=^TestStealthBindHelper$", "-test.count=1")
+// nobodyBinary copies the test binary where uid 65534 can run it. The binary
+// usually sits under a directory nobody cannot traverse (the home of the CI
+// runner, a private temporary directory), so running it in place is refused
+// with EACCES before the helper even starts.
+func nobodyBinary(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("", "fuzevpn-bind-helper-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := dir + "/engine.test"
+	if err := os.WriteFile(path, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// bindAsNobody runs TestStealthBindHelper of binary (see nobodyBinary) as uid
+// 65534 and reports whether it could bind listen. It may run outside the
+// goroutine of the test.
+func bindAsNobody(binary string, listen netip.AddrPort) stealthBind {
+	cmd := exec.Command(binary, "-test.run=^TestStealthBindHelper$", "-test.count=1")
 	cmd.Dir = "/"
 	cmd.Env = append(os.Environ(), stealthBindEnv+"="+listen.String())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
@@ -489,9 +519,9 @@ func bindAsNobody(listen netip.AddrPort) stealthBind {
 }
 
 // boundAsNobody is bindAsNobody on the goroutine of the test.
-func boundAsNobody(t *testing.T, listen netip.AddrPort) bool {
+func boundAsNobody(t *testing.T, binary string, listen netip.AddrPort) bool {
 	t.Helper()
-	result := bindAsNobody(listen)
+	result := bindAsNobody(binary, listen)
 	if result.problem != "" {
 		t.Fatalf("bind as nobody: %s", result.problem)
 	}
@@ -514,6 +544,7 @@ func TestRootStealthPortHeldDuringFailover(t *testing.T) {
 	stubPortal(t, false, &calls)
 	stubClock(t, time.Now(), false, false)
 	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return true })
+	helper := nobodyBinary(t)
 	// At every start of an engine, the previous one is stopped: no engine
 	// listens on the port.
 	var mu sync.Mutex
@@ -523,7 +554,7 @@ func TestRootStealthPortHeldDuringFailover(t *testing.T) {
 	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
 		mu.Lock()
 		listens = append(listens, cfg.Listen)
-		binds = append(binds, bindAsNobody(cfg.Listen))
+		binds = append(binds, bindAsNobody(helper, cfg.Listen))
 		mu.Unlock()
 		return relay(ctx, cfg)
 	}
@@ -548,7 +579,7 @@ func TestRootStealthPortHeldDuringFailover(t *testing.T) {
 		}
 	}
 	// The stop of the tunnel frees the port: the same check now binds it.
-	if !boundAsNobody(t, listens[0]) {
+	if !boundAsNobody(t, helper, listens[0]) {
 		t.Fatal("stealth port still held after the tunnel stopped")
 	}
 }
