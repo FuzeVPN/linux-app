@@ -997,11 +997,13 @@ ce changement reste à l'essai précédent, qui reprend. Il dispose
 de 8 s (WireGuard relance sa poignée de main toutes les 5 s), et s'arrête
 aussitôt quand une connexion à l'entrée échoue (refus, ou rien en 4 s) sans
 qu'aucune n'ait réussi : l'entrée est injoignable depuis ce réseau. Les
-essais ensemble ont 90 s au plus, comptées à partir du premier (la
+essais ensemble ont 96 s au plus, comptées à partir du premier (la
 résolution et la mise en place s'y ajoutent, et, quand tous échouent, la
 recherche d'une page de connexion, de l'horloge et de la connectivité) :
-assez pour huit essais de 8 s, le serveur puis un relais en IPv4 et en IPv6,
-même quand chaque essai du serveur attend jusqu'au bout. L'interface attend
+assez pour les douze essais de 8 s du plus grand nombre d'entrées que
+remet l'API (trois : le serveur et deux relais, chacune avec ses deux
+transports en IPv4 et en IPv6), même quand chaque essai attend jusqu'au
+bout. L'interface attend
 150 s, au lieu de 90 s, la réponse de `connectStealth`, de `reconnect` (qui
 peut rejouer une connexion Stealth) et de tout autre appel des canaux
 `wireguard` et `openvpn` qui prend le verrou du service, qu'une connexion

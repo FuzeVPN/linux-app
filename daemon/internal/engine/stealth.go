@@ -50,12 +50,13 @@ var (
 	// attempt sees at least one after the engine changed.
 	stealthAttemptBudget = 8 * time.Second
 	// stealthOperationBudget bounds all the attempts of one connection:
-	// with the node and a relay both on IPv4 and IPv6, eight attempts of
-	// stealthAttemptBudget, so that the last ones of the relay still run
-	// when every attempt of the node waits its whole budget. The interface
-	// waits 150 s for the answer of a connection that may go through
-	// Stealth (DaemonChannel.longOperationTimeout).
-	stealthOperationBudget = 90 * time.Second
+	// 96 s, every attempt of the most entries the API gives, each with both
+	// transports on IPv4 and IPv6 (3 × 2 × 2 attempts of 8 s), so that the
+	// last attempts of the last relay still run when every attempt before
+	// them waits its whole budget. The interface waits 150 s for the answer
+	// of a call that may run or wait for a connection through Stealth
+	// (DaemonChannel.longOperationTimeout).
+	stealthOperationBudget = maxStealthEntries * 2 * 2 * stealthAttemptBudget
 	// stealthProbeInterval is how often an attempt looks for a handshake
 	// and sends traffic into the tunnel, as waitHandshake does.
 	stealthProbeInterval = 500 * time.Millisecond
