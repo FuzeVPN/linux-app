@@ -65,7 +65,7 @@ func stealthTestStealth(t *testing.T) *stealthArgs {
 	t.Helper()
 	return &stealthArgs{
 		Entries: []stealthEntryArgs{
-			{EntryID: "ent_a", Address: "203.0.113.24", AddressIPv6: "2001:db8::24", Port: 443, Transports: []json.RawMessage{
+			{EntryID: "ent_a", Address: "203.0.113.24", Port: 443, Transports: []json.RawMessage{
 				stealthTestTransport(t, stealth.TransportRaw, nil), stealthTestTransport(t, stealth.TransportXHTTP, nil),
 			}},
 			{EntryID: "ent_b", Address: "203.0.113.25", Port: 8443, Transports: []json.RawMessage{
@@ -142,6 +142,74 @@ func TestStealthPlanOrdersAttempts(t *testing.T) {
 	}
 	if plan.keepalive != 120*time.Second || plan.maxConnections != 1 {
 		t.Fatalf("keepalive %v, connections %d", plan.keepalive, plan.maxConnections)
+	}
+}
+
+type stealthTestFamilyStep struct {
+	entry, transport, address string
+}
+
+func stealthTestFamilySteps(attempts []stealth.Attempt) []stealthTestFamilyStep {
+	var steps []stealthTestFamilyStep
+	for _, a := range attempts {
+		steps = append(steps, stealthTestFamilyStep{a.Entry.ID, a.Transport.Type, a.Entry.Address.String()})
+	}
+	return steps
+}
+
+// The node entry comes first and the relay after, as the API ranks them;
+// each transport is tried on the IPv4 address of the entry, then on its IPv6
+// address when this network has a route to it, before the next transport.
+func TestStealthPlanTriesEachFamilyOfATransport(t *testing.T) {
+	s := stealthTestStealth(t)
+	// The node is the first entry: its address is the WireGuard endpoint.
+	s.Entries[0].Address, s.Entries[0].AddressIPv6 = "198.51.100.10", "2001:db8::10"
+	plan, ok := s.plan()
+	if !ok {
+		t.Fatal("stealth configuration refused")
+	}
+	want := []stealthTestFamilyStep{
+		{"ent_a", stealth.TransportRaw, "198.51.100.10"}, {"ent_a", stealth.TransportRaw, "2001:db8::10"},
+		{"ent_a", stealth.TransportXHTTP, "198.51.100.10"}, {"ent_a", stealth.TransportXHTTP, "2001:db8::10"},
+		{"ent_b", stealth.TransportRaw, "203.0.113.25"}, {"ent_b", stealth.TransportXHTTP, "203.0.113.25"},
+	}
+	if got := stealthTestFamilySteps(plan.attempts); !slices.Equal(got, want) {
+		t.Fatalf("attempts = %v, want %v", got, want)
+	}
+
+	// Without IPv6 on the network, the IPv6 attempts are skipped.
+	var looked []netip.AddrPort
+	stubStealthRoutes(t, func(to netip.AddrPort) bool {
+		looked = append(looked, to)
+		return to.Addr().Is4()
+	})
+	usable := plan.usable(0x6675)
+	want = []stealthTestFamilyStep{
+		{"ent_a", stealth.TransportRaw, "198.51.100.10"}, {"ent_a", stealth.TransportXHTTP, "198.51.100.10"},
+		{"ent_b", stealth.TransportRaw, "203.0.113.25"}, {"ent_b", stealth.TransportXHTTP, "203.0.113.25"},
+	}
+	if got := stealthTestFamilySteps(usable.attempts); !slices.Equal(got, want) {
+		t.Fatalf("attempts without IPv6 = %v, want %v", got, want)
+	}
+	if len(looked) != 3 {
+		t.Fatalf("routes looked up: %v, want one per address", looked)
+	}
+	if len(plan.attempts) != 6 {
+		t.Fatal("usable changed the plan it filters")
+	}
+
+	// On an IPv6-only network, only the IPv6 attempts are left.
+	stubStealthRoutes(t, func(to netip.AddrPort) bool { return to.Addr().Is6() })
+	want = []stealthTestFamilyStep{{"ent_a", stealth.TransportRaw, "2001:db8::10"}, {"ent_a", stealth.TransportXHTTP, "2001:db8::10"}}
+	if got := stealthTestFamilySteps(plan.usable(0x6675).attempts); !slices.Equal(got, want) {
+		t.Fatalf("attempts on IPv6 only = %v, want %v", got, want)
+	}
+
+	// Without any route, every attempt is kept: they fail at once, and the
+	// failure tells an offline computer.
+	stubStealthRoutes(t, func(netip.AddrPort) bool { return false })
+	if got := plan.usable(0x6675).attempts; len(got) != 6 {
+		t.Fatalf("%d attempts without any route, want 6", len(got))
 	}
 }
 
@@ -340,8 +408,22 @@ func (f *stealthFakeEngine) Close() error {
 	return nil
 }
 
+// stubStealthRoutes replaces the route lookup of the entries by routable.
+func stubStealthRoutes(t *testing.T, routable func(netip.AddrPort) bool) {
+	t.Helper()
+	saved := stealthRoutable
+	stealthRoutable = func(to netip.AddrPort, mark uint32) bool {
+		if mark != 0x6675 {
+			t.Errorf("route to an entry looked up with mark %#x", mark)
+		}
+		return routable(to)
+	}
+	t.Cleanup(func() { stealthRoutable = saved })
+}
+
 func stubStealth(t *testing.T, f *stealthFake) {
 	t.Helper()
+	stubStealthRoutes(t, func(netip.AddrPort) bool { return true })
 	saved := startStealth
 	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
 		f.mu.Lock()

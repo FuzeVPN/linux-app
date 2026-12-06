@@ -744,6 +744,8 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		if sp.expired(stealthNow()) {
 			return nil, errStealthExpired
 		}
+		// From the first entry again, whichever carried the last tunnel.
+		sp = sp.usable(e.cfg.Mark)
 		stealthPlan = &sp
 	}
 	if !ipv6Enabled() && slices.ContainsFunc(plan.addresses, func(p netip.Prefix) bool { return p.Addr().Is6() }) {
@@ -847,8 +849,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 				slog.Error("stealth engine cannot listen on its local port", "error", err)
 				return nil, fail(errTunnel)
 			}
-			first := stealthPlan.attempts[0]
-			slog.Warn("stealth attempt failed: engine not started", "entry", first.Entry.ID, "transport", first.Transport.Type, "error", err)
+			slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(stealthPlan.attempts[0]), "error", err)...)
 		}
 	}
 	if err := e.applyFirewall(ctx); err != nil {

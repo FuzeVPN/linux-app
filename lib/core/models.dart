@@ -1173,7 +1173,8 @@ bool _isRealityPublicKey(String value) {
   }
 }
 
-/// A stealth entry (relay) and its transports, in the order to try them.
+/// A stealth entry (the node itself or a relay) and its transports, in the
+/// order to try them.
 class StealthEntry {
   const StealthEntry({
     required this.entryId,

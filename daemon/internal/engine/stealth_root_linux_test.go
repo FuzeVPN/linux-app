@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,6 +155,7 @@ func stealthRootRelays(t *testing.T, dead func(stealth.Attempt) bool) func() []*
 	t.Helper()
 	var mu sync.Mutex
 	var relays []*stealthRelay
+	stubStealthRoutes(t, func(netip.AddrPort) bool { return true })
 	saved := startStealth
 	startStealth = func(_ context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
 		if cfg.Mark != 0x6675 || !cfg.Listen.Addr().IsLoopback() || cfg.Destination != netip.AddrPortFrom(netip.MustParseAddr(stealthRootServer), stealthRootPort) {
@@ -413,6 +415,57 @@ func TestRootStealthFailureLeavesNoEngine(t *testing.T) {
 		t.Fatalf("left after the failure: tunnel %v, stealth %v, routes %v", tunnel != nil, transport != nil, route != nil)
 	}
 	disconnectTestAssertProtected(t, e, WireGuard)
+}
+
+// Every connection starts again from the first entry (the node, as the API
+// ranks it), each transport on IPv4 then IPv6, even when the relay carried
+// the last tunnel.
+func TestRootStealthStartsFromTheFirstEntryEveryTime(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	server := stealthRootPeerUp(t, e)
+	// The live relay waits for a handshake WireGuard retries every 5 s.
+	stealthTestBudgets(t, 8*time.Second, time.Minute)
+	dead := func(a stealth.Attempt) bool {
+		return a.Entry.ID != "ent_b" || a.Transport.Type != stealth.TransportRaw
+	}
+	relays := stealthRootRelays(t, dead)
+	// A dead entry refuses at once, without waiting for a packet.
+	relay := startStealth
+	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
+		engine, err := relay(ctx, cfg)
+		if err == nil && dead(cfg.Attempt) {
+			go cfg.OnDial(errors.New("connection refused"))
+		}
+		return engine, err
+	}
+	t.Cleanup(func() { startStealth = relay })
+	request := stealthRootArgs(t, server)
+	request.Stealth.Entries[0].AddressIPv6 = "2001:db8::24"
+	want := []stealthTestFamilyStep{
+		{"ent_a", stealth.TransportRaw, "203.0.113.24"}, {"ent_a", stealth.TransportRaw, "2001:db8::24"},
+		{"ent_a", stealth.TransportXHTTP, "203.0.113.24"}, {"ent_a", stealth.TransportXHTTP, "2001:db8::24"},
+		{"ent_b", stealth.TransportRaw, "203.0.113.25"},
+	}
+	for round := range 2 {
+		result, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, request))
+		if ipcErr != nil {
+			t.Fatalf("connection %d: %+v", round, ipcErr)
+		}
+		if answer, err := json.Marshal(result); err != nil || string(answer) != `{"entryId":"ent_b","transport":"vless-reality-raw"}` {
+			t.Fatalf("connection %d: answer %s (%v)", round, answer, err)
+		}
+		started := relays()[round*len(want):]
+		var attempts []stealth.Attempt
+		for _, r := range started {
+			attempts = append(attempts, r.attempt)
+		}
+		if got := stealthTestFamilySteps(attempts); !slices.Equal(got, want) {
+			t.Fatalf("connection %d: attempts = %v, want %v", round, got, want)
+		}
+		disconnectTestStop(t, e, WireGuard)
+	}
 }
 
 // stealthBindEnv makes the test binary, run again as another account, try

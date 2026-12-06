@@ -23,9 +23,12 @@ import (
 // its endpoint is a loopback UDP port where an Xray engine (package stealth)
 // listens: the engine wraps the packets in VLESS + REALITY, over raw TCP or
 // XHTTP, to a stealth entry, which unwraps them to the WireGuard endpoint of
-// the node (the endpoint of the arguments). The entries are tried in order,
-// each with its raw transport, then its XHTTP one, on the same local port,
-// until WireGuard completes a handshake. The sockets of the engine carry the
+// the node (the endpoint of the arguments). An entry is the node itself or a
+// relay: the API ranks the node first, and the attempts follow its order
+// only, at every connection. The entries are tried in order, each with its
+// raw transport, then its XHTTP one, each transport on the IPv4 address of
+// the entry, then on its IPv6 address when this network routes IPv6, all on
+// the same local port, until WireGuard completes a handshake. The sockets of the engine carry the
 // tunnel mark: the firewall (step 1) and routing rule 5260 send them out of
 // the tunnel. Only WireGuard, whose packets carry the mark too, may send to
 // the local port (firewall.Policy.StealthPort), and only the service may
@@ -59,6 +62,9 @@ var (
 	stealthSwitchSettle = 100 * time.Millisecond
 	// stealthNow is the clock validUntil is compared with.
 	stealthNow = time.Now
+	// stealthRoutable reports whether the marked sockets of the engine have
+	// a route to an entry.
+	stealthRoutable = stealth.Routable
 )
 
 // Limits of the stealth arguments (wireguard.connectStealth).
@@ -141,23 +147,27 @@ func (a *stealthArgs) plan() (p stealthPlan, ok bool) {
 }
 
 // attempts validates one entry and returns its attempts: raw first, then
-// XHTTP, in the order the entry lists them within each type. An entry left
-// without a known transport has none, which is not an error.
+// XHTTP, in the order the entry lists them within each type, each transport
+// on the IPv4 address of the entry, then on its IPv6 address if it has one.
+// An entry left without a known transport has none, which is not an error.
 func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 	if !validEntryID(a.EntryID) || a.Port < 1 || a.Port > 65535 {
 		return nil, false
 	}
-	// IPv4 only in this version: the address of an entry is a public IPv4
-	// literal, under the rule of the WireGuard endpoint.
+	// The addresses of an entry are public literals, under the rule of the
+	// WireGuard endpoint: an IPv4 one, and an optional IPv6 one. The node of
+	// the endpoint may be the entry.
 	address, err := netip.ParseAddr(a.Address)
 	if err != nil || !address.Is4() || !publicEndpoint(address) {
 		return nil, false
 	}
+	addresses := []netip.Addr{address}
 	if a.AddressIPv6 != "" {
 		v6, err := netip.ParseAddr(a.AddressIPv6)
 		if err != nil || !v6.Is6() || v6.Is4In6() || !publicEndpoint(v6) {
 			return nil, false
 		}
+		addresses = append(addresses, v6)
 	}
 	if len(a.Transports) == 0 || len(a.Transports) > maxStealthTransports {
 		return nil, false
@@ -183,16 +193,55 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 		}
 		known = append(known, normalized)
 	}
-	entry := stealth.Entry{ID: a.EntryID, Address: address, Port: uint16(a.Port), Transports: known}
 	var attempts []stealth.Attempt
 	for _, kind := range stealth.Transports() {
 		for _, transport := range known {
-			if transport.Type == kind {
+			if transport.Type != kind {
+				continue
+			}
+			for _, address := range addresses {
+				entry := stealth.Entry{ID: a.EntryID, Address: address, Port: uint16(a.Port), Transports: known}
 				attempts = append(attempts, stealth.Attempt{Entry: entry, Transport: transport})
 			}
 		}
 	}
 	return attempts, true
+}
+
+// usable keeps the attempts whose address this network can use: the marked
+// sockets of the engine have a route to it (an IPv6 address needs IPv6 on
+// the physical network). When none has one, all are kept: the computer is
+// likely offline, the attempts fail at once, and the failure tells it.
+func (p stealthPlan) usable(mark uint32) stealthPlan {
+	routable := make(map[netip.AddrPort]bool)
+	var kept []stealth.Attempt
+	for _, attempt := range p.attempts {
+		to := netip.AddrPortFrom(attempt.Entry.Address, attempt.Entry.Port)
+		ok, seen := routable[to]
+		if !seen {
+			ok = stealthRoutable(to, mark)
+			routable[to] = ok
+		}
+		if ok {
+			kept = append(kept, attempt)
+		} else {
+			slog.Info("stealth attempt skipped: no route to the entry", stealthAttemptAttrs(attempt)...)
+		}
+	}
+	if len(kept) > 0 {
+		p.attempts = kept
+	}
+	return p
+}
+
+// stealthAttemptAttrs names an attempt in the log: its entry, transport and
+// address family, never the address.
+func stealthAttemptAttrs(attempt stealth.Attempt) []any {
+	family := "ipv4"
+	if attempt.Entry.Address.Is6() {
+		family = "ipv6"
+	}
+	return []any{"entry", attempt.Entry.ID, "transport", attempt.Transport.Type, "family", family}
 }
 
 // validEntryID accepts the identifier of an entry (ent_… from the API): 1 to
@@ -402,14 +451,14 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 					// reached the node, and runs again.
 					restarted, err := e.startStealthLocked(ctx, base, failed.attempt, failed.before)
 					if err == nil {
-						slog.Info("stealth attempt carried a handshake while it stopped", "entry", failed.attempt.Entry.ID, "transport", failed.attempt.Transport.Type)
+						slog.Info("stealth attempt carried a handshake while it stopped", stealthAttemptAttrs(failed.attempt)...)
 						return restarted.attempt, nil
 					}
 					if stealthPortLost(err) {
 						slog.Error("stealth engine cannot listen on its local port", "error", err)
 						return stealth.Attempt{}, errStealthPortLost
 					}
-					slog.Warn("stealth attempt failed: engine not restarted", "entry", failed.attempt.Entry.ID, "transport", failed.attempt.Transport.Type, "error", err)
+					slog.Warn("stealth attempt failed: engine not restarted", append(stealthAttemptAttrs(failed.attempt), "error", err)...)
 				}
 			}
 			failed = nil
@@ -419,7 +468,7 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 					slog.Error("stealth engine cannot listen on its local port", "error", err)
 					return stealth.Attempt{}, errStealthPortLost
 				}
-				slog.Warn("stealth attempt failed: engine not started", "entry", attempt.Entry.ID, "transport", attempt.Transport.Type, "error", err)
+				slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(attempt), "error", err)...)
 				continue
 			}
 		}
@@ -458,7 +507,7 @@ func waitStealthHandshake(ctx context.Context, try *stealthTry, budget time.Dura
 	defer timer.Stop()
 	ticker := time.NewTicker(stealthProbeInterval)
 	defer ticker.Stop()
-	attrs := []any{"entry", try.attempt.Entry.ID, "transport", try.attempt.Transport.Type}
+	attrs := stealthAttemptAttrs(try.attempt)
 	for {
 		if try.handshake(w) {
 			return true
