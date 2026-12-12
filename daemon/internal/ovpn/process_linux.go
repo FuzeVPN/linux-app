@@ -256,6 +256,9 @@ func Start(ctx context.Context, runDir string, config string, managementSocket s
 		p.drainOutput(output)
 		close(drained)
 	}()
+	// Read here, not when OpenVPN ends: the wait below can outlive a Start
+	// that failed.
+	grace := outputGrace
 	go func() {
 		_ = cmd.Wait()
 		// Whatever a confined OpenVPN left behind ends with it.
@@ -271,7 +274,7 @@ func Start(ctx context.Context, runDir string, config string, managementSocket s
 		// killed (OpenVPN was not confined) keeps the output open.
 		select {
 		case <-drained:
-		case <-time.After(outputGrace):
+		case <-time.After(grace):
 		}
 		_ = output.Close()
 		<-drained
