@@ -11,6 +11,15 @@ import (
 	"testing"
 )
 
+// bridges returns local bridges of these names, without subnets.
+func bridges(names ...string) []Bridge {
+	result := make([]Bridge, len(names))
+	for i, name := range names {
+		result[i] = Bridge{Name: name}
+	}
+	return result
+}
+
 func basePolicy() Policy {
 	return Policy{
 		Phase:            PhasePrepared,
@@ -222,7 +231,7 @@ func TestReplyMarkingExcludesLocalInterfaces(t *testing.T) {
 		p := basePolicy()
 		p.Phase = phase
 		p.Interface = "fuzevpn-wg"
-		p.LocalBridges = []string{"docker0", "virbr0"}
+		p.LocalBridges = bridges("docker0", "virbr0")
 		prerouting := chain(t, mustRender(t, p), "prerouting")
 		// Packets of connections already marked keep their mark first,
 		// whatever their interface: the replies of a container behind a
@@ -259,7 +268,7 @@ func connectionMarking(t *testing.T, prerouting string) string {
 
 func TestReplyMarkingRequiresStrictReversePath(t *testing.T) {
 	p := basePolicy()
-	p.LocalBridges = []string{"docker0"}
+	p.LocalBridges = bridges("docker0")
 	prerouting := chain(t, mustRender(t, p), "prerouting")
 	// The only rule setting the connection mark does so after the check.
 	rule := connectionMarking(t, prerouting)
@@ -292,7 +301,7 @@ func TestReplyMarkingOnlyForUnicastPacketsOfTheConnection(t *testing.T) {
 		p := basePolicy()
 		p.Phase = phase
 		p.Interface = "fuzevpn-wg"
-		p.LocalBridges = []string{"docker0"}
+		p.LocalBridges = bridges("docker0")
 		rule := connectionMarking(t, chain(t, mustRender(t, p), "prerouting"))
 		set := strings.Index(rule, "meta mark set 0x6675")
 		for _, guard := range []string{"meta pkttype host", "ct state new,established", "ct direction original"} {
@@ -371,13 +380,15 @@ func policyCombinations() []combination {
 	extras := []variant{
 		{"plain", func(p *Policy) {}},
 		{"full", func(p *Policy) {
-			p.LocalBridges = []string{"docker0", "Br.0", "br0.10", "lxd@x"}
+			p.LocalBridges = bridges("docker0", "Br.0", "br0.10", "lxd@x")
+			p.LocalBridges[0].Prefixes = []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("fd00:17::/64"), netip.MustParsePrefix("fe80::/64")}
+			p.DHCPClientUIDs = []uint32{998, 101}
 			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("10.66.0.5"), netip.MustParseAddr("fd00:66::5"), netip.MustParseAddr("fe80::5")}
 			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("10.64.0.2"), netip.MustParseAddr("fd00:64::1")}
 			p.TimeDaemonUIDs = []uint32{107, 105, 107}
 		}},
 		{"ipv4 values", func(p *Policy) {
-			p.LocalBridges = []string{"virbr0"}
+			p.LocalBridges = bridges("virbr0")
 			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("10.66.0.5")}
 			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
 			p.TimeDaemonUIDs = []uint32{0, 105}
@@ -484,8 +495,9 @@ func TestOutputOrderInEveryCombination(t *testing.T) {
 		if p.Mark != 0 && mark != 1 {
 			fail("the daemon's own packets must follow loopback")
 		}
-		dhcp := rulePrefixIndex(rules, "ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
-		dhcp6 := ruleIndex(rules, "ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
+		clients := `oifname != "fuzevpn-*" meta skuid { ` + joinUIDs(p.DHCPClientUIDs) + ` } `
+		dhcp := ruleIndex(rules, clients+"ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
+		dhcp6 := ruleIndex(rules, clients+"ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
 		nd := rulePrefixIndex(rules, "icmpv6 type { nd-router-solicit")
 		if dhcp < 1 || dhcp6 < dhcp || nd < dhcp6 {
 			fail("DHCP and neighbour discovery missing or out of order")
@@ -526,6 +538,73 @@ func TestOutputOrderInEveryCombination(t *testing.T) {
 		} else if tunnel >= 0 || restriction >= 0 {
 			fail("no tunnel before the tunnel phase")
 		}
+		// The end of the chain is what blocks, in both phases: the rules
+		// above only accept, or drop DNS.
+		end := len(rules) - 1
+		everything := ruleIndex(rules, "drop")
+		udp := ruleIndex(rules, "meta l4proto udp drop")
+		ipv6 := ruleIndex(rules, "ip6 daddr != { fe80::/10, ff00::/8 } drop")
+		listed4 := ruleIndex(rules, "ip daddr { 198.18.0.0/15 } drop")
+		listed6 := ruleIndex(rules, "ip6 daddr { 2001:db8:2::/48 } drop")
+		if p.Split == SplitInclude {
+			// Only the listed ranges belong to the VPN.
+			if everything >= 0 || udp >= 0 || ipv6 >= 0 {
+				fail("inclusion must not block the traffic outside the listed ranges")
+			}
+			if p.KillSwitch && (listed4 != end-1 || listed6 != end) || !p.KillSwitch && (listed4 >= 0 || listed6 >= 0) {
+				fail("the listed ranges must end the chain, dropped, with the kill switch and only with it")
+			}
+		} else {
+			if listed4 >= 0 || listed6 >= 0 {
+				fail("ranges dropped outside inclusion")
+			}
+			blocking := end + 1 // position of the first rule of the end
+			switch {
+			case p.KillSwitch:
+				if everything != end || udp >= 0 {
+					fail("the kill switch must end the chain by dropping everything")
+				}
+				blocking = end
+			case p.WebRTCProtection:
+				if udp != end || everything >= 0 {
+					fail("without the kill switch, WebRTC protection must end the chain by dropping UDP, and nothing else")
+				}
+				blocking = end
+			default:
+				if everything >= 0 || udp >= 0 {
+					fail("traffic dropped without the kill switch or WebRTC protection")
+				}
+			}
+			// Whatever the kill switch: an IPv4-only tunnel cannot carry
+			// IPv6, which must not leave beside it.
+			if (ipv6 >= 0) != !p.TunnelIPv6 {
+				fail("IPv6 must be blocked outside the tunnel if and only if the tunnel carries none")
+			}
+			if ipv6 >= 0 && ipv6 != blocking-1 {
+				fail("the IPv6 block must come after every exception, right before the end of the chain")
+			}
+			// No exception may follow the block: the split tunnel and the
+			// local network are accepted above it.
+			excluded := ruleIndex(rules, "ip daddr { 203.0.113.0/24 } accept")
+			if (p.Split == SplitExclude) != (excluded >= 0) {
+				fail("the excluded ranges are accepted in exclusion mode only")
+			}
+		}
+		if strings.Contains(script, "chain forward {") != p.KillSwitch {
+			fail("forwarded traffic is filtered with the kill switch and only with it")
+		}
+		if p.KillSwitch {
+			forward := lines(chain(t, script, "forward"))[2:]
+			last := forward[len(forward)-1]
+			if p.Split == SplitInclude {
+				if ruleIndex(forward, "drop") >= 0 || last != "ip6 daddr { 2001:db8:2::/48 } drop" ||
+					ruleIndex(forward, "ip daddr { 198.18.0.0/15 } drop") != len(forward)-2 {
+					fail("forwarded traffic: inclusion must drop the listed ranges and nothing else")
+				}
+			} else if last != "drop" || ruleIndex(forward, "drop") != len(forward)-1 {
+				fail("the kill switch must end the forward chain by dropping everything")
+			}
+		}
 		if hasRule(chain(t, script, "input"), "drop") {
 			fail("the input chain must not refuse every connection")
 		}
@@ -540,6 +619,12 @@ func TestOutputOrderInEveryCombination(t *testing.T) {
 		}
 		if guarded != (p.Phase == PhaseTunnel && len(p.TunnelAddresses) > 0) {
 			fail("the tunnel addresses are only protected in the tunnel phase")
+		}
+		if strings.Contains(script, "table arp fuzevpn {") != (len(v4) > 0) {
+			fail("the arp table must follow the IPv4 addresses of the tunnel")
+		}
+		if !strings.Contains(script, "table arp fuzevpn\ndelete table arp fuzevpn\n") {
+			fail("the arp table of a previous policy must be removed")
 		}
 	}
 }
@@ -646,15 +731,78 @@ func TestKernelCheckInPlace(t *testing.T) {
 	}
 }
 
+// F-72: the chain tunnel_addresses only sees IP. Linux answers on every
+// interface the ARP request for any of its addresses, so a host of the
+// local network would find the IPv4 address of the tunnel by ARP: a table
+// of the arp family drops what names one, on input as the target and on
+// output as the sender, in the tunnel phase only.
+func TestTunnelAddressesAreHiddenFromARP(t *testing.T) {
+	p := basePolicy()
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	p.TunnelAddresses = []netip.Addr{
+		netip.MustParseAddr("10.66.0.5"), netip.MustParseAddr("fd00:66::5"),
+		netip.MustParseAddr("fe80::5"), netip.MustParseAddr("::ffff:10.66.0.6"),
+	}
+	script := mustRender(t, p)
+	// The arp table of the previous policy goes in the same transaction,
+	// after the inet table, which blocks traffic.
+	replaced := indexOf(t, script, "table arp fuzevpn\ndelete table arp fuzevpn\n")
+	table := indexOf(t, script, "table arp fuzevpn {")
+	if !(indexOf(t, script, "table inet fuzevpn {") < replaced && replaced < table) {
+		t.Fatalf("order of the tables:\n%s", script)
+	}
+	arp := script[table:]
+	const ethernet = "arp htype 1 arp hlen 6 arp plen 4 "
+	input := chain(t, arp, "input")
+	indexOf(t, input, "type filter hook input priority 0; policy accept;")
+	output := chain(t, arp, "output")
+	indexOf(t, output, "type filter hook output priority 0; policy accept;")
+	for _, address := range []string{"0x0a420005", "0x0a420006"} {
+		// The target address of an ARP packet is at byte 24 (bit 192), the
+		// sender address at byte 14 (bit 112).
+		indexOf(t, input, ethernet+"@nh,192,32 "+address+" drop")
+		indexOf(t, output, ethernet+"@nh,112,32 "+address+" drop")
+	}
+	if strings.Contains(input, "@nh,112,") || strings.Contains(output, "@nh,192,") {
+		t.Fatalf("sender and target mixed up:\n%s", arp)
+	}
+	if n := strings.Count(arp, " drop\n"); n != 4 {
+		t.Fatalf("%d rules in the arp table, want two per IPv4 address and none for IPv6:\n%s", n, arp)
+	}
+
+	// IPv6 has no ARP, and nothing is hidden before the tunnel exists: the
+	// table is only removed.
+	for name, change := range map[string]func(*Policy){
+		"IPv6 only":      func(p *Policy) { p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("fd00:66::5")} },
+		"prepared phase": func(p *Policy) { p.Phase = PhasePrepared },
+	} {
+		q := p
+		change(&q)
+		script := mustRender(t, q)
+		indexOf(t, script, "table arp fuzevpn\ndelete table arp fuzevpn\n")
+		if strings.Contains(script, "table arp fuzevpn {") {
+			t.Errorf("%s: arp table rendered:\n%s", name, script)
+		}
+	}
+	// A kernel without the arp family refuses any mention of it.
+	p.WithoutARP = true
+	script = mustRender(t, p)
+	if strings.Contains(script, "arp") {
+		t.Fatalf("policy without ARP still names it:\n%s", script)
+	}
+	chain(t, script, "tunnel_addresses")
+}
+
 func TestLocalBridgesAreReachable(t *testing.T) {
 	p := basePolicy()
-	p.LocalBridges = []string{"docker0", "virbr0"}
+	p.LocalBridges = bridges("docker0", "virbr0")
 	output := chain(t, mustRender(t, p), "output")
-	bridge := indexOf(t, output, `oifname "docker0" accept`)
+	bridge := indexOf(t, output, `oifname "docker0" ip daddr { `)
 	if bridge > indexOf(t, output, "udp dport { 53, 853 } drop") {
 		t.Fatal("bridges are local, before the DNS block")
 	}
-	p.LocalBridges = []string{"fuzevpn-wg"}
+	p.LocalBridges = bridges("fuzevpn-wg")
 	if _, err := p.Render(); err == nil {
 		t.Fatal("a tunnel interface is not a local bridge")
 	}
@@ -686,9 +834,9 @@ func TestSafeBridgeName(t *testing.T) {
 	p := basePolicy()
 	p.Phase = PhaseTunnel
 	p.Interface = "fuzevpn-wg"
-	p.LocalBridges = []string{"Br.0", "lxd@x"}
+	p.LocalBridges = bridges("Br.0", "lxd@x")
 	script := mustRender(t, p)
-	indexOf(t, chain(t, script, "output"), `oifname "Br.0" accept`)
+	indexOf(t, chain(t, script, "output"), `oifname "Br.0" ip daddr { `)
 	indexOf(t, chain(t, script, "prerouting"), `iifname "lxd@x" return`)
 }
 
@@ -818,8 +966,8 @@ func TestTimeDaemonsSynchronizeBeforeTheTunnel(t *testing.T) {
 // switch.
 func TestDHCPOnlyTowardsLocalServers(t *testing.T) {
 	output := chain(t, mustRender(t, basePolicy()), "output")
-	indexOf(t, output, "ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
-	indexOf(t, output, "ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
+	indexOf(t, output, "oifname != \"fuzevpn-*\" meta skuid { 0 } ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept")
+	indexOf(t, output, "oifname != \"fuzevpn-*\" meta skuid { 0 } ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept")
 	for _, rule := range lines(output) {
 		if strings.HasPrefix(rule, "udp sport 68") || strings.HasPrefix(rule, "udp sport 546") {
 			t.Fatalf("DHCP accepted towards any destination: %q", rule)
@@ -897,12 +1045,12 @@ func TestStealthPortOnlyForMarkedPackets(t *testing.T) {
 // packets, DHCP and neighbour discovery, then the DNS block.
 func TestOutputChainOrder(t *testing.T) {
 	p := basePolicy()
-	p.LocalBridges = []string{"docker0"}
+	p.LocalBridges = bridges("docker0")
 	output := chain(t, mustRender(t, p), "output")
 	order := []int{
 		indexOf(t, output, `oifname "lo" accept`),
 		indexOf(t, output, "meta mark 0x6675 accept"),
-		indexOf(t, output, `oifname "docker0" accept`),
+		indexOf(t, output, `oifname "docker0" ip daddr { `),
 		indexOf(t, output, "udp sport 68 udp dport 67 accept"),
 		indexOf(t, output, "udp sport 546 udp dport 547 accept"),
 		indexOf(t, output, "icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept"),
@@ -924,8 +1072,8 @@ func TestInvalidValuesRejected(t *testing.T) {
 			p.Endpoints = []Endpoint{{Addr: netip.MustParseAddr("fe80::1%x"), Port: 51820, Protocol: "udp"}}
 		},
 		"invalid API address": func(p *Policy) { p.APIAddresses = []netip.Addr{{}} },
-		"bridge wildcard":     func(p *Policy) { p.LocalBridges = []string{"br*"} },
-		"bridge injection":    func(p *Policy) { p.LocalBridges = []string{`br" accept`} },
+		"bridge wildcard":     func(p *Policy) { p.LocalBridges = bridges("br*") },
+		"bridge injection":    func(p *Policy) { p.LocalBridges = bridges(`br" accept`) },
 		"tunnel address zone": func(p *Policy) {
 			p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("fe80::1%x")}
 		},
@@ -951,5 +1099,73 @@ func TestNormalizePrefixes(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].String() != "10.0.0.0/8" || got[1].String() != "2001:db8::/32" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// F-02: a local bridge is never accepted by its name alone. A route may send
+// any destination through it (a virtual machine acting as the router of
+// this computer, a bridge read before its physical port was attached): only
+// its private subnets and the link scope are accepted.
+func TestLocalBridgesOnlyReachTheirSubnets(t *testing.T) {
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		p := basePolicy()
+		p.Phase = phase
+		p.Interface = "fuzevpn-wg"
+		p.LocalBridges = []Bridge{
+			{Name: "docker0", Prefixes: []netip.Prefix{
+				netip.MustParsePrefix("172.17.0.1/16"), netip.MustParsePrefix("fd00:17::/64"), netip.MustParsePrefix("fe80::/64")}},
+			{Name: "virbr1"},
+		}
+		output := chain(t, mustRender(t, p), "output")
+		first := indexOf(t, output, `oifname "docker0" ip daddr { 172.17.0.0/16, 224.0.0.0/24, 255.255.255.255/32 } accept`)
+		indexOf(t, output, `oifname "docker0" ip6 daddr { fd00:17::/64, fe80::/10, ff02::/16 } accept`)
+		indexOf(t, output, `oifname "virbr1" ip daddr { 224.0.0.0/24, 255.255.255.255/32 } accept`)
+		indexOf(t, output, `oifname "virbr1" ip6 daddr { fe80::/10, ff02::/16 } accept`)
+		if first > indexOf(t, output, "udp dport { 53, 853 } drop") {
+			t.Fatalf("%s: the subnets of the bridges come before the DNS block", phase)
+		}
+		for _, rule := range lines(output) {
+			if rule == `oifname "docker0" accept` || rule == `oifname "virbr1" accept` {
+				t.Fatalf("%s: bridge accepted whatever the destination: %q", phase, rule)
+			}
+		}
+	}
+	for name, prefix := range map[string]netip.Prefix{
+		"default": netip.MustParsePrefix("0.0.0.0/0"),
+		"invalid": {},
+	} {
+		p := basePolicy()
+		p.LocalBridges = []Bridge{{Name: "docker0", Prefixes: []netip.Prefix{prefix}}}
+		if _, err := p.Render(); err == nil {
+			t.Fatalf("%s bridge subnet accepted", name)
+		}
+	}
+}
+
+// F-11: where unprivileged processes may bind port 68 or 546, the DHCP
+// exception must not let any of them exchange UDP with private hosts past
+// the kill switch, nor through a tunnel interface.
+func TestDHCPOnlyForItsClients(t *testing.T) {
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		p := basePolicy()
+		p.Phase = phase
+		p.Interface = "fuzevpn-wg"
+		p.DHCPClientUIDs = []uint32{998, 101, 0, 998}
+		output := chain(t, mustRender(t, p), "output")
+		indexOf(t, output, `oifname != "fuzevpn-*" meta skuid { 0, 101, 998 } ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 255.255.255.255/32 } udp sport 68 udp dport 67 accept`)
+		indexOf(t, output, `oifname != "fuzevpn-*" meta skuid { 0, 101, 998 } ip6 daddr { fe80::/10, ff02::1:2/128 } udp sport 546 udp dport 547 accept`)
+		for _, rule := range lines(output) {
+			if !strings.Contains(rule, "udp sport 68") && !strings.Contains(rule, "udp sport 546") {
+				continue
+			}
+			if !strings.HasPrefix(rule, `oifname != "fuzevpn-*" meta skuid { `) {
+				t.Fatalf("%s: DHCP accepted for any account or interface: %q", phase, rule)
+			}
+		}
+	}
+	p := basePolicy()
+	p.DHCPClientUIDs = []uint32{^uint32(0)}
+	if _, err := p.Render(); err == nil {
+		t.Fatal("the overflow account accepted as a DHCP client")
 	}
 }

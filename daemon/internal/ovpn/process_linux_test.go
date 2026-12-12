@@ -12,7 +12,10 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +145,74 @@ func TestManagementReleasesEveryHold(t *testing.T) {
 		}
 	}
 	_ = p
+}
+
+// floodedProcess returns a process whose OpenVPN has stopped reading its
+// management interface, after it has reported the given number of holds.
+func floodedProcess(t *testing.T, holds int) *Process {
+	t.Helper()
+	if os.Geteuid() == 0 && !ownNetworkNamespace() {
+		t.Skip("refusing to touch the host network: run in a network namespace of its own (unshare -n)")
+	}
+	client, server := net.Pipe()
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("sleep: %v", err)
+	}
+	p := &Process{cmd: cmd, mgmt: client, done: make(chan struct{}), stateChanged: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait()
+		close(p.done)
+	}()
+	go p.readManagement()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-p.done
+		server.Close()
+		client.Close()
+	})
+	before := runtime.NumGoroutine()
+	for i := 0; i < holds; i++ {
+		send(t, server, ">HOLD:Waiting for hold release:0")
+	}
+	// Nobody reads the releases: one write is pending, not one per line.
+	if grown := runtime.NumGoroutine() - before; grown > 5 {
+		t.Errorf("%d goroutines for %d holds", grown, holds)
+	}
+	return p
+}
+
+// Stop is called with the lock of the engine held: it never waits behind
+// the writes to an OpenVPN that no longer reads.
+func TestStopDoesNotWaitForAnOpenVPNThatNoLongerReads(t *testing.T) {
+	// With writes already pending, and with its own write as the first.
+	for _, holds := range []int{500, 0} {
+		p := floodedProcess(t, holds)
+		begin := time.Now()
+		if err := p.Stop(3 * time.Second); err != nil {
+			t.Errorf("%d holds: stop: %v", holds, err)
+		}
+		if elapsed := time.Since(begin); elapsed > 500*time.Millisecond {
+			t.Errorf("%d holds: stop took %v", holds, elapsed)
+		}
+	}
+}
+
+func TestKillDoesNotWaitForAnOpenVPNThatNoLongerReads(t *testing.T) {
+	p := floodedProcess(t, 500)
+	begin := time.Now()
+	p.Kill()
+	select {
+	case <-p.done:
+	case <-time.After(3 * time.Second):
+		t.Error("the process was not killed")
+	}
+	if elapsed := time.Since(begin); elapsed > time.Second {
+		t.Errorf("kill took %v", elapsed)
+	}
+	if err := p.command("state"); err == nil {
+		t.Error("a command was written after the kill")
+	}
 }
 
 func TestHoldTime(t *testing.T) {
@@ -282,5 +353,30 @@ func TestOutputGoesToServiceLog(t *testing.T) {
 	}
 	if lines := p.RecentLog(); len(lines) != 2 {
 		t.Fatalf("recent log: %q", lines)
+	}
+}
+
+// F-13: the directory of the profile and of the management socket is for
+// its owner only (the account OpenVPN runs as; here, without confinement,
+// the caller), also when it was already there with another mode.
+func TestPrepareRunDirIsPrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "openvpn")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, filepath.Join(t.TempDir(), "new", "openvpn")} {
+		if err := prepareRunDir(path, nil); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o700 {
+			t.Fatalf("%s has mode %o, want 700", path, mode)
+		}
 	}
 }

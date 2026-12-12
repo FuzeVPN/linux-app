@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Egyetlen Stealth belépési pont sem érhető el. Próbálkozzon újra később, vagy válasszon másik protokollt.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "A mentett Stealth-hozzáférések lejártak, és a FuzeVPN szolgáltatás nem érhető el a megújításukhoz.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Túl sok Stealth-kérés. Próbálkozzon újra néhány pillanat múlva.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Egyetlen protokoll sem tudta létrehozni a kapcsolatot, a Stealth protokollt is beleértve."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Egyetlen protokoll sem tudta létrehozni a kapcsolatot, a Stealth protokollt is beleértve.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Az AmneziaWG-kiszolgáló nem erősítette meg a kapcsolatot. Lehet, hogy ez a hálózat blokkolja az UDP-t: válasszon másik helyet vagy másik protokollt.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Az AmneziaWG használatához frissíteni kell a FuzeVPN-t.",
+  "AmneziaWG n’est pas disponible pour le moment.": "Az AmneziaWG jelenleg nem érhető el.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, amelynek csomagjai álcázva vannak, hogy ellenálljanak a VPN-blokkolásnak. Közvetlen UDP-kapcsolat a kiszolgálóval."
 }

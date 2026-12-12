@@ -4,11 +4,14 @@ package netconf
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -21,9 +24,16 @@ import (
 type Connectivity string
 
 const (
-	ConnectivityOnline        Connectivity = "online"
+	ConnectivityOnline Connectivity = "online"
+	// ConnectivityOffline: the kernel alone tells, no link or no default
+	// route. Nothing the network sends or withholds gives this state.
 	ConnectivityOffline       Connectivity = "offline"
 	ConnectivityCaptivePortal Connectivity = "captivePortal"
+	// ConnectivityNoAnswer: a link and a route exist, but neither the API
+	// nor a connectivity check answered. The network may be down further
+	// away, or it may drop these requests on purpose: unlike offline, this
+	// state stops no connection attempt.
+	ConnectivityNoAnswer Connectivity = "noAnswer"
 	// ConnectivityUnknown: the caller's context ended before the probe.
 	ConnectivityUnknown Connectivity = "unknown"
 )
@@ -37,16 +47,73 @@ var connectivityChecks = []connectivityCheck{
 }
 
 // connectivityCacheLife reuses a probe: the clients ask after each failed
-// API request.
+// API request, and the service after each failed connection.
 const connectivityCacheLife = 10 * time.Second
 
-// connectivityState holds the last probe and the probe in flight, as
-// portalState does: its mutex is never held across network I/O.
+// connectivityAnchor tells the host whose verified TLS handshake proves
+// that this computer reaches the Internet: the FuzeVPN API
+// (SetConnectivityAnchor).
+var connectivityAnchor atomic.Pointer[func() string]
+
+// SetConnectivityAnchor gives the function that names the host the
+// connectivity probe authenticates (the API of the service), or "" while it
+// must authenticate none. The checks of the desktops travel in clear:
+// whoever holds the network answers them as it likes, or drops them. A TLS
+// handshake that verifies the certificate of the host cannot be forged, so
+// it settles the state whatever the checks say.
+//
+// The function is asked at every check, under the lock of the shared probe:
+// it must be short and must not call CheckConnectivity. The engine answers
+// "" while a tunnel is up: the name of the API then travels inside the
+// tunnel only, and a handshake outside it would show it to the local
+// network (DNS query and SNI). ConnectivityAnchorChanged stops a probe
+// already in flight.
+func SetConnectivityAnchor(anchor func() string) {
+	if anchor == nil {
+		connectivityAnchor.Store(nil)
+		return
+	}
+	connectivityAnchor.Store(&anchor)
+}
+
+// ConnectivityAnchor returns the host the connectivity probe authenticates
+// now, or "" for none.
+func ConnectivityAnchor() string {
+	if anchor := connectivityAnchor.Load(); anchor != nil {
+		return (*anchor)()
+	}
+	return ""
+}
+
+// anchorTimeout bounds the proof, resolution included: behind a sign-in
+// page that drops the connection to the API, the verdict waits for it.
+const anchorTimeout = 5 * time.Second
+
+// anchorRoots replaces the roots of the system in the tests.
+var anchorRoots *x509.CertPool
+
+// connectivityRun is one probe.
+type connectivityRun struct {
+	anchor string             // the host it authenticates, "" for none
+	stop   context.CancelFunc // ends it: nothing more of it leaves
+	done   chan struct{}      // closed once result is set
+	result Connectivity
+	// stale: stopped because the anchor changed meanwhile (a tunnel came up
+	// or went down). Its result is nobody's: those who waited ask again.
+	stale bool
+}
+
+// connectivityState holds the last probe and the probe in flight. A result
+// answers only the callers whose anchor is the one it was made with: what
+// the plain checks said alone while a tunnel was up is never the verdict of
+// a connection that failed afterwards, and the reverse. Its mutex is never
+// held across network I/O.
 var connectivityState struct {
 	sync.Mutex
 	until   time.Time
 	result  Connectivity
-	running chan struct{} // closed when the probe in flight has stored its result
+	anchor  string // the anchor of result
+	running *connectivityRun
 }
 
 // Indirections the tests replace.
@@ -56,73 +123,118 @@ var (
 )
 
 // CheckConnectivity reports whether this computer reaches the Internet.
-// Offline when the kernel alone tells (localNetworkDown), otherwise from
-// the connectivity checks, fetched with marked sockets like the portal
-// probe, so the answer is the same with or without a protection or a
-// tunnel: an expected answer means online, a redirection or other content
-// a sign-in page, no answer at all offline. A caller whose context ends
-// before the probe gets ConnectivityUnknown.
+// Offline when the kernel alone tells (localNetworkDown), and only then.
+// Otherwise from a probe made with marked sockets, which leave by the
+// physical interface with or without a protection or a tunnel: the
+// connectivity checks and, unless a tunnel is up (SetConnectivityAnchor), a
+// verified TLS handshake with the API. The handshake or one expected answer
+// means online; failing both, a redirection or other content means a
+// sign-in page, and no answer at all ConnectivityNoAnswer. A caller whose
+// context ends before the probe gets ConnectivityUnknown.
 func CheckConnectivity(ctx context.Context, mark uint32) Connectivity {
-	if localNetworkDown() {
-		return ConnectivityOffline
-	}
-	connectivityState.Lock()
-	if time.Now().Before(connectivityState.until) {
-		result := connectivityState.result
+	for {
+		if localNetworkDown() {
+			return ConnectivityOffline
+		}
+		connectivityState.Lock()
+		anchor := ConnectivityAnchor()
+		stopStaleProbeLocked(anchor)
+		if time.Now().Before(connectivityState.until) && connectivityState.anchor == anchor {
+			result := connectivityState.result
+			connectivityState.Unlock()
+			return result
+		}
+		run := connectivityState.running
+		if run == nil {
+			run = &connectivityRun{anchor: anchor, done: make(chan struct{})}
+			var probeCtx context.Context
+			probeCtx, run.stop = context.WithTimeout(context.Background(), portalTimeout)
+			connectivityState.running = run
+			go runConnectivityProbe(probeCtx, mark, run)
+		}
 		connectivityState.Unlock()
-		return result
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return ConnectivityUnknown
+		}
+		if !run.stale {
+			return run.result
+		}
 	}
-	done := connectivityState.running
-	if done == nil {
-		done = make(chan struct{})
-		connectivityState.running = done
-		go runConnectivityProbe(mark, done)
-	}
-	connectivityState.Unlock()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return ConnectivityUnknown
-	}
+}
+
+// ConnectivityAnchorChanged stops the probe in flight when it authenticates
+// a host that is no longer the anchor. The engine calls it when a tunnel
+// comes up: a handshake with the API begun before must not go on outside
+// the tunnel. The callers that waited for that probe get one made with the
+// current anchor. The results are left alone: each is tied to its anchor
+// (connectivityState).
+func ConnectivityAnchorChanged() {
 	connectivityState.Lock()
 	defer connectivityState.Unlock()
-	return connectivityState.result
+	stopStaleProbeLocked(ConnectivityAnchor())
 }
 
-// runConnectivityProbe runs one probe, bounded by portalTimeout whoever
-// waits for it, and stores its result.
-func runConnectivityProbe(mark uint32, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
-	defer cancel()
-	result := connectivityProbe(ctx, mark)
+// stopStaleProbeLocked stops and forgets the probe in flight unless it
+// authenticates anchor.
+func stopStaleProbeLocked(anchor string) {
+	if run := connectivityState.running; run != nil && run.anchor != anchor {
+		run.stale = true
+		run.stop()
+		connectivityState.running = nil
+	}
+}
+
+// runConnectivityProbe runs one probe under ctx, bounded by portalTimeout
+// whoever waits for it, and stores its result unless it was stopped.
+func runConnectivityProbe(ctx context.Context, mark uint32, run *connectivityRun) {
+	defer run.stop()
+	run.result = connectivityProbe(ctx, mark, run.anchor)
 	connectivityState.Lock()
-	connectivityState.result = result
-	connectivityState.until = time.Now().Add(connectivityCacheLife)
-	connectivityState.running = nil
+	if connectivityState.running == run {
+		connectivityState.result = run.result
+		connectivityState.anchor = run.anchor
+		connectivityState.until = time.Now().Add(connectivityCacheLife)
+		connectivityState.running = nil
+	}
 	connectivityState.Unlock()
-	close(done)
+	close(run.done)
 }
 
-func probeConnectivity(ctx context.Context, mark uint32) Connectivity {
+// probeConnectivity fetches the checks and, when host is not empty, proves
+// the connectivity by a TLS handshake with it.
+func probeConnectivity(ctx context.Context, mark uint32, host string) Connectivity {
+	lookup, roots := currentLookup(), anchorRoots
 	return probeChecks(ctx, connectivityChecks, func(ctx context.Context, check connectivityCheck) (bool, error) {
-		return probeCheck(ctx, mark, check)
+		return probeCheck(ctx, lookup, mark, check)
+	}, func(ctx context.Context) bool {
+		return probeAnchor(ctx, lookup, roots, mark, host)
 	})
 }
 
 // probeChecks fetches every check at once with probe, which reports a
-// sign-in page or an error when nothing answered. One expected answer is
-// enough: online at once. Otherwise a sign-in page answered one of them, or
-// nothing answered at all (offline).
-func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(context.Context, connectivityCheck) (bool, error)) Connectivity {
+// sign-in page or an error when nothing answered, and runs proof beside
+// them, which reports an authenticated answer. The proof or one expected
+// answer is enough: online at once. Otherwise a sign-in page answered one
+// of the checks, or nothing answered at all.
+func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(context.Context, connectivityCheck) (bool, error), proof func(context.Context) bool) Connectivity {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan Connectivity, len(checks))
+	results := make(chan Connectivity, len(checks)+1)
+	go func() {
+		if proof != nil && proof(ctx) {
+			results <- ConnectivityOnline
+			return
+		}
+		results <- ConnectivityNoAnswer
+	}()
 	for _, check := range checks {
 		go func() {
 			portal, err := probe(ctx, check)
 			switch {
 			case err != nil:
-				results <- ConnectivityOffline
+				results <- ConnectivityNoAnswer
 			case portal:
 				results <- ConnectivityCaptivePortal
 			default:
@@ -130,8 +242,8 @@ func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(con
 			}
 		}()
 	}
-	result := ConnectivityOffline
-	for range checks {
+	result := ConnectivityNoAnswer
+	for range len(checks) + 1 {
 		switch <-results {
 		case ConnectivityOnline:
 			return ConnectivityOnline
@@ -140,6 +252,49 @@ func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(con
 		}
 	}
 	return result
+}
+
+// probeAnchor reports whether host answers a TLS handshake with a
+// certificate this computer verifies for its name, on marked sockets: the
+// name is resolved like the API's, and the handshake asks for what the API
+// client asks (TLS 1.2 at least, the roots of the system). Nothing else is
+// sent: no HTTP request, no account data. One address of each family is
+// tried, together.
+func probeAnchor(ctx context.Context, lookup markedLookup, roots *x509.CertPool, mark uint32, host string) bool {
+	if host == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, anchorTimeout)
+	defer cancel()
+	addrs, err := lookup.resolve(ctx, host, mark)
+	if err != nil {
+		return false
+	}
+	var targets []netip.Addr
+	for _, family := range []func(netip.Addr) bool{netip.Addr.Is4, netip.Addr.Is6} {
+		if i := slices.IndexFunc(addrs, family); i >= 0 {
+			targets = append(targets, addrs[i])
+		}
+	}
+	results := make(chan bool, len(targets))
+	for _, target := range targets {
+		go func() {
+			conn, err := lookup.dial(ctx, mark, "tcp", netip.AddrPortFrom(target, 443).String())
+			if err != nil {
+				results <- false
+				return
+			}
+			defer conn.Close()
+			client := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots})
+			results <- client.HandshakeContext(ctx) == nil
+		}()
+	}
+	for range targets {
+		if <-results {
+			return true
+		}
+	}
+	return false
 }
 
 // kernelNetworkDown reports, from the kernel alone and without any packet,

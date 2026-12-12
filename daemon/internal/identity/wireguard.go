@@ -16,6 +16,11 @@ import (
 
 const wireGuardRecord = "wireguard.json"
 
+// AmneziaWGRecord holds the key pair of the AmneziaWG profile: the contract
+// asks for a pair distinct from the WireGuard one (the API refuses a public
+// key that a WireGuard profile already uses, and the reverse).
+const AmneziaWGRecord = "amneziawg.json"
+
 // accountIDPattern bounds the opaque account identifier received from the
 // API. It is only used as a binding label, never as a path.
 var accountIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
@@ -46,14 +51,27 @@ func (i WireGuardIdentity) PublicKey() (string, error) {
 	return key.PublicKey().String(), nil
 }
 
-// WireGuardStore manages WireGuard identities.
-type WireGuardStore struct{ Vault *vault.Vault }
+// WireGuardStore manages WireGuard identities, or with Record set to
+// AmneziaWGRecord the AmneziaWG ones, which have the same form.
+type WireGuardStore struct {
+	Vault *vault.Vault
+	// Record is the vault record of the identities; empty means the
+	// WireGuard one.
+	Record string
+}
+
+func (s WireGuardStore) record() string {
+	if s.Record != "" {
+		return s.Record
+	}
+	return wireGuardRecord
+}
 
 // Load returns the stored identity. A damaged record is reported as an error
 // distinct from vault.ErrNotFound.
 func (s WireGuardStore) Load(uid uint32) (WireGuardIdentity, error) {
 	var id WireGuardIdentity
-	if err := s.Vault.ReadJSON(uid, wireGuardRecord, &id); err != nil {
+	if err := s.Vault.ReadJSON(uid, s.record(), &id); err != nil {
 		return WireGuardIdentity{}, err
 	}
 	if !ValidAccountID(id.AccountID) {
@@ -72,7 +90,7 @@ func (s WireGuardStore) Create(uid uint32, accountID string) (WireGuardIdentity,
 		return WireGuardIdentity{}, err
 	}
 	id := WireGuardIdentity{AccountID: accountID, PrivateKey: key.String()}
-	if err := s.Vault.WriteJSON(uid, wireGuardRecord, id); err != nil {
+	if err := s.Vault.WriteJSON(uid, s.record(), id); err != nil {
 		return WireGuardIdentity{}, err
 	}
 	return id, nil
@@ -80,7 +98,7 @@ func (s WireGuardStore) Create(uid uint32, accountID string) (WireGuardIdentity,
 
 // Delete erases the identity.
 func (s WireGuardStore) Delete(uid uint32) error {
-	return s.Vault.Delete(uid, wireGuardRecord)
+	return s.Vault.Delete(uid, s.record())
 }
 
 // BoundAccount returns the account of the stored identity, or "" when none.

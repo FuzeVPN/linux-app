@@ -3,6 +3,7 @@
 package ipc
 
 import (
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -17,7 +18,14 @@ import (
 // hold the connection until it is killed.
 const peerHelperEnv = "FUZEVPN_IPC_PEER_HELPER"
 
+// heldHelperEnv makes the test binary live until its standard input closes.
+const heldHelperEnv = "FUZEVPN_IPC_HELD_HELPER"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(heldHelperEnv) != "" {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}
 	if path := os.Getenv(peerHelperEnv); path != "" {
 		conn, err := net.Dial("unix", path)
 		if err != nil {

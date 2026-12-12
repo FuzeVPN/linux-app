@@ -94,6 +94,24 @@ void main() {
     },
   );
 
+  test('une opération annulée par le service ne déclenche aucun repli', () async {
+    final wireGuard = _CancelledWireGuard();
+    final openVpn = AutomaticOpenVpn();
+    final controller = makeController(
+      api: AutomaticApi(),
+      wireGuard: wireGuard,
+      openVpn: openVpn,
+    );
+
+    await controller.quickConnect();
+
+    expect(wireGuard.connectCalls, 1);
+    expect(openVpn.importCalls, 0);
+    expect(controller.vpnStatus, isNot(VpnStatus.connected));
+    expect(controller.activeProtocol, isNull);
+    expect(controller.isConnectionBusy, isFalse);
+  });
+
   test('ne masque pas une erreur API WireGuard par un repli OpenVPN', () async {
     final api = AutomaticApi()
       ..registerError = const ApiException(
@@ -639,5 +657,15 @@ class AutomaticOpenVpn extends OpenVpnBridge
     if (loseDisconnectAcknowledgement) {
       throw PlatformException(code: 'broker_unavailable');
     }
+  }
+}
+
+// The service refuses an operation that a disconnect, or a newer connection
+// of the same account, cancelled while it waited for its turn.
+class _CancelledWireGuard extends AutomaticWireGuard {
+  @override
+  Future<void> connect(DeviceConfiguration configuration) async {
+    connectCalls++;
+    throw PlatformException(code: 'operation_cancelled');
   }
 }

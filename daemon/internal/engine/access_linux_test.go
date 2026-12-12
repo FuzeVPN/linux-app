@@ -452,10 +452,20 @@ func TestIsLoginUIDBoundsBackgroundLookups(t *testing.T) {
 	for uid := uint32(100000); uid < 100100; uid++ {
 		a.isLoginUID(uid)
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The bound is applied when a lookup is reserved, before its goroutine
+	// starts: it is read here, with every lookup still held.
+	a.accounts.mu.Lock()
+	reserved := len(a.accounts.warming)
+	a.accounts.mu.Unlock()
+	if reserved != maxWarming {
+		t.Fatalf("%d background lookups reserved for 100 uids, want %d", reserved, maxWarming)
+	}
+	// And the lookups themselves: all the reserved ones run, no other.
+	waitFor(t, func() bool { return running.Load() == maxWarming })
 	close(release)
-	if p := peak.Load(); p > maxWarming {
-		t.Fatalf("%d lookups at once, want at most %d", p, maxWarming)
+	waitNoWarming(t, a)
+	if p := peak.Load(); p != maxWarming {
+		t.Fatalf("%d lookups at once, want %d", p, maxWarming)
 	}
 }
 
@@ -593,9 +603,7 @@ func TestAuthorizeNewGroupMember(t *testing.T) {
 	acct.groups = []uint32{testControlGID}
 	d.accounts[1000] = acct
 	d.mu.Unlock()
-	a.mu.Lock()
-	a.cache = map[accessKey]accessDecision{}
-	a.mu.Unlock()
+	ageAccess(a, deniedTTL)
 	if err := a.authorize(context.Background(), caller, false); err != nil {
 		t.Fatalf("new member refused on its cached groups: %v", err)
 	}
@@ -617,9 +625,7 @@ func TestAuthorizeNewGroupMember(t *testing.T) {
 		t.Fatal("accepted without the group")
 	}
 	created.Store(true)
-	a.mu.Lock()
-	a.cache = map[accessKey]accessDecision{}
-	a.mu.Unlock()
+	ageAccess(a, deniedTTL)
 	if err := a.authorize(context.Background(), bob, false); err != nil {
 		t.Fatalf("member refused once the group exists: %v", err)
 	}

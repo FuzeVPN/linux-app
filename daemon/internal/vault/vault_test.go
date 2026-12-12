@@ -323,14 +323,17 @@ func TestUIDWithoutAccountUsesVault(t *testing.T) {
 }
 
 // blockingAccounts holds the lookup of one uid until released, like a hung
-// directory service.
+// directory service. Each lookup of that uid is announced on entered once
+// it is held.
 type blockingAccounts struct {
 	slow    uint32
+	entered chan struct{}
 	release chan struct{}
 }
 
 func (b *blockingAccounts) lookup(uid uint32) (Account, error) {
 	if uid == b.slow {
+		b.entered <- struct{}{}
 		<-b.release
 		return Account{}, errors.New("directory service timed out")
 	}
@@ -340,7 +343,7 @@ func (b *blockingAccounts) lookup(uid uint32) (Account, error) {
 // TestSlowAccountDoesNotStallOtherStores: one account whose lookup hangs
 // must not hold the store of the others.
 func TestSlowAccountDoesNotStallOtherStores(t *testing.T) {
-	accounts := &blockingAccounts{slow: 70001, release: make(chan struct{})}
+	accounts := &blockingAccounts{slow: 70001, entered: make(chan struct{}, 16), release: make(chan struct{})}
 	v, err := New(t.TempDir(), WithAccountLookup(accounts.lookup))
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +351,13 @@ func TestSlowAccountDoesNotStallOtherStores(t *testing.T) {
 	s := NewStore(v)
 	slow := make(chan error, 1)
 	go func() { slow <- s.Write(70001, "theme_mode", "dark") }()
-	time.Sleep(50 * time.Millisecond)
+	// The write of the slow account is inside its lookup, not about to
+	// start it: the other account is served while it is held there.
+	select {
+	case <-accounts.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the slow lookup never began")
+	}
 	done := make(chan error, 1)
 	go func() { done <- s.Write(1000, "theme_mode", "light") }()
 	select {
@@ -358,6 +367,11 @@ func TestSlowAccountDoesNotStallOtherStores(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the store of another account waited for the slow lookup")
+	}
+	select {
+	case err := <-slow:
+		t.Fatalf("the slow write ended (%v) before its lookup was released: nothing was held", err)
+	default:
 	}
 	close(accounts.release)
 	if err := <-slow; !errors.Is(err, ErrAccountUnverified) {
@@ -521,7 +535,7 @@ func TestSystemAccountsLookup(t *testing.T) {
 	s.passwd = passwd
 	s.getent = getent
 
-	if account, err := s.lookup(1000); err != nil || account != (Account{Name: "alice", Local: true}) {
+	if account, err := s.lookup(1000); err != nil || account != (Account{Name: "alice", Local: true, Home: "/home/alice"}) {
 		t.Fatalf("local account: %+v %v", account, err)
 	}
 	if account, err := s.lookup(5000); err != nil || account != (Account{Name: "carol"}) {

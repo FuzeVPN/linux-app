@@ -21,12 +21,28 @@ import (
 // A bridge whose name nft cannot quote safely is left out; the protection
 // is still applied for everything else.
 func TestSafeBridgeNamesLeaveOutUnsafeNames(t *testing.T) {
-	got := safeBridgeNames([]netconf.Bridge{{Name: "docker0"}, {Name: "Br.0"}, {Name: "br*0"}, {Name: `x"y`}, {Name: "fuzevpn-wg"}})
-	if want := []string{"docker0", "Br.0"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
+	subnet := netip.MustParsePrefix("172.17.0.0/16")
+	got := safeBridges([]netconf.Bridge{{Name: "docker0", Prefixes: []netip.Prefix{subnet}}, {Name: "Br.0"}, {Name: "br*0"}, {Name: `x"y`}, {Name: "fuzevpn-wg"}})
+	want := []firewall.Bridge{{Name: "docker0", Prefixes: []netip.Prefix{subnet}}, {Name: "Br.0"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
-	if got := safeBridgeNames(nil); len(got) != 0 {
-		t.Fatalf("got %q", got)
+	if got := safeBridges(nil); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// Absent accounts are ignored, and root is never listed: the policy adds it.
+func TestDHCPClientUIDs(t *testing.T) {
+	accounts := map[string]string{"systemd-network": "998", "_dhcpcd": "0", "dhcpcd": "101"}
+	lookup := func(name string) (*user.User, error) {
+		if uid, ok := accounts[name]; ok {
+			return &user.User{Username: name, Uid: uid}, nil
+		}
+		return nil, user.UnknownUserError(name)
+	}
+	if got, want := accountUIDs(lookup, dhcpClientAccounts), []uint32{998, 101}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 
@@ -112,7 +128,7 @@ func TestFirewallPolicyFollowsTheTunnel(t *testing.T) {
 		}
 	}
 	output := nftChain(table, "output")
-	for _, want := range []string{`oifname != "` + name + `" udp dport { 53, 853 } drop`, "10.64.0.1", `oifname "docker0" accept`} {
+	for _, want := range []string{`oifname != "` + name + `" udp dport { 53, 853 } drop`, "10.64.0.1", `oifname "docker0" ip daddr`} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q:\n%s", want, table)
 		}

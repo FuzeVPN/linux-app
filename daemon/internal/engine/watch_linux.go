@@ -149,12 +149,31 @@ func (e *Engine) watchNetlink(ctx context.Context) {
 		slog.Warn("address watch unavailable", "error", err)
 		return
 	}
+	// A route decides whether a bridge is local (netconf.LocalBridges), and
+	// it may come without any link or address change. Without this watch,
+	// the watchdog still reads the bridges again every minute.
+	routes := make(chan netlink.RouteUpdate, 64)
+	if err := netlink.RouteSubscribe(routes, done); err != nil {
+		slog.Warn("route watch unavailable", "error", err)
+		routes = nil
+	}
 	known := readNetworkState()
+	// What changed between Restore and the subscriptions above raised no
+	// event: read the bridges and local networks once more.
+	e.onLocalNetworksChanged(ctx)
 	var debounce <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-routes:
+			if !ok {
+				routes = nil
+				continue
+			}
+			if debounce == nil {
+				debounce = time.After(2 * time.Second)
+			}
 		case _, ok := <-links:
 			if !ok {
 				return

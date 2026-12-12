@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nepavyko pasiekti nė vieno Stealth įėjimo taško. Bandykite vėliau arba pasirinkite kitą protokolą.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Išsaugoti Stealth prieigos duomenys nebegalioja, o FuzeVPN tarnyba nepasiekiama, kad juos atnaujintų.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Per daug Stealth užklausų. Netrukus bandykite dar kartą.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nė vienam protokolui, įskaitant Stealth, nepavyko užmegzti ryšio."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nė vienam protokolui, įskaitant Stealth, nepavyko užmegzti ryšio.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveris nepatvirtino ryšio. Šis tinklas gali blokuoti UDP: pasirinkite kitą vietą arba kitą protokolą.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Norint naudoti AmneziaWG, reikia atnaujinti FuzeVPN.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG šiuo metu nepasiekiamas.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard su užmaskuotais paketais, kad atsilaikytų prieš VPN blokavimą. Tiesioginis UDP ryšys su serveriu."
 }

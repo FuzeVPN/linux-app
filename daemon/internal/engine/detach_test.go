@@ -214,14 +214,19 @@ func TestHandleDetachesFlaggedConnections(t *testing.T) {
 		e := &Engine{wgIDs: identity.WireGuardStore{Vault: v}}
 		reqCtx, closeSocket := context.WithCancel(context.Background())
 		closeSocket()
-		_, _ = e.Handle(reqCtx, ipc.Caller{UID: 0}, ipc.Request{
+		_, ipcErr := e.Handle(reqCtx, ipc.Caller{UID: 0}, ipc.Request{
 			Channel: "wireguard", Method: "connect", Args: json.RawMessage(tc.args),
 		})
-		if len(observed) != 1 {
-			t.Fatalf("%s: %d operations began, want 1", tc.args, len(observed))
+		if !tc.detached {
+			// F-19: its client is gone, it does not begin at all.
+			if len(observed) != 0 || ipcErr == nil || ipcErr.Code != errCancelled.Code {
+				t.Fatalf("%s: %d operations began for a client that left, answer %+v, want none and %s",
+					tc.args, len(observed), ipcErr, errCancelled.Code)
+			}
+			continue
 		}
-		if detached := observed[0] == nil; detached != tc.detached {
-			t.Fatalf("%s: detached = %v, want %v", tc.args, detached, tc.detached)
+		if len(observed) != 1 || observed[0] != nil {
+			t.Fatalf("%s: operations began with %v, want one that is not cancelled", tc.args, observed)
 		}
 	}
 }
@@ -248,4 +253,140 @@ func TestOperationsStayBoundToTheirRequestOtherwise(t *testing.T) {
 		}
 		done()
 	}
+}
+
+type queuedTestResult struct {
+	ctx  context.Context
+	done func()
+	err  *ipc.Error
+}
+
+// queueTestOperation starts an operation of uid and returns once it waits
+// for the engine lock, which the test holds.
+func queueTestOperation(t *testing.T, e *Engine, parent context.Context, uid uint32) <-chan queuedTestResult {
+	t.Helper()
+	queued := func() int {
+		e.opMu.Lock()
+		defer e.opMu.Unlock()
+		return len(e.opQueue)
+	}
+	before := queued()
+	result := make(chan queuedTestResult, 1)
+	go func() {
+		ctx, done, err := e.beginOperation(parent, ipc.Caller{UID: uid})
+		result <- queuedTestResult{ctx, done, err}
+	}()
+	for deadline := time.Now().Add(10 * time.Second); queued() != before+1; {
+		if time.Now().After(deadline) {
+			t.Fatal("the operation never waited for the engine lock")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return result
+}
+
+// queuedTestOutcome waits for the operation and lets go of the lock if it
+// began. It reports whether it began, and fails when it began cancelled.
+func queuedTestOutcome(t *testing.T, name string, result <-chan queuedTestResult) (began bool, err *ipc.Error) {
+	t.Helper()
+	select {
+	case got := <-result:
+		if got.err != nil {
+			return false, got.err
+		}
+		if got.ctx.Err() != nil {
+			t.Errorf("%s: began with a cancelled context", name)
+		}
+		got.done()
+		return true, nil
+	case <-time.After(30 * time.Second):
+		t.Fatalf("%s: still waiting for the engine lock", name)
+	}
+	return false, nil
+}
+
+// F-19: a disconnect cancels the operation holding the engine lock. The
+// connections of the same account already waiting for that lock are
+// cancelled too: each would otherwise run whole, stopping the tunnels first,
+// before the turn of the disconnect. Those of another account stay, and so
+// does one asked for after the disconnect.
+func TestCancellationReachesTheOperationsWaitingForTheLock(t *testing.T) {
+	detached := operationContext(context.Background(), ipc.Request{
+		Channel: "wireguard", Method: "connect", Args: json.RawMessage(`{"detach":true}`),
+	})
+	for _, c := range []struct {
+		name            string
+		canceller       uint32
+		own, other, new bool // whether each operation still begins
+	}{
+		{"the same account", 1000, false, true, true},
+		{"root", 0, false, false, true},
+		{"another account", 1002, true, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var began int
+			hook := func(context.Context) { began++ }
+			operationBegunHook.Store(&hook)
+			defer operationBegunHook.Store(nil)
+			e := &Engine{}
+			// Another operation holds the lock.
+			e.mu.Lock()
+			own := queueTestOperation(t, e, detached, 1000)
+			other := queueTestOperation(t, e, detached, 1001)
+			e.cancelOperation(ipc.Caller{UID: c.canceller}, false)
+			later := queueTestOperation(t, e, detached, 1000)
+			e.mu.Unlock()
+			want := 0
+			for _, op := range []struct {
+				name   string
+				result <-chan queuedTestResult
+				begins bool
+			}{{"operation of the account", own, c.own}, {"operation of another account", other, c.other}, {"operation asked for afterwards", later, c.new}} {
+				began, err := queuedTestOutcome(t, op.name, op.result)
+				if began != op.begins || (!began && err != errCancelled) {
+					t.Errorf("%s: began %v, answer %+v, want began %v", op.name, began, err, op.begins)
+				}
+				if op.begins {
+					want++
+				}
+			}
+			if began != want {
+				t.Errorf("%d operations ran, want %d", began, want)
+			}
+			if !e.mu.TryLock() {
+				t.Fatal("the engine lock is still held")
+			}
+			e.mu.Unlock()
+			e.opMu.Lock()
+			defer e.opMu.Unlock()
+			if len(e.opQueue) != 0 || e.opCancel != nil {
+				t.Fatalf("%d operations left in the queue, cancellation registered: %v", len(e.opQueue), e.opCancel != nil)
+			}
+		})
+	}
+}
+
+// F-19: the client of an operation that is not detached (the fuzevpn
+// command, Ctrl+C) went away while the operation waited for the engine
+// lock. It does not begin: a connection would stop the tunnel that came up
+// meanwhile, for an answer nobody reads.
+func TestOperationWhoseClientLeftWhileItWaitedDoesNotBegin(t *testing.T) {
+	var began int
+	hook := func(context.Context) { began++ }
+	operationBegunHook.Store(&hook)
+	defer operationBegunHook.Store(nil)
+	e := &Engine{}
+	e.mu.Lock()
+	reqCtx, closeSocket := context.WithCancel(context.Background())
+	defer closeSocket()
+	result := queueTestOperation(t, e, operationContext(reqCtx, ipc.Request{Channel: "wireguard", Method: "connect"}), 1000)
+	closeSocket()
+	e.mu.Unlock()
+	if ran, err := queuedTestOutcome(t, "operation of a client that left", result); ran || err != errCancelled || began != 0 {
+		t.Fatalf("began %v (%d operations), answer %+v, want %s", ran, began, err, errCancelled.Code)
+	}
+	if !e.mu.TryLock() {
+		t.Fatal("the engine lock is still held")
+	}
+	e.mu.Unlock()
 }

@@ -204,6 +204,122 @@ func TestEnrollFallsBackToIPv4WhenIPv6IsUnavailable(t *testing.T) {
 	}
 }
 
+// lockedAPI refuses POST /v1/devices with 409 device_location_locked while a
+// profile it lists holds the device, and records the requests it received.
+type lockedAPI struct {
+	mu       sync.Mutex
+	holding  map[string]bool // "amneziawg", "openvpn"
+	missing  map[string]bool // profile routes this API does not have
+	requests []string
+}
+
+func (l *lockedAPI) seen() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.requests...)
+}
+
+func (l *lockedAPI) start(t *testing.T) *api.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.requests = append(l.requests, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/devices":
+			if len(l.holding) > 0 {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":"device_location_locked"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1", Address: "10.8.0.2/32"})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/devices/dev-1/profiles/"):
+			profile := strings.TrimPrefix(r.URL.Path, "/v1/devices/dev-1/profiles/")
+			if l.missing[profile] {
+				http.NotFound(w, r)
+				return
+			}
+			delete(l.holding, profile)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := api.New("token", "test", nil)
+	client.BaseURL = srv.URL
+	return client
+}
+
+// The interface attaches an AmneziaWG profile to the device the command line
+// shares with it: a device held on its location is released from that
+// profile first, and the OpenVPN profile and its local identity are only
+// given up when the device is still held.
+func TestEnrollReleasesTheProfilesHoldingTheDevice(t *testing.T) {
+	const post, awg, ovpn = "POST /v1/devices", "DELETE /v1/devices/dev-1/profiles/amneziawg", "DELETE /v1/devices/dev-1/profiles/openvpn"
+	for name, c := range map[string]struct {
+		holding, missing []string
+		requests         []string
+		openVPNDeleted   bool
+		amneziaForgotten bool
+		refused          bool
+	}{
+		"AmneziaWG profile": {
+			holding: []string{"amneziawg"}, requests: []string{post, awg, post}, amneziaForgotten: true,
+		},
+		"OpenVPN profile": {
+			holding: []string{"openvpn"}, requests: []string{post, awg, post, ovpn, post}, openVPNDeleted: true, amneziaForgotten: true,
+		},
+		"both profiles": {
+			holding: []string{"amneziawg", "openvpn"}, requests: []string{post, awg, post, ovpn, post}, openVPNDeleted: true, amneziaForgotten: true,
+		},
+		"API without the AmneziaWG route": {
+			holding: []string{"openvpn"}, missing: []string{"amneziawg"}, requests: []string{post, awg, ovpn, post}, openVPNDeleted: true,
+		},
+		"held by something else": {
+			holding: []string{"other"}, requests: []string{post, awg, post, ovpn, post}, openVPNDeleted: true, amneziaForgotten: true, refused: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, app := startFakeDaemon(t)
+			wireGuardIdentity(d)
+			d.set("current_device_id", "dev-1")
+			d.set("amneziawg_profile", "kept profile")
+			d.handle("store.delete", func(args json.RawMessage) (any, *ipc.Error) {
+				var key struct{ Key string }
+				_ = json.Unmarshal(args, &key)
+				d.mu.Lock()
+				delete(d.store, key.Key)
+				d.mu.Unlock()
+				return nil, nil
+			})
+			d.handle("openvpn.deleteProfile", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+			d.handle("wireguard.resetAmneziaWGIdentity", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+			fake := lockedAPI{holding: map[string]bool{}, missing: map[string]bool{}}
+			for _, profile := range c.holding {
+				fake.holding[profile] = true
+			}
+			for _, profile := range c.missing {
+				fake.missing[profile] = true
+			}
+			_, _, err := app.enroll(context.Background(), fake.start(t), api.Profile{UserID: "u1"}, api.Location{ID: "de-fra-01"})
+			if c.refused != api.IsCode(err, "device_location_locked") || (!c.refused && err != nil) {
+				t.Fatalf("enroll: %v", err)
+			}
+			if !reflect.DeepEqual(fake.seen(), c.requests) {
+				t.Fatalf("requests: %v, want %v", fake.seen(), c.requests)
+			}
+			if d.called("openvpn.deleteProfile") != c.openVPNDeleted {
+				t.Fatalf("OpenVPN identity deleted: %v, want %v", !c.openVPNDeleted, c.openVPNDeleted)
+			}
+			if d.called("wireguard.resetAmneziaWGIdentity") != c.amneziaForgotten || (d.get("amneziawg_profile") == "") != c.amneziaForgotten {
+				t.Fatalf("AmneziaWG profile forgotten: reset %v, kept %q, want %v", d.called("wireguard.resetAmneziaWGIdentity"), d.get("amneziawg_profile"), c.amneziaForgotten)
+			}
+		})
+	}
+}
+
 func TestEnrollAsksDualStackOnlyAtFirstRegistration(t *testing.T) {
 	d, app := startFakeDaemon(t)
 	wireGuardIdentity(d)
@@ -496,6 +612,37 @@ func TestOwnershipAndCaptivePortalMessagesGiveTheWorkingRemedy(t *testing.T) {
 	clock := describe(&ipc.Error{Code: "clock_unsynchronized", Message: "from the service"})
 	if !strings.Contains(clock, "clock") || !strings.Contains(clock, "fuzevpn disconnect") || !strings.Contains(clock, "date and time") || strings.Contains(clock, "another location") {
 		t.Errorf("clock: %s", clock)
+	}
+}
+
+// The service found no table for the kill switch it had to restore: status
+// says the traffic was not blocked until the service started, and where to
+// look. Nothing is said otherwise, nor by a service that sends no such field.
+func TestStatusReportsAKillSwitchGapAtStart(t *testing.T) {
+	d, app := startFakeDaemon(t)
+	d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+		return map[string]any{"protection": nil, "tunnel": nil, "autoConnect": false, "killSwitchGapAtStart": true}, nil
+	})
+	if err := app.status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Boot:", "the kill switch was not in place when the service started", "systemctl status fuzevpnd-early-boot"} {
+		if !strings.Contains(out(app), want) {
+			t.Errorf("missing %q in\n%s", want, out(app))
+		}
+	}
+	for _, reply := range []map[string]any{
+		{"protection": nil, "tunnel": nil, "autoConnect": false, "killSwitchGapAtStart": false},
+		{"protection": nil, "tunnel": nil, "autoConnect": false},
+	} {
+		d, app = startFakeDaemon(t)
+		d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) { return reply, nil })
+		if err := app.status(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out(app), "Boot:") {
+			t.Errorf("gap reported for %v:\n%s", reply, out(app))
+		}
 	}
 }
 

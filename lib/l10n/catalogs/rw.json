@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Nta rwinjiriro rwa Stealth rwashoboye kugerwaho. Ongera ugerageze nyuma cyangwa uhitemo indi porotokole.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Uburenganzira bwa Stealth bwabitswe bwararangiye, kandi serivisi ya FuzeVPN ntishobora kugerwaho ngo ibuvugurure.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Ibisabwa bya Stealth ni byinshi cyane. Ongera ugerageze mu kanya.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nta porotokole n'imwe yashoboye kwihuza, harimo na Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Nta porotokole n'imwe yashoboye kwihuza, harimo na Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Seriveri ya AmneziaWG ntiyemeje ukwihuza. Birashoboka ko uru rusobe ruri gufunga UDP: hitamo ahandi hantu cyangwa indi porotokole.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kugira ngo ukoreshe AmneziaWG, ugomba kuvugurura FuzeVPN.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ntiboneka muri iki gihe.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ifite udupaki twahinduriwe isura kugira ngo tunanire ifungwa rya VPN. Ukwihuza kwa UDP kujya kuri seriveri mu buryo butaziguye."
 }

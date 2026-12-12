@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,12 +26,18 @@ func nftBinary() (string, error) {
 	return "", errors.New("nft not found: install the nftables package")
 }
 
-func runNft(ctx context.Context, script string, args ...string) (string, error) {
+// nftTimeout bounds one run of nft.
+const nftTimeout = 15 * time.Second
+
+// runNft runs nft; a variable so that tests can stand in for it.
+var runNft = execNft
+
+func execNft(ctx context.Context, script string, args ...string) (string, error) {
 	nft, err := nftBinary()
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, nftTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nft, args...)
 	if script != "" {
@@ -45,33 +52,113 @@ func runNft(ctx context.Context, script string, args ...string) (string, error) 
 	return stdout.String(), nil
 }
 
-// Apply atomically installs p. If the system refuses the marking of
-// incoming connections (older kernel or nft), the protection is installed
-// without it rather than not at all.
+// Apply atomically installs p. If the system refuses the arp table (kernel
+// without ARP support in nf_tables) or the marking of incoming connections
+// (older kernel or nft), the protection is installed without what it
+// refuses rather than not at all: the arp table first, which only hides the
+// address of the tunnel, then the marking, then both. The full policy is
+// tried again at every apply.
 func Apply(ctx context.Context, p Policy) error {
 	script, err := p.Render()
 	if err != nil {
 		return err
 	}
-	_, err = runNft(ctx, script, "-f", "-")
-	if err == nil || p.WithoutReplyMarking || p.Mark == 0 {
-		return err
+	// One budget for every attempt: an nft that hangs must not hold the
+	// caller once per reduced policy.
+	ctx, cancel := context.WithTimeout(ctx, 2*nftTimeout)
+	defer cancel()
+	if _, err = runNft(ctx, script, "-f", "-"); err == nil {
+		reportReduced(0, nil)
+		return nil
 	}
-	p.WithoutReplyMarking = true
-	fallback, renderErr := p.Render()
-	if renderErr != nil {
-		return err
+	for _, reduced := range reducedPolicies(p) {
+		fallback, renderErr := reduced.Render()
+		if renderErr != nil {
+			continue
+		}
+		if _, retryErr := runNft(ctx, fallback, "-f", "-"); retryErr != nil {
+			continue
+		}
+		var missing uint32
+		if reduced.WithoutARP != p.WithoutARP {
+			missing |= reducedARP
+		}
+		if reduced.WithoutReplyMarking != p.WithoutReplyMarking {
+			missing |= reducedMarking
+		}
+		reportReduced(missing, err)
+		return nil
 	}
-	if _, retryErr := runNft(ctx, fallback, "-f", "-"); retryErr != nil {
-		return err
-	}
-	slog.Warn("protection applied without reply marking", "error", err)
-	return nil
+	return err
 }
 
-// Remove deletes the FuzeVPN table, if present.
+// reducedPolicies returns what Apply installs when nft refuses p, in the
+// order it tries them.
+func reducedPolicies(p Policy) []Policy {
+	arp := !p.WithoutARP
+	marking := !p.WithoutReplyMarking && p.Mark != 0
+	var reduced []Policy
+	if arp {
+		q := p
+		q.WithoutARP = true
+		reduced = append(reduced, q)
+	}
+	if marking {
+		q := p
+		q.WithoutReplyMarking = true
+		reduced = append(reduced, q)
+	}
+	if arp && marking {
+		q := p
+		q.WithoutARP, q.WithoutReplyMarking = true, true
+		reduced = append(reduced, q)
+	}
+	return reduced
+}
+
+const (
+	reducedARP uint32 = 1 << iota
+	reducedMarking
+)
+
+// reduced is what the last policy applied went without: the table is
+// applied again every minute, and the journal is told once per change.
+var reduced atomic.Uint32
+
+func reportReduced(missing uint32, cause error) {
+	if reduced.Swap(missing) == missing {
+		return
+	}
+	switch missing {
+	case 0:
+		slog.Info("protection applied in full again")
+	case reducedARP:
+		slog.Warn("protection applied without the arp table: a host of the local network can find the IPv4 address of the tunnel by ARP", "error", cause)
+	case reducedMarking:
+		slog.Warn("protection applied without reply marking", "error", cause)
+	default:
+		slog.Warn("protection applied without reply marking and without the arp table: a host of the local network can find the IPv4 address of the tunnel by ARP", "error", cause)
+	}
+}
+
+// Remove deletes the FuzeVPN tables, if present. The inet table decides the
+// result: it is the one that blocks traffic. A kernel without ARP support
+// in nf_tables refuses any mention of the arp family, so when deleting both
+// in one transaction fails, the inet table is deleted alone, then the arp
+// table as far as possible.
 func Remove(ctx context.Context) error {
-	_, err := runNft(ctx, fmt.Sprintf("table inet %s\ndelete table inet %s\n", TableName, TableName), "-f", "-")
+	inet := fmt.Sprintf("table inet %s\ndelete table inet %s\n", TableName, TableName)
+	arp := fmt.Sprintf("table arp %s\ndelete table arp %s\n", TableName, TableName)
+	// One budget for the three attempts, that of a single nft before.
+	ctx, cancel := context.WithTimeout(ctx, nftTimeout)
+	defer cancel()
+	if _, err := runNft(ctx, inet+arp, "-f", "-"); err == nil {
+		return nil
+	}
+	_, err := runNft(ctx, inet, "-f", "-")
+	if _, arpErr := runNft(ctx, arp, "-f", "-"); arpErr != nil && err == nil {
+		slog.Debug("arp table not removed", "error", arpErr)
+	}
 	return err
 }
 

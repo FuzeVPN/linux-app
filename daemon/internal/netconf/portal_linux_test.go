@@ -4,41 +4,22 @@ package netconf
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// stubPortalProbe replaces the network probe and clears the shared result.
-func stubPortalProbe(t *testing.T, probe func(ctx context.Context, mark uint32) (bool, error)) {
-	t.Helper()
-	reset := func() {
-		portalState.Lock()
-		portalState.until = time.Time{}
-		portalState.suspected = false
-		portalState.running = nil
-		portalState.Unlock()
-	}
-	saved := portalProbe
-	portalProbe = probe
-	reset()
-	t.Cleanup(func() {
-		portalProbe = saved
-		reset()
-	})
-}
-
-// Concurrent callers share one probe, a caller whose context ends stops
-// waiting at once, and no lock is held while the probe runs.
+// The portal verdict is the result of the connectivity probe: concurrent
+// callers share one probe, a caller whose context ends stops waiting at
+// once, and no lock is held while the probe runs.
 func TestPortalProbeIsSharedAndCancellable(t *testing.T) {
 	release := make(chan struct{})
 	var probes atomic.Int32
-	stubPortalProbe(t, func(context.Context, uint32) (bool, error) {
+	stubConnectivity(t, false, func(context.Context, uint32, string) Connectivity {
 		probes.Add(1)
 		<-release
-		return true, nil
+		return ConnectivityCaptivePortal
 	})
 
 	// A cancelled caller returns without waiting for the probe.
@@ -74,32 +55,43 @@ func TestPortalProbeIsSharedAndCancellable(t *testing.T) {
 	if n := probes.Load(); n != 1 {
 		t.Fatalf("%d probes for concurrent callers", n)
 	}
-	// The conclusive result is reused.
+	// The result is reused, and it is the one system.connectivity gives:
+	// a failed connection pays one probe for both questions.
 	if !CaptivePortalSuspected(context.Background(), 1) || probes.Load() != 1 {
-		t.Fatal("conclusive result not reused")
+		t.Fatal("result not reused")
+	}
+	if got := CheckConnectivity(context.Background(), 1); got != ConnectivityCaptivePortal || probes.Load() != 1 {
+		t.Fatalf("connectivity %s after %d probes, want the shared result", got, probes.Load())
 	}
 }
 
-// An inconclusive probe is remembered too, so callers on a network that
-// answers nothing do not each wait for a new probe.
-func TestPortalProbeRemembersInconclusiveResults(t *testing.T) {
-	var probes atomic.Int32
-	stubPortalProbe(t, func(context.Context, uint32) (bool, error) {
-		probes.Add(1)
-		return false, errors.New("no answer")
-	})
-	for i := 0; i < 3; i++ {
-		if CaptivePortalSuspected(context.Background(), 1) {
-			t.Fatal("an inconclusive probe reports a portal")
+// Only the verdict of a sign-in page is one: a network that answers
+// nothing, an online one and a computer without link are not, and the
+// first is remembered too, so callers on a network that answers nothing do
+// not each wait for a new probe.
+func TestPortalSuspectedOnlyOnTheVerdictOfTheProbe(t *testing.T) {
+	for _, state := range []Connectivity{ConnectivityNoAnswer, ConnectivityOnline} {
+		var probes atomic.Int32
+		stubConnectivity(t, false, func(context.Context, uint32, string) Connectivity {
+			probes.Add(1)
+			return state
+		})
+		for i := 0; i < 3; i++ {
+			if CaptivePortalSuspected(context.Background(), 1) {
+				t.Fatalf("%s reports a portal", state)
+			}
+		}
+		if n := probes.Load(); n != 1 {
+			t.Fatalf("%s: %d probes", state, n)
 		}
 	}
-	if n := probes.Load(); n != 1 {
-		t.Fatalf("%d probes", n)
-	}
-	portalState.Lock()
-	life := time.Until(portalState.until)
-	portalState.Unlock()
-	if life <= 0 || life > portalRetryLife {
-		t.Fatalf("inconclusive result kept for %v", life)
+	// Without link or route no packet is sent, and nothing is suspected.
+	var probes atomic.Int32
+	stubConnectivity(t, true, func(context.Context, uint32, string) Connectivity {
+		probes.Add(1)
+		return ConnectivityCaptivePortal
+	})
+	if CaptivePortalSuspected(context.Background(), 1) || probes.Load() != 0 {
+		t.Fatalf("portal suspected without link, after %d probes", probes.Load())
 	}
 }

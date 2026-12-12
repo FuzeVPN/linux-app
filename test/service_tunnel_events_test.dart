@@ -85,7 +85,173 @@ class _SlowAvailabilityOpenVpn extends audit.ProbeOpenVpn {
   }
 }
 
+const _dualSource = Location(
+  id: 'source',
+  city: 'Source',
+  countryCode: 'DE',
+  displayName: 'Source',
+  supportedProtocols: {VpnProtocol.wireGuard, VpnProtocol.openVpn},
+);
+
+/// Both protocols are offered, and the enrollment can be held.
+class _DualProtocolApi extends audit.ProbeApi {
+  Completer<void>? registerGate;
+  int registerCalls = 0;
+
+  @override
+  Future<List<Location>> locations() async => [_dualSource];
+
+  @override
+  Future<DeviceConfiguration> registerDevice({
+    required String token,
+    required String name,
+    required String publicKey,
+    required String locationId,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    registerCalls++;
+    await registerGate?.future;
+    return super.registerDevice(
+      token: token,
+      name: name,
+      publicKey: publicKey,
+      locationId: locationId,
+      ipFamilies: ipFamilies,
+    );
+  }
+}
+
+class _AutomaticPreferenceStore extends audit.ProbeStore {
+  @override
+  Future<String?> vpnProtocol() async => 'auto';
+}
+
+class _AvailableOpenVpn extends audit.ProbeOpenVpn {
+  @override
+  Future<bool> isAvailable() async => true;
+}
+
 void main() {
+  group('a disconnect sent elsewhere while this window connects', () {
+    late _ServiceWindow window;
+    late _DualProtocolApi api;
+    late audit.ProbeWireGuard wg;
+    late _AvailableOpenVpn openVpn;
+
+    Future<AppController> start() async {
+      window = _ServiceWindow();
+      api = _DualProtocolApi();
+      wg = audit.ProbeWireGuard();
+      openVpn = _AvailableOpenVpn();
+      final controller = AppController(
+        api: api,
+        store: _AutomaticPreferenceStore(),
+        window: window,
+        wireguard: wg,
+        openVpn: openVpn,
+      );
+      await controller.initialize();
+      expect(controller.protocolPreference, VpnProtocolPreference.automatic);
+      expect(controller.openVpnRuntimeAvailable, isTrue);
+      return controller;
+    }
+
+    // Lets the command and the handler finish, their timers included.
+    Future<void> settle(WidgetTester tester, List<Future<void>> pending) async {
+      var done = false;
+      unawaited(
+        Future.wait(pending).then((_) => done = true, onError: (_) => true),
+      );
+      for (var turn = 0; turn < 600 && !done; turn++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(done, isTrue);
+    }
+
+    Future<void> expectStopped(
+      WidgetTester tester,
+      AppController controller,
+    ) async {
+      expect(controller.vpnStatus, VpnStatus.disconnected);
+      expect(controller.activeProtocol, isNull);
+      expect(controller.errorMessage, isNull);
+      expect(controller.isConnectionBusy, isFalse);
+      expect(wg.connected, isFalse);
+      expect(wg.protectionActive, isFalse);
+      expect(openVpn.connected, isFalse);
+      expect(openVpn.protectionActive, isFalse);
+      // The stop holds: nothing connects on its own afterwards.
+      final connects = wg.connectCalls;
+      await tester.pump(const Duration(minutes: 2));
+      expect(wg.connectCalls, connects);
+      expect(wg.reconnectCalls, 0);
+      expect(openVpn.importCalls, 0);
+      expect(controller.vpnStatus, VpnStatus.disconnected);
+    }
+
+    testWidgets('the automatic chain does not go on to the next protocol', (
+      tester,
+    ) async {
+      final controller = await start();
+      wg.connectGate = Completer<void>();
+      final connecting = controller.quickConnect();
+      for (var turn = 0; turn < 50 && wg.connectCalls == 0; turn++) {
+        await tester.pump();
+      }
+      expect(wg.connectCalls, 1);
+      expect(controller.isConnectionBusy, isTrue);
+
+      // `fuzevpn disconnect`: the service cancels the connection in flight,
+      // which fails like any tunnel failure, and releases the protection.
+      wg
+        ..failConnect = true
+        ..protectionActive = false;
+      final announced = window.announce(ServiceTunnelEvent.disconnected);
+      await tester.pump();
+      wg.connectGate!.complete();
+      await settle(tester, [announced, connecting]);
+
+      expect(openVpn.importCalls, 0);
+      await expectStopped(tester, controller);
+
+      // The user connects again here: the stop is over.
+      wg
+        ..failConnect = false
+        ..connectGate = null;
+      await controller.quickConnect();
+      expect(controller.vpnStatus, VpnStatus.connected);
+      expect(controller.activeProtocol, VpnProtocol.wireGuard);
+      wg.connected = false;
+      await tester.pump(const Duration(seconds: 30));
+      expect(wg.reconnectCalls, 1);
+      controller.dispose();
+    });
+
+    testWidgets('a command still enrolling does not connect afterwards', (
+      tester,
+    ) async {
+      final controller = await start();
+      api.registerGate = Completer<void>();
+      final connecting = controller.quickConnect();
+      for (var turn = 0; turn < 50 && api.registerCalls == 0; turn++) {
+        await tester.pump();
+      }
+      expect(api.registerCalls, 1);
+      expect(wg.connectCalls, 0);
+
+      // The protection this command prepared is released by the stop.
+      wg.protectionActive = false;
+      final announced = window.announce(ServiceTunnelEvent.disconnected);
+      await tester.pump();
+      api.registerGate!.complete();
+      await settle(tester, [announced, connecting]);
+
+      expect(wg.connectCalls, 0);
+      await expectStopped(tester, controller);
+      controller.dispose();
+    });
+  });
+
   testWidgets('a disconnect sent elsewhere is an explicit stop: nothing '
       'reconnects and no interruption is reported', (tester) async {
     final window = _ServiceWindow();

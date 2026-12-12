@@ -513,8 +513,9 @@ func TestReconnectQueuedBehindDisconnectDoesNotResume(t *testing.T) {
 				e.wgResumeLast = false
 				e.state.Unlock()
 			}
-			// What a successful OpenVPN connection records: it leaves the
-			// WireGuard cache in place.
+			// What a successful OpenVPN connection records. The connection
+			// itself drops the WireGuard cache before (forgetReconnectLocked);
+			// left in place here, the count alone must stop the reconnection.
 			openVPNConnected := func() {
 				e.openVPNConnectedLocked(&ovpnReconnectCache{uid: owner.UID, opts: opts}, false)
 			}
@@ -577,8 +578,9 @@ func TestReconnectQueuedBehindDisconnectDoesNotResume(t *testing.T) {
 }
 
 // The OpenVPN reconnection checks its cache again under the lock as well,
-// and gives way to a newer WireGuard connection, which leaves that cache in
-// place.
+// and gives way to a newer WireGuard connection by the count of connections
+// alone, with that cache still in place (a real connection drops it before:
+// forgetReconnectLocked).
 func TestOpenVPNReconnectQueuedBehindDisconnectDoesNotResume(t *testing.T) {
 	reconnectTestGuard(t)
 	if !ovpn.Supported() {
@@ -599,7 +601,9 @@ func TestOpenVPNReconnectQueuedBehindDisconnectDoesNotResume(t *testing.T) {
 	for _, c := range []string{"disconnect", "newer WireGuard connection"} {
 		t.Run(c, func(t *testing.T) {
 			e := openVPNTestEngine(t)
-			cache := &ovpnReconnectCache{uid: 1000, args: activation, opts: Options{KillSwitch: true}}
+			// The activation of the identity of the account: one issued
+			// for another identity is not replayed at all (F-09).
+			cache := &ovpnReconnectCache{uid: 1000, args: openVPNFailureTestArgs(t, e, activation.Endpoint), opts: Options{KillSwitch: true}}
 			e.ovpnReconnect = cache
 			release := func() {
 				e.state.Lock()

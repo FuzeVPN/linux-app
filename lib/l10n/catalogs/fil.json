@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Walang maabot na Stealth entry point. Subukan muli mamaya o pumili ng ibang protocol.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Nag-expire na ang mga naka-save na Stealth access at hindi maabot ang serbisyo ng FuzeVPN para i-renew ang mga ito.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Masyadong maraming kahilingan sa Stealth. Subukan muli pagkalipas ng ilang sandali.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Walang protocol na nakapagtatag ng koneksyon, kasama ang Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Walang protocol na nakapagtatag ng koneksyon, kasama ang Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Hindi kinumpirma ng AmneziaWG server ang koneksyon. Maaaring bina-block ng network na ito ang UDP: pumili ng ibang lokasyon o ibang protocol.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kailangang i-update ang FuzeVPN para magamit ang AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "Hindi available ang AmneziaWG sa ngayon.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard na may mga packet na nakabalatkayo para malabanan ang pag-block sa VPN. Direktang UDP na koneksyon sa server."
 }

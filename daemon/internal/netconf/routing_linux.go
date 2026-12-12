@@ -1057,18 +1057,105 @@ func LinkKind(name string) string {
 	return link.Type()
 }
 
-// Bridge is a local container or virtual machine bridge.
+// Bridge is a local container or virtual machine bridge. Prefixes are its
+// subnets that lie entirely in a private or link-local range (bridgeSubnet):
+// the only destinations the protection lets through to it and the tunnel
+// routing leaves to the main table.
 type Bridge struct {
 	Name     string
 	Prefixes []netip.Prefix
 }
 
+// bridgeBlocks are the ranges the subnet of a local bridge may lie in.
+var bridgeBlocks = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("fe80::/10"),
+}
+
+// bridgeSubnet returns the subnet of an address of a bridge announced with
+// ones bits, when the whole subnet lies in one of bridgeBlocks. The address
+// alone does not tell: 10.0.0.1/1 is a private address whose subnet,
+// 0.0.0.0/1, holds half of the public addresses, which would then leave
+// outside the tunnel.
+func bridgeSubnet(ip netip.Addr, ones int) (netip.Prefix, bool) {
+	ip = ip.Unmap()
+	prefix, err := ip.Prefix(ones)
+	if err != nil {
+		return netip.Prefix{}, false
+	}
+	for _, block := range bridgeBlocks {
+		if block.Addr().BitLen() == ip.BitLen() && block.Contains(ip) && ones >= block.Bits() {
+			return prefix, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+// leadsOutside reports whether a route through a bridge shows that the
+// bridge is a way out of this computer and not the end of a local network:
+// a default route, or a route through a gateway to destinations that are
+// not all private (bridgeBlocks). A virtual machine acting as the router of
+// this computer is reached that way, by a bridge whose only port is a tap.
+// The route of a subnet of the bridge itself has no gateway and never
+// counts: what the bridge may carry is decided by bridgeSubnet.
+func leadsOutside(dst *net.IPNet, gateway bool) bool {
+	if dst == nil {
+		return true
+	}
+	ip, ok := netip.AddrFromSlice(dst.IP)
+	ones, bits := dst.Mask.Size()
+	if !ok || bits == 0 || ones == 0 {
+		return true
+	}
+	if !gateway {
+		return false
+	}
+	_, private := bridgeSubnet(ip, ones)
+	return !private
+}
+
+// uplinkInterfaces returns the indexes of the interfaces that carry a route
+// out of this computer (leadsOutside), in any routing table.
+func uplinkInterfaces() (map[int]bool, error) {
+	routes, err := netlink.RouteListFiltered(netlink.FAMILY_ALL, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	if err != nil {
+		return nil, err
+	}
+	uplink := map[int]bool{}
+	for _, route := range routes {
+		if route.Type != unix.RTN_UNICAST {
+			continue
+		}
+		if len(route.MultiPath) == 0 {
+			if leadsOutside(route.Dst, len(route.Gw) > 0 || route.Via != nil) {
+				uplink[route.LinkIndex] = true
+			}
+			continue
+		}
+		for _, hop := range route.MultiPath {
+			if leadsOutside(route.Dst, len(hop.Gw) > 0 || hop.Via != nil) {
+				uplink[hop.LinkIndex] = true
+			}
+		}
+	}
+	return uplink, nil
+}
+
 // LocalBridges lists the bridges that only connect local containers or
 // virtual machines (docker0, br-<id>, virbr0, lxdbr0...): no physical port
-// is enslaved to them. A bridge carrying the uplink of this computer is not
+// is enslaved to them, and no route leaves this computer through them
+// (leadsOutside). A bridge carrying the uplink of this computer is not
 // local and is never returned.
 func LocalBridges() ([]Bridge, error) {
 	links, err := netlink.LinkList()
+	if err != nil {
+		return nil, err
+	}
+	uplink, err := uplinkInterfaces()
 	if err != nil {
 		return nil, err
 	}
@@ -1088,7 +1175,7 @@ func LocalBridges() ([]Bridge, error) {
 	var bridges []Bridge
 	for _, link := range links {
 		attrs := link.Attrs()
-		if link.Type() != "bridge" || physicalPort[attrs.Index] || len(attrs.Name) > 15 {
+		if link.Type() != "bridge" || physicalPort[attrs.Index] || uplink[attrs.Index] || len(attrs.Name) > 15 {
 			continue
 		}
 		bridge := Bridge{Name: attrs.Name}
@@ -1104,14 +1191,11 @@ func LocalBridges() ([]Bridge, error) {
 			if !ok {
 				continue
 			}
-			ip = ip.Unmap()
 			ones, _ := addr.IPNet.Mask.Size()
-			prefix := netip.PrefixFrom(ip, ones).Masked()
 			// Only private subnets: a public prefix would bypass the tunnel.
-			if prefix.Bits() == 0 || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
-				continue
+			if prefix, ok := bridgeSubnet(ip, ones); ok {
+				bridge.Prefixes = append(bridge.Prefixes, prefix)
 			}
-			bridge.Prefixes = append(bridge.Prefixes, prefix)
 		}
 		bridges = append(bridges, bridge)
 	}

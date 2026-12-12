@@ -557,11 +557,15 @@ func (e *Engine) stealthFailure(ctx context.Context, uid uint32) *ipc.Error {
 }
 
 // tunnelTransport is wireguard.tunnelTransport: whether the WireGuard tunnel
-// goes through the Stealth engine, with its entry and transport. Any account
-// may ask: it holds no address and no credential.
+// goes through the Stealth engine, with its entry and transport, or runs on
+// the AmneziaWG engine ("amneziawg": true). Any account may ask: it holds no
+// address and no credential.
 func (e *Engine) tunnelTransport() map[string]any {
 	e.state.RLock()
 	defer e.state.RUnlock()
+	if e.wgTunnel != nil && e.wgAmnezia {
+		return map[string]any{"stealth": false, "amneziawg": true}
+	}
 	if e.wgTunnel == nil || e.wgStealth == nil {
 		return map[string]any{"stealth": false}
 	}

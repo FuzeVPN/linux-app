@@ -8,13 +8,15 @@
 | Commande `fuzevpn` | `daemon/cmd/fuzevpn`, `daemon/internal/cli`, `daemon/internal/api` | Mêmes parcours depuis un terminal | Utilisateur |
 | Service `fuzevpnd` | `daemon/cmd/fuzevpnd`, `daemon/internal/...` | Tunnels, kill switch, routage, DNS, identités VPN, stockage par compte | root (systemd) |
 | `fuzevpnd-early-boot` | même binaire, `--early-boot` | Réarme le kill switch avant le réseau au démarrage | root, unité oneshot |
-| OpenVPN | paquet `openvpn` de la distribution | Transport OpenVPN, lancé par le service ; DCO par le module noyau | root, enfant du service |
+| OpenVPN | paquet `openvpn` de la distribution | Transport OpenVPN, lancé par le service ; DCO par le module noyau | compte système `fuzevpn-openvpn` avec `CAP_NET_ADMIN` seule, enfant du service (root seulement si ce compte manque : voir [Confinement d'OpenVPN](#confinement-dopenvpn)) |
+| Moteur AmneziaWG | `github.com/amnezia-vpn/amneziawg-go/v3`, `daemon/internal/wg/amnezia_linux.go` | amneziawg-go 3.1.20260814 en espace utilisateur, lié dans le service seulement : tunnel WireGuard AmneziaWG (voir [AmneziaWG](#amneziawg)) | root, dans le processus du service |
 | Moteur Stealth | `third_party/xray-core`, `daemon/internal/stealth` | Xray-core corrigé, lié dans le service seulement : enveloppe WireGuard pour le mode Stealth (voir [Mode furtif](#mode-furtif-stealth)) | root, dans le processus du service |
 
 L'interface et la commande appellent l'API FuzeVPN avec la session du
 compte. Le service n'appelle jamais l'API avec cette session : il reçoit
 seulement la configuration de tunnel (clé publique du serveur, adresses,
-certificat et, pour Stealth, les entrées), comme le moteur Windows.
+certificat et, pour Stealth, les entrées, pour AmneziaWG, le profil), comme
+le moteur Windows.
 
 La commande partage la session de l'interface (même enregistrement
 `renewable_session` du stockage par compte) et suit le même contrat de
@@ -23,6 +25,18 @@ l'API vient de refuser, est renouvelé avec le jeton de rafraîchissement ; la
 requête (route, jeton présenté, identifiant) est enregistrée avant l'envoi et,
 tant qu'elle reste sans réponse, seule cette même requête est renvoyée. Un
 échec temporaire garde la session au lieu de renvoyer vers `fuzevpn login`.
+L'échéance se lit sur l'horloge locale, sauf pour une paire que cette horloge
+dit déjà échue au moment où la réponse à une requête neuve la livre (horloge
+en avance sur celle du serveur, ou durée de vie inférieure à la marge) :
+celle-là n'est plus renouvelée par l'horloge, ni par l'interface tant qu'elle
+tourne, ni par la commande pendant son exécution, et seul le refus de l'API
+la renouvelle. Sans cela chaque appel ferait une rotation de plus, et chaque
+rotation retire le jeton que portent les requêtes encore en vol. L'interface
+note l'événement `session_clock_ahead` dans son journal de diagnostic, garde
+les jetons d'accès remplacés pendant son exécution (les seize derniers) et
+rejoue une fois, avec le jeton courant, la requête refusée qui portait l'un
+d'eux. Cette règle vaut par processus : une paire lue dans le stockage, donc
+reçue par un autre processus, est encore jugée sur l'horloge.
 `fuzevpn logout` termine la session renouvelable côté serveur avec son jeton
 de rafraîchissement (une session classique n'existe que localement), puis
 demande au service d'oublier les données de connexion du compte
@@ -30,7 +44,12 @@ demande au service d'oublier les données de connexion du compte
 WireGuard, reconnexion). Le client HTTP de la commande ne suit aucune
 redirection, ne se connecte qu'à l'hôte de l'API, refuse une session de forme
 invalide et retire les caractères de contrôle des textes de l'API avant de
-les afficher. La connexion par navigateur revient sur `127.0.0.1` de la
+les afficher. Tout message d'erreur passe par le même filtre et s'arrête à
+400 caractères. Un certificat refusé donne une phrase fixe selon sa cause
+(nom, autorité inconnue, dates, autre défaut), jamais le texte de l'erreur
+TLS, qui recopie des champs du certificat présenté : qui intercepte la
+connexion à l'API n'écrit rien de son choix dans le terminal. La connexion
+par navigateur revient sur `127.0.0.1` de la
 machine qui exécute la commande : en SSH ou sans session graphique, la
 commande n'ouvre pas de navigateur et indique le tunnel `ssh -L` ou
 `fuzevpn login --email`. Comme dans l'interface, ce retour n'est accepté que
@@ -60,15 +79,15 @@ remplace `MethodChannel` côté Dart.
 
 | Canal | Méthodes |
 | --- | --- |
-| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
+| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
 | `openvpn` | `resolveApiAddresses`, `isAvailable`, `prepareConnection`, `getOrCreateCsr`, `renewCsr`, `importAndConnect`, `reconnect`, `disconnect`, `suspendForMigration`, `deleteProfile`, statuts et compteurs |
 | `store` | `read`, `write`, `delete` sur une liste fermée de clés |
 | `system` | `hello`, `status`, `waitEvent` (changement de réseau, sortie de veille), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
 
 Les méthodes ajoutées le sont sans changer la version du protocole (`v` vaut
 toujours 1) : un service plus ancien répond `not_implemented`, que
-l'interface et la commande lisent comme « pas de Stealth » ou « connectivité
-inconnue ».
+l'interface et la commande lisent comme « pas de Stealth », « pas
+d'AmneziaWG » ou « connectivité inconnue ».
 
 Un seul service tourne à la fois : chaque mode de `fuzevpnd`, y compris
 `--recover-network` et `--early-boot`, prend un verrou exclusif sur
@@ -87,6 +106,22 @@ pare-feu sont relâchés par `defer`, comme celui de l'état pendant la
 construction des règles : une panique rattrapée ne laisse pas le service
 bloqué.
 
+Ce verrou est un fichier de la racine où tourne le processus, alors que les
+interfaces, les routes et les tables appartiennent à l'espace de noms
+réseau, qu'un chroot partage avec le système en marche. Lancé depuis une
+autre racine (chroot, `dpkg --root`, `dnf --installroot`, construction
+d'image), `fuzevpnd` agirait donc sur le réseau du système en marche sans
+voir le verrou de son service. Il compare sa racine à celle du processus 1
+(`/proc/1/root`, comme systemd pour reconnaître un chroot ; un `/proc` absent
+vaut une autre racine). Depuis une autre racine, `--recover-network` laisse
+le réseau tel quel et efface seulement `protection.json` et `resume.json` de
+cette racine, et `--early-boot` n'installe rien. Quand la comparaison est
+impossible (racine du processus 1 illisible), les deux modes agissent comme
+sur le système en marche, et `--early-boot` applique aussi le blocage sans
+`/proc` : un kill switch armé n'est jamais écarté sur un doute. Un conteneur
+qui partage le réseau de l'hôte avec son propre processus 1 n'est pas un
+chroot et n'est pas reconnu.
+
 `waitEvent` attend au plus 55 s et répond
 `{"event":"…","seq":N,"epoch":"…"}` (`none` à l'échéance, avec le dernier
 numéro). Les événements sont numérotés à partir de 1 et les 32 derniers sont
@@ -101,13 +136,23 @@ noyau renouvelle sur le même réseau, et celles encore en détection de
 doublon ne comptent pas.
 
 Les connexions que lance l'interface (`connect`, `connectStealth`,
-`importAndConnect`, `reconnect`) portent `"detach": true` : le service les
+`connectAmneziaWG`, `importAndConnect`, `reconnect`) portent `"detach": true` : le service les
 mène à terme même si l'interface se ferme entre-temps, alors que la
 fermeture du socket annule sinon la requête. Quitter l'interface pendant « connexion en cours » laisse
 donc la connexion aboutir, comme l'annonce le dialogue de sortie. Une
 déconnexion, l'annulation par le même compte et l'arrêt du service
 l'interrompent toujours. La commande `fuzevpn` n'envoie pas ce drapeau :
 Ctrl+C annule sa connexion.
+
+L'annulation atteint aussi les connexions qui attendent encore le verrou du
+moteur derrière une autre opération. Une déconnexion (ou toute requête qui
+annule l'opération en cours) marque celles du même compte, toutes pour root,
+et celles d'un propriétaire absent pour une libération ; chacune est alors
+refusée dès qu'elle obtient le verrou (`operation_cancelled`), avant d'avoir
+arrêté ou modifié quoi que ce soit, au lieu de s'exécuter en entier avant le
+tour de la déconnexion. Une connexion non détachée dont le client est parti
+pendant cette attente est refusée de la même façon. Une connexion demandée
+après la déconnexion n'est pas concernée.
 
 L'interface attend `waitEvent` en continu. Elle rappelle le numéro du dernier
 événement reçu (`after`, `epoch`) pour obtenir aussitôt ceux publiés pendant
@@ -117,6 +162,15 @@ traitement et regroupe les événements en attente. Sur `tunnelConnected` et
 root agissent sur le même tunnel qu'elle. Une déconnexion qu'elle n'a pas
 envoyée vaut arrêt explicite : rien ne se reconnecte seul jusqu'à la
 prochaine connexion demandée, et aucune coupure inattendue n'est signalée.
+Si une commande de l'interface est alors en route vers une connexion, elle
+est annulée comme par le bouton Déconnecter, puis l'interface envoie sa
+propre déconnexion, qui relâche ce que cette commande a pu préparer ou
+connecter entre-temps : sans cela, l'annulation par le service de son appel
+en cours passerait pour un échec ordinaire et la chaîne automatique
+connecterait le protocole suivant contre l'arrêt demandé. De même, aucun
+repli ne suit une opération que le service refuse avec
+`operation_cancelled`. Cette annulation ne s'applique pas aux événements
+rejoués après le démarrage, qui ne disent rien d'une commande lancée depuis.
 Les événements reçus pendant le démarrage de l'interface sont gardés puis
 rejoués une fois le démarrage fini ; tant que le détenteur d'un tunnel
 annoncé entre-temps n'est pas connu, une déconnexion ne vaut arrêt que si le
@@ -138,8 +192,8 @@ détenteur actuel du nom `org.freedesktop.login1` est cru, que le signal soit
 diffusé ou adressé directement au service ; le changement de détenteur est
 suivi quand logind redémarre. Si le bus coupe la connexion, ou si godbus la
 ferme sur un message illisible, le service se reconnecte avec un délai
-croissant (1 s, doublé jusqu'à 30 s), sans toucher à la connexion partagée
-qu'utilisent polkit et systemd-resolved. Un compte local peut encore couper
+croissant (1 s, doublé jusqu'à 30 s), sans toucher à la connexion
+qu'utilisent polkit et systemd-resolved (`internal/sysbus`). Un compte local peut encore couper
 cette connexion à répétition et retarder l'événement, mais plus en forger un.
 
 ## Droits
@@ -152,10 +206,17 @@ réglages, session) que de :
 - un membre du groupe `fuzevpn` (serveurs, sessions SSH :
   `sudo usermod -aG fuzevpn UTILISATEUR`). L'appartenance est celle du
   compte selon NSS (`getent`, donc aussi un groupe défini dans un annuaire
-  LDAP, FreeIPA ou SSSD), groupe principal ou secondaire. Elle compte sans
-  reconnexion : avant de refuser, le service relit le compte dans NSS, si
-  bien qu'un compte ajouté au groupe est accepté au plus quelques secondes
-  plus tard ;
+  LDAP, FreeIPA ou SSSD), groupe principal ou secondaire, et rien d'autre :
+  ni les groupes du processus, ni le gid effectif de la connexion (un
+  exécutable setgid créé pendant l'appartenance, ou un shell `sg` ou
+  `newgrp` gardé ouvert, ne donne aucun droit). Elle compte sans
+  reconnexion : avant de refuser, le service relit le compte dans NSS, au
+  plus une fois par compte toutes les 5 secondes, si bien qu'un compte
+  ajouté au groupe est accepté au plus quelques secondes plus tard. Un
+  retrait du groupe (`gpasswd -d`) prend effet au plus une minute plus
+  tard : une acceptation par le groupe repose sur une réponse de NSS vieille
+  d'une minute au plus et expire une minute après cette réponse. Une
+  opération déjà commencée se termine ;
 - l'utilisateur de la session locale active, autorisé par polkit
   (`/usr/share/polkit-1/actions/com.fuzevpn.policy`, action
   `com.fuzevpn.control`, `allow_active=yes`).
@@ -176,6 +237,11 @@ aussi acceptée depuis une session locale inactive, par une seconde action
 polkit, `com.fuzevpn.control-own` (`allow_inactive=yes`). Après un
 changement rapide d'utilisateur, l'interface du propriétaire peut donc
 encore rétablir son propre tunnel ; elle n'agit jamais sur celui d'un autre.
+Activer la connexion au démarrage (`system.setAutoConnect`) n'en fait pas
+partie, même pour le compte qui détient la protection ou le tunnel : c'est
+un réglage de la machine, qui survit à la session, et il demande
+`com.fuzevpn.control` (session locale active, groupe `fuzevpn` ou root).
+La désactiver pour son propre compte reste possible.
 
 La décision est liée au processus qui a ouvert la connexion, pas seulement à
 son pid, que le noyau peut réattribuer pendant qu'un enfant garde la
@@ -185,10 +251,26 @@ l'heure de démarrage du processus. Avant et après la consultation de NSS et
 de polkit, il vérifie que ce processus vit encore (le pid n'a donc pas
 changé de titulaire), avec la même heure de démarrage et le même uid réel et
 effectif. Sinon la requête est refusée, sans mise en cache. polkit reçoit
-l'heure de démarrage relevée à l'acceptation. Les recherches NSS et la
+l'heure de démarrage relevée à l'acceptation. Un refus n'est retenu que
+5 secondes, et pour le seul processus qui l'a reçu : chaque autre processus
+refusé coûte une question à polkit. La relecture du compte et du groupe dans
+NSS, elle, lance des `getent` en root dans le service : elle n'a lieu qu'une
+fois par compte toutes les 5 secondes (une fois toutes les 5 secondes en
+tout pour un groupe `fuzevpn` qui n'existe pas), quel que soit le nombre de
+processus refusés. Les recherches NSS et la
 question à polkit sont bornées à 5 secondes et suivent la requête : un
 polkitd ou un annuaire bloqué refuse au lieu de retenir la connexion et
 l'arrêt du service.
+
+polkit, logind et systemd-resolved sont joints par une connexion au bus
+système propre au service (`internal/sysbus`), et non par la connexion
+partagée de godbus, dont l'ouverture n'a aucun délai. Une seule tentative
+d'ouverture a lieu à la fois, bornée à 5 secondes (connexion,
+authentification et `Hello` : la connexion en cours est fermée à
+l'échéance), et chaque appelant ne l'attend pas plus longtemps que sa propre
+requête. Tant qu'une ouverture reste bloquée sur le socket du bus, les
+appelants suivants sont refusés aussitôt au lieu d'en lancer une chacun. Une
+connexion fermée est rouverte à l'appel suivant.
 
 Les connexions simultanées au socket sont comptées avant toute
 autorisation, dans trois réserves séparées :
@@ -196,17 +278,35 @@ autorisation, dans trois réserves séparées :
 - root a la sienne (32), si bien qu'un `sudo fuzevpn disconnect` passe
   toujours, même sous kill switch ;
 - chaque compte de connexion a un quota de 16, avec un plafond commun de
-  128 : la plage `UID_MIN`–`UID_MAX`, et au-dessus un uid que NSS a déjà
-  reconnu comme compte, sauf les comptes que systemd-machined synthétise
-  pour les uid d'un conteneur (`vu-…`, à partir de 524288 ; la plage des
-  conteneurs recoupe celle des comptes d'annuaire, qui gardent leur quota).
-  Ce contrôle ne bloque jamais : la première connexion
-  d'un compte d'annuaire lance sa recherche en arrière-plan (deux au plus à
-  la fois) et compte encore avec les autres uid ;
+  128 : la plage `UID_MIN`–`UID_MAX`, sauf les uid que `/etc/subuid` y
+  distribue comme uid subordonnés, et, hors de cette plage ou dans une telle
+  plage subordonnée, un uid que NSS a déjà reconnu comme compte, sauf les
+  comptes que systemd-machined synthétise pour les uid d'un conteneur
+  (`vu-…`, à partir de 524288 ; la plage des conteneurs recoupe celle des
+  comptes d'annuaire, qui gardent leur quota). Ce contrôle ne bloque
+  jamais : la première connexion d'un tel compte depuis le démarrage du
+  service lance sa recherche en arrière-plan (deux au plus à la fois pour
+  les uid encore inconnus) et compte encore avec les autres uid. Un compte
+  reconnu le reste : quand la réponse de NSS a plus de 5 minutes, il garde
+  son quota et il est relu en arrière-plan, dans deux emplacements de
+  recherche réservés aux comptes déjà reconnus, que les uid sans compte ne
+  peuvent pas occuper. Seule une réponse de NSS disant que le compte
+  n'existe plus lui retire son quota ; un annuaire qui ne répond pas ne
+  change rien ;
 - tous les autres uid (comptes système, uid subordonnés des espaces de noms
   utilisateur, uid de débordement) partagent une seule réserve de 8 : une
   personne qui dispose de milliers d'uid ne peut donc pas remplir le
-  service, et un uid sans compte n'obtient jamais de quota propre.
+  service, et un uid subordonné n'obtient jamais de quota propre.
+
+Limites : la toute première connexion d'un compte d'annuaire après un
+démarrage du service passe par la réserve commune de 8, et sa recherche
+partage deux emplacements avec celles des uid inconnus. Une personne qui
+occupe cette réserve et ces recherches depuis des uid sans compte peut donc
+la retarder ; l'interface réessaie, et le compte n'y est plus exposé une
+fois reconnu. Les plages subordonnées servies par un annuaire (`subid: sss`
+dans `nsswitch.conf`) ne sont pas lues : seules celles de `/etc/subuid` le
+sont. Un uid de la plage `UID_MIN`–`UID_MAX` sans compte et hors de
+`/etc/subuid`, que seul root peut donner à un processus, garde un quota.
 
 ## Comptes Unix et secrets
 
@@ -229,6 +329,17 @@ précède les services de noms) :
   `/etc/passwd` : le répertoire est effacé, le nouveau compte part d'un
   répertoire vide (session, clés et dernière configuration de l'ancien compte
   ne lui sont jamais servis) ;
+- même nom et même uid, mais répertoire personnel recréé depuis (compte
+  local supprimé par `userdel -r`, puis recréé) : pour un compte de
+  `/etc/passwd`, `owner.json` enregistre aussi l'inode et la date de
+  création de son répertoire personnel (`statx`), et la date de cet
+  enregistrement. Si le compte a ensuite un répertoire personnel différent
+  et créé après cet enregistrement, le répertoire du coffre est effacé comme
+  pour un autre compte. Un répertoire personnel différent mais plus ancien
+  que l'enregistrement ne prouve rien (système de fichiers monté par-dessus
+  à l'ouverture de session : home chiffré, jeu de données par utilisateur),
+  pas plus qu'un répertoire absent, pas encore monté ou illisible (lecture
+  bornée à 2 s, sans déclencher d'automontage) : rien n'est alors effacé ;
 - au démarrage, le répertoire d'un uid qui n'a jamais eu de compte est
   supprimé ;
 - compte d'un annuaire qui ne se résout plus, ou résolution en échec : rien
@@ -255,6 +366,24 @@ considérés comme invérifiables pendant 15 s sans relancer `getent` (délai de
 
 Renommer un compte (`usermod -l`) efface aussi ses enregistrements : il suffit
 de se reconnecter au compte FuzeVPN.
+
+Le contrôle du répertoire personnel est une heuristique, avec ses limites.
+Il ne voit pas un compte recréé dont le répertoire personnel a été conservé
+(`userdel` sans `-r` : le nouveau titulaire hérite alors aussi des fichiers
+de l'ancien), ni un répertoire personnel sur un système de fichiers sans
+date de création (NFS, certains FUSE). Il ne concerne ni les comptes
+d'annuaire, ni un `owner.json` écrit par une version antérieure tant qu'il
+n'a pas enregistré le répertoire personnel, ce qu'il fait au premier accès
+suivant. À l'inverse, recréer le répertoire personnel d'un compte
+(restauration d'une sauvegarde, déplacement vers un autre système de
+fichiers, passage à un home chiffré, home vidé à chaque démarrage) efface
+ses enregistrements FuzeVPN, comme un renommage : il suffit de se reconnecter
+au compte FuzeVPN. Enfin le contrôle a lieu à l'accès suivant au coffre :
+un tunnel resté actif pendant la suppression et la recréation du compte
+reste attaché à l'uid jusqu'à sa déconnexion (une reconnexion, elle, relit
+l'identité dans le coffre et n'aboutit pas). L'administrateur qui supprime
+un compte dont l'uid peut resservir lance donc `sudo fuzevpn disconnect`,
+puis supprime `/var/lib/fuzevpn/users/<uid>`.
 
 Un `store.json` illisible est mis de côté (`store.json.damaged-<date>`, `0600`,
 seule la dernière copie est gardée) et le compte repart d'un dossier vide ;
@@ -288,9 +417,16 @@ laissée par un compte absent bloquerait la machine jusqu'à une
 intervention de root.
 
 Le profil OpenVPN complet n'existe sur disque que le temps qu'OpenVPN le lise
-(`/run/fuzevpn/openvpn/`, tmpfs, `0600`, supprimé dès que l'interface de
-gestion répond, grâce à `management-hold`). La clé `tls-crypt-v2` n'est
-jamais écrite ailleurs ; elle reste en mémoire pour la reconnexion.
+(`/run/fuzevpn/openvpn/`, tmpfs, `0600`, au nom du compte sous lequel OpenVPN
+tourne, supprimé dès que l'interface de gestion répond, grâce à
+`management-hold`). La clé `tls-crypt-v2` n'est jamais écrite ailleurs ; elle
+reste en mémoire pour la reconnexion. Le socket de gestion d'OpenVPN est dans
+ce même dossier, réservé à ce compte (`0700`, propriétaire et mode remis à
+chaque démarrage d'OpenVPN ; le service, qui est root, y entre toujours), et
+non à la racine de `/run/fuzevpn`, que tout compte peut traverser : aucun
+autre compte ne peut s'y connecter pendant qu'OpenVPN démarre.
+`management-client-user root` reste la seconde barrière (voir
+[Confinement d'OpenVPN](#confinement-dopenvpn)).
 
 ## Protection réseau
 
@@ -308,16 +444,20 @@ disent (`releasePending`, voir plus bas). Ordre de la chaîne de sortie :
    port local du moteur, voir [Mode furtif](#mode-furtif-stealth)), paquets
    marqués par le service (transport du tunnel, connexions du moteur
    Stealth vers son entrée et résolution DNS d'amorçage) ou appartenant
-   à une connexion ouverte depuis l'extérieur vers cet ordinateur, ponts
-   locaux de conteneurs et de machines virtuelles ;
+   à une connexion ouverte depuis l'extérieur vers cet ordinateur,
+   sous-réseaux privés des ponts locaux de conteneurs et de machines
+   virtuelles, par leur pont (voir plus bas) ;
 2. une fois le tunnel monté, quels que soient les réglages : DNS 53/853
    seulement vers les serveurs DNS du VPN et seulement par le tunnel, LLMNR
    et mDNS (5355, 5353) jamais hors du tunnel sauf si le réseau local est
    autorisé ; puis l'interface du tunnel ;
 3. adresses de l'API en TCP 443, pour l'enrôlement avant le tunnel ;
-4. DHCP vers la diffusion et les plages locales (`ff02::1:2` et `fe80::/10`
-   en DHCPv6), découverte de voisins IPv6 et, avant le tunnel, NTP (UDP 123)
-   et NTS-KE (TCP 4460) pour les seuls comptes des démons de temps ;
+4. DHCP vers la diffusion et les plages privées ou partagées (RFC 1918,
+   169.254.0.0/16 et 100.64.0.0/10 ; `ff02::1:2` et `fe80::/10` en DHCPv6),
+   pour les seuls comptes des clients DHCP (root, `systemd-network`,
+   `_dhcpcd`, `dhcpcd`) et jamais par une interface de tunnel, découverte de
+   voisins IPv6 et, avant le tunnel, NTP (UDP 123) et NTS-KE (TCP 4460) pour
+   les seuls comptes des démons de temps ;
 5. blocage DNS 53/853 hors tunnel (kill switch ou protection DNS), avant
    toute exception ;
 6. serveur VPN (IP et port), sauf pour WireGuard avec une marque : les deux
@@ -326,7 +466,10 @@ disent (`releasePending`, voir plus bas). Ordre de la chaîne de sortie :
    port du serveur (une connexion Stealth n'a pas non plus d'exception : le
    tunnel n'envoie rien au serveur directement). OpenVPN garde
    l'exception : avec le déchargement du canal de données (DCO), le noyau
-   envoie les paquets de données sans la marque de la socket de contrôle. Placée après le blocage DNS (et, tunnel monté,
+   envoie les paquets de données sans la marque de la socket de contrôle.
+   Cette exception ne dure que le temps d'une tentative ou d'un tunnel
+   OpenVPN : tout retour en phase `prepared` (échec, arrêt d'OpenVPN,
+   déconnexion) la retire. Placée après le blocage DNS (et, tunnel monté,
    après la restriction DNS de l'étape 2), elle n'ouvre jamais le DNS, même
    pour un serveur sur le port 53 ;
 7. réseau local (s'il est autorisé, mode exclusion) et plages exclues ;
@@ -357,7 +500,13 @@ sous kill switch, seuls les serveurs de temps configurés par adresse, ou
 fournis par adresse par DHCP, sont joignables avant le tunnel ; les pools
 par défaut donnés par nom (`ntp.ubuntu.com`, `2.*.pool.ntp.org`…) ne se
 résolvent pas. Le DHCPv4 vers un serveur d'adresse publique est refusé
-en renouvellement ; le client renouvelle alors par diffusion.
+en renouvellement ; le client renouvelle alors par diffusion (ses premiers
+messages partent par une socket paquet, que nftables ne voit pas). Il en va
+de même pour un client DHCP qui tourne sous un autre compte que ceux de
+l'étape 4 : sans cette limite, là où les ports bas sont ouverts aux comptes
+ordinaires (`net.ipv4.ip_unprivileged_port_start`, abaissé pour les
+conteneurs sans root), tout processus lié au port 68 ou 546 joindrait en UDP
+des hôtes privés hors du tunnel.
 
 L'horloge peut donc rester fausse sous kill switch : le serveur WireGuard
 ignore alors toute initiation dont l'horodatage n'est pas plus récent que la
@@ -401,6 +550,38 @@ pas vers l'autre protocole sur ce code, et la connexion au démarrage comme la
 reprise continuent leurs essais, l'horloge pouvant se synchroniser
 entre-temps.
 
+Un pont est local quand il ne relie que des conteneurs ou des machines
+virtuelles : aucun port physique ne lui est rattaché (seulement des ports
+veth, tun, dummy ou vxlan) et aucune route ne sort de l'ordinateur par lui,
+dans aucune table (ni route par défaut, ni route par une passerelle vers des
+adresses publiques). Le pont qui mène à une machine virtuelle servant de
+routeur à l'ordinateur n'est donc pas local. À travers un pont local, la
+protection n'accepte jamais le pont entier : seulement ses sous-réseaux
+entièrement compris dans une plage privée ou lien-local (10.0.0.0/8,
+172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7, fe80::/10) et la
+portée du lien (224.0.0.0/24, 255.255.255.255, fe80::/10, ff02::/16, où le
+serveur DHCP et les annonces de routeur d'un réseau virtuel répondent aux
+invités). C'est le sous-réseau qui compte, pas l'adresse : un pont en
+10.0.0.1/1 n'apporte aucun sous-réseau. Les mêmes sous-réseaux forment la
+règle de routage 5264. Les ponts sont relus à chaque changement de lien,
+d'adresse ou de route, et toutes les minutes ; quand la liste change, la
+table est réappliquée aussitôt, même pendant une connexion en cours.
+
+Ce que cette règle n'accepte pas, sous kill switch, alors que le pont porte
+des conteneurs ou des machines virtuelles :
+
+- un sous-réseau de pont hors de ces plages : IPv6 global (préfixe routable
+  donné à Docker ou à libvirt), 100.64.0.0/10, 240.0.0.0/4. L'hôte ne joint
+  plus ces invités par ces adresses ;
+- un réseau privé routé derrière un invité (`10.99.0.0/16 via 192.168.122.5`
+  par le pont) : le pont reste local, mais seule la passerelle, qui est dans
+  son sous-réseau, est joignable ;
+- tout le pont, dès qu'une route par passerelle y mène à des adresses
+  publiques ou à 100.64.0.0/10 (conteneur servant de passerelle) : il n'est
+  plus local ;
+- la multidiffusion hors de la portée du lien (SSDP en 239.255.255.250,
+  ff05::/16).
+
 Les ponts locaux dont le nom ne peut pas figurer sans risque dans la table
 (autres caractères que lettres, chiffres, `-`, `_`, `.` et `@`) sont écartés
 avec un avertissement dans le journal, au lieu d'empêcher toute application
@@ -419,10 +600,27 @@ Autres chaînes :
   adresses du tunnel, celles que le service a posées (et non lues sur
   l'interface, qu'OpenVPN recrée pendant une reconnexion), ne sont joignables que par un
   tunnel ou depuis l'ordinateur lui-même. Un hôte du réseau local ne peut
-  donc ni les découvrir, ni joindre les services qui y écoutent, ni injecter
-  des paquets dans les connexions du tunnel (classe CVE-2019-14899). Cette
-  chaîne n'utilise pas `fib` et reste en place sans le marquage décrit
-  ci-dessous.
+  donc ni joindre les services qui y écoutent, ni injecter des paquets dans
+  les connexions du tunnel (classe CVE-2019-14899). Cette chaîne n'utilise
+  pas `fib` et reste en place sans le marquage décrit ci-dessous.
+- **table `arp fuzevpn`** (phase `tunnel`, adresses IPv4 du tunnel) : la
+  chaîne précédente ne voit pas l'ARP, et Linux répond par défaut, sur
+  n'importe quelle interface, à une requête ARP qui vise une de ses adresses.
+  Une seconde table, chargée dans la même transaction que la première, jette
+  en entrée les paquets ARP dont la cible est une adresse du tunnel et en
+  sortie ceux dont l'émetteur en est une : un hôte du réseau local ne peut
+  pas non plus découvrir ces adresses en balayant leur plage. Les règles
+  lisent l'adresse à sa position dans le paquet (`@nh,192,32` et
+  `@nh,112,32`, après contrôle du format Ethernet et IPv4), parce que
+  d'anciens nft placent mal `arp daddr ip`. Les interfaces de tunnel ne
+  portent pas d'ARP : aucune exception n'est nécessaire. La table disparaît
+  en phase `prepared` et à la déconnexion (y compris `--recover-network`).
+  Si le noyau ou nft refuse la famille `arp`, le reste de la protection
+  s'applique sans elle et le journal du service le signale, une fois par
+  changement : les adresses IPv4 du tunnel sont alors découvrables par ARP,
+  jamais joignables. Le statut (`enforced`) ne regarde que la table `inet`,
+  celle qui bloque le trafic ; la réapplication de chaque minute remet la
+  table `arp` si un autre programme l'a retirée.
 - **prerouting / mark_replies** : une connexion ouverte depuis l'extérieur
   vers cet ordinateur (SSH vers un serveur, port publié d'un conteneur) est
   marquée ; ses réponses repartent par le réseau d'origine au lieu du
@@ -465,7 +663,9 @@ Autres chaînes :
 
   Le contrôle demande `fib … oif exists` (Linux 5.3 et nft 0.9.1 au
   minimum). Sur un noyau ou un nft trop ancien pour ces chaînes, la
-  protection s'applique sans ce marquage et le journal du service le signale.
+  protection s'applique sans ce marquage et le journal du service le signale
+  (une fois par changement, comme pour la table `arp`, et non à chaque
+  réapplication).
 
 Phases, comme sous Windows : `prepared` (avant le tunnel, pendant une
 reconnexion ou une migration) puis `tunnel`. Une erreur de connexion ramène
@@ -491,6 +691,17 @@ protection pour se reconnecter ; le blocage restant est signalé par
 L'intention est conservée dans `/var/lib/fuzevpn/protection.json` :
 au démarrage suivant, `fuzevpnd-early-boot` réinstalle le blocage avant le
 réseau, puis le service attend une connexion ou une déconnexion.
+`fuzevpnd.service` demande cette unité (`Wants=`), qui précède donc le réseau
+même si elle a été désactivée, et qui s'exécute aussi à chaque redémarrage
+du service (mise à jour, plantage). Le service réinstalle lui aussi la table
+dès son arrivée, avant tout autre travail. Dans les deux cas la table porte
+déjà les ponts locaux du moment : un redémarrage du service ne coupe pas les
+conteneurs ni les machines virtuelles. Si elle n'était pas en place à
+l'arrivée du service (unité en échec, table supprimée par un autre
+programme), le trafic n'était pas bloqué jusque-là : le service l'écrit dans
+le journal, et `system.status` porte `killSwitchGapAtStart: true` jusqu'à
+son arrêt. `fuzevpn status` affiche alors une ligne `Boot:` ; l'interface
+graphique ne l'affiche pas (le champ sort aussi par `fuzevpn diagnostics`).
 
 L'API reste joignable sous kill switch : `resolveApiAddresses` résout
 `api.fuzevpn.com` avec des sockets marqués, ajoute ces adresses en exception
@@ -500,6 +711,23 @@ certificat TLS du nom d'origine. Les serveurs interrogés sont ceux du réseau
 quand ce fichier ne désigne que le stub de systemd-resolved, les serveurs
 amont que resolved a appris des liens (`/run/systemd/resolve/resolv.conf`).
 Viennent ensuite des résolveurs publics (1.1.1.1, 9.9.9.9, 8.8.8.8).
+Tunnel monté, les serveurs DNS du VPN n'en font jamais partie : ces sockets
+sortent par l'interface physique, où la requête partirait en clair vers qui
+tient cette adresse sur le réseau local. Le gestionnaire DNS indique au
+résolveur les serveurs qu'il a posés, écartés avant la limite de trois, et
+un `resolv.conf` écrit par FuzeVPN n'est jamais lu : les serveurs du réseau
+viennent alors de la configuration sauvegardée (`resolv.conf.backup.json`,
+son contenu ou le lien d'origine), et à défaut seuls les résolveurs publics
+servent. Chaque serveur est interrogé pour A et pour AAAA séparément, en
+deux essais de 2 s (le résolveur de Go, seul, ne retransmet qu'après les 5 s
+de `resolv.conf`) ; une réponse, même négative, n'est jamais redemandée. La
+première famille qui donne une adresse utilisable suffit, l'autre a 250 ms
+pour s'y joindre : un serveur qui ignore AAAA en silence ne coûte plus sa
+réponse A. Le serveur suivant est interrogé dès qu'un essai reste sans
+réponse ou qu'un serveur échoue, sans attendre l'abandon du précédent, et
+la première réponse utilisable l'emporte : les sept serveurs sont parcourus
+en 16 s au plus (28 s auparavant), et une sonde bornée à 8 s en atteint
+quatre au lieu de deux.
 La commande `fuzevpn` fait de même ; si le service est absent ou refuse le
 compte (`permission_denied`), elle utilise le résolveur du système, ce qui
 garde le catalogue public accessible sans fuite : sous protection DNS ou
@@ -559,53 +787,117 @@ point d'accès WireGuard ne se résout pas, quand la poignée de main WireGuard
 expire, ou quand une connexion OpenVPN reste sans réponse du serveur, expire
 ou échoue à la négociation TLS (une fois OpenVPN arrêté et la protection
 revenue en `prepared` ; un certificat refusé pour ses dates désigne d'abord
-l'horloge), le service lance une sonde : une requête HTTP sans
-donnée de compte vers `http://nmcheck.gnome.org/check_network_status.txt`
-(celle que NetworkManager envoie déjà), résolue et envoyée sur des sockets
-marqués, sans suivre de redirection. Une redirection, une réponse 511 ou un
-contenu inattendu donnent l'erreur `captive_portal_suspected` : il faut se
-déconnecter pour lever la protection, s'authentifier sur le portail, puis
-se reconnecter. Une seule sonde tourne à la fois, hors de tout verrou du
-service ; chaque appelant ne l'attend que dans la limite de son propre
-délai. Le résultat est gardé 30 s, et 10 s quand la sonde n'a rien pu
-conclure.
+l'horloge), le service interroge la sonde de connectivité décrite
+ci-dessous. Son verdict `captivePortal`, et lui seul, donne l'erreur
+`captive_portal_suspected` : il faut se déconnecter pour lever la
+protection, s'authentifier sur le portail, puis se reconnecter. Une seule
+sonde tourne à la fois, hors de tout verrou du service ; chaque appelant ne
+l'attend que dans la limite de son propre délai. Le résultat est gardé 10 s
+et sert aussi à `system.connectivity` : un échec de connexion ne paie
+qu'une sonde pour les deux questions.
 
 Connectivité : `system.connectivity` dit si l'ordinateur atteint Internet,
 pour que les clients distinguent « pas de connexion Internet » de « service
 FuzeVPN injoignable » après une requête vers l'API échouée au niveau du
 transport. Ouvert à tous les comptes, sans polkit, il ne prend jamais le
 verrou du moteur et répond `{"state": "online" | "offline" |
-"captivePortal" | "unknown"}`. À chaque appel, sans cache ni paquet envoyé,
-le service interroge d'abord le noyau : hors ligne si aucun lien autre que
-la boucle locale et les interfaces `fuzevpn-*` n'est actif avec une adresse
-globale, ou si la table principale n'a aucune route par défaut (IPv4 ou
-IPv6). Sinon il interroge en même temps deux sondes de connectivité des
-bureaux, `http://nmcheck.gnome.org/check_network_status.txt` (celle de la
-sonde de portail) et `http://connectivity-check.ubuntu.com/` (réponse
-attendue : 204 ou un corps vide), avec le code de la sonde de portail :
-résolution et sockets marqués, aucune redirection suivie, aucune donnée de
-compte. La réponse est donc la même avec ou sans protection armée ou
-tunnel. Une réponse attendue suffit : `online`. Sinon une redirection, une
-réponse 511 ou un autre contenu donne `captivePortal`, et l'absence de toute
-réponse en 8 s `offline` ; une erreur HTTP du serveur de sonde (5xx) compte
-comme en ligne, puisque quelque chose a répondu. Le résultat est gardé 10 s,
-séparément de celui de la sonde de portail, et une seule sonde tourne à la
-fois, hors de tout verrou ; un appelant dont le délai expire avant reçoit
-`unknown`. Le service contacte donc `connectivity-check.ubuntu.com` (en plus
-de `nmcheck.gnome.org`) à la demande, jamais en continu.
+"captivePortal" | "noAnswer" | "unknown"}`. À chaque appel, sans cache ni
+paquet envoyé, le service interroge d'abord le noyau : `offline` si aucun
+lien autre que la boucle locale et les interfaces `fuzevpn-*` n'est actif
+avec une adresse globale, ou si la table principale n'a aucune route par
+défaut (IPv4 ou IPv6). Seul le noyau donne cet état : rien de ce que le
+réseau envoie ou retient ne le produit. Sinon le service lance en même
+temps, avec résolution et sockets marqués et sans aucune donnée de compte
+(ces paquets sortent donc par l'interface physique, avec ou sans protection
+armée ou tunnel) :
 
-Le service s'en sert aussi : un ordinateur hors ligne donne le code
-`network_unavailable` au lieu de `api_bootstrap_unavailable` (résolution de
-l'API), de `endpoint_resolution_failed` (nom du point d'accès WireGuard, pour
-`connect`, `connectStealth`, `reconnect`, la connexion au démarrage et la
-reprise, toujours après la sonde de portail) et de `tunnel_handshake_timeout`
-ou `stealth_entries_failed` (après le portail et l'horloge). Quand un lien et
-une route par défaut existent mais que rien ne répond, un échec de poignée de
-main peut ainsi prendre jusqu'à 8 s de plus (sonde de portail, puis sonde de
-connectivité). Aucun autre serveur, protocole ou requête vers l'API n'y
-pouvant rien, les clients ne basculent pas sur un autre protocole sur ce
-code, et la connexion au démarrage continue ses tentatives. OpenVPN n'est
-pas concerné : ses échecs gardent leurs codes.
+- sauf tunnel monté (voir plus bas), une poignée de main TLS avec l'API
+  (`api.fuzevpn.com`, port 443, la première adresse IPv4 et la première
+  adresse IPv6 ensemble, 5 s au plus résolution comprise), dont le
+  certificat est vérifié pour ce nom avec les racines du système, en
+  TLS 1.2 au moins, comme le fait le client de l'API. Rien d'autre n'est
+  envoyé : ni requête HTTP, ni jeton ;
+- deux sondes de connectivité des bureaux, en HTTP clair et sans suivre de
+  redirection : `http://nmcheck.gnome.org/check_network_status.txt` (celle
+  que NetworkManager envoie déjà) et `http://connectivity-check.ubuntu.com/`
+  (réponse attendue : 204 ou un corps vide).
+
+La poignée de main vérifiée ou une seule réponse attendue suffit : `online`,
+aussitôt. La poignée de main est la seule de ces preuves que le réseau ne
+peut pas fabriquer ; elle l'emporte donc sur ce que répondent les sondes en
+clair, et un réseau qui redirige ces sondes n'obtient pas de verdict de
+portail tant que l'API répond. Sinon, une fois les trois terminées, une
+redirection, une réponse 511 ou un autre contenu à l'une des sondes donne
+`captivePortal` (derrière un portail qui jette en silence le port 443, ce
+verdict attend donc les 5 s de la poignée de main). L'absence de toute
+réponse en 8 s donne `noAnswer`, et non plus `offline` : le réseau est
+peut-être coupé plus loin, ou il jette ces requêtes, ce qui est en son
+pouvoir ; cet état n'arrête aucune tentative. Une erreur HTTP du serveur de
+sonde (5xx) compte comme en ligne, puisque quelque chose a répondu. Le
+résultat est gardé 10 s, et une seule sonde tourne à la fois, hors de tout
+verrou ; un appelant dont le délai expire avant reçoit `unknown`. Le service
+contacte donc `connectivity-check.ubuntu.com`, `nmcheck.gnome.org` et l'API
+à la demande, jamais en continu. Le nom de l'API est alors visible du réseau
+(requête DNS et SNI), comme à chaque requête des clients vers l'API sous
+protection.
+
+Tunnel monté, la poignée de main avec l'API n'est pas faite. De la phase
+`tunnel` de la protection (WireGuard, AmneziaWG, Stealth et OpenVPN, attente
+de la première poignée de main du tunnel comprise) jusqu'au retour en phase
+`prepared` ou à la libération, la sonde ne résout pas le nom de l'API et ne
+s'y connecte pas : hors tunnel, cette requête DNS et ce SNI désigneraient
+FuzeVPN au réseau local, Stealth compris, alors que les requêtes des clients
+vers l'API passent par le tunnel. Le moteur le dit à chaque sonde d'après
+son état (`connectivityAnchor`), et non par un réglage posé à la montée et
+retiré à la descente : aucun changement de phase ne peut l'oublier. Une
+sonde déjà en vol quand le tunnel monte est arrêtée
+(`ConnectivityAnchorChanged`), et ceux qui l'attendaient reçoivent le
+verdict d'une sonde faite sans l'API. Chaque résultat gardé 10 s l'est avec
+l'hôte qu'il a authentifié : ce que les sondes en clair ont dit tunnel monté
+ne sert jamais de verdict à une connexion qui échoue une fois le tunnel
+retombé, ni l'inverse.
+
+Tunnel monté, il ne reste donc que les deux sondes en clair, que le réseau
+local peut fabriquer ou jeter : `online` dès que l'une donne la réponse
+attendue, `captivePortal` si l'une répond autre chose et aucune comme
+attendu, `noAnswer` si rien ne répond, `offline` toujours du seul noyau.
+Aucune preuve ne les recoupe plus. Dans le service, ils ne décident de
+rien : `captive_portal_suspected` n'est rendu qu'en phase `prepared`, où la
+preuve par l'API est de nouveau demandée, et seul le verdict du noyau change
+un code. Ils servent aux clients quand une requête vers l'API échoue alors
+que le tunnel est encore monté (tunnel coupé par le réseau, par exemple) :
+un réseau local qui répond alors aux sondes comme un portail fait afficher
+le conseil du portail, et arrêter là la chaîne des protocoles de
+l'interface, même si l'API répondrait hors tunnel. C'est le risque résiduel
+ci-dessous, sans que ce réseau ait à bloquer aussi le port 443 de l'API ;
+le tunnel et la protection n'en sont pas touchés.
+
+Risque résiduel : un réseau qui bloque aussi le port 443 de l'API et répond
+aux sondes en clair comme le ferait un portail obtient toujours
+`captive_portal_suspected`, qui arrête la chaîne des protocoles. Rien ne le
+distingue d'un vrai portail, qui fait exactement cela. Stealth n'est pas
+tenté avant ce verdict : derrière chaque vrai portail, il ajouterait plus
+d'une minute d'essais perdus avant le conseil utile. Sur un tel réseau,
+l'interface n'utilise pas non plus les entrées Stealth en cache.
+
+Le service s'en sert aussi : un ordinateur hors ligne (verdict du noyau)
+donne le code `network_unavailable` au lieu de `api_bootstrap_unavailable`
+(résolution de l'API), de `endpoint_resolution_failed` (nom du point d'accès
+WireGuard, pour `connect`, `connectStealth`, `reconnect`, la connexion au
+démarrage et la reprise, toujours après le verdict de portail) et de
+`tunnel_handshake_timeout` ou `stealth_entries_failed` (après le portail et
+l'horloge). Aucun autre serveur, protocole ou requête vers l'API n'y pouvant
+rien, les clients ne basculent pas sur un autre protocole sur ce code, et la
+connexion au démarrage continue ses tentatives. Quand un lien et une route
+par défaut existent mais que rien ne répond (`noAnswer`), le code du
+protocole est gardé et la chaîne continue jusqu'au dernier protocole : ce
+silence ne prouve rien. Un échec de poignée de main peut alors prendre
+jusqu'à 8 s de plus, le temps d'une sonde, partagée entre le portail et la
+connectivité. L'interface, qui ne connaît pas l'état `noAnswer`, le lit
+comme `unknown` : elle garde le code et le texte du protocole au lieu de
+« pas de connexion Internet », poursuit la chaîne jusqu'à Stealth et, sous
+protection armée, utilise les entrées Stealth ou le profil AmneziaWG gardés
+en cache. OpenVPN n'est pas concerné : ses échecs gardent leurs codes.
 
 Les statuts (`networkProtectionStatus` des deux protocoles, `system.status`
 et `localDiagnostics`) sont construits à partir du même état que les
@@ -634,6 +926,17 @@ de `CAP_NET_ADMIN`), seule une table que cette exécution a installée ou
 trouvée au démarrage compte. Un armement refusé par nftables n'installe rien
 (une seule transaction) : la suppression qui remet l'état précédent ne
 signale donc rien, et le service ne la retente pas.
+À l'arrêt du service sans kill switch, rien ne retente un retrait qui
+échoue : si la table est encore là, le service le journalise (`protection
+table not removed at shutdown`, avec l'erreur de nftables). La table restée
+est la dernière appliquée ; elle filtre le réseau jusqu'au démarrage
+suivant du service, qui la retire, ou jusqu'à `sudo fuzevpnd
+--recover-network`. À la désinstallation du paquet, le script de retrait
+lance cette récupération ; si elle échoue, il l'affiche avec son erreur et
+les commandes de secours, puisque le binaire part avec le paquet :
+`nft delete table inet fuzevpn; nft delete table arp fuzevpn` en root, ou
+un redémarrage de l'ordinateur. Dans un chroot, la récupération laisse le
+réseau du système en marche tel quel (voir [Protocole local](#protocole-local)).
 `localDiagnostics`, ouvert à tous les comptes, lit l'état de la table en
 cache au lieu de lancer `nft`.
 
@@ -668,7 +971,10 @@ portail et ne rebascule pas sur OpenVPN. Sinon, elle demande à
 répond `network_unavailable` (« This computer is not connected to the
 Internet. »), sans essayer OpenVPN ; en ligne, elle dit que l'API est
 injoignable alors que la connexion Internet fonctionne (peut-être bloquée
-sur ce réseau) ; dans les autres cas, ou avec un service plus ancien
+sur ce réseau) ; quand ni l'API ni les sondes n'ont répondu (`noAnswer`),
+elle le dit (« Neither the FuzeVPN API nor the connectivity checks answered
+on this network… ») et essaie quand même OpenVPN ; dans les autres cas, ou
+avec un service plus ancien
 (`not_implemented`), elle dit seulement que l'API est injoignable, comme
 avant.
 
@@ -834,6 +1140,19 @@ d'un pont local ou d'une plage exclue ; point d'accès public (un littéral
 privé est refusé comme une réponse DNS privée), jamais sur les ports 53 ou
 853, et différent des serveurs DNS du VPN.
 
+Deux de ces refus tiennent au réseau du moment et non à la configuration :
+une adresse du tunnel comprise dans le réseau d'une interface ou d'un pont
+local, et un serveur DNS du VPN à l'adresse que donne la résolution du nom du
+point d'accès. Les clients reçoivent le même code (`invalid_configuration`,
+avec `details.reason: network_conflict`). La connexion au démarrage et la
+reprise, elles, ne les prennent pas pour une configuration invalide : elles
+continuent leurs essais et gardent la protection armée. Sinon, un réseau qui
+annonce un sous-réseau couvrant l'adresse du tunnel suffirait à faire lever
+le kill switch. Si le conflit dure (un pont de conteneurs dont le
+sous-réseau couvre l'adresse du tunnel), les essais continuent toutes les
+5 min sans limite et un kill switch armé reste bloquant jusqu'à une
+déconnexion ; le journal le dit une fois, pas à chaque essai.
+
 Si IPv6 est désactivé sur l'ordinateur (`disable_ipv6` de `all` ou
 `default`, ou pile IPv6 absente), `fuzevpn-wg` hérite du réglage et le noyau
 refuse son adresse IPv6 : une configuration double pile se connecte alors en
@@ -869,8 +1188,146 @@ verrou qu'elle est toujours celle à reprendre et qu'aucune connexion n'a
 réussi depuis, quel qu'en soit le protocole : mis en attente derrière une
 déconnexion explicite ou derrière une connexion plus récente (WireGuard ou
 OpenVPN), il répond `false` sans rien armer, au lieu de défaire la
-déconnexion ou de ramener l'ancien serveur. Une identité recréée ou
+déconnexion ou de ramener l'ancien serveur. Une nouvelle connexion (des deux
+protocoles, Stealth et AmneziaWG compris) oublie les configurations de
+reprise en mémoire dès qu'elle a arrêté le tunnel précédent, et
+`suspendForMigration` oublie celle du tunnel qu'il arrête : si la nouvelle
+connexion échoue, ou si la migration n'aboutit pas, `reconnect` répond
+`false` au lieu de ramener le serveur quitté, sans le déguisement demandé le
+cas échéant ; l'interface repart alors du compte. Un `reconnect` qui échoue
+garde sa configuration pour l'essai suivant. Une configuration gardée qui ne
+peut plus aboutir est oubliée, et `reconnect` répond `false` au lieu de la
+même erreur à chaque essai : entrées Stealth expirées pour
+`wireguard.reconnect` (voir Stealth), identité OpenVPN qui n'est plus celle
+de l'activation gardée pour `openvpn.reconnect` (autre compte, clés
+remplacées, identité absente). Une identité recréée ou
 réinitialisée supprime aussi `wireguard-last.json`, lié à l'ancienne clé.
+
+## AmneziaWG
+
+AmneziaWG direct (contrat `amneziawg-api.md` de l'API, `schema_version` 1,
+protocole 3.1) est un tunnel WireGuard, pas un troisième protocole pour le
+service : même propriétaire de la protection (`wireguard`), même interface
+`fuzevpn-wg`, mêmes règles de routage (5260 pour le transport marqué, 5261
+vers le port UDP du serveur), même DNS et même kill switch. Ses paquets sont
+déguisés par le moteur `amneziawg-go/v3` 3.1.20260814 (MIT, la version
+qu'épinglent aussi les clients Windows et Android), lié dans `fuzevpnd`
+seulement et toujours en espace utilisateur : le module noyau WireGuard ne
+connaît pas ce format. La commande `fuzevpn` ne le lie pas.
+
+Identité. AmneziaWG a sa propre paire X25519, distincte de celle de
+WireGuard (le serveur refuse une clé déjà utilisée par l'autre protocole),
+dans l'enregistrement `amneziawg.json` du stockage par compte, liée au compte
+FuzeVPN comme celle de WireGuard. `getOrCreateAmneziaWGPublicKey
+{accountId}` la crée au besoin et ne renvoie que la clé publique ;
+`recreateAmneziaWGIdentity {accountId}` la remplace et renvoie la nouvelle
+clé publique (une clé révoquée par l'API n'est jamais réacceptée) ; `resetAmneziaWGIdentity` l'efface. Ces deux
+dernières arrêtent un tunnel AmneziaWG de ce compte et oublient sa
+configuration de reconnexion et son `wireguard-last.json`, sans toucher à
+l'identité WireGuard. `resetIdentity`, envoyé quand l'appareil de
+l'ordinateur est retiré, efface aussi l'identité AmneziaWG et ses
+configurations : le profil était rattaché à cet appareil, et la connexion
+au démarrage ne doit pas le rejouer ; l'interface appelle en plus
+`resetAmneziaWGIdentity`. `prepareIdentityForAccount` efface l'identité
+AmneziaWG d'un autre compte FuzeVPN, que l'identité WireGuard soit déjà liée
+au compte demandé ou non.
+
+Appareil et profil. L'interface lit AmneziaWG dans `GET /v1/locations`
+(public) : AmneziaWG est proposé sur un emplacement WireGuard dont
+`supported_protocols` contient `amneziawg` et dont
+`protocol_capabilities.amneziawg` annonce une version (`protocol_versions`)
+connue du moteur (`system.hello`, objet `amneziawg`) et l'IPv4
+(`supported_ip_families`). Une capacité mal formée masque AmneziaWG sur cet
+emplacement seulement ; une erreur temporaire garde ce qui était connu. Le
+profil est rattaché à l'appareil logique de l'ordinateur, celui de
+l'enregistrement WireGuard, comme le profil OpenVPN : l'interface enregistre
+(ou déplace) l'appareil avec la clé WireGuard sur l'emplacement demandé, puis
+appelle `POST /v1/devices/{id}/profiles/amneziawg` avec la clé AmneziaWG,
+`protocol_version` et `ip_families` : `["ipv4", "ipv6"]` quand la capacité
+de l'emplacement annonce l'IPv6, `["ipv4"]` sinon ; le rattachement ne prend
+pas d'autre place du quota du compte. Un profil double pile le reste :
+`amneziawg_ipv6_profile_locked` (demande IPv4 seule) relit le profil tel
+qu'il est ; `ipv6_unavailable` (sortie IPv6 du nœud perdue depuis la lecture
+du catalogue) relit le catalogue et redemande en IPv4. Pendant `activating` (`202`), elle relit
+`GET /v1/devices/{id}/profiles/amneziawg` toutes les `Retry-After` secondes,
+60 s au plus. Un profil existant avec une autre clé
+(`amneziawg_profile_exists`) est retiré (`DELETE`) puis rattaché de nouveau,
+une fois ; `device_identity_revoked` sur le profil recrée l'identité
+AmneziaWG, une fois. Le déplacement d'un appareil qui a un profil AmneziaWG
+est refusé (`device_location_locked`, aussi pour une migration d'emplacement
+OpenVPN) : l'interface retire d'abord le profil AmneziaWG, puis, si
+l'appareil reste retenu, le profil OpenVPN, et réessaie.
+
+L'interface valide le profil avant tout appel au service : schéma, protocole,
+version, appareil, `endpoint` IPv4 littérale avec son port, clé du serveur,
+familles (`["ipv4"]` ou `["ipv4", "ipv6"]`), adresses et routes (IPv4, plus
+IPv6 en double pile, les deux ou aucune), DNS, MTU (1280 à 1420),
+`persistent_keepalive_seconds` (10 à 120) et exactement les onze paramètres
+connus (`S1`–`S4` entiers de 12 à 128, `H1`–`H4` chaînes décimales,
+`HeaderProtectionKey` base64 de 32 octets, `RandomTrailers` et
+`DisableCookies` booléens, jamais `null`), et que MTU + `S4` + 60 octets
+tiennent dans un chemin IPv4 de 1500 octets (à la MTU 1420, `S4` vaut 20 au
+plus). Un profil qu'elle ne comprend pas est refusé et
+demande une mise à jour. Le profil prêt est gardé sous la clé
+`amneziawg_profile` du stockage par compte (avec le compte, l'appareil et la
+clé publique), pour se connecter quand l'API est bloquée alors qu'Internet
+fonctionne ; il est oublié avec l'appareil, au changement d'emplacement et à
+la déconnexion du compte.
+
+`wireguard.connectAmneziaWG` prend les arguments de `connect` et un objet
+`amneziawg` :
+
+```json
+"amneziawg": {
+  "protocolVersion": "3.1",
+  "mtu": 1280,
+  "persistentKeepalive": 25,
+  "parameters": {
+    "S1": 16, "S2": 16, "S3": 16, "S4": 16,
+    "H1": "1", "H2": "2", "H3": "3", "H4": "4",
+    "HeaderProtectionKey": "<base64 de 32 octets>",
+    "RandomTrailers": true, "DisableCookies": false
+  }
+}
+```
+
+Le service revérifie tout (noms des paramètres comparés exactement, plages
+`H` canoniques sans chevauchement, clé non nulle, `endpoint` IPv4, une
+adresse et une route IPv4, adresse et routes IPv6 ensemble ou absentes,
+somme MTU + `S4` + 60, paramètre `null` refusé, refus d'un objet `stealth`
+en même temps) et répond `invalid_configuration` sans jamais citer de
+valeur. Il arrête le tunnel précédent, crée
+`fuzevpn-wg` avec la MTU du profil, passe au moteur, par son interface UAPI,
+`s1`–`s4`, `h1`–`h4`, `header_protection_key` (hexadécimal),
+`random_trailers`, `disable_cookies` et la marque `0x6675` de son socket
+UDP, puis applique adresses, routes, DNS et protection comme pour WireGuard :
+un profil double pile fait passer l'IPv6 dans le tunnel, un profil IPv4
+bloque l'IPv6 natif. La clé de protection d'en-tête n'apparaît dans
+aucun journal, statut ou diagnostic. La connexion est détachée et mise dans
+le cache de reconnexion (et dans la connexion au démarrage) avec ses
+arguments AmneziaWG : `reconnect` reprend AmneziaWG. `tunnelTransport`
+répond `{"stealth":false,"amneziawg":true}` et `system.status` donne
+`"transport": "amneziawg"` ; `system.hello` annonce
+`"amneziawg":{"engine":"amneziawg-go","version":"3.1.20260814","protocolVersions":["3.1"]}`.
+
+AmneziaWG passe en UDP direct vers le serveur (port 51821) : un réseau qui
+bloque UDP ou l'adresse du nœud fait expirer la poignée de main
+(`tunnel_handshake_timeout`), et l'interface le dit en proposant un autre
+emplacement ou un autre protocole. Le mode automatique ne l'essaie jamais.
+
+La commande accepte `amneziawg` comme préférence de protocole (`fuzevpn set
+protocol`, `fuzevpn connect --protocol`), mais `fuzevpn connect` refuse
+alors, avant d'armer quoi que ce soit ou d'appeler l'API, par « AmneziaWG is
+available in the FuzeVPN app; the command line does not support it yet. ».
+`fuzevpn status` affiche `wireguard (amneziawg)`. La commande partage
+l'appareil de l'interface : quand l'API refuse de le déplacer
+(`device_location_locked`), `fuzevpn connect` retire d'abord le profil
+AmneziaWG que l'interface y a rattaché (`DELETE
+/v1/devices/{id}/profiles/amneziawg`), efface le profil gardé et l'identité
+AmneziaWG du service, réessaie, et ne retire le profil OpenVPN et son
+identité que si l'appareil reste retenu ; retenu encore après les deux, elle
+rend le refus de l'API. L'interface rattache un nouveau profil à sa
+prochaine connexion AmneziaWG.
 
 ## Mode furtif (Stealth)
 
@@ -949,8 +1406,8 @@ lui, XHTTP en gardant sinon d'inactives pendant plusieurs minutes.
 ```
 
 Le service le contrôle avant toute modification, comme le reste de la
-configuration (`invalid_configuration`, dont le message nomme le champ,
-jamais sa valeur) : 1 à 3 entrées ; identifiant de 1 à 80 lettres,
+configuration (`invalid_configuration`, au message fixe : ni le champ refusé
+ni sa valeur n'y figurent) : 1 à 3 entrées ; identifiant de 1 à 80 lettres,
 chiffres, `_` et `-` ; adresse IPv4 publique littérale (même règle que le
 point d'accès WireGuard), IPv6 facultative et publique (essayée après
 l'IPv4, voir l'ordre des essais) ; port 1 à 65535 ; 1 à 8 transports par entrée. Un type de
@@ -1039,9 +1496,33 @@ connexion au démarrage et la reprise après un redémarrage du service
 repassent donc par Stealth. `validUntil` est revérifié à chacune de ces
 connexions : passé, la réponse est `stealth_entries_expired` sans rien
 démarrer, et la connexion au démarrage comme la reprise abandonnent (seul
-un client peut demander de nouvelles entrées). `system.forgetAccount`
+un client peut demander de nouvelles entrées). `wireguard.reconnect` ne
+rejoue pas des entrées expirées : il oublie son cache et répond `false`
+(pour l'enregistrement de la dernière connexion, il répond `false` sans le
+supprimer), ce qui fait refaire à l'interface une connexion neuve avec les
+entrées qu'elle a renouvelées. `system.forgetAccount`
 supprime `wireguard-last.json` et les caches de reconnexion, donc ces
 accès ; il ne touche pas au stockage par compte.
+
+Serveur qui n'est pas l'entrée : quand le serveur joint à l'adresse de
+l'entrée présente un certificat valide pour le nom demandé (un vrai site :
+entrée remplacée, redirigée, ou choisie par le compte qui demande la
+connexion), le client REALITY d'Xray d'origine parcourt ce site sur la
+connexion pour imiter un navigateur, en lisant chaque corps en entier, sans
+borne ni délai, et en gardant chaque lien dans une table du processus jamais
+vidée. Le service, qui lie ce client en root, ferme la connexion à la place
+et ne demande rien à ce serveur (`xray-reality-no-spider.patch`) ; l'essai
+échoue comme une entrée injoignable. Le serveur voit donc une poignée de
+main TLS suivie d'une fermeture, sans aucune requête.
+
+Connexions vers l'entrée : le moteur les ferme toutes à son arrêt (XHTTP les
+garde dans une réserve globale d'Xray). Il ne les suit que par des
+références faibles : quand une poignée de main TLS ou REALITY échoue, Xray
+abandonne la socket sans la fermer et compte sur le ramasse-miettes, qu'une
+référence gardée par le service empêcherait d'agir pendant toute la vie du
+tunnel. Xray garde par ailleurs, pour XHTTP, une entrée de sa table globale
+de clients par moteur démarré : quelques centaines d'octets par connexion
+Stealth, acceptés tels quels.
 
 L'interface garde ses entrées dans la clé `stealth_cache` du stockage par
 compte (`store.json`, 64 Kio au plus) : compte, appareil, emplacement,
@@ -1091,6 +1572,16 @@ lancement il charge `ovpn` (Linux 6.16+) ou `ovpn-dco-v2` (paquet
 le mode TUN classique. `fuzevpn status` indique `openvpn (DCO)` ou
 `openvpn (TUN)`.
 
+Le chargement d'un module noyau (`modprobe` pour le module DCO à chaque
+connexion OpenVPN, et pour `wireguard` quand la création de l'interface
+échoue) a lieu sous le verrou du moteur : il est borné. Un module que le
+noyau liste déjà (`/sys/module`) ne lance pas `modprobe` ; sinon tous les
+essais d'un chargement ont 5 secondes en tout et, pour OpenVPN, s'arrêtent
+avec la connexion annulée. Un `modprobe` qui dépasse ce délai est tué (ou laissé
+derrière s'il ne peut pas l'être, bloqué dans le noyau), et aucun autre
+n'est lancé pendant 10 minutes : OpenVPN utilise alors le chemin TUN
+classique, et WireGuard son implémentation en espace utilisateur.
+
 OpenVPN ne configure rien sur l'interface. Une fois l'état `CONNECTED`
 atteint, le service compare les adresses annoncées (IPv4 et, en double pile,
 IPv6) à celles de l'activation, puis pose lui-même ces adresses en `/32` et
@@ -1104,6 +1595,14 @@ WireGuard : par la table 26229, avant les règles du réseau local et des
 plages exclues, y compris en mode inclusion, sauf s'il chevauche un réseau
 local ou une plage exclue. Une adresse hors des blocs privés n'annonce aucun
 réseau.
+Comme pour WireGuard, une activation dont une adresse de tunnel (IPv4 ou
+IPv6) tombe dans un réseau local de l'ordinateur ou dans une plage exclue du
+tunnel est refusée (`openvpn_profile_rejected`) sous le verrou du moteur,
+avant l'arrêt de tout tunnel : posée sur l'interface, elle masquerait pour
+tous les comptes l'hôte de ce réseau qui porte la même adresse (sa
+passerelle, par exemple). Les serveurs DNS de l'activation doivent être des
+adresses qu'un hôte peut porter : boucle locale, lien-local
+(`169.254.169.254`), multidiffusion et espace réservé sont refusés.
 Si IPv6 est désactivé sur l'ordinateur (`disable_ipv6` de `all` ou
 `default`, ou pile IPv6 absente), une activation double pile se connecte en
 IPv4 seul et la protection continue de bloquer IPv6.
@@ -1139,6 +1638,184 @@ serveur refuse de renouveler un profil révoqué (`openvpn_profile_revoked`),
 `fuzevpn connect` supprime de même l'identité locale et en enrôle une
 nouvelle, une fois, comme l'action proposée par l'interface.
 
+### Confinement d'OpenVPN
+
+OpenVPN analyse ce qu'envoie un serveur que n'importe quel compte autorisé
+choisit : le point d'accès, la CA, le nom du serveur et la clé
+`tls-crypt-v2` du profil viennent de l'appelant, et rien ne les lie à une
+ancre du fournisseur. Il ne tourne donc pas en root. Le service le lance sous
+le compte système `fuzevpn-openvpn`, que le paquet crée (sans répertoire
+personnel, sans shell, dans aucun autre groupe que le sien, jamais dans
+`fuzevpn`), avec `CAP_NET_ADMIN` pour seule capacité : création de
+l'interface, DCO, et marque `SO_MARK` du socket qu'OpenVPN recrée à chaque
+redémarrage interne. Le service change lui-même de compte entre `fork` et
+`execve` (groupes supplémentaires vidés, gid, uid, puis `CAP_NET_ADMIN` en
+capacité ambiante, la seule façon pour une capacité de franchir l'`execve`
+d'un processus qui n'est pas root) : aucune instruction d'OpenVPN ne
+s'exécute en root, quelle que soit sa version. Il ne peut rien regagner par
+un programme setuid : `NoNewPrivileges` de l'unité s'applique à lui, et le
+service pose lui-même cet interdit avant de confiner OpenVPN s'il tourne
+hors de son unité ou sous une unité modifiée.
+
+Deux autres voies ont été écartées :
+
+- les options `user` et `group` d'OpenVPN ne quittent root qu'une fois le
+  serveur entendu (clé `tls-crypt-v2`, négociation TLS, certificat et options
+  poussées sont analysés avant), et garder `CAP_NET_ADMIN` après ce
+  changement dépend d'OpenVPN 2.6 et de sa compilation avec libcap-ng ;
+- une unité systemd à part (transitoire ou gabarit) confinerait mieux, avec
+  son propre groupe de contrôle et son propre bac à sable, mais le service
+  devrait piloter systemd par D-Bus et relire la sortie d'OpenVPN par le
+  journal. Elle reste la suite logique (voir plus bas).
+
+Le dossier `/run/fuzevpn/openvpn` appartient à ce compte (`0700`). Le
+service, qui est root, n'y écrit que le profil : sous un nom imprévisible,
+jamais à travers un lien ni sur un fichier existant (`O_EXCL`), et donné au
+compte par son descripteur, jamais par son chemin. Il ne suit aucun chemin
+qu'OpenVPN aurait laissé dans ce dossier.
+
+Rien du compte ne survit à une session. Un OpenVPN dont un serveur aurait
+pris le contrôle peut créer d'autres processus, qui gardent le compte et
+`CAP_NET_ADMIN` ; laissés en vie, ils liraient le profil de la connexion
+suivante (celle d'un autre utilisateur, avec sa clé privée) ou répondraient
+à la place d'OpenVPN sur le socket de gestion. Le service tue donc tous les
+processus du compte avant de lancer OpenVPN, avant même de créer le profil,
+et de nouveau dès qu'OpenVPN a pris fin (parcours de `/proc`, signal envoyé
+par un descripteur de processus pour ne jamais viser un numéro réattribué,
+répété jusqu'à ce qu'il n'en reste aucun : un processus qui a reçu `SIGKILL`
+ne peut plus en créer). S'il en reste après deux secondes, OpenVPN n'est pas
+lancé. Le compte ne doit donc servir à rien d'autre : un uid partagé avec un
+autre compte de `/etc/passwd` est refusé. Le service vérifie aussi que le
+socket de gestion auquel il se connecte a été ouvert par le processus qu'il
+vient de lancer (`SO_PEERCRED`), et il voit la fin d'OpenVPN quand elle
+arrive, même si un autre processus garde sa sortie ouverte.
+
+Le service a besoin pour cela de `CAP_SETUID`, `CAP_SETGID`, `CAP_CHOWN`,
+`CAP_FOWNER`, `CAP_DAC_OVERRIDE` (écrire le profil dans un dossier qui n'est
+plus le sien), `CAP_NET_ADMIN` et `CAP_KILL` (arrêter des processus qui ne
+sont plus à root). Si le compte n'existe pas dans `/etc/passwd` (binaire
+installé sans son paquet, création refusée, compte connu seulement d'un
+annuaire), s'il partage son uid, si l'une de ces capacités manque (unité
+plus ancienne que le service, surcharge d'un administrateur), ou si le
+compte ne pourrait pas ouvrir `/dev/net/tun`, exécuter `openvpn` ou entrer
+dans `/run/fuzevpn` alors que root le peut (droits inhabituels), OpenVPN est
+lancé comme avant, en root, et le journal du service le dit à chaque
+lancement (« OpenVPN is not confined », avec la raison) :
+
+```bash
+journalctl -u fuzevpnd | grep 'OpenVPN is not confined'
+ps -o user,pid,cmd -C openvpn        # fuzevpn-openvpn quand il est confiné
+```
+
+Ce que ce confinement ne ferme pas :
+
+- `CAP_NET_ADMIN` vaut pour tout le réseau de la machine. Tant qu'il vit,
+  un OpenVPN dont un serveur aurait pris le contrôle peut changer les
+  routes, les adresses et les règles nftables, donc retirer le kill switch ;
+  poser la marque du service sur ses propres sockets et sortir malgré le
+  kill switch ; écouter ou détourner le trafic des autres utilisateurs ;
+  lire la clé privée des tunnels WireGuard du noyau. Ce n'est plus root,
+  mais ce n'en est pas loin : `CAP_NET_ADMIN` ouvre nftables et le contrôle
+  de trafic du noyau, où se trouvent la plupart des élévations de
+  privilèges locales ; root est à une faille du noyau. Réduire encore
+  demanderait que le service crée lui-même l'interface TUN et la donne au
+  compte, que la marque soit posée par une règle sur l'uid du compte, et
+  que la capacité ne soit gardée que pour DCO : ce n'est pas fait.
+- Pendant la session, les processus qu'un OpenVPN compromis crée vivent
+  avec lui ; ils ne sont tués qu'à la fin d'OpenVPN et avant le lancement
+  suivant. Un groupe de contrôle propre à OpenVPN (unité à part) le ferait
+  sans parcourir `/proc`.
+- Le service lit ce qu'OpenVPN écrit (sortie standard et interface de
+  gestion). Ces lignes viennent désormais d'un processus moins privilégié
+  que lui : elles sont bornées (4 Kio et 64 Kio), et les adresses annoncées
+  sont comparées à l'activation avant d'être posées. Un OpenVPN qui ne lit
+  plus son interface de gestion ne retarde ni l'arrêt ni le moteur, et des
+  demandes de reprise sans fin ne coûtent qu'une écriture en attente. Deux
+  nuisances restent possibles : chaque ligne d'OpenVPN va au journal du
+  service, dont il peut épuiser la limite de débit, et des reconnexions
+  annoncées en rafale font reposer l'interface, les routes et
+  `resolv.conf` à chaque fois.
+- Le compte est cherché dans `/etc/passwd`, alors que le paquet le cherche
+  par `getent` avant de le créer : sur un système où ce nom ne viendrait que
+  d'un annuaire (LDAP, sssd), le paquet ne crée rien et OpenVPN reste en
+  root, avec l'avertissement du journal.
+- Le compte ne peut pas commander le service : comme tout compte système, il
+  n'est pas un compte de connexion et le socket de contrôle le refuse.
+
+Vérifié sur Ubuntu 26.04 (OpenVPN 2.7.0, systemd 259, noyau 6.18), en TUN
+classique, y compris dans le bac à sable de l'unité
+(`tools/unit-sandbox-test.sh`). Non vérifié : DCO (qui ne demande que
+`CAP_NET_ADMIN`, comme l'interface TUN), OpenVPN 2.5 et 2.6, EL 9, Debian 12,
+Ubuntu 22.04, SELinux.
+
+### Risque local vers root qui demeure
+
+Confiner OpenVPN retire le composant le plus exposé, pas le risque. Le
+service lui-même reste root, et il contient du code qui analyse des données
+venues du réseau : le moteur Stealth (Xray-core), le moteur AmneziaWG, le
+client de l'API. Un compte autorisé par polkit choisit toujours le serveur
+auquel ces composants parlent. Si l'un d'eux est pris, le bac à sable de
+l'unité ne le contient pas :
+
+- `/etc` est en écriture (remplacement de `resolv.conf` par un fichier
+  temporaire puis un renommage), avec `CAP_DAC_OVERRIDE`. L'unité met en
+  lecture seule ce qui donne root à qui l'écrit (`sudoers`, `sudoers.d`,
+  `sudo.conf`, `pam.d`, `polkit-1`, `systemd`, `tmpfiles.d`, `cron.*`,
+  `passwd`, `shadow`, `ld.so.preload`, `ld.so.cache`, `alternatives`,
+  `modprobe.d`, `default`, `sysconfig`, `fstab`, `NetworkManager`,
+  `apparmor.d`, `selinux`, `ssh`, sources APT et DNF...). Cela n'arrête
+  qu'une faille qui permet seulement d'écrire un fichier ; du code qui
+  s'exécute en root dans le service a d'autres sorties (voir le bus système
+  ci-dessous). Deux limites en plus : un chemin absent au démarrage du service n'est pas protégé
+  (`/etc/ld.so.preload` n'existe pas sur la plupart des systèmes et peut
+  donc être créé), et un fichier seul n'est protégé que jusqu'à ce qu'un
+  outil d'administration le remplace (`useradd`, `visudo` renomment un
+  nouveau fichier par-dessus l'ancien) ; les dossiers restent protégés. Tout
+  `/etc` en lecture seule demande que `resolv.conf` soit écrit autrement
+  (par un service du système, ou par un auxiliaire hors du bac à sable).
+- `CAP_SYS_MODULE` et les appels `@module` restent, pour `modprobe`. Le
+  retrait est préparé mais pas activé, faute d'avoir pu le prouver sur un
+  système où les modules ne sont pas chargés :
+
+  ```diff
+  +ExecStartPre=+-/usr/sbin/modprobe -a -q wireguard ovpn ovpn-dco-v2 tun nf_tables
+  -CapabilityBoundingSet=... CAP_SYS_MODULE ...
+  -SystemCallFilter=@system-service @module adjtimex
+  +SystemCallFilter=@system-service adjtimex
+  +ProtectKernelModules=yes
+  ```
+
+  `ExecStartPre=+` s'exécute hors du bac à sable, avant le service ; le
+  premier `-` ignore un échec. Le noyau charge aussi de lui-même le module
+  d'une interface ou d'une famille netlink demandée par un processus qui n'a
+  que `CAP_NET_ADMIN`, et le service a déjà ses replis quand `modprobe`
+  échoue (WireGuard en espace utilisateur, OpenVPN en TUN classique). Reste
+  à montrer, sur chaque distribution visée et modules non chargés, que
+  WireGuard, AmneziaWG, OpenVPN DCO et nftables fonctionnent encore
+  (`tools/unit-sandbox-test.sh` après avoir appliqué ce diff à l'unité).
+- Le bus système est joignable par l'uid 0 : `StartTransientUnit` de
+  systemd donne un root sans bac à sable. Seul un service qui n'est pas root
+  ferme cette sortie.
+
+À terme, `fuzevpnd` devrait donc tourner sous un compte système avec
+`AmbientCapabilities=CAP_NET_ADMIN`. Ce n'est pas fait. Il faudrait :
+écrire `resolv.conf` autrement, charger les modules hors du service (diff
+ci-dessus), déclarer ce compte à polkit (lui seul et root peuvent demander
+`CheckAuthorization` pour un autre processus) et l'autoriser auprès de
+systemd-resolved et de logind, donner `/var/lib/fuzevpn` au compte à la mise
+à jour, garder l'unité de démarrage anticipé en root pour nftables ou lui
+donner la même capacité, et lancer OpenVPN dans une unité à part plutôt que
+par changement de compte (un service non root n'a plus `CAP_SETUID`).
+
+Épingler la CA de FuzeVPN et restreindre le nom du serveur compléterait le
+tout, sans le remplacer (la clé `tls-crypt-v2` et la négociation TLS sont
+analysées avant toute vérification de certificat). Le dépôt ne contient
+aucune ancre : la CA arrive avec chaque activation. Il faudrait la CA (ou
+les CA, pour une rotation sans coupure) des serveurs OpenVPN, la règle que
+suivent leurs noms, et un moyen de les renouveler avant leur expiration ;
+l'épinglage doit être dans le service, pas dans l'interface, qu'un compte
+local contourne en parlant au socket.
+
 ## Démarrage, arrêt et connexion au démarrage
 
 Au démarrage, le service nettoie les restes de l'exécution précédente et
@@ -1149,7 +1826,8 @@ seul compte, sans client :
   paquet, `systemctl restart`). À l'arrêt, le service note le tunnel
   WireGuard actif dans `/var/lib/fuzevpn/resume.json` (`0600` : compte,
   configuration sans autre secret que les accès des entrées d'une connexion
-  Stealth, options, identifiant de démarrage du noyau). Le démarrage
+  Stealth ou la clé de protection d'en-tête d'un profil AmneziaWG, options,
+  identifiant de démarrage du noyau). Le démarrage
   suivant le reprend s'il a lieu pendant le même démarrage de l'ordinateur,
   moins de 10 min après l'arrêt, que la connexion au démarrage soit activée
   ou non ; un redémarrage de l'ordinateur l'écarte, tout comme
@@ -1192,7 +1870,12 @@ répertoire de cet uid.
 
 Les tentatives continuent jusqu'à ce que l'une réussisse : 10 s après le
 premier échec, puis un délai doublé jusqu'à 5 min ; un changement de réseau
-ou une sortie de veille lance la suivante aussitôt. Tant que le coffre ne
+ou une sortie de veille lance la suivante aussitôt. Une tentative garde les
+options de la protection déjà en place, quel que soit son protocole (kill
+switch restauré de l'exécution précédente, ou protection armée par une
+tentative précédente ; un client qui en arme une arrête ces tentatives) :
+celles de `wireguard-last.json` ou de `resume.json`, jamais plus récentes,
+ne servent que sans protection. Tant que le coffre ne
 peut pas vérifier le compte (annuaire pas encore joignable), chaque tour
 relit seulement `wireguard-last.json` et attend le suivant ; un
 enregistrement absent ou lié à un autre compte FuzeVPN met fin à la
@@ -1207,7 +1890,10 @@ une tentative ne défait jamais ce qu'un client vient de faire. Une
 configuration invalide, des entrées Stealth expirées
 (`stealth_entries_expired`) ou une identité absente arrêtent tout (une
 identité illisible parce que le coffre ne peut plus vérifier le compte
-n'est pas absente : la connexion attend le compte et réessaie) ; la
+n'est pas absente : la connexion attend le compte et réessaie ; un refus
+`invalid_configuration` qui tient au réseau du moment,
+`details.reason: network_conflict`, n'arrête rien non plus, voir la
+connexion WireGuard) ; la
 protection installée par les tentatives est alors retirée, mais pas un kill
 switch restauré. Un ordinateur hors ligne (`network_unavailable`) n'arrête
 rien : les tentatives continuent.

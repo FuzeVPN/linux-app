@@ -107,8 +107,11 @@ extension IpFamilyApiValue on IpFamily {
 /// [VpnProtocol]: it is WireGuard (same device, key and peer) whose packets
 /// fuzevpnd wraps in its Xray engine, so the tunnel, its protection owner and
 /// the server vocabulary stay `wireguard`. Persisted as `'stealth'`; an older
-/// version reads that unknown value as WireGuard.
-enum VpnProtocolPreference { automatic, wireGuard, openVpn, stealth }
+/// version reads that unknown value as WireGuard. `amneziaWg` is not one
+/// either: it is a WireGuard tunnel run by fuzevpnd's amneziawg-go engine,
+/// with its own key pair and a profile from the AmneziaWG routes. Persisted
+/// as `'amneziawg'`.
+enum VpnProtocolPreference { automatic, wireGuard, openVpn, stealth, amneziaWg }
 
 enum LocationMigrationStatus { draining, activating, ready, blocked }
 
@@ -263,6 +266,63 @@ VpnProtocol? vpnProtocolFromApi(String value) => switch (value) {
   _ => null,
 };
 
+final _amneziaWgVersionPattern = RegExp(r'^[0-9]{1,3}(\.[0-9]{1,3}){1,2}$');
+
+/// `protocol_capabilities.amneziawg` of a location of `GET /v1/locations`
+/// (contract `amneziawg-api.md`): the protocol versions the location's node
+/// runs and the IP families its profiles carry. A location offers AmneziaWG
+/// only when `supported_protocols` names it and this object is understood,
+/// with IPv4 (every profile has it).
+class AmneziaWgCapability {
+  const AmneziaWgCapability({
+    required this.protocolVersions,
+    required this.ipFamilies,
+  });
+
+  final List<String> protocolVersions;
+  final Set<IpFamily> ipFamilies;
+
+  bool get supportsIpv6 => ipFamilies.contains(IpFamily.ipv6);
+
+  /// Null when [location] does not offer AmneziaWG or describes it in a way
+  /// this version does not understand: the location itself stays usable.
+  static AmneziaWgCapability? fromLocationJson(Map<String, dynamic> location) {
+    final protocols = location['supported_protocols'];
+    final capabilities = location['protocol_capabilities'];
+    if (protocols is! List ||
+        !protocols.contains('amneziawg') ||
+        capabilities is! Map) {
+      return null;
+    }
+    final value = capabilities['amneziawg'];
+    if (value is! Map) return null;
+    final versions = value['protocol_versions'];
+    final families = value['supported_ip_families'];
+    if (versions is! List ||
+        versions.isEmpty ||
+        versions.length > 8 ||
+        versions.any(
+          (v) => v is! String || !_amneziaWgVersionPattern.hasMatch(v),
+        ) ||
+        families is! List ||
+        families.isEmpty ||
+        families.length > 2 ||
+        families.any((f) => f is! String)) {
+      return null;
+    }
+    final known = families
+        .cast<String>()
+        .map(ipFamilyFromApi)
+        .whereType<IpFamily>()
+        .toSet();
+    if (!known.contains(IpFamily.ipv4)) return null;
+    return AmneziaWgCapability(
+      protocolVersions: List.unmodifiable(versions.cast<String>()),
+      ipFamilies: Set.unmodifiable(known),
+    );
+  }
+}
+
 class Location {
   const Location({
     required this.id,
@@ -272,6 +332,7 @@ class Location {
     this.supportedProtocols = const {VpnProtocol.wireGuard},
     this.supportedIpFamilies = const {IpFamily.ipv4},
     this.p2pAllowed = false,
+    this.amneziaWg,
   });
   final String id;
   final String city;
@@ -283,6 +344,9 @@ class Location {
   /// The owner allows P2P (torrent) traffic on this node. The API sends
   /// `p2p_allowed`; absent or anything but `true` means blocked.
   final bool p2pAllowed;
+
+  /// What the location offers of AmneziaWG; null when it offers none.
+  final AmneziaWgCapability? amneziaWg;
 
   bool get supportsIpv6 => supportedIpFamilies.contains(IpFamily.ipv6);
 
@@ -307,6 +371,7 @@ class Location {
           : protocols,
       supportedIpFamilies: families.isEmpty ? const {IpFamily.ipv4} : families,
       p2pAllowed: json['p2p_allowed'] == true,
+      amneziaWg: AmneziaWgCapability.fromLocationJson(json),
     );
   }
 }
@@ -1440,11 +1505,19 @@ class StealthTunnelState {
     required this.stealth,
     this.entryId,
     this.transport,
+    this.amneziaWg = false,
   });
 
   static const direct = StealthTunnelState(stealth: false);
+  static const amneziaWgTunnel = StealthTunnelState(
+    stealth: false,
+    amneziaWg: true,
+  );
 
   final bool stealth;
+
+  /// The tunnel runs on fuzevpnd's AmneziaWG engine (never with stealth).
+  final bool amneziaWg;
   final String? entryId;
   final String? transport;
 
@@ -1453,7 +1526,9 @@ class StealthTunnelState {
     if (stealth is! bool) {
       throw const FormatException('État du transport furtif invalide.');
     }
-    if (!stealth) return direct;
+    if (!stealth) {
+      return value?['amneziawg'] == true ? amneziaWgTunnel : direct;
+    }
     return StealthTunnelState(
       stealth: true,
       entryId: _stealthEntryIdOrNull(value?['entryId']),

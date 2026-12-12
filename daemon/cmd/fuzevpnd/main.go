@@ -59,9 +59,13 @@ func main() {
 	}
 	instanceLock = lock
 	if *recover {
-		os.Exit(recoverNetwork(cfg))
+		os.Exit(recoverNetwork(cfg, rootOfProcess()))
 	}
 	if *earlyBoot {
+		if !appliesEarlyBoot(rootOfProcess()) {
+			slog.Warn("not the root directory of the running system (chroot): kill switch not applied")
+			return
+		}
 		eng, err := engine.New(cfg)
 		if err != nil {
 			slog.Error("initialization failed", "error", err)
@@ -141,7 +145,40 @@ func waitFor(group *sync.WaitGroup, limit time.Duration) bool {
 // forgets the persisted protection and the connection to resume. The service
 // must be stopped first: main refuses to get here while it holds the instance
 // lock.
-func recoverNetwork(cfg engine.Config) int {
+//
+// From another root directory than that of the running system (where), the
+// network is the one of that system, and its service does not hold the lock
+// taken here: only the records of this root directory are forgotten.
+func recoverNetwork(cfg engine.Config, where rootKind) int {
+	failed := false
+	if where == systemRoot {
+		failed = !removeNetworkChanges(cfg)
+	}
+	if err := os.Remove(cfg.StateDir + "/protection.json"); err != nil && !os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, "state:", err)
+		failed = true
+	}
+	// The connection the stop of the service just recorded must not come
+	// back, with its kill switch, at the next start.
+	if err := engine.ForgetResume(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "state:", err)
+		failed = true
+	}
+	if failed {
+		return 1
+	}
+	if where != systemRoot {
+		fmt.Println("Not the root directory of the running system (chroot): the network is left as it is. The FuzeVPN protection and connection saved in this directory are forgotten.")
+		return 0
+	}
+	fmt.Println("FuzeVPN network rules removed.")
+	return 0
+}
+
+// removeNetworkChanges removes what FuzeVPN changed in the network of the
+// machine and reports whether everything could be removed. A variable, so
+// that a test can see whether the recovery reaches the network.
+var removeNetworkChanges = func(cfg engine.Config) bool {
 	ctx := context.Background()
 	failed := false
 	dns := &netconf.DNS{StateDir: cfg.StateDir}
@@ -160,19 +197,5 @@ func recoverNetwork(cfg engine.Config) int {
 		fmt.Fprintln(os.Stderr, "firewall:", err)
 		failed = true
 	}
-	if err := os.Remove(cfg.StateDir + "/protection.json"); err != nil && !os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, "state:", err)
-		failed = true
-	}
-	// The connection the stop of the service just recorded must not come
-	// back, with its kill switch, at the next start.
-	if err := engine.ForgetResume(cfg); err != nil {
-		fmt.Fprintln(os.Stderr, "state:", err)
-		failed = true
-	}
-	if failed {
-		return 1
-	}
-	fmt.Println("FuzeVPN network rules removed.")
-	return 0
+	return !failed
 }

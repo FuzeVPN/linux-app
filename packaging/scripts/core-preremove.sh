@@ -5,6 +5,11 @@
 # Disabling only removes symbolic links and works without a running systemd
 # (chroot, image build): it is always done, so no link to a removed unit is
 # left in /etc/systemd/system/*.wants. Stopping needs a running systemd.
+#
+# The recovery is asked in every case. fuzevpnd itself tells whether it runs
+# from the root directory of the running system: in a chroot (package removed
+# from another root, image build), the network is the one of the system that
+# runs, so it only forgets the protection saved in the chroot.
 set -e
 
 # Test hook (packaging/tests/run.sh): prefix of the paths below. Empty when
@@ -30,7 +35,17 @@ if [ "$removing" = 1 ]; then
         systemctl disable fuzevpnd-early-boot.service >/dev/null 2>&1 || true
     fi
     if [ -x "$root/usr/sbin/fuzevpnd" ]; then
-        "$root/usr/sbin/fuzevpnd" --recover-network >/dev/null 2>&1 || true
+        # A failure does not stop the removal, but it is said: the rules
+        # left may block the network, and the command that removes them
+        # goes away with the package.
+        if ! recovery=$("$root/usr/sbin/fuzevpnd" --recover-network 2>&1); then
+            {
+                echo "fuzevpn: the network rules of FuzeVPN could not be removed:"
+                [ -z "$recovery" ] || echo "$recovery"
+                echo "fuzevpn: if the network stays blocked, restart the computer, or run as root:"
+                echo "fuzevpn:   nft delete table inet fuzevpn; nft delete table arp fuzevpn"
+            } >&2
+        fi
     fi
     # A later reinstallation (dpkg passes it the old version, as for an
     # upgrade) must enable the service again.

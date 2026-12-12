@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Enweghị ike iru ebe nbanye Stealth ọ bụla. Gbalịa ọzọ ma emechaa ma ọ bụ họrọ usoro ọzọ.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Ikike Stealth echekwara agwụla, enweghịkwa ike iru ọrụ FuzeVPN iji mee ha ọhụrụ.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Arịrịọ Stealth karịrị akarị. Gbalịa ọzọ n'oge na-adịghị anya.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ọ dịghị usoro nwere ike iguzobe njikọ, gụnyere Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ọ dịghị usoro nwere ike iguzobe njikọ, gụnyere Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Ihe nkesa AmneziaWG akwadoghị njikọ ahụ. Netwọkụ a nwere ike na-egbochi UDP: họrọ ebe ọzọ ma ọ bụ usoro ọzọ.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Achọrọ mmelite FuzeVPN iji jiri AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG adịghị ugbu a.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard nke e kpuchiri ngwugwu ya iji guzogide mgbochi VPN. Njikọ UDP ozugbo na ihe nkesa."
 }

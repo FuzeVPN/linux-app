@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -286,5 +287,96 @@ func TestOpenVPNNetworks(t *testing.T) {
 	exclude := Options{SplitMode: firewall.SplitExclude, SplitRanges: []string{"10.8.0.0/25"}}
 	if got := routedNetworks([]netip.Prefix{subnet}, nil, exclude); len(got) != 0 {
 		t.Errorf("subnet overlapping an excluded range routed: %v", got)
+	}
+}
+
+// openVPNConflictTestArgs is an activation whose tunnel address is address,
+// with the DNS servers given.
+func openVPNConflictTestArgs(address string, dns ...string) ovpnActivationArgs {
+	return ovpnActivationArgs{
+		Endpoint: "203.0.113.10", Address: address, Addresses: []string{address}, DNS: dns,
+		ServerName: "vpn.example", Ciphers: []string{"AES-256-GCM"}, RemoteCertTLSServer: true,
+	}
+}
+
+// F-34: the service installs the address of the activation on the tunnel
+// interface. One that lies in a network of this computer, or in a range the
+// user excluded from the tunnel, is refused as for WireGuard, before
+// anything is stopped: it would hide the host of that network with the same
+// address (its gateway, for instance) from every account.
+func TestOpenVPNActivationRefusesAnAddressOfALocalNetwork(t *testing.T) {
+	if os.Geteuid() == 0 {
+		disconnectTestRequireRoot(t)
+	}
+	e := wgTestEngine(t)
+	caller := ipc.Caller{UID: 1000, GID: 1000}
+	savedSupported, savedStart, savedApply := ovpnSupported, ovpnStart, applyTable
+	t.Cleanup(func() { ovpnSupported, ovpnStart, applyTable = savedSupported, savedStart, savedApply })
+	ovpnSupported = func() bool { return true }
+	ovpnStart = func(context.Context, string, string, string) (*ovpn.Process, error) {
+		t.Error("OpenVPN started")
+		return nil, errors.New("not started in this test")
+	}
+	applies := 0
+	applyTable = func(context.Context, firewall.Policy) error {
+		applies++
+		return nil
+	}
+	// The protection in place, which a refused activation leaves alone.
+	armed := &protection{Owner: caller.UID, Protocol: WireGuard, Options: Options{KillSwitch: true}, Phase: firewall.PhasePrepared}
+	e.state.Lock()
+	e.prot = armed
+	e.state.Unlock()
+	refused := func(name, address string, opts Options) {
+		t.Helper()
+		ipcErr := e.connectOpenVPNWith(context.Background(), caller, openVPNConflictTestArgs(address, "10.8.0.1"), opts, nil)
+		if ipcErr == nil || ipcErr.Code != "openvpn_profile_rejected" {
+			t.Fatalf("%s: activation with the address %s: %+v, want openvpn_profile_rejected", name, address, ipcErr)
+		}
+		e.state.RLock()
+		defer e.state.RUnlock()
+		if applies != 0 || e.prot != armed || armed.Protocol != WireGuard || armed.Phase != firewall.PhasePrepared {
+			t.Fatalf("%s: the refused activation changed the protection (%d tables applied, %+v)", name, applies, e.prot)
+		}
+	}
+
+	excluded := Options{KillSwitch: true, SplitMode: firewall.SplitExclude, SplitRanges: []string{"10.8.0.0/24"}}
+	refused("excluded range", "10.8.0.2/24", excluded)
+
+	if os.Geteuid() == 0 {
+		localBridgeTestAdd(t, "fz-test-lan", "192.168.77.1/24")
+	}
+	var local netip.Prefix
+	for _, subnet := range e.localSubnets() {
+		if subnet.Addr().Is4() && subnet.Bits() < 31 {
+			local = subnet.Masked()
+			break
+		}
+	}
+	if !local.IsValid() {
+		t.Fatal("this computer has no IPv4 network to test with")
+	}
+	// The first host of the network: where its gateway usually is.
+	refused("local network", netip.PrefixFrom(local.Addr().Next(), local.Bits()).String(), Options{KillSwitch: true})
+
+	// An address in no network of this computer passes this check: the
+	// activation goes on to the identity, which this account does not have.
+	ipcErr := e.connectOpenVPNWith(context.Background(), caller, openVPNConflictTestArgs("100.127.255.2/24", "10.8.0.1"), Options{KillSwitch: true}, nil)
+	if ipcErr == nil || ipcErr.Code != "openvpn_local_identity_failed" {
+		t.Fatalf("activation outside every local network: %+v, want openvpn_local_identity_failed", ipcErr)
+	}
+}
+
+// F-34: a DNS server of the activation is an address a host can have. The
+// loopback, a link-local address (169.254.169.254), multicast or reserved
+// space refuse the profile, as they do for WireGuard.
+func TestOpenVPNActivationRefusesUnusableDNS(t *testing.T) {
+	if _, _, _, ok := openVPNConflictTestArgs("10.8.0.2/24", "10.8.0.1", "1.1.1.1").validate(); !ok {
+		t.Fatal("activation with usable DNS servers refused")
+	}
+	for _, dns := range []string{"127.0.0.1", "169.254.169.254", "224.0.0.251", "0.0.0.0", "255.255.255.255", "240.0.0.1"} {
+		if _, _, _, ok := openVPNConflictTestArgs("10.8.0.2/24", "10.8.0.1", dns).validate(); ok {
+			t.Errorf("activation with the DNS server %s accepted", dns)
+		}
 	}
 }

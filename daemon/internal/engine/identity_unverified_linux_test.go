@@ -19,6 +19,7 @@ import (
 type switchableAccount struct {
 	mu      sync.Mutex
 	visible bool
+	lookups int
 }
 
 func (a *switchableAccount) set(visible bool) {
@@ -27,9 +28,30 @@ func (a *switchableAccount) set(visible bool) {
 	a.visible = visible
 }
 
+// waitTurns waits until the account was looked up n more times. A boot
+// connection that waits for its account asks for it once per turn, so that
+// many turns of its wait went by, whatever the load of the machine.
+func (a *switchableAccount) waitTurns(t *testing.T, n int) {
+	t.Helper()
+	count := func() int {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.lookups
+	}
+	start := count()
+	deadline := time.Now().Add(10 * time.Second)
+	for count() < start+n {
+		if time.Now().After(deadline) {
+			t.Fatalf("the account was asked for %d times, want %d: the boot connection does not wait for it", count()-start, n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (a *switchableAccount) lookup(uid uint32) (vault.Account, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.lookups++
 	if !a.visible {
 		return vault.Account{}, vault.ErrNoAccount
 	}
@@ -45,7 +67,7 @@ func TestUnverifiedAccountKeepsWireGuardIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, awgIDs: identity.WireGuardStore{Vault: v, Record: identity.AmneziaWGRecord}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
 	caller := ipc.Caller{UID: 70001, GID: 70001}
 	ctx := context.Background()
 
@@ -82,7 +104,7 @@ func TestBootConnectionWaitsForAnUnverifiedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, awgIDs: identity.WireGuardStore{Vault: v, Record: identity.AmneziaWGRecord}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
 	caller := ipc.Caller{UID: 70001, GID: 70001}
 	if _, ipcErr := e.wireGuardIdentity(context.Background(), caller, "getOrCreatePublicKey", "account-1"); ipcErr != nil {
 		t.Fatal(ipcErr)
@@ -128,19 +150,19 @@ func TestConnectKeyOfAnUnverifiedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	e := &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, awgIDs: identity.WireGuardStore{Vault: v, Record: identity.AmneziaWGRecord}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
 	caller := ipc.Caller{UID: 70001, GID: 70001}
 	public, ipcErr := e.wireGuardIdentity(context.Background(), caller, "getOrCreatePublicKey", "account-1")
 	if ipcErr != nil {
 		t.Fatal(ipcErr)
 	}
-	id, key, ipcErr := e.connectKey(caller.UID)
+	id, key, ipcErr := e.connectKey(e.wgIDs, caller.UID)
 	if ipcErr != nil || id.AccountID != "account-1" || public != key.PublicKey().String() {
 		t.Fatalf("verified account: identity of %q, key %s (want %v), %v", id.AccountID, key.PublicKey(), public, ipcErr)
 	}
 
 	account.set(false)
-	if _, _, ipcErr := e.connectKey(caller.UID); ipcErr != errStorage {
+	if _, _, ipcErr := e.connectKey(e.wgIDs, caller.UID); ipcErr != errStorage {
 		t.Fatalf("unverified account: %v, want %v", ipcErr, errStorage)
 	}
 
@@ -148,7 +170,7 @@ func TestConnectKeyOfAnUnverifiedAccount(t *testing.T) {
 	if err := e.wgIDs.Delete(caller.UID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ipcErr := e.connectKey(caller.UID); ipcErr != errKeyUnavailable {
+	if _, _, ipcErr := e.connectKey(e.wgIDs, caller.UID); ipcErr != errKeyUnavailable {
 		t.Fatalf("missing identity: %v, want %v", ipcErr, errKeyUnavailable)
 	}
 }
@@ -191,8 +213,9 @@ func TestBootConnectionWaitsWhenItsIdentityCannotBeVerified(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first attempt never made")
 	}
-	// Many retry delays: the run waits for the account, without attempts.
-	time.Sleep(100 * time.Millisecond)
+	// Several turns of the wait: the run asks for the account at each one
+	// and makes no attempt.
+	account.waitTurns(t, 5)
 	if run.ctx.Err() != nil || run.settled.Load() {
 		t.Fatal("the boot connection gave up while the account could not be verified")
 	}
@@ -286,9 +309,9 @@ func TestBootConnectionEndingInTheWaitReleasesItsProtection(t *testing.T) {
 					t.Fatalf("attempt %d never made", i)
 				}
 			}
-			// Many retry delays: the run waits for the account with the
-			// protection in place.
-			time.Sleep(100 * time.Millisecond)
+			// Several turns of the wait: the run asks for the account at
+			// each one, with the protection in place.
+			account.waitTurns(t, 5)
 			if run.ctx.Err() != nil || run.settled.Load() {
 				t.Fatal("the boot connection ended while the account could not be verified")
 			}

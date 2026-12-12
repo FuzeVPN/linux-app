@@ -6,6 +6,8 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/api"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
@@ -42,7 +45,7 @@ Usage:
   fuzevpn login [--email ADDRESS] [--no-browser]
                                       Sign in (browser of this computer by default)
   fuzevpn logout                      Sign out and disconnect
-  fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth]
+  fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth|amneziawg]
   fuzevpn disconnect                  Disconnect and remove the kill switch
   fuzevpn status                      Connection and protection state
   fuzevpn locations [FILTER]          List the VPN locations
@@ -55,8 +58,8 @@ Usage:
       dns-protection on|off           Block DNS outside the VPN
       webrtc-protection on|off        Block UDP outside the VPN (kill switch off)
       auto-reconnect on|off           Reconnect after network changes (app)
-      protocol auto|wireguard|openvpn|stealth
-                                      (Stealth: FuzeVPN app only for now)
+      protocol auto|wireguard|openvpn|stealth|amneziawg
+                                      (Stealth, AmneziaWG: FuzeVPN app only for now)
       autoconnect on|off              Connect when the computer starts
       lan on|off                      Allow the local network (split tunnel)
       split-tunnel on|off
@@ -142,16 +145,77 @@ func (a *App) protectionLeftByAbsentOwner(ctx context.Context) bool {
 	return err == nil && status.Protection != nil && status.Protection.OwnedByAnotherUser && status.Protection.OwnerAway
 }
 
-// describe turns an error into a readable sentence without secrets.
+// describe turns an error into a readable sentence without secrets, safe to
+// print on a terminal. Part of it may come from the network: the text of a
+// transport error quotes what the peer sent, and whoever intercepts the
+// connection to the API chooses the names of the certificate it presents.
+// Everything therefore leaves through api.Printable, bounded in length.
 func describe(err error) string {
+	message := api.Printable(sentence(err))
+	if utf8.RuneCountInString(message) > describeLimit {
+		message = string([]rune(message)[:describeLimit]) + "..."
+	}
+	return message
+}
+
+// describeLimit bounds the sentence of describe, in characters: a text
+// chosen by the network must not fill the screen.
+const describeLimit = 400
+
+// The causes of a certificate refusal. They are fixed sentences: the text
+// of these errors quotes the names and the issuer of the certificate
+// presented, and a printable name is enough to write a false "Connected to"
+// on the line.
+const (
+	certificateHostCause      = "the server that answered presented a certificate issued for another name: the connection to the API is intercepted or redirected on this network."
+	certificateAuthorityCause = "the certificate of the server that answered is not signed by an authority this computer trusts: the connection to the API is intercepted on this network, or a sign-in page answers in its place."
+	certificateExpiredCause   = "the certificate of the server is expired or not yet valid: check the date and time of this computer."
+	certificateInvalidCause   = "the certificate of the server that answered could not be verified."
+)
+
+// transportCause returns the text of a transport error, or a fixed sentence
+// when a certificate was refused.
+func transportCause(err error) string {
+	var (
+		invalid      x509.CertificateInvalidError
+		hostname     x509.HostnameError
+		authority    x509.UnknownAuthorityError
+		roots        x509.SystemRootsError
+		constraint   x509.ConstraintViolationError
+		extension    x509.UnhandledCriticalExtension
+		algorithm    x509.InsecureAlgorithmError
+		verification *tls.CertificateVerificationError
+	)
+	switch {
+	case errors.As(err, &invalid):
+		if invalid.Reason == x509.Expired {
+			return certificateExpiredCause
+		}
+		return certificateInvalidCause
+	case errors.As(err, &hostname):
+		return certificateHostCause
+	case errors.As(err, &authority):
+		return certificateAuthorityCause
+	case errors.As(err, &roots), errors.As(err, &constraint), errors.As(err, &extension),
+		errors.As(err, &algorithm), errors.As(err, &verification):
+		return certificateInvalidCause
+	}
+	return err.Error()
+}
+
+// sentence is describe before its filter.
+func sentence(err error) string {
 	var unreachable *apiUnreachable
 	if errors.As(err, &unreachable) {
 		if unreachable.connectivity == "online" {
 			// The cause stays: a wrong clock or a TLS-intercepting proxy
 			// fails the same way while the network is not to blame.
-			return apiBlockedMessage + " Cause: " + unreachable.err.Error()
+			return apiBlockedMessage + " Cause: " + transportCause(unreachable.err)
 		}
-		return "The FuzeVPN API cannot be reached: " + unreachable.err.Error()
+		if unreachable.connectivity == "noAnswer" {
+			return apiSilentMessage + " Cause: " + transportCause(unreachable.err)
+		}
+		return "The FuzeVPN API cannot be reached: " + transportCause(unreachable.err)
 	}
 	var ipcErr *ipc.Error
 	if errors.As(err, &ipcErr) {
@@ -173,12 +237,16 @@ func describe(err error) string {
 		}
 		return "FuzeVPN API error: " + apiErr.Error()
 	}
-	return "Error: " + err.Error()
+	return "Error: " + transportCause(err)
 }
 
 // apiBlockedMessage describes an API request that failed at the transport
 // level while the service finds the Internet connection working.
 const apiBlockedMessage = "The FuzeVPN API cannot be reached although the Internet connection works (it may be blocked on this network)."
+
+// apiSilentMessage describes an API request that failed while this computer
+// has a link and a route, and no connectivity check answered either.
+const apiSilentMessage = "Neither the FuzeVPN API nor the connectivity checks answered on this network: it may be down further away, or it may block them."
 
 var serviceMessages = map[string]string{
 	"broker_unavailable":            "The FuzeVPN service is not running. Start it with: sudo systemctl enable --now fuzevpnd",
@@ -295,14 +363,18 @@ type daemonState struct {
 			Received uint64 `json:"received"`
 			Sent     uint64 `json:"sent"`
 		} `json:"traffic"`
-		// Transport of a WireGuard tunnel: "stealth" or "direct" (absent
-		// from a service that predates the Stealth engine).
+		// Transport of a WireGuard tunnel: "stealth", "amneziawg" or
+		// "direct" (absent from a service that predates the Stealth engine).
 		Transport string `json:"transport"`
 	} `json:"tunnel"`
 	AutoConnect bool `json:"autoConnect"`
 	// ReleasePending: no protection is armed, but the service could not
 	// remove its table yet, so the network stays blocked while it retries.
 	ReleasePending bool `json:"releasePending"`
+	// KillSwitchGapAtStart: the kill switch restored at this start of the
+	// service was not in place when it started, so the traffic was not
+	// blocked between the start of the network and that of the service.
+	KillSwitchGapAtStart bool `json:"killSwitchGapAtStart"`
 }
 
 func (a *App) daemonStatus(ctx context.Context) (daemonState, error) {
@@ -429,6 +501,9 @@ func (a *App) status(ctx context.Context) error {
 		// instance lock: the service is stopped first.
 		fmt.Fprintln(w, "Protection:\tcould not be removed yet: the network stays blocked. The service keeps retrying; if this lasts, stop the service and run the recovery: sudo systemctl stop fuzevpnd, then sudo fuzevpnd --recover-network")
 	}
+	if status.KillSwitchGapAtStart {
+		fmt.Fprintln(w, "Boot:\tthe kill switch was not in place when the service started: the traffic was not blocked until then. Check: systemctl status fuzevpnd-early-boot")
+	}
 	// The location saved by this account says nothing of a tunnel another
 	// account holds: it is shown only for this account's own state (a
 	// protection without owner included, as daemonStatus confirmed it). The
@@ -443,8 +518,8 @@ func (a *App) status(ctx context.Context) error {
 	}
 	if t := status.Tunnel; t != nil {
 		protocol := t.Protocol
-		if t.Protocol == "wireguard" && t.Transport == "stealth" {
-			protocol += " (stealth)"
+		if t.Protocol == "wireguard" && (t.Transport == "stealth" || t.Transport == "amneziawg") {
+			protocol += " (" + t.Transport + ")"
 		}
 		if t.Protocol == "openvpn" {
 			if t.DCO {
@@ -667,10 +742,12 @@ func (a *App) set(ctx context.Context, args []string) error {
 			return err
 		}
 	case "protocol":
-		// stealth is a choice of the interface too: stored, and refused by
-		// connect until the command line supports it.
-		if value != "auto" && value != "wireguard" && value != "openvpn" && value != "stealth" {
-			return fmt.Errorf("protocol is auto, wireguard, openvpn or stealth")
+		// stealth and amneziawg are choices of the interface too: stored,
+		// and refused by connect until the command line supports them.
+		switch value {
+		case "auto", "wireguard", "openvpn", "stealth", "amneziawg":
+		default:
+			return fmt.Errorf("protocol is auto, wireguard, openvpn, stealth or amneziawg")
 		}
 		if err := a.writeKey(ctx, "vpn_protocol", value); err != nil {
 			return err

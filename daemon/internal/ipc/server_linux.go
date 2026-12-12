@@ -132,8 +132,9 @@ func (s *Server) release(uid uint32, pool slotPool) {
 type Option func(*Server)
 
 // WithLoginUIDs tells the server which uids are login accounts: the
-// [UID_MIN, UID_MAX] range of /etc/login.defs, and above it the uids the
-// engine has resolved to an account (engine.Engine.IsLoginUID). Only those
+// [UID_MIN, UID_MAX] range of /etc/login.defs without the subordinate ranges
+// of /etc/subuid, and outside it the uids the engine has resolved to an
+// account (engine.Engine.IsLoginUID). Only those
 // uids get a connection quota of their own. isLogin must be cheap
 // and must not block; it is called once per connection.
 //

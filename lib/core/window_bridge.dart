@@ -113,7 +113,8 @@ class WindowBridge {
 
   static const _channel = MethodChannel('fuzevpn/window');
   static const _daemon = DaemonChannel('system');
-  static const _fallbackDeviceName = 'FuzeVPN ${BrandConfig.appVersion} -- Linux';
+  static const _fallbackDeviceName =
+      'FuzeVPN ${BrandConfig.appVersion} -- Linux';
   static const _autostartFile = 'com.fuzevpn.FuzeVPN.desktop';
 
   static bool get _supported => Platform.isWindows || Platform.isLinux;
@@ -268,11 +269,8 @@ class WindowBridge {
     var program = parts.isEmpty ? '' : parts.first;
     // `env VAR=value program` is a common wrapper.
     if (program == 'env' || program.endsWith('/env')) {
-      program = parts
-              .skip(1)
-              .where((part) => !part.contains('='))
-              .firstOrNull ??
-          '';
+      program =
+          parts.skip(1).where((part) => !part.contains('=')).firstOrNull ?? '';
     }
     if (program.length >= 2 &&
         (program.startsWith('"') || program.startsWith("'"))) {

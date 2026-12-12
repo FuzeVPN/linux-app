@@ -6,7 +6,8 @@ Client VPN FuzeVPN pour Linux : interface graphique (la même que l'application
 Windows, traduite en 70 langues), commande `fuzevpn` pour le terminal et
 service système `fuzevpnd`. Il prend en charge **WireGuard** et **OpenVPN**,
 avec l'accélération **OpenVPN DCO** (data channel offload) lorsque le module
-noyau est présent, ainsi que **Stealth**, un mode de secours pour les réseaux
+noyau est présent, **AmneziaWG**, un WireGuard déguisé pour résister au
+blocage des VPN, ainsi que **Stealth**, un mode de secours pour les réseaux
 qui bloquent les VPN. La connexion au service exige un compte FuzeVPN et un
 abonnement éligible.
 
@@ -14,7 +15,7 @@ abonnement éligible.
 
 | Fonction | Détail |
 | --- | --- |
-| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; Stealth : WireGuard enveloppé par un moteur Xray-core intégré au service (VLESS + REALITY sur TCP ou XHTTP vers une entrée Stealth, port 443), pour passer pour du trafic Web ordinaire ; débit limité, pour les réseaux qui censurent ou bloquent, dans l'application seulement pour l'instant, quand le compte et l'emplacement le proposent ; mode automatique : WireGuard, puis OpenVPN, puis Stealth si la connexion reste bloquée |
+| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; Stealth : WireGuard enveloppé par un moteur Xray-core intégré au service (VLESS + REALITY sur TCP ou XHTTP vers une entrée Stealth, port 443), pour passer pour du trafic Web ordinaire ; débit limité, pour les réseaux qui censurent ou bloquent, dans l'application seulement pour l'instant, quand le compte et l'emplacement le proposent ; AmneziaWG 3.1 : WireGuard exécuté par le moteur amneziawg-go intégré au service, avec sa propre paire de clés, des paquets déguisés pour résister à la détection des VPN, UDP direct vers le serveur, IPv4 et IPv6 là où l'emplacement propose les deux (IPv6 natif bloqué sinon), dans l'application seulement pour l'instant, sur les emplacements qui le proposent, choisi explicitement (jamais par le mode automatique) ; mode automatique : WireGuard, puis OpenVPN, puis Stealth si la connexion reste bloquée |
 | Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables |
 | Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel), IPv6 bloqué quand le serveur ne le fournit pas |
 | DNS | serveurs DNS du VPN via systemd-resolved, ou `/etc/resolv.conf` restauré à la déconnexion (même après un plantage) |
@@ -52,7 +53,7 @@ reconnectez-vous). Sur un ordinateur de bureau, l'utilisateur connecté à la
 session a ce droit automatiquement.
 
 Installer le dépôt sans paquet téléchargé : voir
-[docs/distribution.md](docs/distribution.md#installation-depuis-le-depot).
+[docs/distribution.md](docs/distribution.md#installation-depuis-le-dépôt).
 
 ## Utilisation en ligne de commande
 
@@ -72,7 +73,7 @@ fuzevpn disconnect
 
 | Guide | Contenu |
 | --- | --- |
-| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, mode Stealth, sécurité |
+| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, AmneziaWG, mode Stealth, sécurité |
 | [Développement](docs/developpement.md) | Prérequis, compilation, Xray-core, tests |
 | [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
 

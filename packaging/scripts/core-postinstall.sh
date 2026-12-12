@@ -28,6 +28,26 @@ if ! getent group fuzevpn >/dev/null 2>&1; then
     groupadd --system fuzevpn >/dev/null 2>&1 || addgroup --system fuzevpn >/dev/null 2>&1 || true
 fi
 
+# OpenVPN runs under this account, never as root: it parses what the server
+# chosen by any authorized account sends. No home, no shell, no group but
+# its own (never fuzevpn). Created before the service is started or
+# restarted below. Where it cannot be created, the service still starts
+# OpenVPN, as root as it did before, and says so in its log. Never removed
+# with the package: a uid given again to another account would inherit what
+# an old one left.
+if ! getent passwd fuzevpn-openvpn >/dev/null 2>&1; then
+    if getent group fuzevpn-openvpn >/dev/null 2>&1; then
+        primary_group="--gid fuzevpn-openvpn"
+    else
+        primary_group=--user-group
+    fi
+    # shellcheck disable=SC2086 # two words on purpose
+    useradd --system $primary_group --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin --comment "FuzeVPN OpenVPN client" fuzevpn-openvpn >/dev/null 2>&1 ||
+        adduser --system --group --no-create-home --home /nonexistent \
+            --shell /usr/sbin/nologin fuzevpn-openvpn >/dev/null 2>&1 || true
+fi
+
 running=0
 if [ -d "$root/run/systemd/system" ]; then
     running=1

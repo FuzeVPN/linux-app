@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "कोणत्याही Stealth प्रवेश बिंदूपर्यंत पोहोचता आले नाही. नंतर पुन्हा प्रयत्न करा किंवा दुसरा प्रोटोकॉल निवडा.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "जतन केलेली Stealth प्रवेश माहिती कालबाह्य झाली आहे आणि ती नूतनीकृत करण्यासाठी FuzeVPN सेवेपर्यंत पोहोचता येत नाही.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "खूप जास्त Stealth विनंत्या. काही क्षणांनी पुन्हा प्रयत्न करा.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth सह कोणताही प्रोटोकॉल जोडणी स्थापित करू शकला नाही."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth सह कोणताही प्रोटोकॉल जोडणी स्थापित करू शकला नाही.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG सर्व्हरने कनेक्शनची पुष्टी केली नाही. हे नेटवर्क कदाचित UDP अवरोधित करत आहे: दुसरे स्थान किंवा दुसरा प्रोटोकॉल निवडा.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG वापरण्यासाठी FuzeVPN अद्यतन आवश्यक आहे.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG सध्या उपलब्ध नाही.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN अवरोधाला तोंड देण्यासाठी पॅकेट्स वेषांतरित केलेले WireGuard. सर्व्हरशी थेट UDP कनेक्शन."
 }

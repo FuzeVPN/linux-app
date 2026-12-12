@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "無法連線至任何 Stealth 入口。請稍後重試，或選擇其他通訊協定。",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "已儲存的 Stealth 存取權限已過期，且無法連線至 FuzeVPN 服務以進行更新。",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth 要求過多。請稍後重試。",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "所有通訊協定（包括 Stealth）都無法建立連線。"
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "所有通訊協定（包括 Stealth）都無法建立連線。",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG 伺服器未確認連線。此網路可能正在封鎖 UDP：請選擇其他位置或其他通訊協定。",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "必須更新 FuzeVPN 才能使用 AmneziaWG。",
+  "AmneziaWG n’est pas disponible pour le moment.": "目前無法使用 AmneziaWG。",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "經過封包偽裝、可抵禦 VPN 封鎖的 WireGuard。透過 UDP 直接連線至伺服器。"
 }

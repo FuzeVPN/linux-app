@@ -616,7 +616,11 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
     // profile was loaded: ask each time the connection settings open, once
     // the current frame is built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(widget.controller.refreshStealthAvailability());
+      if (mounted) {
+        unawaited(widget.controller.refreshStealthAvailability());
+        // And the AmneziaWG catalog, which may have changed too.
+        unawaited(widget.controller.refreshAmneziaWg());
+      }
     });
   }
 
@@ -641,6 +645,21 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
             // No engine known: the service did not answer, or has none.
             _ when !stealthOffered =>
               'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.',
+            _ => null,
+          }
+        : null;
+    final amneziaWgChosen =
+        controller.protocolPreference == VpnProtocolPreference.amneziaWg;
+    // Shown when the service has the engine and the API offers it, and
+    // while it is the saved preference, with a note saying why it cannot
+    // be used.
+    final amneziaWgShown = controller.amneziaWgOffered;
+    final amneziaWgNote = amneziaWgChosen
+        ? switch (controller.amneziaWgStatus) {
+            AmneziaWgStatus.engineMissing =>
+              'Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.',
+            AmneziaWgStatus.unavailable =>
+              'AmneziaWG n’est pas disponible pour le moment.',
             _ => null,
           }
         : null;
@@ -700,6 +719,24 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                     padding: const EdgeInsets.all(20),
                     child: Text(
                       context.tr(stealthNote),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+              if (amneziaWgShown) ...[
+                const Divider(height: 1),
+                tile(
+                  VpnProtocolPreference.amneziaWg,
+                  'AmneziaWG',
+                  'WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.',
+                ),
+                if (amneziaWgNote != null)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      context.tr(amneziaWgNote),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),

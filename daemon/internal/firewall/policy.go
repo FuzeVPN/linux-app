@@ -14,16 +14,19 @@
 //     way the request came; only unicast requests received from a network
 //     other than loopback, a tunnel or a local bridge, whose source is
 //     routed back through the interface they arrived on, never an ICMP
-//     error, see renderMarking), local container and VM bridges;
+//     error, see renderMarking), the private subnets of the local container
+//     and VM bridges, through their bridge;
 //  2. once the tunnel exists, DNS (53, 853) only to the VPN DNS servers and
 //     only through the tunnel, LLMNR and mDNS (5355, 5353) never outside it
 //     unless local network access is allowed, whatever the options; then
 //     the tunnel interface;
 //  3. the API addresses (TCP 443, only for the sockets of root and of the
 //     protection owner) needed to enroll before the tunnel exists;
-//  4. DHCP towards local and broadcast destinations and IPv6 neighbour
-//     discovery, so the physical link stays usable, and before the tunnel
-//     exists NTP and NTS-KE for the accounts of the time daemons only;
+//  4. DHCP towards private, shared (100.64.0.0/10) and broadcast
+//     destinations for the accounts of the DHCP clients only, never through
+//     a tunnel, and IPv6 neighbour discovery, so the physical link stays
+//     usable, and before the tunnel exists NTP and NTS-KE for the accounts
+//     of the time daemons only;
 //  5. DNS (53, 853) outside the tunnel is dropped when the kill switch or DNS
 //     protection is on. This precedes every exception below;
 //  6. the VPN server endpoints, unless their whole transport carries the
@@ -43,6 +46,7 @@
 package firewall
 
 import (
+	"encoding/binary"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -75,6 +79,16 @@ const (
 	SplitInclude SplitMode = "include"
 )
 
+// Bridge is a container or virtual machine bridge of this computer.
+// Prefixes are its subnets, all private: the only destinations, with the
+// link scope (bridgeLinkScope), accepted through it. Its name alone would
+// accept every destination, and the whole traffic of this computer when a
+// route sends it through the bridge.
+type Bridge struct {
+	Name     string
+	Prefixes []netip.Prefix
+}
+
 // Endpoint is a VPN server transport address.
 type Endpoint struct {
 	Addr     netip.Addr
@@ -96,13 +110,18 @@ type Policy struct {
 	Split            SplitMode
 	SplitRanges      []netip.Prefix
 	AllowLAN         bool     // only honoured with SplitExclude
-	LocalBridges     []string // container and VM bridges of this computer
+	LocalBridges     []Bridge // container and VM bridges of this computer
 	// WithoutReplyMarking omits the marking of incoming connections, for
 	// kernels or nft versions without inet route chains or fib.
 	WithoutReplyMarking bool
+	// WithoutARP leaves the arp table out of the script, its removal
+	// included, for kernels without ARP support in nf_tables: any mention
+	// of the family would make them refuse the whole transaction.
+	WithoutARP bool
 	// TunnelAddresses are the addresses of the tunnel interface. In
 	// PhaseTunnel, packets to them are dropped unless they arrive through a
-	// tunnel or from this computer.
+	// tunnel or from this computer, and so is the ARP that would tell a
+	// physical network which IPv4 address the tunnel uses.
 	TunnelAddresses []netip.Addr
 	// TunnelDNS are the DNS servers of the VPN. In PhaseTunnel they are the
 	// only DNS servers this computer may query, and only through the tunnel.
@@ -121,6 +140,10 @@ type Policy struct {
 	// APIUIDs are the accounts whose sockets may reach APIAddresses, in
 	// addition to root: the API exception is not open to every process.
 	APIUIDs []uint32
+	// DHCPClientUIDs are the accounts of the DHCP clients (systemd-networkd,
+	// dhcpcd), in addition to root (NetworkManager, dhclient): the DHCP
+	// exception is not open to every process able to bind port 68 or 546.
+	DHCPClientUIDs []uint32
 	// StealthPort is the loopback UDP port of the Stealth engine, which
 	// WireGuard uses as its endpoint (0 without it). Only packets carrying
 	// Mark may reach it: both WireGuard implementations mark theirs, and
@@ -173,6 +196,17 @@ var dhcpServers4 = []netip.Prefix{
 	netip.MustParsePrefix("255.255.255.255/32"),
 }
 
+// bridgeLinkScope are the destinations accepted through a local bridge
+// besides its subnets: what never leaves the link. The DHCP server and the
+// router advertisements of a virtual network (dnsmasq, radvd) answer the
+// guests there.
+var bridgeLinkScope = []netip.Prefix{
+	netip.MustParsePrefix("224.0.0.0/24"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff02::/16"),
+}
+
 // dhcpServers6 are the destinations of a DHCPv6 client: the
 // All_DHCP_Relay_Agents_and_Servers group and link-local servers.
 var dhcpServers6 = []netip.Prefix{
@@ -189,9 +223,14 @@ func (p Policy) validate() error {
 	if p.Phase == PhaseTunnel && (!validInterfaceName(p.Interface) || !strings.HasPrefix(p.Interface, "fuzevpn-")) {
 		return fmt.Errorf("invalid interface name")
 	}
-	for _, name := range p.LocalBridges {
-		if !SafeBridgeName(name) {
+	for _, bridge := range p.LocalBridges {
+		if !SafeBridgeName(bridge.Name) {
 			return fmt.Errorf("invalid bridge name")
+		}
+		for _, prefix := range bridge.Prefixes {
+			if !prefix.IsValid() || prefix.Addr().Zone() != "" || prefix.Bits() == 0 {
+				return fmt.Errorf("invalid bridge subnet")
+			}
 		}
 	}
 	// Only plain addresses reach the script: a zone (fe80::1%eth0) or an
@@ -209,6 +248,11 @@ func (p Policy) validate() error {
 	for _, uid := range p.APIUIDs {
 		if uid == ^uint32(0) {
 			return fmt.Errorf("invalid API account")
+		}
+	}
+	for _, uid := range p.DHCPClientUIDs {
+		if uid == ^uint32(0) {
+			return fmt.Errorf("invalid DHCP client account")
 		}
 	}
 	for _, r := range p.SplitRanges {
@@ -229,7 +273,8 @@ func (p Policy) validate() error {
 	return nil
 }
 
-// Render returns the nft script replacing the FuzeVPN table.
+// Render returns the nft script replacing the FuzeVPN tables: the inet
+// table, and the arp table that goes with it (renderARP).
 func (p Policy) Render() (string, error) {
 	if err := p.validate(); err != nil {
 		return "", err
@@ -247,7 +292,49 @@ func (p Policy) Render() (string, error) {
 		p.renderForward(&b)
 	}
 	b.WriteString("}\n")
+	p.renderARP(&b)
 	return b.String(), nil
+}
+
+// renderARP keeps the IPv4 addresses of the tunnel out of the ARP of the
+// physical networks. The chain tunnel_addresses only sees IP: an address of
+// the tunnel is an address of this computer, and Linux answers on every
+// interface the ARP request for any of its addresses (arp_ignore is 0 by
+// default), an address probe (sender 0.0.0.0) included. A host of the local
+// network would find the address of the tunnel by sweeping its range.
+//
+// A table of the arp family, replaced in the same transaction as the inet
+// table: in PhaseTunnel, ARP whose target is an IPv4 address of the tunnel
+// is dropped on input (no answer, no neighbour learned), and ARP that would
+// name one as its sender is dropped on output. The tunnel interfaces carry
+// no ARP, so no interface is excepted. In any other case the table is only
+// removed.
+//
+// The addresses are matched in the packet itself (@nh): versions of nft
+// before 0.9.3 placed "arp saddr ip" and "arp daddr ip" at the wrong
+// offsets. In an Ethernet ARP packet for IPv4, which the three first
+// matches select, the sender address is at byte 14 and the target address
+// at byte 24.
+func (p Policy) renderARP(b *strings.Builder) {
+	if p.WithoutARP {
+		return
+	}
+	fmt.Fprintf(b, "table arp %s\ndelete table arp %s\n", TableName, TableName)
+	v4, _ := p.tunnelAddresses()
+	if len(v4) == 0 {
+		return
+	}
+	const ethernetIPv4 = "arp htype 1 arp hlen 6 arp plen 4"
+	fmt.Fprintf(b, "table arp %s {\n", TableName)
+	b.WriteString("\tchain input {\n\t\ttype filter hook input priority 0; policy accept;\n")
+	for _, a := range v4 {
+		fmt.Fprintf(b, "\t\t%s @nh,192,32 0x%08x drop\n", ethernetIPv4, binary.BigEndian.Uint32(a.AsSlice()))
+	}
+	b.WriteString("\t}\n\tchain output {\n\t\ttype filter hook output priority 0; policy accept;\n")
+	for _, a := range v4 {
+		fmt.Fprintf(b, "\t\t%s @nh,112,32 0x%08x drop\n", ethernetIPv4, binary.BigEndian.Uint32(a.AsSlice()))
+	}
+	b.WriteString("\t}\n}\n")
 }
 
 // renderTunnelAddresses keeps the addresses of the tunnel out of reach of the
@@ -343,7 +430,7 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	rule(`iifname "lo" return`)
 	rule(`iifname "%s" return`, tunnelPattern)
 	for _, bridge := range p.LocalBridges {
-		rule(`iifname "%s" return`, bridge)
+		rule(`iifname "%s" return`, bridge.Name)
 	}
 	// Connections to the tunnel addresses are only accepted from the tunnel
 	// (see renderTunnelAddresses): never send their replies outside it.
@@ -380,7 +467,10 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		rule("meta mark 0x%x accept", p.Mark)
 	}
 	for _, bridge := range p.LocalBridges {
-		rule(`oifname "%s" accept`, bridge)
+		// Never the name alone: see Bridge.
+		local4, local6 := splitPrefixes(append(append([]netip.Prefix(nil), bridgeLinkScope...), bridge.Prefixes...))
+		rule(`oifname "%s" ip daddr { %s } accept`, bridge.Name, joinPrefixes(local4))
+		rule(`oifname "%s" ip6 daddr { %s } accept`, bridge.Name, joinPrefixes(local6))
 	}
 	if p.Phase == PhaseTunnel {
 		p.renderTunnelDNS(b)
@@ -402,8 +492,15 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	}
 	dhcp4, _ := splitPrefixes(dhcpServers4)
 	_, dhcp6 := splitPrefixes(dhcpServers6)
-	rule("ip daddr { %s } udp sport 68 udp dport 67 accept", joinPrefixes(dhcp4))
-	rule("ip6 daddr { %s } udp sport 546 udp dport 547 accept", joinPrefixes(dhcp6))
+	// For the accounts of the DHCP clients only, and never through a tunnel:
+	// where unprivileged processes may bind low ports
+	// (net.ipv4.ip_unprivileged_port_start, lowered for rootless containers),
+	// any process could otherwise exchange UDP with these destinations from
+	// port 68 or 546. The first messages of a client leave by a packet
+	// socket, which nftables does not see; this is for its renewals.
+	dhcpUIDs := joinUIDs(p.DHCPClientUIDs)
+	rule(`oifname != "%s" meta skuid { %s } ip daddr { %s } udp sport 68 udp dport 67 accept`, tunnelPattern, dhcpUIDs, joinPrefixes(dhcp4))
+	rule(`oifname != "%s" meta skuid { %s } ip6 daddr { %s } udp sport 546 udp dport 547 accept`, tunnelPattern, dhcpUIDs, joinPrefixes(dhcp6))
 	rule("icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept")
 	if uids := p.timeDaemonUIDs(); p.Phase == PhasePrepared && uids != "" {
 		// The tunnel handshake, the TLS of the API and the OpenVPN
@@ -491,8 +588,8 @@ func (p Policy) renderOutput(b *strings.Builder) {
 // in depth). LLMNR (5355) and mDNS (5353) never leave outside the tunnel
 // either, unless local network access is allowed: they only resolve the
 // names of the local network. The stub of systemd-resolved (loopback), the
-// bootstrap resolution of the daemon (marked) and local bridges are accepted
-// before these rules.
+// bootstrap resolution of the daemon (marked) and the subnets of the local
+// bridges are accepted before these rules.
 func (p Policy) renderTunnelDNS(b *strings.Builder) {
 	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
 	rule(`oifname != "%s" udp dport { 53, 853 } drop`, p.Interface)

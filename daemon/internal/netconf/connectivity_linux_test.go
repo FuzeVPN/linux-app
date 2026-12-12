@@ -20,12 +20,13 @@ import (
 
 // stubConnectivity replaces the kernel check and the probe, and clears the
 // shared result.
-func stubConnectivity(t *testing.T, down bool, probe func(ctx context.Context, mark uint32) Connectivity) {
+func stubConnectivity(t *testing.T, down bool, probe func(ctx context.Context, mark uint32, anchor string) Connectivity) {
 	t.Helper()
 	reset := func() {
 		connectivityState.Lock()
 		connectivityState.until = time.Time{}
 		connectivityState.result = ""
+		connectivityState.anchor = ""
 		connectivityState.running = nil
 		connectivityState.Unlock()
 	}
@@ -39,10 +40,146 @@ func stubConnectivity(t *testing.T, down bool, probe func(ctx context.Context, m
 	})
 }
 
+// stubAnchor makes the probe authenticate the host anchor names, until the
+// end of the test.
+func stubAnchor(t *testing.T, anchor func() string) {
+	t.Helper()
+	saved := connectivityAnchor.Load()
+	SetConnectivityAnchor(anchor)
+	t.Cleanup(func() { connectivityAnchor.Store(saved) })
+}
+
+// movingAnchor is an anchor the test changes, as the engine does when a
+// tunnel comes up ("") or goes down (the API).
+type movingAnchor struct{ host atomic.Pointer[string] }
+
+func (a *movingAnchor) set(host string) { a.host.Store(&host) }
+func (a *movingAnchor) get() string     { return *a.host.Load() }
+
+// The decision taken on F-27: while a tunnel is up, the probe authenticates
+// nothing, and the plain checks decide alone. Such a verdict is the word of
+// the local network: it is never the one of a connection that fails after
+// the tunnel went down, and a verdict proved before the tunnel is not what
+// the checks say alone once it is up. Each anchor has its own result.
+func TestConnectivityVerdictBelongsToItsAnchor(t *testing.T) {
+	var anchor movingAnchor
+	anchor.set("api.example")
+	stubAnchor(t, anchor.get)
+	var mu sync.Mutex
+	var asked []string
+	stubConnectivity(t, false, func(_ context.Context, _ uint32, host string) Connectivity {
+		mu.Lock()
+		asked = append(asked, host)
+		mu.Unlock()
+		if host == "" {
+			// What a network that answers like a sign-in page obtains.
+			return ConnectivityCaptivePortal
+		}
+		return ConnectivityOnline
+	})
+	bounded, release := context.WithTimeout(context.Background(), 10*time.Second)
+	defer release()
+	check := func(step string, want Connectivity, probes ...string) {
+		t.Helper()
+		if got := CheckConnectivity(bounded, 1); got != want {
+			t.Fatalf("%s: %s, want %s", step, got, want)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Join(asked, ",") != strings.Join(probes, ",") {
+			t.Fatalf("%s: probes with the anchors %q, want %q", step, asked, probes)
+		}
+	}
+	check("before the tunnel", ConnectivityOnline, "api.example")
+	check("before the tunnel, again", ConnectivityOnline, "api.example")
+	anchor.set("")
+	check("tunnel up", ConnectivityCaptivePortal, "api.example", "")
+	check("tunnel up, again", ConnectivityCaptivePortal, "api.example", "")
+	anchor.set("api.example")
+	check("back in the prepared phase", ConnectivityOnline, "api.example", "", "api.example")
+}
+
+// A proof begun before the tunnel came up is stopped when it comes up, not
+// left to send its handshake outside the tunnel for the seconds it has
+// left; those who waited for it get the verdict of a probe that leaves the
+// API alone. The engine says so (ConnectivityAnchorChanged), and the next
+// caller would have stopped it too.
+func TestTunnelComingUpStopsTheProofInFlight(t *testing.T) {
+	var anchor movingAnchor
+	anchor.set("api.example")
+	stubAnchor(t, anchor.get)
+	proofs := make(chan context.Context, 4)
+	stubConnectivity(t, false, func(ctx context.Context, _ uint32, host string) Connectivity {
+		if host == "" {
+			return ConnectivityNoAnswer
+		}
+		proofs <- ctx
+		<-ctx.Done()
+		// What a stopped probe concludes reaches nobody.
+		return ConnectivityOnline
+	})
+	bounded, release := context.WithTimeout(context.Background(), 10*time.Second)
+	defer release()
+	// Well under portalTimeout, after which a probe ends by itself.
+	const prompt = 2 * time.Second
+
+	for _, c := range []struct {
+		name string
+		up   func()
+	}{
+		{"the engine tells", ConnectivityAnchorChanged},
+		{"the next caller", func() {
+			// Answered from the result of the first case, kept under "".
+			if got := CheckConnectivity(bounded, 1); got != ConnectivityNoAnswer {
+				t.Errorf("the next caller: %s, want what a probe without the API says", got)
+			}
+		}},
+	} {
+		anchor.set("api.example")
+		waiter := make(chan Connectivity, 1)
+		go func() { waiter <- CheckConnectivity(bounded, 1) }()
+		var proof context.Context
+		select {
+		case proof = <-proofs:
+		case <-bounded.Done():
+			t.Fatalf("%s: no probe started", c.name)
+		}
+		anchor.set("")
+		c.up()
+		select {
+		case <-proof.Done():
+		case <-time.After(prompt):
+			t.Fatalf("%s: the proof in flight went on after the tunnel came up", c.name)
+		}
+		select {
+		case got := <-waiter:
+			if got != ConnectivityNoAnswer {
+				t.Fatalf("%s: the caller that waited got %s, want what a probe without the API says", c.name, got)
+			}
+		case <-bounded.Done():
+			t.Fatalf("%s: the caller that waited got no answer", c.name)
+		}
+	}
+	// A stopped probe stores nothing, whenever it ends: here one that is no
+	// longer the probe in flight, ending now. The result kept is the one
+	// made without the API.
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	runConnectivityProbe(stopped, 1, &connectivityRun{anchor: "api.example", stop: stop, done: make(chan struct{}), stale: true})
+	connectivityState.Lock()
+	result, kept := connectivityState.result, connectivityState.anchor
+	connectivityState.Unlock()
+	if result != ConnectivityNoAnswer || kept != "" {
+		t.Fatalf("result kept: %s with the anchor %q", result, kept)
+	}
+}
+
 // The answers of the checks, served by local servers: an expected answer
 // means online, even when the other check is held by a sign-in page or does
-// not answer; a sign-in page held answers otherwise; nothing answering
-// means offline.
+// not answer; a sign-in page held answers otherwise; nothing answering is
+// "no answer", never offline (F-27: dropping the checks is in the power of
+// the network, and offline ends the connection attempts). The authenticated
+// proof, when it comes, settles online whatever the checks say.
 func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 	if ln, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
 		t.Skipf("no loopback network: %v", err)
@@ -91,6 +228,8 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 	ubuntu := func(path string) connectivityCheck { return connectivityCheck{host: "ubuntu.test", path: path} }
 	noAnswer := connectivityCheck{host: "closed.test", path: "/online", expected: portalExpected}
 
+	proven := func(context.Context) bool { return true }
+	unproven := func(context.Context) bool { return false }
 	cases := []struct {
 		name   string
 		checks []connectivityCheck
@@ -104,28 +243,57 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 		{"network authentication required", []connectivityCheck{gnome("/sign-in"), ubuntu("/sign-in")}, ConnectivityCaptivePortal},
 		{"other content", []connectivityCheck{gnome("/login-page"), noAnswer}, ConnectivityCaptivePortal},
 		{"content where none is expected", []connectivityCheck{noAnswer, ubuntu("/login-page")}, ConnectivityCaptivePortal},
-		{"nothing answers", []connectivityCheck{noAnswer, noAnswer}, ConnectivityOffline},
+		{"nothing answers", []connectivityCheck{noAnswer, noAnswer}, ConnectivityNoAnswer},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := probeChecks(context.Background(), c.checks, probe); got != c.want {
+			if got := probeChecks(context.Background(), c.checks, probe, unproven); got != c.want {
 				t.Fatalf("connectivity = %s, want %s", got, c.want)
+			}
+			// Without a host to authenticate, the checks decide alone.
+			if got := probeChecks(context.Background(), c.checks, probe, nil); got != c.want {
+				t.Fatalf("connectivity without proof = %s, want %s", got, c.want)
+			}
+			// The API answered over TLS: online, whatever the checks say.
+			if got := probeChecks(context.Background(), c.checks, probe, proven); got != ConnectivityOnline {
+				t.Fatalf("connectivity with the proof = %s, want online", got)
 			}
 		})
 	}
 
-	// An expected answer concludes at once, without waiting for a check
-	// that hangs; a probe whose time is up concludes offline.
+	// An expected answer concludes at once, without waiting for a check or
+	// a proof that hangs, and so does the proof; a probe whose time is up
+	// concludes that nothing answered.
+	hanging := func(ctx context.Context) bool {
+		<-ctx.Done()
+		return false
+	}
+	// Bounded, so that a regression fails this test instead of hanging it.
+	bounded, release := context.WithTimeout(context.Background(), 10*time.Second)
+	defer release()
 	started := time.Now()
-	if got := probeChecks(context.Background(), []connectivityCheck{gnome("/hang"), ubuntu("/no-content")}, probe); got != ConnectivityOnline {
+	if got := probeChecks(bounded, []connectivityCheck{gnome("/hang"), ubuntu("/no-content")}, probe, hanging); got != ConnectivityOnline {
 		t.Fatalf("one hangs: %s", got)
+	}
+	if got := probeChecks(bounded, []connectivityCheck{gnome("/hang"), ubuntu("/hang")}, probe, proven); got != ConnectivityOnline {
+		t.Fatalf("both hang, the API answers: %s", got)
 	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("waited %v for a hanging check", elapsed)
 	}
+	// A sign-in page is only concluded once the proof has failed.
+	slow, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer stop()
+	started = time.Now()
+	if got := probeChecks(slow, []connectivityCheck{gnome("/redirect"), ubuntu("/sign-in")}, probe, hanging); got != ConnectivityCaptivePortal {
+		t.Fatalf("sign-in page behind a proof that fails late: %s", got)
+	}
+	if elapsed := time.Since(started); elapsed < 200*time.Millisecond {
+		t.Fatalf("sign-in page concluded after %v, before the proof ended", elapsed)
+	}
 	short, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if got := probeChecks(short, []connectivityCheck{gnome("/hang"), ubuntu("/hang")}, probe); got != ConnectivityOffline {
+	if got := probeChecks(short, []connectivityCheck{gnome("/hang"), ubuntu("/hang")}, probe, hanging); got != ConnectivityNoAnswer {
 		t.Fatalf("no answer in time: %s", got)
 	}
 }
@@ -166,7 +334,7 @@ func TestConnectivityChecks(t *testing.T) {
 // ends stops waiting at once with an unknown state.
 func TestCheckConnectivitySharesOneProbe(t *testing.T) {
 	var probes atomic.Int32
-	stubConnectivity(t, true, func(context.Context, uint32) Connectivity {
+	stubConnectivity(t, true, func(context.Context, uint32, string) Connectivity {
 		probes.Add(1)
 		return ConnectivityOnline
 	})
@@ -175,7 +343,7 @@ func TestCheckConnectivitySharesOneProbe(t *testing.T) {
 	}
 
 	release := make(chan struct{})
-	stubConnectivity(t, false, func(_ context.Context, mark uint32) Connectivity {
+	stubConnectivity(t, false, func(_ context.Context, mark uint32, _ string) Connectivity {
 		if mark != 0x6675 {
 			t.Errorf("probe mark %#x", mark)
 		}

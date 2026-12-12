@@ -1,7 +1,11 @@
 [Unit]
 Description=FuzeVPN service (tunnels and network protection)
 Documentation=https://fuzevpn.com
-Wants=network-pre.target
+# fuzevpnd-early-boot.service re-arms an armed kill switch before the
+# network starts. Wanted here as well as by sysinit.target: the service then
+# never starts without it, even where that unit was disabled, and its order
+# before network-pre.target still holds at boot.
+Wants=network-pre.target fuzevpnd-early-boot.service
 After=fuzevpnd-early-boot.service dbus.service systemd-resolved.service NetworkManager.service
 Before=network-online.target
 StartLimitIntervalSec=60
@@ -40,17 +44,22 @@ UMask=0077
 #   fail only under this sandbox);
 # - CAP_SYS_MODULE: modprobe wireguard, ovpn, ovpn-dco-v2;
 # - CAP_DAC_OVERRIDE, CAP_FOWNER, CAP_CHOWN: files of /etc, /var/lib/fuzevpn
-#   and /run/fuzevpn whose owner or mode was changed by someone else.
-# OpenVPN runs as root inside this sandbox, without "user"/"group": its UDP
-# socket is recreated at each internal restart and needs CAP_NET_ADMIN for
-# its mark (SO_MARK, "mark" in the profile), and so does the key
-# renegotiation of DCO. No program here changes its uid, and the service
-# signals only its own children (same uid; the liveness probe of a client
-# process of another account reads EPERM as alive): no CAP_SETUID,
-# CAP_SETGID or CAP_KILL. A future privilege drop of OpenVPN must add
-# CAP_SETUID and CAP_SETGID back, and keep the mark working after a restart.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_MODULE CAP_DAC_OVERRIDE CAP_FOWNER CAP_CHOWN
-# No executable may gain privileges (setuid binaries, file capabilities).
+#   and /run/fuzevpn whose owner or mode was changed by someone else, and
+#   the run directory and profile of OpenVPN, given to its account;
+# - CAP_SETUID, CAP_SETGID: OpenVPN is started under its own account
+#   (fuzevpn-openvpn, created by the package), never as root: it parses
+#   what the server chosen by any authorized account sends. The service
+#   changes the uid and gid of that child before it executes OpenVPN and
+#   leaves it CAP_NET_ADMIN alone, as an ambient capability (interface, DCO,
+#   SO_MARK of the socket recreated at each internal restart);
+# - CAP_KILL: stopping that child, which is no longer a process of root,
+#   and killing every process of the account before and after each session,
+#   so that nothing an OpenVPN left behind meets the next one.
+# Without these three, or without the account, the service starts OpenVPN
+# as root as it did before, and says so in its log.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_MODULE CAP_DAC_OVERRIDE CAP_FOWNER CAP_CHOWN CAP_SETUID CAP_SETGID CAP_KILL
+# No executable may gain privileges (setuid binaries, file capabilities):
+# OpenVPN, under its account, keeps CAP_NET_ADMIN and can regain nothing.
 NoNewPrivileges=yes
 # The whole file system is read-only except /etc (resolv.conf),
 # /var/lib/fuzevpn and /run/fuzevpn (StateDirectory and RuntimeDirectory are
@@ -58,6 +67,26 @@ NoNewPrivileges=yes
 # bus stay reachable.
 ProtectSystem=strict
 ReadWritePaths=/etc
+# Of /etc the service only replaces resolv.conf (temporary file in /etc,
+# then rename). What gives root to whoever writes it is read-only: a flaw
+# that only lets a component of the service write a file of its choice must
+# not become root through these. This is not a containment of code running
+# as root in the service, which reaches PID 1 over its sockets anyway. Each
+# path is optional ("-"). Limits: a path that does not exist when the
+# service starts is not protected (/etc/ld.so.preload on most systems), and
+# a single file is protected only until an administration tool replaces it
+# (useradd and visudo rename a new file over the old one); the directories
+# stay protected.
+ReadOnlyPaths=-/etc/sudoers -/etc/sudoers.d -/etc/pam.d -/etc/security -/etc/polkit-1
+ReadOnlyPaths=-/etc/systemd -/etc/init.d -/etc/udev -/etc/dbus-1 -/etc/xdg/autostart
+ReadOnlyPaths=-/etc/crontab -/etc/anacrontab -/etc/cron.d -/etc/cron.hourly -/etc/cron.daily -/etc/cron.weekly -/etc/cron.monthly
+ReadOnlyPaths=-/etc/passwd -/etc/group -/etc/shadow -/etc/gshadow -/etc/subuid -/etc/subgid -/etc/login.defs -/etc/nsswitch.conf
+ReadOnlyPaths=-/etc/ld.so.preload -/etc/ld.so.conf -/etc/ld.so.conf.d -/etc/environment -/etc/profile -/etc/profile.d -/etc/bash.bashrc
+ReadOnlyPaths=-/etc/modprobe.d -/etc/modules-load.d -/etc/sysctl.conf -/etc/sysctl.d -/etc/ssh -/etc/ssl -/etc/pki -/etc/ca-certificates
+ReadOnlyPaths=-/etc/apt -/etc/dpkg -/etc/yum.repos.d -/etc/dnf -/etc/rpm
+ReadOnlyPaths=-/etc/alternatives -/etc/ld.so.cache -/etc/sudo.conf -/etc/tmpfiles.d -/etc/binfmt.d -/etc/sysusers.d -/etc/fstab -/etc/crypttab
+ReadOnlyPaths=-/etc/default -/etc/sysconfig -/etc/update-motd.d -/etc/logrotate.d -/etc/rc.local -/etc/NetworkManager -/etc/network -/etc/netplan -/etc/dhcp
+ReadOnlyPaths=-/etc/kernel -/etc/grub.d -/etc/dracut.conf.d -/etc/initramfs-tools -/etc/apparmor.d -/etc/selinux
 ProtectHome=yes
 PrivateTmp=yes
 # Only /dev/net/tun and the pseudo devices (/dev/null, /dev/zero, /dev/full,

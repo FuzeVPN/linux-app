@@ -92,6 +92,12 @@ jobs:
             fi
           done
           exit $status
+      - name: Fuzzing of the /proc/<pid>/stat parser
+        working-directory: daemon
+        # The name in that line is chosen by the process on the other side
+        # of the socket. The step above already ran the seeds of the fuzz
+        # target as a test; this one adds a few seconds of generated lines.
+        run: go test -run '^$' -fuzz '^FuzzParseStartTime$' -fuzztime 10s ./internal/ipc
 
   interface:
     name: Interface analysis and tests
@@ -114,7 +120,10 @@ jobs:
           flutter --version
           # The UI tests render the Material icons font of the SDK cache.
           flutter precache --universal
-          flutter pub get
+          # The dependencies of pubspec.lock and no others: a pubspec.yaml
+          # changed without its lock file fails here instead of being
+          # resolved again.
+          flutter pub get --enforce-lockfile
           flutter analyze
           flutter test
 
@@ -129,7 +138,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg gpgv
-      - name: Signatures, republication and upload order
+      - name: Signatures, altered trees, republication, key rotation and upload order
         run: tools/test-publish-repos.sh
 
   package:
@@ -183,7 +192,9 @@ jobs:
       - name: Build packages
         run: |
           flutter config --enable-linux-desktop
-          flutter pub get
+          # As in the interface job; build-packages.sh then builds with
+          # --no-pub, so the packages hold what pubspec.lock names.
+          flutter pub get --enforce-lockfile
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION="${GITHUB_REF_NAME#v}"
           fi
@@ -273,6 +284,9 @@ jobs:
           [[ "$version" == "fuzevpn "* ]]
           fuzevpnd --version
           getent group fuzevpn
+          # The account OpenVPN runs under, in no group but its own.
+          getent passwd fuzevpn-openvpn
+          [[ "$(id -Gn fuzevpn-openvpn)" == fuzevpn-openvpn ]]
           test -x /usr/lib/fuzevpn/gui/fuzevpn-gui
           test -f /usr/lib/systemd/system/fuzevpnd.service
           test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
@@ -354,6 +368,7 @@ jobs:
           nft list table inet fuzevpn > /dev/null
           test -f /var/lib/fuzevpn/protection.json
           getent group fuzevpn
+          getent passwd fuzevpn-openvpn
       - name: Removal releases the network
         run: |
           # Secrets of an account: an rpm erase removes them, a dpkg remove
@@ -401,6 +416,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [install-test, publication-script]
     runs-on: ubuntu-24.04
+    # The secrets of this environment are released by its protection rules
+    # (required reviewers, deployments from v*.*.* tags only), which live in
+    # the settings of the repository, not here: a tag runs the workflow of
+    # its own commit. See docs/distribution.md, "Publication".
     environment: release
     # One publication at a time: each one downloads the tree, adds its
     # packages and synchronizes it back, which would drop what a parallel
@@ -447,6 +466,8 @@ jobs:
           REPO_URL: https://repo.fuzevpn.com
           REPO_BUCKET: ${{ vars.REPO_BUCKET }}
         run: |
+          # The downloaded tree is not trusted: publish-repos.sh checks it
+          # against its signatures before it adds or signs anything.
           rclone sync "r2:$REPO_BUCKET" "$RUNNER_TEMP/repo"
           # The release gets the published files: signed RPMs, the .deb of
           # the pool, SHA256SUMS and its signature SHA256SUMS.asc.

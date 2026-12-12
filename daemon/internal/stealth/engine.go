@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
@@ -55,7 +57,15 @@ type Engine struct {
 	closed   atomic.Bool
 
 	connsMu sync.Mutex
-	conns   []net.Conn // every connection to the entry, closed with the engine
+	// conns are the connections to the entry that something still uses,
+	// closed with the engine. Weak references: Xray drops the socket of a
+	// TLS or REALITY handshake that failed without closing it and counts on
+	// the garbage collector, which a reference kept here would hold off for
+	// as long as the tunnel lives, one socket and its descriptor at a time.
+	conns []weak.Pointer[net.TCPConn]
+	// others are connections of another type, which the system dialer does
+	// not return for TCP: kept, so that Close closes them all the same.
+	others []net.Conn
 
 	closeOnce sync.Once
 	closeErr  error
@@ -177,10 +187,15 @@ func (e *Engine) Close() error {
 		// the instance is gone: close them, so that a failover never
 		// exceeds the connection limit of the entry.
 		e.connsMu.Lock()
-		conns := e.conns
-		e.conns = nil
+		conns, others := e.conns, e.others
+		e.conns, e.others = nil, nil
 		e.connsMu.Unlock()
-		for _, conn := range conns {
+		for _, ref := range conns {
+			if conn := ref.Value(); conn != nil {
+				conn.Close()
+			}
+		}
+		for _, conn := range others {
 			conn.Close()
 		}
 		current.CompareAndSwap(e, nil)
@@ -201,7 +216,15 @@ func (e *Engine) track(conn net.Conn) bool {
 	if e.closed.Load() {
 		return false
 	}
-	e.conns = append(e.conns, conn)
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		e.others = append(e.others, conn)
+		return true
+	}
+	// Those the collector closed meanwhile are forgotten: the list holds
+	// the connections in use, not every connection the engine ever made.
+	e.conns = slices.DeleteFunc(e.conns, func(ref weak.Pointer[net.TCPConn]) bool { return ref.Value() == nil })
+	e.conns = append(e.conns, weak.Make(tcp))
 	return true
 }
 

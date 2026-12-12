@@ -4,8 +4,11 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -123,17 +126,79 @@ func TestAPITransportFailureTellsOfflineFromBlocked(t *testing.T) {
 func TestBlockedMessageKeepsTheCause(t *testing.T) {
 	cause := &url.Error{Op: "Get", URL: "https://api.example.test/v1/locations", Err: x509.CertificateInvalidError{Reason: x509.Expired, Detail: "current time is before the validity"}}
 	got := describe(&apiUnreachable{err: cause, connectivity: "online"})
-	if !strings.HasPrefix(got, apiBlockedMessage) || !strings.Contains(got, "x509: certificate has expired or is not yet valid") {
+	if !strings.HasPrefix(got, apiBlockedMessage) || !strings.Contains(got, "expired or not yet valid: check the date and time") {
 		t.Fatalf("message %q", got)
+	}
+	// A cause that is not a certificate keeps its own text.
+	reset := &url.Error{Op: "Get", URL: "https://api.example.test/v1/locations", Err: errors.New("connection reset by peer")}
+	if got := describe(&apiUnreachable{err: reset, connectivity: "online"}); !strings.Contains(got, "connection reset by peer") {
+		t.Fatalf("message %q", got)
+	}
+}
+
+// F-31: whoever intercepts the connection to the API chooses the names of
+// the certificate it presents, and the text of the error quotes them. No
+// part of them reaches the terminal: neither an escape sequence, nor a
+// printable name that reads as the outcome of the command.
+func TestDescribePrintsNothingAnInterceptingCertificateChose(t *testing.T) {
+	const fake = "Connected to Paris."
+	hostile := "\x1b[2K\r" + fake + "\x07\x1b]52;c;ZXZpbA==\x07"
+	certificate := &x509.Certificate{DNSNames: []string{hostile}, Subject: pkix.Name{CommonName: hostile}}
+	wrap := func(cause error) error {
+		return &url.Error{Op: "Get", URL: "https://api.example.test/v1/me",
+			Err: &tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{certificate}, Err: cause}}
+	}
+	hostname := x509.HostnameError{Certificate: certificate, Host: "api.example.test"}
+	if text := wrap(hostname).Error(); !strings.Contains(text, fake) || !strings.Contains(text, "\x1b") {
+		t.Fatalf("the error does not quote the certificate: this test proves nothing (%q)", text)
+	}
+	causes := map[string]error{
+		certificateHostCause:      hostname,
+		certificateAuthorityCause: x509.UnknownAuthorityError{Cert: certificate},
+		certificateInvalidCause:   x509.CertificateInvalidError{Cert: certificate, Reason: x509.CANotAuthorizedForThisName, Detail: hostile},
+		certificateExpiredCause:   x509.CertificateInvalidError{Cert: certificate, Reason: x509.Expired, Detail: hostile},
+	}
+	for want, cause := range causes {
+		for name, err := range map[string]error{
+			"bare":      wrap(cause),
+			"diagnosed": &apiUnreachable{err: wrap(cause)},
+			"blocked":   &apiUnreachable{err: wrap(cause), connectivity: "online"},
+			"silent":    &apiUnreachable{err: wrap(cause), connectivity: "noAnswer"},
+			"renewal":   renewalFailure(wrap(cause)),
+		} {
+			got := describe(err)
+			if strings.Contains(got, fake) || strings.ContainsAny(got, "\x1b\x07\r\n") || !strings.Contains(got, want) {
+				t.Errorf("%s, %T: %q, want %q and nothing of the certificate", name, cause, got, want)
+			}
+		}
+	}
+	// A verification failure of a kind not listed says nothing of the
+	// certificate either.
+	if got := describe(wrap(errors.New("x509: " + hostile))); strings.Contains(got, fake) || !strings.Contains(got, certificateInvalidCause) {
+		t.Errorf("unlisted verification failure: %q", got)
+	}
+	// Any other transport error loses what a terminal would interpret.
+	other := &url.Error{Op: "Get", URL: "https://api.example.test/v1/me", Err: errors.New("tls: \x1b[31mbad\x1b[0m record\r\nConnected")}
+	if got := describe(other); strings.ContainsAny(got, "\x1b\r\n") || !strings.Contains(got, "bad") {
+		t.Errorf("unlisted transport error: %q", got)
+	}
+	// So does a message of the service, and nothing is unbounded.
+	if got := describe(&ipc.Error{Code: "some_code", Message: "odd\x1b[2J message"}); strings.Contains(got, "\x1b") || !strings.Contains(got, "(some_code)") {
+		t.Errorf("service message: %q", got)
+	}
+	if n := len([]rune(describe(errors.New(strings.Repeat("a", 5000))))); n > describeLimit+10 {
+		t.Errorf("unbounded message: %d characters", n)
 	}
 }
 
 // Offline, the connection stops after WireGuard: OpenVPN needs the same
 // network. Online, OpenVPN is still tried once and the API is named as
-// blocked.
+// blocked. When nothing answered on a network that has a link and a route
+// (F-27), nothing stops either: dropping the connectivity checks is in the
+// power of the network, and must not end the attempts.
 func TestConnectStopsWhenOffline(t *testing.T) {
 	interceptingAPI(t)
-	for _, state := range []string{"offline", "online"} {
+	for _, state := range []string{"offline", "online", "noAnswer"} {
 		probe := &portalProbe{}
 		d, app := connectingDaemon(t, probe)
 		(&connectivityAnswer{state: state}).install(d)
@@ -151,7 +216,18 @@ func TestConnectStopsWhenOffline(t *testing.T) {
 			if !tried || !strings.Contains(got, "trying OpenVPN once") || !strings.Contains(got, apiBlockedMessage) {
 				t.Errorf("online: OpenVPN tried %v, %q", tried, got)
 			}
+		case "noAnswer":
+			if !tried || !strings.Contains(got, "trying OpenVPN once") || !strings.Contains(got, apiSilentMessage) ||
+				strings.Contains(got, "not connected to the Internet") {
+				t.Errorf("no answer: OpenVPN tried %v, %q", tried, got)
+			}
 		}
+	}
+	// A state this version does not know keeps the messages of before.
+	d, app := startFakeDaemon(t)
+	(&connectivityAnswer{state: "somethingNew"}).install(d)
+	if got := app.connectivity(context.Background()); got != "" {
+		t.Errorf("unknown state kept: %q", got)
 	}
 	if !otherProtocolCannotHelp(errNetworkUnavailable) {
 		t.Error("network_unavailable lets the other protocol be tried")
@@ -202,17 +278,57 @@ func TestStealthPreferenceIsKeptAndRefused(t *testing.T) {
 	if !strings.Contains(out(app), "protocol") || !strings.Contains(out(app), "stealth") {
 		t.Errorf("settings:\n%s", out(app))
 	}
-	if status := app.Run([]string{"set", "protocol", "furtif"}); status != 1 || !strings.Contains(errOut(app), "auto, wireguard, openvpn or stealth") {
+	if status := app.Run([]string{"set", "protocol", "furtif"}); status != 1 || !strings.Contains(errOut(app), "auto, wireguard, openvpn, stealth or amneziawg") {
 		t.Errorf("unknown protocol: exit %d, %q", status, errOut(app))
 	}
-	if !strings.Contains(usage, "--protocol auto|wireguard|openvpn|stealth") || !strings.Contains(usage, "protocol auto|wireguard|openvpn|stealth") {
+	if !strings.Contains(usage, "--protocol auto|wireguard|openvpn|stealth|amneziawg") || !strings.Contains(usage, "protocol auto|wireguard|openvpn|stealth|amneziawg") {
 		t.Error("usage does not name stealth")
 	}
 }
 
-// status names a WireGuard tunnel that goes through the Stealth engine.
+// The AmneziaWG preference of the interface is kept, can be set, and
+// connect refuses it clearly before arming anything or asking the API.
+func TestAmneziaWGPreferenceIsKeptAndRefused(t *testing.T) {
+	const refusal = "AmneziaWG is available in the FuzeVPN app; the command line does not support it yet."
+	fake := startAPI(t, func(_ http.ResponseWriter, r *http.Request, _ map[string]string) {
+		t.Errorf("API asked: %s", r.URL)
+	})
+
+	d, app := startFakeDaemon(t)
+	d.set("access_token", "classic-session")
+	d.set("vpn_protocol", "amneziawg")
+	if got := app.protocolPreference(context.Background()); got != "amneziawg" {
+		t.Fatalf("preference = %q", got)
+	}
+	if status := app.Run([]string{"connect", "paris"}); status != 1 || !strings.Contains(errOut(app), refusal) {
+		t.Errorf("stored amneziawg: exit %d, %q", status, errOut(app))
+	}
+
+	d, app = startFakeDaemon(t)
+	d.set("access_token", "classic-session")
+	if status := app.Run([]string{"connect", "paris", "--protocol", "amneziawg"}); status != 1 || !strings.Contains(errOut(app), refusal) {
+		t.Errorf("--protocol amneziawg: exit %d, %q", status, errOut(app))
+	}
+	if d.called("wireguard.prepareConnection") || d.called("openvpn.isAvailable") {
+		t.Error("connection prepared for amneziawg")
+	}
+	if seen := fake.seen(); len(seen) != 0 {
+		t.Errorf("API requests: %v", seen)
+	}
+
+	d, app = startFakeDaemon(t)
+	if status := app.Run([]string{"set", "protocol", "amneziawg"}); status != 0 {
+		t.Fatalf("set protocol amneziawg: exit %d, %q", status, errOut(app))
+	}
+	if got := d.get("vpn_protocol"); got != "amneziawg" {
+		t.Fatalf("vpn_protocol = %q", got)
+	}
+}
+
+// status names a WireGuard tunnel that goes through the Stealth engine, or
+// runs on the AmneziaWG one.
 func TestStatusNamesTheStealthTransport(t *testing.T) {
-	for transport, want := range map[string]string{"stealth": "wireguard (stealth)", "direct": "wireguard", "": "wireguard"} {
+	for transport, want := range map[string]string{"stealth": "wireguard (stealth)", "amneziawg": "wireguard (amneziawg)", "direct": "wireguard", "": "wireguard"} {
 		d, app := startFakeDaemon(t)
 		tunnel := map[string]any{"protocol": "wireguard", "interface": "fuzevpn-wg", "connected": true}
 		if transport != "" {
