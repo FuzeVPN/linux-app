@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "جارٍ إزالة الوصول إلى {location}…",
   "Activation sur {location}…": "جارٍ التفعيل على {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "يتطلب تغيير الخادم تدخّلًا. حاول مرة أخرى لاحقًا أو اتصل بالدعم.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ما زال تغيير الخادم جاريًا. افتح التطبيق لاحقًا لاستئنافه.",
+  "Le suivi du changement de serveur est en pause.": "تم إيقاف متابعة تغيير الخادم مؤقتًا.",
   "La destination ne peut pas être confirmée.": "لا يمكن تأكيد الوجهة.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "تم تغيير الخادم. يمكنك الآن الاتصال.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "يوجد تغيير خادم جارٍ بالفعل لهذا الجهاز. سيُستأنف هنا بمجرد توفر معرّفه.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "لم يؤكد خادم AmneziaWG الاتصال. قد تحظر هذه الشبكة UDP: اختر موقعًا آخر أو بروتوكولًا آخر.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "يلزم تحديث FuzeVPN لاستخدام AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG غير متاح حاليًا.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard بحزم مموّهة لمقاومة حظر VPN. اتصال UDP مباشر بالخادم."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard بحزم مموّهة لمقاومة حظر VPN. اتصال UDP مباشر بالخادم.",
+  "Changer de compte interrompt la connexion VPN en cours.": "يؤدي تبديل الحساب إلى قطع اتصال VPN الحالي."
 }

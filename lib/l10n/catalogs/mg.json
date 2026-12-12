@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Manala ny fidirana amin'ny {location}…",
   "Activation sur {location}…": "Mampandeha ao {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Mila jerena ny fanovana mpizara. Andramo indray rehefa afaka kelikely na mifandraisa amin'ny fanohanana.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Mitohy ny fanovana mpizara. Sokafy ny fampiharana aoriana mba hanohizana azy.",
+  "Le suivi du changement de serveur est en pause.": "Miato vetivety ny fanaraha-maso ny fanovana lohamilina.",
   "La destination ne peut pas être confirmée.": "Tsy azo hamarinina ny toerana haleha.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Voanova ny mpizara. Afaka mifandray ianao izao.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Efa misy fanovana mpizara mandeha ho an'ity fitaovana ity. Hitohy eto izany raha vao misy ny famantarana azy.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Tsy nanamarina ny fifandraisana ny mpizara AmneziaWG. Mety manakana ny UDP ity tambajotra ity: misafidiana toerana hafa na protokola hafa.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ilaina ny fanavaozana FuzeVPN mba hampiasana ny AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Tsy misy ny AmneziaWG amin'izao fotoana izao.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard misy fonosana voasaron-tava mba hanoherana ny fanakanana VPN. Fifandraisana UDP mivantana amin'ny mpizara."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard misy fonosana voasaron-tava mba hanoherana ny fanakanana VPN. Fifandraisana UDP mivantana amin'ny mpizara.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Tapaka ny fifandraisana VPN ankehitriny rehefa manova kaonty ianao."
 }

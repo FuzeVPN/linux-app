@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Quitando el acceso a {location}…",
   "Activation sur {location}…": "Activando en {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "El cambio de servidor requiere atención. Inténtalo de nuevo más tarde o contacta con soporte.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "El cambio de servidor continúa. Abre la aplicación más tarde para reanudarlo.",
+  "Le suivi du changement de serveur est en pause.": "El seguimiento del cambio de servidor está en pausa.",
   "La destination ne peut pas être confirmée.": "No se puede confirmar el destino.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Servidor cambiado. Ya puedes conectarte.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Ya hay un cambio de servidor en curso para este dispositivo. Se reanudará aquí en cuanto su identificador esté disponible.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "El servidor AmneziaWG no ha confirmado la conexión. Puede que esta red esté bloqueando UDP: elige otra ubicación u otro protocolo.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Es necesario actualizar FuzeVPN para usar AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG no está disponible en este momento.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard con paquetes camuflados para resistir el bloqueo de VPN. Conexión UDP directa al servidor."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard con paquetes camuflados para resistir el bloqueo de VPN. Conexión UDP directa al servidor.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Cambiar de cuenta interrumpe la conexión VPN actual."
 }

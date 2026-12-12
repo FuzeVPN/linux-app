@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Odebírání přístupu k {location}…",
   "Activation sur {location}…": "Aktivace v umístění {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Změna serveru vyžaduje zásah. Zkuste to později nebo kontaktujte podporu.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Změna serveru pokračuje. Otevřete aplikaci později a pokračujte v ní.",
+  "Le suivi du changement de serveur est en pause.": "Sledování změny serveru je pozastaveno.",
   "La destination ne peut pas être confirmée.": "Cíl nelze potvrdit.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server byl změněn. Nyní se můžete připojit.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Pro toto zařízení již probíhá změna serveru. Jakmile bude k dispozici její identifikátor, bude zde obnovena.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server AmneziaWG nepotvrdil připojení. Tato síť možná blokuje UDP: zvolte jiné umístění nebo jiný protokol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "K použití AmneziaWG je nutná aktualizace FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG nyní není k dispozici.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s pakety maskovanými tak, aby odolaly blokování VPN. Přímé připojení UDP k serveru."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s pakety maskovanými tak, aby odolaly blokování VPN. Přímé připojení UDP k serveru.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Změna účtu přeruší aktuální připojení VPN."
 }

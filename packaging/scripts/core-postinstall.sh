@@ -12,13 +12,33 @@ set -e
 # the package manager runs the script.
 root=${FUZEVPN_PKG_ROOT:-}
 
-# Starts or restarts a unit. On Debian, deb-systemd-invoke honours
-# policy-rc.d (image builders forbid starting services with it).
+# Keep installation non-fatal on hosts where the service cannot run. Keep
+# the command and its own diagnostic on failures so the administrator can
+# tell a failed restart from a deliberate stop or a policy-rc.d refusal.
+run_systemd() {
+    if output=$("$@" 2>&1); then
+        return 0
+    else
+        status=$?
+    fi
+    # deb-systemd-invoke normally maps a policy refusal to success.
+    if [ "$1" = deb-systemd-invoke ] && [ "$status" = 101 ]; then
+        return 0
+    fi
+    {
+        echo "fuzevpn-core warning - $* failed (exit $status)."
+        [ -z "$output" ] || printf '%s\n' "$output"
+        echo "Check systemctl status fuzevpnd.service and journalctl -u fuzevpnd.service."
+    } >&2
+}
+
+# On Debian, deb-systemd-invoke honours policy-rc.d (image builders
+# forbid starting services with it).
 invoke() {
     if command -v deb-systemd-invoke >/dev/null 2>&1; then
-        deb-systemd-invoke "$@" >/dev/null 2>&1 || true
+        run_systemd deb-systemd-invoke "$@"
     else
-        systemctl "$@" >/dev/null 2>&1 || true
+        run_systemd systemctl "$@"
     fi
 }
 
@@ -51,7 +71,7 @@ fi
 running=0
 if [ -d "$root/run/systemd/system" ]; then
     running=1
-    systemctl daemon-reload >/dev/null 2>&1 || true
+    run_systemd systemctl daemon-reload
 fi
 
 first_install=0
@@ -66,8 +86,8 @@ if [ -e "$root/var/lib/fuzevpn/.package-removed" ]; then
 fi
 
 if [ "$first_install" = 1 ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl enable fuzevpnd-early-boot.service >/dev/null 2>&1 || true
-    systemctl enable fuzevpnd.service >/dev/null 2>&1 || true
+    run_systemd systemctl enable fuzevpnd-early-boot.service
+    run_systemd systemctl enable fuzevpnd.service
 fi
 
 # The APT source of 1.0.0 named the key in /usr/share/keyrings; it now names

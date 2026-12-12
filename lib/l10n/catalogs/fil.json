@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Inaalis ang access sa {location}…",
   "Activation sur {location}…": "Ina-activate sa {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Kailangan ng aksiyon para sa pagpapalit ng server. Subukan muli mamaya o makipag-ugnayan sa support.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Nagpapatuloy ang pagpapalit ng server. Buksan muli ang app mamaya upang ipagpatuloy ito.",
+  "Le suivi du changement de serveur est en pause.": "Pansamantalang nakahinto ang pagsubaybay sa pagpapalit ng server.",
   "La destination ne peut pas être confirmée.": "Hindi makumpirma ang destination.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Nabago ang server. Maaari ka nang kumonekta.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "May isinasagawang pagpapalit ng server para sa device na ito. Ipagpapatuloy ito rito kapag available na ang identifier nito.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Hindi kinumpirma ng AmneziaWG server ang koneksyon. Maaaring bina-block ng network na ito ang UDP: pumili ng ibang lokasyon o ibang protocol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kailangang i-update ang FuzeVPN para magamit ang AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Hindi available ang AmneziaWG sa ngayon.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard na may mga packet na nakabalatkayo para malabanan ang pag-block sa VPN. Direktang UDP na koneksyon sa server."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard na may mga packet na nakabalatkayo para malabanan ang pag-block sa VPN. Direktang UDP na koneksyon sa server.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Mapuputol ang kasalukuyang koneksyon sa VPN kapag lumipat ka ng account."
 }

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Удаление доступа к {location}…",
   "Activation sur {location}…": "Активация в {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Для смены сервера требуется вмешательство. Повторите попытку позже или обратитесь в службу поддержки.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Смена сервера продолжается. Откройте приложение позже, чтобы возобновить её.",
+  "Le suivi du changement de serveur est en pause.": "Отслеживание смены сервера приостановлено.",
   "La destination ne peut pas être confirmée.": "Невозможно подтвердить назначение.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Сервер изменён. Теперь можно подключиться.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Для этого устройства уже выполняется смена сервера. Она будет возобновлена здесь, как только станет доступен её идентификатор.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Сервер AmneziaWG не подтвердил подключение. Возможно, эта сеть блокирует UDP: выберите другое расположение или другой протокол.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Для использования AmneziaWG требуется обновить FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG сейчас недоступен.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, пакеты которого замаскированы, чтобы противостоять блокировке VPN. Прямое подключение к серверу по UDP."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, пакеты которого замаскированы, чтобы противостоять блокировке VPN. Прямое подключение к серверу по UDP.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Смена учётной записи прервёт текущее VPN-соединение."
 }

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // The notification-area menu can stop a running operation, and its
 // connection item acts on the intent it was built with.
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/tray_controller.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:tray_manager/tray_manager.dart' as tray;
 
 import 'support/audit_fixtures.dart' as fixtures;
+import 'support/desktop_platforms.dart';
 
 class _Window extends WindowBridge {
   final calls = <String>[];
@@ -94,7 +94,10 @@ class _Menu {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  desktopPlatforms(_testMenu);
+}
 
+void _testMenu() {
   late List<_Menu> menus;
   late String tooltip;
 
@@ -152,7 +155,6 @@ void main() {
   testWidgets('a running operation can be stopped from the menu', (
     tester,
   ) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(
       tester,
       arrange: (app) => app
@@ -167,7 +169,10 @@ void main() {
     expect(menus.last.disabled('connection'), isFalse);
     expect(menus.last.item('disconnect'), isNull);
     expect(menus.last.status, 'VPN : préparation');
-    expect(menus.last.tooltip, 'FuzeVPN — VPN : préparation');
+    expect(
+      menus.last.tooltip,
+      PlatformFeatures.isLinux ? '' : 'FuzeVPN — VPN : préparation',
+    );
     expect(menus.last.disabled('quit'), isFalse);
 
     await click(tester, controller, 'connection');
@@ -177,7 +182,6 @@ void main() {
   testWidgets('any other busy cause keeps the connection item off', (
     tester,
   ) async {
-    if (!Platform.isWindows) return;
     final (app, _) = await start(
       tester,
       arrange: (app) => app
@@ -201,7 +205,6 @@ void main() {
 
   testWidgets('another account’s protection whose owner is away can be '
       'released from the menu', (tester) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(
       tester,
       arrange: (app) => app
@@ -224,7 +227,6 @@ void main() {
 
   testWidgets('the startup attempt shows its live state before the '
       'controller is initialized', (tester) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(
       tester,
       arrange: (app) => app
@@ -251,7 +253,6 @@ void main() {
 
   testWidgets('a menu that offered to connect never disconnects once a '
       'tunnel came up', (tester) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(tester);
     expect(menus.last.label('connection'), 'Connexion rapide');
     expect(menus.last.disabled('connection'), isFalse);
@@ -275,7 +276,6 @@ void main() {
 
   testWidgets('a menu that offered to disconnect never connects once the '
       'tunnel is gone', (tester) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(
       tester,
       arrange: (app) => app
@@ -300,7 +300,6 @@ void main() {
 
   testWidgets('the unknown state keeps its passive retry and adds an '
       'explicit Disconnect', (tester) async {
-    if (!Platform.isWindows) return;
     final (app, controller) = await start(
       tester,
       arrange: (app) => app
@@ -351,7 +350,6 @@ void main() {
   testWidgets('the extra Disconnect item exists in no known state', (
     tester,
   ) async {
-    if (!Platform.isWindows) return;
     final (app, _) = await start(tester);
     for (final status in VpnStatus.values) {
       app

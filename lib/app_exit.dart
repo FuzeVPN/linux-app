@@ -198,6 +198,7 @@ class _ExitDialogState extends State<_ExitDialog> {
             'FuzeVPN va se fermer. En version portable, le VPN sera arrêté et ses protections seront retirées si le nettoyage réussit.';
       } else if (engaged && controller.retainsBlockingProtection) {
         message =
+            controller.incompleteProtectionNotice ??
             'Le kill switch empêche toute fuite. Déconnecter rétablit votre accès Internet.';
       } else {
         message =

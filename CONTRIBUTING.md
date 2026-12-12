@@ -9,11 +9,18 @@ For source changes, run:
 
 ```sh
 (cd daemon && go vet ./... && go test ./...)
-flutter pub get
+flutter pub get --enforce-lockfile
+pwsh -NoProfile -File tool/l10n/test_import_review_batch.ps1
 flutter analyze
-dart run tool/l10n/generate_catalogs.dart --check
+dart tool/l10n/generate_catalogs.dart --check
 flutter test
 ```
+
+To reproduce the Linux rendering checks in CI, follow the
+[font setup instructions](test/goldens/linux/README.md) on Ubuntu 24.04
+and run `FUZEVPN_TEST_LINUX_FONTS=1 flutter test`. The rendering test
+compares Arabic, Urdu, Japanese and Traditional Chinese with the reference
+images in the repository.
 
 The interface is shared with the Windows client: keep changes to `lib/`
 compatible with it, and put Linux differences behind

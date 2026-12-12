@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} konumuna erişim kaldırılıyor…",
   "Activation sur {location}…": "{location} konumunda etkinleştiriliyor…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Sunucu değişikliği müdahale gerektiriyor. Daha sonra tekrar deneyin veya destek ekibiyle iletişime geçin.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Sunucu değişikliği sürüyor. Devam etmek için uygulamayı daha sonra açın.",
+  "Le suivi du changement de serveur est en pause.": "Sunucu değişikliğinin takibi duraklatıldı.",
   "La destination ne peut pas être confirmée.": "Hedef doğrulanamıyor.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Sunucu değiştirildi. Artık bağlanabilirsiniz.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Bu cihaz için zaten bir sunucu değişikliği sürüyor. Kimliği kullanılabilir olduğunda burada devam edilecek.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG sunucusu bağlantıyı onaylamadı. Bu ağ UDP’yi engelliyor olabilir: başka bir konum veya başka bir protokol seçin.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG’yi kullanmak için FuzeVPN’in güncellenmesi gerekiyor.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG şu anda kullanılamıyor.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "Paketleri VPN engellemesine karşı koyacak şekilde gizlenmiş WireGuard. Sunucuya doğrudan UDP bağlantısı."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "Paketleri VPN engellemesine karşı koyacak şekilde gizlenmiş WireGuard. Sunucuya doğrudan UDP bağlantısı.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Hesap değiştirmek mevcut VPN bağlantısını keser."
 }

@@ -124,15 +124,7 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 	case "trafficStatistics":
 		return e.openVPNTraffic(caller), nil
 	case "prepareConnection":
-		opts, err := parseOptions(req.Args)
-		if err != nil {
-			return nil, errInvalidConfig
-		}
-		if err := e.lockFor(ctx, caller); err != nil {
-			return nil, err
-		}
-		defer e.mu.Unlock()
-		return nil, e.prepareLocked(ctx, caller, OpenVPN, opts)
+		return e.prepareConnection(ctx, caller, OpenVPN, req.Args)
 	case "getOrCreateCsr", "renewCsr":
 		var args csrArgs
 		if !decode(req.Args, &args) || !identity.ValidAccountID(args.AccountID) || !identity.ValidDeviceID(args.DeviceID) {
@@ -493,7 +485,7 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 	}
 	e.openVPNConnectedLocked(&ovpnReconnectCache{uid: caller.UID, args: args, opts: opts}, dco)
 	slog.Info("OpenVPN connected", "dco", dco, "dco_module", module, "interface_kind", kind, "ipv6", ipv6)
-	e.events.publish("tunnelConnected")
+	e.events.publishFor("tunnelConnected", caller)
 	go e.superviseOpenVPN(ovpnSession{proc: proc, expected: expected, dns: dns}, connected.Connections)
 	return nil
 }

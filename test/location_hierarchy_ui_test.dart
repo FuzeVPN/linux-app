@@ -12,6 +12,7 @@ import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
 import 'connection_ux_test.dart' show ConnectionUxController;
+import 'support/location_scroll.dart';
 import 'support/material_fonts.dart';
 
 const _frankfurt1 = Location(
@@ -93,8 +94,7 @@ Finder _key(String key) => find.byKey(ValueKey(key));
 
 Future<void> _tap(WidgetTester tester, String key) async {
   final target = _key(key);
-  await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
+  await revealLocation(tester, target);
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -380,8 +380,7 @@ void main() {
         'Segoe UI Variable Display': 'C:/Windows/Fonts/segoeui.ttf',
         'Segoe UI': 'C:/Windows/Fonts/segoeui.ttf',
         'Roboto': 'C:/Windows/Fonts/segoeui.ttf',
-        'MaterialIcons':
-            materialIconsFont().path,
+        'MaterialIcons': materialIconsFont().path,
       };
       for (final entry in fontFiles.entries) {
         final file = File(entry.value);

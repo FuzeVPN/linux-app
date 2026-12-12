@@ -104,6 +104,10 @@ func newOpenVPNHarness(t *testing.T, answers map[string]openVPNAnswer) *openVPNH
 	const profile = "/v1/devices/dev-1/profiles/openvpn"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/devices" {
+			legacyDeviceList(w, "dev-1")
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/devices" {
 			_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1", Address: "10.8.0.2/32"})
 			return

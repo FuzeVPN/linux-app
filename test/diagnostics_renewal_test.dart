@@ -418,6 +418,7 @@ void main() {
             )
             ..vpnProtocol = VpnProtocol.wireGuard
             ..activeProtocol = VpnProtocol.wireGuard
+            ..locations = const [fixtures.source, fixtures.target]
             ..pendingTargetLocation = fixtures.target;
       addTearDown(app.dispose);
       await app.confirmPreparedLocationChange();

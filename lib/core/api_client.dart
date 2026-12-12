@@ -805,9 +805,57 @@ class ApiClient {
           'ip_families': ipFamilies.map((family) => family.apiValue).toList(),
       },
     );
-    final body = await _readJsonObject(response);
+    return _readWireGuardConfiguration(response, ipFamilies: ipFamilies);
+  }
+
+  /// Adds WireGuard to an existing VPN device, preserving the device's
+  /// location, name and quota slot. Replaying the same key returns 200.
+  Future<DeviceConfiguration> attachWireGuardProfile({
+    required String token,
+    required String deviceId,
+    required String publicKey,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/v1/devices/${Uri.encodeComponent(deviceId)}/profiles/wireguard',
+      token: token,
+      body: {
+        'public_key': publicKey,
+        if (ipFamilies != null)
+          'ip_families': ipFamilies.map((family) => family.apiValue).toList(),
+      },
+    );
+    if ((response.statusCode != HttpStatus.ok &&
+            response.statusCode != HttpStatus.created) ||
+        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+      await _readResponseBody(response);
+      throw ApiException(
+        statusCode: HttpStatus.badGateway,
+        observedHttpStatus: response.statusCode,
+        errorCode: 'invalid_device_configuration',
+      );
+    }
+    return _readWireGuardConfiguration(
+      response,
+      expectedDeviceId: deviceId,
+      ipFamilies: ipFamilies,
+    );
+  }
+
+  Future<DeviceConfiguration> _readWireGuardConfiguration(
+    HttpClientResponse response, {
+    String? expectedDeviceId,
+    List<IpFamily>? ipFamilies,
+  }) async {
     try {
-      final configuration = DeviceConfiguration.fromJson(body);
+      final configuration = DeviceConfiguration.fromJson(
+        await _readJsonObject(response),
+      );
+      if (expectedDeviceId != null &&
+          configuration.deviceId != expectedDeviceId) {
+        throw const FormatException('Appareil WireGuard inattendu.');
+      }
       if (ipFamilies?.contains(IpFamily.ipv6) == true &&
           !configuration.supportsIpv6) {
         throw const FormatException('Configuration double pile absente.');
@@ -863,7 +911,11 @@ class ApiClient {
         errorCode: 'invalid_migration_response',
       );
     }
-    return _readLocationMigration(response, expectedDeviceId: deviceId);
+    return _readLocationMigration(
+      response,
+      expectedDeviceId: deviceId,
+      expectedTarget: locationId,
+    );
   }
 
   Future<LocationMigration> getLocationMigration({
@@ -883,12 +935,18 @@ class ApiClient {
         errorCode: 'invalid_migration_response',
       );
     }
-    return _readLocationMigration(response, expectedDeviceId: deviceId);
+    return _readLocationMigration(
+      response,
+      expectedDeviceId: deviceId,
+      expectedMigrationId: migrationId,
+    );
   }
 
   Future<LocationMigration> _readLocationMigration(
     HttpClientResponse response, {
     required String expectedDeviceId,
+    String? expectedTarget,
+    String? expectedMigrationId,
   }) async {
     if (!_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
       await _readResponseBody(response);
@@ -902,7 +960,7 @@ class ApiClient {
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException();
       }
-      return LocationMigration.fromJson(
+      final migration = LocationMigration.fromJson(
         decoded,
         expectedDeviceId: expectedDeviceId,
         retryAfterSeconds: ApiException._retryAfter(
@@ -910,6 +968,13 @@ class ApiClient {
           now: _retryAfterClock(),
         ),
       );
+      if ((expectedTarget != null &&
+              migration.targetLocationId != expectedTarget) ||
+          (expectedMigrationId != null &&
+              migration.migrationId != expectedMigrationId)) {
+        throw const FormatException();
+      }
+      return migration;
     } on FormatException {
       throw const ApiException(
         statusCode: 502,
@@ -933,6 +998,13 @@ class ApiClient {
       token: token,
     );
     final body = await _readJsonObject(response);
+    if ((body.containsKey('device_id') && body['device_id'] != deviceId) ||
+        body['profiles'] is! List) {
+      throw const ApiException(
+        statusCode: HttpStatus.badGateway,
+        errorCode: 'invalid_api_response',
+      );
+    }
     return DeviceProfiles.fromJson(body);
   }
 
@@ -1103,6 +1175,31 @@ class ApiClient {
   Future<AmneziaWgCatalog> amneziaWgCatalog() async =>
       AmneziaWgCatalog.fromLocations(await locations());
 
+  /// Creates or recovers a VPN device with its own AmneziaWG identity.
+  /// The response supplies the device ID even while activation is pending.
+  Future<AmneziaWgProfileAnswer> createAmneziaWgDevice({
+    required String token,
+    required String name,
+    required String locationId,
+    required String publicKey,
+    required String protocolVersion,
+    bool dualStack = false,
+  }) => _amneziaWgProfileRequest(
+    'POST',
+    '/v1/devices',
+    token: token,
+    body: {
+      'protocol': 'amneziawg',
+      'name': name,
+      'location_id': locationId,
+      'public_key': publicKey,
+      'protocol_version': protocolVersion,
+      'ip_families': dualStack ? const ['ipv4', 'ipv6'] : const ['ipv4'],
+    },
+    expectedLocationId: locationId,
+    protocolVersions: [protocolVersion],
+  );
+
   /// `POST /v1/devices/{id}/profiles/amneziawg`: attaches (or finds again)
   /// the profile of an existing VPN device, at the device's location. With
   /// [dualStack] the profile carries IPv6 too (`["ipv4","ipv6"]`), on a
@@ -1154,6 +1251,13 @@ class ApiClient {
       token: token,
     );
     await _readResponseBody(response);
+    if (response.statusCode != HttpStatus.noContent) {
+      throw ApiException(
+        statusCode: HttpStatus.badGateway,
+        observedHttpStatus: response.statusCode,
+        errorCode: 'invalid_api_response',
+      );
+    }
   }
 
   /// The profile routes answer 200, 201 or 202 with `Cache-Control:
@@ -1165,7 +1269,8 @@ class ApiClient {
     String path, {
     required String token,
     Map<String, dynamic>? body,
-    required String expectedDeviceId,
+    String? expectedDeviceId,
+    String? expectedLocationId,
     required List<String> protocolVersions,
   }) async {
     final response = await _request(method, path, token: token, body: body);
@@ -1190,11 +1295,19 @@ class ApiClient {
       final profile = AmneziaWgProfile.fromJson(
         await _readJsonObject(response),
         expectedDeviceId: expectedDeviceId,
+        expectedLocationId: expectedLocationId,
         protocolVersions: protocolVersions,
       );
-      // 202 announces a profile still being applied.
-      if (response.statusCode == HttpStatus.accepted && profile.ready) {
-        throw invalid;
+      // Poll by device ID, never by following an arbitrary response URL.
+      if (response.statusCode == HttpStatus.accepted) {
+        if (profile.ready) throw invalid;
+        final expectedPath =
+            '/v1/devices/${profile.deviceId}/profiles/amneziawg';
+        final locations = response.headers[HttpHeaders.locationHeader];
+        if (locations != null &&
+            (locations.length != 1 || locations.single != expectedPath)) {
+          throw invalid;
+        }
       }
       return (profile: profile, retryAfterSeconds: retryAfter);
     } on FormatException {

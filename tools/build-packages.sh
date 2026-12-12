@@ -60,7 +60,8 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "invalid VERSION '$VERSION'" >&2
     exit 1
 fi
-if [[ ! "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+if [[ ! "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ || "$RELEASE_DATE" == 0000-* ]] ||
+    [[ "$(date -u -d "$RELEASE_DATE" +%F 2>/dev/null)" != "$RELEASE_DATE" ]]; then
     echo "invalid RELEASE_DATE '$RELEASE_DATE'" >&2
     exit 1
 fi
@@ -79,6 +80,10 @@ echo "==> Packaging checks"
 bash packaging/tests/run.sh
 rm -rf build/pkg
 mkdir -p "build/pkg/$PKG_ARCH" build/pkg/repo dist
+# dist/ also keeps earlier builds. Only the files produced by this run
+# belong in its manifest, including when a core-only build follows a full one.
+stage=build/pkg/packages
+mkdir "$stage"
 
 echo "==> Service and command line tool"
 (
@@ -148,7 +153,7 @@ render() {
 
 render packaging/nfpm-core.yaml build/pkg/nfpm-core.yaml
 for packager in deb rpm; do
-    nfpm package --config build/pkg/nfpm-core.yaml --packager "$packager" --target dist/
+    nfpm package --config build/pkg/nfpm-core.yaml --packager "$packager" --target "$stage/"
 done
 
 if [[ "$core_only" == 0 ]]; then
@@ -165,9 +170,24 @@ if [[ "$core_only" == 0 ]]; then
     render packaging/desktop/com.fuzevpn.FuzeVPN.metainfo.xml build/pkg/com.fuzevpn.FuzeVPN.metainfo.xml
     render packaging/nfpm-gui.yaml build/pkg/nfpm-gui.yaml
     for packager in deb rpm; do
-        nfpm package --config build/pkg/nfpm-gui.yaml --packager "$packager" --target dist/
+        nfpm package --config build/pkg/nfpm-gui.yaml --packager "$packager" --target "$stage/"
     done
 fi
 
 echo "==> Packages"
-(cd dist && sha256sum ./*"$VERSION"* | tee "SHA256SUMS-$PKG_ARCH")
+(
+    cd "$stage"
+    shopt -s nullglob
+    debs=(./*.deb)
+    rpms=(./*.rpm)
+    expected=$((2 - core_only))
+    if (( ${#debs[@]} != expected || ${#rpms[@]} != expected )); then
+        echo "Expected $expected .deb and $expected .rpm packages from nfpm" >&2
+        exit 1
+    fi
+    manifest="SHA256SUMS-$PKG_ARCH"
+    sha256sum -- "${debs[@]}" "${rpms[@]}" > "$manifest"
+    mv -- "${debs[@]}" "${rpms[@]}" "$ROOT/dist/"
+    mv -- "$manifest" "$ROOT/dist/"
+    cat "$ROOT/dist/$manifest"
+)

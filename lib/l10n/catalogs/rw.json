@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Gukuraho uburenganzira kuri {location}…",
   "Activation sur {location}…": "Gukoresha kuri {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Guhindura seriveri bikeneye kwitabwaho. Ongera ugerageze nyuma cyangwa uhamagare ubufasha.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Guhindura seriveri birakomeje. Fungura porogaramu nyuma kugira ngo ukomeze.",
+  "Le suivi du changement de serveur est en pause.": "Gukurikirana uko seriveri ihindurwa byahagaritswe by’agateganyo.",
   "La destination ne peut pas être confirmée.": "Ahagenewe kujya ntihashobora kwemezwa.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Seriveri yahinduwe. Ushobora kwihuza ubu.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Guhindura seriveri kuri iki gikoresho birakomeje. Bizakomeza hano ikiranga icyo gikorwa nikimara kuboneka.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Seriveri ya AmneziaWG ntiyemeje ukwihuza. Birashoboka ko uru rusobe ruri gufunga UDP: hitamo ahandi hantu cyangwa indi porotokole.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kugira ngo ukoreshe AmneziaWG, ugomba kuvugurura FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ntiboneka muri iki gihe.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ifite udupaki twahinduriwe isura kugira ngo tunanire ifungwa rya VPN. Ukwihuza kwa UDP kujya kuri seriveri mu buryo butaziguye."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ifite udupaki twahinduriwe isura kugira ngo tunanire ifungwa rya VPN. Ukwihuza kwa UDP kujya kuri seriveri mu buryo butaziguye.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Guhindura konti bihagarika ihuriro rya VPN ririho ubu."
 }

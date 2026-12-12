@@ -57,11 +57,34 @@ mises à jour. L'activation ne fait que créer des liens : elle a lieu aussi
 sans systemd en marche (chroot, construction d'image), et le service démarre
 alors au premier démarrage de la machine. Il n'est démarré tout de suite que
 si systemd tourne (sous Debian, par `deb-systemd-invoke`, qui respecte
-`policy-rc.d`). À la mise à jour : le service redémarre (un tunnel actif est
-coupé quelques secondes ; le kill switch reste armé et l'interface se
-reconnecte) ; une unité désactivée par l'administrateur le reste. À la
-désinstallation : service arrêté (si systemd tourne) et désactivé, règles
-réseau retirées. Dans un chroot ou sur une autre racine (`dpkg --root`,
+`policy-rc.d`). Si le rechargement, l'activation ou le démarrage échoue,
+le paquet reste installé et affiche la commande en échec. Vérifier
+`systemctl status fuzevpnd.service` et `journalctl -u fuzevpnd.service`.
+
+Une mise à jour redémarre le service s'il était en cours d'exécution. Une
+unité désactivée par l'administrateur le reste. Le redémarrage interrompt
+le tunnel et conserve le kill switch s'il était armé. La reprise dépend du
+protocole et peut prendre plus de quelques secondes.
+
+- **WireGuard, AmneziaWG et Stealth** — Le service peut reprendre le tunnel
+  sans interface, si son redémarrage a lieu dans les dix minutes, sans
+  redémarrage de l'ordinateur, et si la configuration est toujours valable.
+- **OpenVPN** — Le service ne reprend pas ce tunnel seul. Pour qu'une
+  reconnexion automatique soit tentée, laisser l'interface en cours
+  d'exécution avec « Reconnexion automatique » activée. La reconnexion
+  nécessite l'accès à l'API. Si l'interface a été quittée, si l'option
+  est désactivée ou si seule la commande est utilisée, vérifier
+  `fuzevpn status` et relancer au besoin `fuzevpn connect --protocol openvpn`.
+
+Voir le [fonctionnement de la reprise](architecture.md#démarrage-arrêt-et-connexion-au-démarrage).
+Pour vérifier une mise à jour sur une machine de test avec systemd, comparer
+`fuzevpn status` avant et après le passage à la version suivante pour chaque
+protocole. Répéter avec l'interface ouverte puis quittée, dans les deux cas
+avec la reconnexion activée puis désactivée. Désactiver la connexion au
+démarrage pour distinguer la reprise du tunnel d'une nouvelle connexion.
+
+La désinstallation arrête le service si systemd tourne, désactive les unités
+et retire les règles réseau. Dans un chroot ou sur une autre racine (`dpkg --root`,
 `dnf --installroot`, construction d'image), les règles réseau sont celles du
 système en marche : le retrait n'y touche pas et efface seulement la
 protection enregistrée dans cette racine.

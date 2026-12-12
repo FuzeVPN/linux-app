@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'package:flutter/material.dart';
 
+import 'core/platform_features.dart';
+
 abstract final class AppTheme {
   // Shared with fuzevpn.com. Gold identifies an action, never a VPN status.
   static const brand = Color(0xFF101820);
@@ -68,7 +70,29 @@ abstract final class AppTheme {
       ? 1.25
       : latinValue;
 
-  static List<String> _fontFallback(Locale? locale) => [
+  // Select the Han glyph variant for the interface language, independently
+  // of the desktop's default language. Keep generic fallbacks for mixed text.
+  static List<String> _fontFallback(Locale? locale) => PlatformFeatures.isLinux
+      ? [
+          ...switch (locale?.languageCode) {
+            'ja' => ['Noto Sans CJK JP'],
+            'ko' => ['Noto Sans CJK KR'],
+            'zh' => [
+              locale?.scriptCode == 'Hant' ||
+                      const {'TW', 'HK', 'MO'}.contains(locale?.countryCode)
+                  ? 'Noto Sans CJK TC'
+                  : 'Noto Sans CJK SC',
+            ],
+            'ar' || 'fa' || 'ur' || 'ps' => ['Noto Sans Arabic'],
+            'he' => ['Noto Sans Hebrew'],
+            _ => <String>[],
+          },
+          'Noto Sans',
+          'DejaVu Sans',
+        ]
+      : _windowsFontFallback(locale);
+
+  static List<String> _windowsFontFallback(Locale? locale) => [
     'Segoe UI',
     ...switch (locale?.languageCode) {
       'ja' => ['Yu Gothic UI', 'Meiryo'],

@@ -94,6 +94,9 @@ type Engine struct {
 
 	// mu serializes every operation that changes tunnels or protection.
 	mu sync.Mutex
+	// stops advances under mu on an explicit stop. A client continuing a
+	// preparation can also check it before superseding a boot connection.
+	stops atomic.Uint64
 
 	// fwMu serializes firewall applies.
 	fwMu sync.Mutex
@@ -647,6 +650,14 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 		}
 	}
 	if (req.Channel == "wireguard" || req.Channel == "openvpn") && userActionMethods[req.Method] {
+		switch req.Method {
+		case "prepareConnection", "connect", "importAndConnect", "connectStealth", "connectAmneziaWG", "reconnect":
+			guarded, err := e.guardContinuation(ctx, req.Args)
+			if err != nil {
+				return nil, err
+			}
+			ctx = guarded
+		}
 		// A boot connection never overrides what a client does meanwhile.
 		e.supersedeBoot(caller, req.Method)
 	}

@@ -30,9 +30,10 @@ const BaseURL = "https://api.fuzevpn.com"
 
 // Error is a stable API error.
 type Error struct {
-	Status     int
-	Code       string
-	RetryAfter time.Duration
+	Status        int
+	Code          string
+	RetryAfter    time.Duration
+	HasRetryAfter bool // An explicit zero permits an immediate retry.
 }
 
 func (e *Error) Error() string {
@@ -137,14 +138,12 @@ func errorFromResponse(status int, header http.Header, data []byte) *Error {
 		if raw, ok := envelope["error"]; ok && json.Unmarshal(raw, &code) == nil && stableCode.MatchString(code) {
 			apiErr.Code = code
 		}
-		if raw, ok := envelope["retry_after_seconds"]; ok {
-			if d, ok := retryAfterValue(raw); ok && d > 0 {
-				apiErr.RetryAfter = d
-			}
+		if raw := envelope["retry_after_seconds"]; raw != nil {
+			apiErr.RetryAfter, apiErr.HasRetryAfter = retryAfterValue(raw)
 		}
 	}
-	if d, ok := retryAfterHeader(header.Get("Retry-After"), time.Now()); ok && d > 0 {
-		apiErr.RetryAfter = d
+	if d, ok := retryAfterHeader(header.Get("Retry-After"), time.Now()); ok {
+		apiErr.RetryAfter, apiErr.HasRetryAfter = d, true
 	}
 	return apiErr
 }
@@ -271,20 +270,25 @@ func (c *Client) DropConnections() {
 // API refuses Token and Renew gives another one, the request is sent once
 // more with it.
 func (c *Client) Do(ctx context.Context, method, path string, body any, out any) (http.Header, error) {
-	_, header, err := c.do(ctx, method, path, c.Token, body, out)
+	_, header, err := c.doWithRenewal(ctx, method, path, body, out)
+	return header, err
+}
+
+// Keep the final status so each route can validate its successful response.
+func (c *Client) doWithRenewal(ctx context.Context, method, path string, body any, out any) (int, http.Header, error) {
+	status, header, err := c.do(ctx, method, path, c.Token, body, out)
 	if err == nil || c.Token == "" || c.Renew == nil || !IsUnauthorized(err) {
-		return header, err
+		return status, header, err
 	}
 	token, renewErr := c.Renew(ctx, c.Token)
 	if renewErr != nil {
-		return header, renewErr
+		return status, header, renewErr
 	}
 	if token == "" || token == c.Token {
-		return header, err
+		return status, header, err
 	}
 	c.Token = token
-	_, header, err = c.do(ctx, method, path, token, body, out)
-	return header, err
+	return c.do(ctx, method, path, token, body, out)
 }
 
 // do sends one request with token (none when empty) and returns the status
@@ -319,13 +323,19 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
+	// A truncated error body cannot undo a rate limit already returned
+	// in the status and headers. Keep the refusal and the server's delay.
+	if err != nil && resp.StatusCode != http.StatusTooManyRequests {
 		return 0, nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return resp.StatusCode, resp.Header, errorFromResponse(resp.StatusCode, resp.Header, data)
 	}
-	if out != nil && len(data) > 0 {
+	if out != nil {
+		data = bytes.TrimSpace(data)
+		if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+			return resp.StatusCode, resp.Header, invalidResponse(resp.StatusCode)
+		}
 		if err := json.Unmarshal(data, out); err != nil {
 			return resp.StatusCode, resp.Header, fmt.Errorf("unexpected API response: %w", err)
 		}
@@ -409,7 +419,7 @@ type Location struct {
 }
 
 // Supports reports whether the location offers protocol ("wireguard" when
-// the list is absent, as in older API versions).
+// the list is absent or empty, as in older API versions).
 func (l Location) Supports(protocol string) bool {
 	if len(l.SupportedProtocols) == 0 {
 		return protocol == "wireguard"
@@ -432,7 +442,7 @@ func (l Location) SupportsIPv6() bool {
 	return false
 }
 
-// DeviceConfiguration is the WireGuard activation of POST /v1/devices.
+// DeviceConfiguration is the activation returned by both WireGuard routes.
 type DeviceConfiguration struct {
 	DeviceID        string   `json:"device_id"`
 	Address         string   `json:"address"`
@@ -463,6 +473,12 @@ type OpenVPNActivation struct {
 	TLSCryptV2ClientKey string   `json:"tls_crypt_v2_client_key"`
 }
 
+// DeviceProfile is metadata only. In particular AmneziaWG has no created_at.
+type DeviceProfile struct {
+	Protocol string `json:"protocol"`
+	Status   string `json:"status"`
+}
+
 // Device is one entry of GET /v1/devices.
 type Device struct {
 	DeviceID string `json:"device_id"`
@@ -474,13 +490,34 @@ type Device struct {
 		City        string `json:"city"`
 		CountryCode string `json:"country_code"`
 	} `json:"location"`
-	CreatedAt string `json:"created_at"`
+	CreatedAt string          `json:"created_at"`
+	Profiles  []DeviceProfile `json:"profiles,omitempty"`
+}
+
+// HasActiveProfile ignores protocols unknown to this client.
+func (d Device) HasActiveProfile(protocol string) bool {
+	for _, profile := range d.Profiles {
+		if profile.Protocol == protocol && profile.Status == "active" {
+			return true
+		}
+	}
+	return false
 }
 
 // DeviceList is GET /v1/devices.
 type DeviceList struct {
 	Limit   int      `json:"limit"`
 	Devices []Device `json:"devices"`
+}
+
+// Find returns the matching device or a zero value for a missing ID.
+func (list DeviceList) Find(id string) Device {
+	for _, d := range list.Devices {
+		if d.DeviceID == id {
+			return d
+		}
+	}
+	return Device{}
 }
 
 // Subscription is GET /v1/billing/subscription.
@@ -570,17 +607,35 @@ func (c *Client) Logout(ctx context.Context, refreshToken string) error {
 // Me returns the account profile.
 func (c *Client) Me(ctx context.Context) (Profile, error) {
 	var p Profile
-	_, err := c.Do(ctx, http.MethodGet, "/v1/me", nil, &p)
+	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/me", nil, &p)
+	if err != nil {
+		return Profile{}, err
+	}
+	if strings.TrimSpace(p.UserID) == "" {
+		return Profile{}, invalidResponse(status)
+	}
 	printable(&p.Email, &p.FirstName)
-	return p, err
+	return p, nil
 }
 
 // Subscription returns the account subscription.
 func (c *Client) Subscription(ctx context.Context) (Subscription, error) {
-	var s Subscription
-	_, err := c.Do(ctx, http.MethodGet, "/v1/billing/subscription", nil, &s)
+	// A missing access flag must not be presented as a definite refusal.
+	var body struct {
+		Subscription
+		HasAccess *bool `json:"has_access"`
+	}
+	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/billing/subscription", nil, &body)
+	if err != nil {
+		return Subscription{}, err
+	}
+	s := body.Subscription
 	printable(&s.Status, &s.OfferID, &s.ExpiresAt, &s.NextChargeAt)
-	return s, err
+	if strings.TrimSpace(s.Status) == "" || body.HasAccess == nil {
+		return Subscription{}, invalidResponse(status)
+	}
+	s.HasAccess = *body.HasAccess
+	return s, nil
 }
 
 // Locations returns the location catalogue.
@@ -588,29 +643,50 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 	var body struct {
 		Locations []Location `json:"locations"`
 	}
-	_, err := c.Do(ctx, http.MethodGet, "/v1/locations", nil, &body)
+	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/locations", nil, &body)
+	if err != nil {
+		return nil, err
+	}
+	if body.Locations == nil {
+		return nil, invalidResponse(status)
+	}
 	for i := range body.Locations {
 		l := &body.Locations[i]
 		printable(&l.ID, &l.City, &l.CountryCode, &l.DisplayName)
+		if strings.TrimSpace(l.ID) == "" {
+			return nil, invalidResponse(status)
+		}
 		for j := range l.SupportedProtocols {
 			printable(&l.SupportedProtocols[j])
 		}
 	}
-	return body.Locations, err
+	return body.Locations, nil
 }
 
 // Devices lists the account devices.
 func (c *Client) Devices(ctx context.Context) (DeviceList, error) {
 	var list DeviceList
-	_, err := c.Do(ctx, http.MethodGet, "/v1/devices", nil, &list)
+	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/devices", nil, &list)
+	if err != nil {
+		return DeviceList{}, err
+	}
+	if status != http.StatusOK || list.Limit <= 0 || list.Devices == nil {
+		return DeviceList{}, invalidResponse(status)
+	}
 	for i := range list.Devices {
 		d := &list.Devices[i]
 		printable(&d.DeviceID, &d.Name, &d.Kind, &d.CreatedAt)
+		if strings.TrimSpace(d.DeviceID) == "" {
+			return DeviceList{}, invalidResponse(status)
+		}
 		if l := d.Location; l != nil {
 			printable(&l.ID, &l.DisplayName, &l.City, &l.CountryCode)
 		}
+		for i := range d.Profiles {
+			printable(&d.Profiles[i].Protocol, &d.Profiles[i].Status)
+		}
 	}
-	return list, err
+	return list, nil
 }
 
 // RegisterDevice creates or updates the WireGuard device.
@@ -624,9 +700,33 @@ func (c *Client) RegisterDevice(ctx context.Context, name, publicKey, locationID
 	return cfg, err
 }
 
+// AttachWireGuardProfile creates or retrieves WireGuard at the device's
+// current location. This route cannot rename, move or create a device.
+func (c *Client) AttachWireGuardProfile(ctx context.Context, deviceID, publicKey string, ipFamilies []string) (DeviceConfiguration, error) {
+	if !ValidDeviceID(deviceID) {
+		return DeviceConfiguration{}, ErrInvalidDeviceID
+	}
+	body := map[string]any{"public_key": publicKey}
+	if len(ipFamilies) > 0 {
+		body["ip_families"] = ipFamilies
+	}
+	var cfg DeviceConfiguration
+	status, _, err := c.doWithRenewal(ctx, http.MethodPost, "/v1/devices/"+escape(deviceID)+"/profiles/wireguard", body, &cfg)
+	if err != nil {
+		return DeviceConfiguration{}, err
+	}
+	if (status != http.StatusOK && status != http.StatusCreated) || cfg.DeviceID != deviceID {
+		return DeviceConfiguration{}, invalidResponse(status)
+	}
+	return cfg, nil
+}
+
 // deviceIDPattern is the form of the device identifiers the interface
 // accepts.
 var deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// ValidDeviceID reports whether the API accepts id as a device identifier.
+func ValidDeviceID(id string) bool { return deviceIDPattern.MatchString(id) }
 
 // ErrInvalidDeviceID is returned, before any request, for a malformed
 // device identifier.
@@ -634,7 +734,7 @@ var ErrInvalidDeviceID = errors.New("invalid device identifier: letters, digits,
 
 // RevokeDevice removes a device of the account.
 func (c *Client) RevokeDevice(ctx context.Context, deviceID string) error {
-	if !deviceIDPattern.MatchString(deviceID) {
+	if !ValidDeviceID(deviceID) {
 		return ErrInvalidDeviceID
 	}
 	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID), nil, nil)
@@ -643,28 +743,19 @@ func (c *Client) RevokeDevice(ctx context.Context, deviceID string) error {
 
 // RevokeOpenVPNProfile releases the OpenVPN profile of a device.
 func (c *Client) RevokeOpenVPNProfile(ctx context.Context, deviceID string) error {
-	if !deviceIDPattern.MatchString(deviceID) {
+	if !ValidDeviceID(deviceID) {
 		return ErrInvalidDeviceID
 	}
-	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/openvpn", nil, nil)
-	return err
-}
-
-// RevokeAmneziaWGProfile removes the AmneziaWG profile of a device (204,
-// again for a profile already removed). The command line never attaches
-// one: it removes the profile the interface attached to the device they
-// share, which holds that device on its location.
-func (c *Client) RevokeAmneziaWGProfile(ctx context.Context, deviceID string) error {
-	if !deviceIDPattern.MatchString(deviceID) {
-		return ErrInvalidDeviceID
+	status, _, err := c.doWithRenewal(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/openvpn", nil, nil)
+	if err == nil && status != http.StatusNoContent {
+		return invalidResponse(status)
 	}
-	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/amneziawg", nil, nil)
 	return err
 }
 
 // OpenVPNProfile creates (renew=false) or renews the OpenVPN profile.
 func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ipFamilies []string, renew bool) (OpenVPNActivation, error) {
-	if !deviceIDPattern.MatchString(deviceID) {
+	if !ValidDeviceID(deviceID) {
 		return OpenVPNActivation{}, ErrInvalidDeviceID
 	}
 	path := "/v1/devices/" + escape(deviceID) + "/profiles/openvpn"
@@ -676,8 +767,14 @@ func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ip
 		body["ip_families"] = ipFamilies
 	}
 	var activation OpenVPNActivation
-	_, err := c.Do(ctx, http.MethodPost, path, body, &activation)
-	return activation, err
+	status, _, err := c.doWithRenewal(ctx, http.MethodPost, path, body, &activation)
+	if err != nil {
+		return OpenVPNActivation{}, err
+	}
+	if activation.DeviceID != deviceID {
+		return OpenVPNActivation{}, invalidResponse(status)
+	}
+	return activation, nil
 }
 
 // escape percent-encodes one path segment byte by byte (UTF-8), keeping only

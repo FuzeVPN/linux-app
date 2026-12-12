@@ -123,6 +123,11 @@ func (e *Engine) setAutoConnect(ctx context.Context, caller ipc.Caller, enabled 
 		if err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); err != nil {
 			return &ipc.Error{Code: "autoconnect_unavailable", Message: "Connect once with WireGuard before enabling the connection at startup."}
 		}
+		// The boot connection cannot refresh the entries itself. Do not
+		// accept a setting that would already fail at the first attempt.
+		if !stealthReplayable(last.Args) {
+			return ipc.Errorf("autoconnect_stealth_unavailable", "The saved Stealth configuration is no longer usable. Reconnect in the app before enabling the connection at startup.")
+		}
 		uid := caller.UID
 		s = settings{AutoConnectUID: &uid, AutoConnectName: account.name, AutoConnectGroup: account.inGroup && !caller.IsRoot(), AutoConnectSource: account.source}
 	} else {

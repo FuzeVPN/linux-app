@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 )
 
 // eventBacklog is the number of recent events kept for clients that come
@@ -19,6 +21,15 @@ const eventBacklog = 32
 type event struct {
 	Name string
 	Seq  int64
+}
+
+// publication keeps only the two numbers needed to identify an echo to a
+// waiting client. Neither the numbers nor a reference to the peer process
+// belongs in the response.
+type publication struct {
+	event
+	uid uint32
+	pid int32
 }
 
 // eventHub broadcasts connectivity events to long-polling clients.
@@ -32,8 +43,8 @@ type eventHub struct {
 
 	mu      sync.Mutex
 	seq     int64
-	recent  []event // oldest first, at most eventBacklog
-	waiters []chan event
+	recent  []publication // oldest first, at most eventBacklog
+	waiters []chan publication
 
 	// beforeSend, when set by a test, runs in publish between taking the
 	// waiters and sending to them.
@@ -51,9 +62,13 @@ func newEpoch() string {
 }
 
 func (h *eventHub) publish(name string) {
+	h.publishFor(name, ipc.Caller{})
+}
+
+func (h *eventHub) publishFor(name string, caller ipc.Caller) {
 	h.mu.Lock()
 	h.seq++
-	ev := event{Name: name, Seq: h.seq}
+	ev := publication{event: event{Name: name, Seq: h.seq}, uid: caller.UID, pid: caller.PID}
 	if len(h.recent) == eventBacklog {
 		copy(h.recent, h.recent[1:])
 		h.recent = h.recent[:eventBacklog-1]
@@ -82,16 +97,29 @@ func (h *eventHub) publish(name string) {
 // wait returns the next event published from now on. Clients that send
 // neither (the earlier protocol) get exactly that.
 func (h *eventHub) wait(ctx context.Context, after *int64, epoch string) event {
-	ch := make(chan event, 1)
+	return h.next(ctx, waitEventArgs{After: after, Epoch: epoch}).event
+}
+
+// next also supports a client synchronizing its view of the service. When
+// that client has no usable cursor, return the current position immediately
+// so it can read the state and then pick up changes made during the read.
+// As before, a gap in the backlog is visible in the first sequence returned.
+func (h *eventHub) next(ctx context.Context, args waitEventArgs) publication {
 	h.mu.Lock()
-	if after != nil && epoch == h.epoch {
+	if args.Sync && (args.After == nil || args.Epoch != h.epoch || *args.After > h.seq) {
+		seq := h.seq
+		h.mu.Unlock()
+		return publication{event: event{Name: "none", Seq: seq}}
+	}
+	if args.After != nil && args.Epoch == h.epoch {
 		for _, ev := range h.recent {
-			if ev.Seq > *after {
+			if ev.Seq > *args.After {
 				h.mu.Unlock()
 				return ev
 			}
 		}
 	}
+	ch := make(chan publication, 1)
 	h.waiters = append(h.waiters, ch)
 	h.mu.Unlock()
 	select {
@@ -116,7 +144,7 @@ func (h *eventHub) wait(ctx context.Context, after *int64, epoch string) event {
 			// event for good.
 			return <-ch
 		}
-		return event{Name: "none", Seq: seq}
+		return publication{event: event{Name: "none", Seq: seq}}
 	}
 }
 
@@ -124,6 +152,7 @@ func (h *eventHub) wait(ctx context.Context, after *int64, epoch string) event {
 type waitEventArgs struct {
 	After *int64 `json:"after"`
 	Epoch string `json:"epoch"`
+	Sync  bool   `json:"sync"`
 }
 
 // waitEventResult is the answer of system.waitEvent.
@@ -131,13 +160,19 @@ type waitEventResult struct {
 	Event string `json:"event"`
 	Seq   int64  `json:"seq"`
 	Epoch string `json:"epoch"`
+	Own   *bool  `json:"own,omitempty"`
 }
 
-// waitEvent answers system.waitEvent: the next event, or "none" after
-// timeout.
-func (h *eventHub) waitEvent(ctx context.Context, args waitEventArgs, timeout time.Duration) waitEventResult {
+// waitEvent answers system.waitEvent. Only clients opting into sync receive
+// the echo indicator. Service events and timeouts never belong to a client.
+func (h *eventHub) waitEvent(ctx context.Context, caller ipc.Caller, args waitEventArgs, timeout time.Duration) waitEventResult {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	ev := h.wait(wait, args.After, args.Epoch)
-	return waitEventResult{Event: ev.Name, Seq: ev.Seq, Epoch: h.epoch}
+	ev := h.next(wait, args)
+	result := waitEventResult{Event: ev.Name, Seq: ev.Seq, Epoch: h.epoch}
+	if args.Sync {
+		own := caller.PID > 0 && ev.pid == caller.PID && ev.uid == caller.UID
+		result.Own = &own
+	}
+	return result
 }

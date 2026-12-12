@@ -405,6 +405,66 @@ func TestAutoConnectBindsOldSettingsToTheAccount(t *testing.T) {
 	}
 }
 
+func TestSetAutoConnectRequiresABoolean(t *testing.T) {
+	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
+	e := bootTestEngine(t)
+	caller := bootTestAlice
+	bootTestRecords(t, e, caller.UID)
+	call := func(raw string) *ipc.Error {
+		_, err := e.handleSystem(context.Background(), caller, ipc.Request{
+			Channel: "system", Method: "setAutoConnect", Args: json.RawMessage(raw),
+		})
+		return err
+	}
+	if err := call(`{"enabled":true}`); err != nil || !e.autoConnectEnabledFor(caller.UID) {
+		t.Fatalf("enable: %v, settings: %+v", err, e.loadSettings())
+	}
+	run := bootTestFakeRun(e, bootAutoConnect, caller.UID)
+	for _, raw := range []string{"", "{}", "null", `{"enabled":null}`, `{"enable":true}`, `{"enabled":"false"}`} {
+		if err := call(raw); err == nil || err.Code != "invalid_argument" {
+			t.Errorf("%q: got %v, want invalid_argument", raw, err)
+		}
+		if !e.autoConnectEnabledFor(caller.UID) || run.ctx.Err() != nil {
+			t.Fatalf("%q changed the setting or stopped the ongoing attempt", raw)
+		}
+	}
+	if err := call(`{"enabled":false}`); err != nil || e.autoConnectEnabledFor(caller.UID) || run.ctx.Err() == nil {
+		t.Fatalf("disable: %v, settings: %+v, attempt: %v", err, e.loadSettings(), run.ctx.Err())
+	}
+}
+
+func TestSetAutoConnectChecksSavedStealthValidity(t *testing.T) {
+	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
+	e := bootTestEngine(t)
+	caller := bootTestAlice
+	bootTestRecords(t, e, caller.UID)
+	deadline := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	args := stealthTestArgs(t)
+	args.Stealth.ValidUntil = deadline.Format(time.RFC3339)
+	if err := e.saveLastWireGuard(caller.UID, args, bootTestOptions); err != nil {
+		t.Fatal(err)
+	}
+	saved := stealthNow
+	t.Cleanup(func() { stealthNow = saved })
+	now := deadline.Add(-time.Nanosecond)
+	stealthNow = func() time.Time { return now }
+	ctx := context.Background()
+	if err := e.setAutoConnect(ctx, caller, true); err != nil || !e.autoConnectEnabledFor(caller.UID) {
+		t.Fatalf("valid configuration: %v, settings: %+v", err, e.loadSettings())
+	}
+	now = deadline
+	if err := e.setAutoConnect(ctx, caller, false); err != nil {
+		t.Fatalf("cannot disable after expiration: %v", err)
+	}
+	for _, offset := range []time.Duration{0, time.Nanosecond} {
+		now = deadline.Add(offset)
+		err := e.setAutoConnect(ctx, caller, true)
+		if err == nil || err.Code != "autoconnect_stealth_unavailable" || e.autoConnectEnabledFor(caller.UID) {
+			t.Errorf("expired by %v: %v, settings: %+v", offset, err, e.loadSettings())
+		}
+	}
+}
+
 func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
 	e := bootTestEngine(t)

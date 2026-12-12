@@ -11,6 +11,7 @@ import 'package:fuzevpn_linux/app_exit.dart';
 import 'package:fuzevpn_linux/core/daemon_channel.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
+import 'package:fuzevpn_linux/core/tray_controller.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/core/windows_update_bridge.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
@@ -121,6 +122,17 @@ class _TunnelController extends AppController {
   }
 }
 
+class _SignedOutStore extends fixtures.ProbeStore {
+  @override
+  Future<String?> token() async => null;
+}
+
+class _PresenceOnlyWireGuard extends fixtures.ProbeWireGuard {
+  @override
+  Future<NetworkProtectionStatus> networkProtectionStatus() async =>
+      throw PlatformException(code: 'not_implemented');
+}
+
 /// The real shell on [section], signed in or not; nothing is loaded.
 class _ShellController extends AppController {
   _ShellController({required AppSection section, required bool signedIn})
@@ -213,16 +225,15 @@ void main() {
         'v': DaemonChannel.protocolVersion,
         'channel': 'system',
         'method': 'waitEvent',
+        'args': {'sync': true},
       });
       expect(service.requests.map((request) => request['args']).toList(), [
-        null,
-        {'after': 1, 'epoch': epoch},
-        {'after': 2, 'epoch': epoch},
-        {'after': 3, 'epoch': epoch},
-        {'after': 4, 'epoch': epoch},
-        {'after': 4, 'epoch': epoch},
+        {'sync': true},
+        for (final seq in [1, 2, 3, 4, 4])
+          {'sync': true, 'after': seq, 'epoch': epoch},
       ]);
       expect(delivered, [
+        ServiceTunnelEvent.subscribed,
         WindowsConnectivityEvent.networkAvailable,
         ServiceTunnelEvent.connected,
         WindowsConnectivityEvent.systemResumed,
@@ -231,11 +242,145 @@ void main() {
       expect(receipts, [
         [arrival],
         [arrival],
+        [arrival],
       ]);
     });
+    test(
+      'a restarted service, echoes and dropped events on the socket',
+      () async {
+        final directory = Directory.systemTemp.createTempSync('fuzevpn-sync-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final path = '${directory.path}/daemon.sock';
+        final service = await _FakeService.bind(path, [
+          {'event': 'none', 'seq': 8, 'epoch': 'a', 'own': false},
+          {'event': 'tunnelConnected', 'seq': 9, 'epoch': 'a', 'own': true},
+          {'event': 'tunnelDisconnected', 'seq': 10, 'epoch': 'a', 'own': true},
+          {'event': 'statusChanged', 'seq': 11, 'epoch': 'a', 'own': false},
+          {'event': 'tunnelConnected', 'seq': 12, 'epoch': 'a', 'own': false},
+          {
+            'event': 'tunnelDisconnected',
+            'seq': 13,
+            'epoch': 'a',
+            'own': false,
+          },
+          {'event': 'networkAvailable', 'seq': 20, 'epoch': 'a', 'own': false},
+          {'event': 'none', 'seq': 0, 'epoch': 'b', 'own': false},
+        ]);
+        addTearDown(
+          () => service.close({'event': 'none', 'seq': 0, 'epoch': 'b'}),
+        );
+        DaemonChannel.debugRouteThroughMethodChannels = false;
+        DaemonChannel.debugSocketPathOverride = path;
+        const bridge = WindowBridge();
+        addTearDown(() {
+          bridge.stopConnectivityListener();
+          bridge.setServiceTunnelEventHandler(null);
+          DaemonChannel.debugSocketPathOverride = null;
+          DaemonChannel.debugRouteThroughMethodChannels = true;
+        });
+        final changes = <Object>[];
+        bridge.setServiceTunnelEventHandler((event, receipts) async {
+          changes.add(event);
+        });
+        bridge.startConnectivityListener((event) async => changes.add(event));
+        await service.waiting;
+        await pumpEventQueue();
+        expect(changes, [
+          ServiceTunnelEvent.subscribed,
+          ServiceTunnelEvent.reconcile,
+          ServiceTunnelEvent.connectedElsewhere,
+          ServiceTunnelEvent.disconnectedElsewhere,
+          ServiceTunnelEvent.historyLost,
+          WindowsConnectivityEvent.networkAvailable,
+          ServiceTunnelEvent.restarted,
+        ]);
+        expect(service.requests.last['args'], {
+          'sync': true,
+          'after': 0,
+          'epoch': 'b',
+        });
+      },
+    );
   }, skip: !Platform.isLinux);
 
   group('installed service', () {
+    for (final (label, blocked) in [
+      ('partial', false),
+      ('unknown', null),
+      ('confirmed', true),
+    ]) {
+      testWidgets(
+        'Quit and the tray respect the $label protection status',
+        (tester) async {
+          final wg = blocked == null
+              ? _PresenceOnlyWireGuard()
+              : (fixtures.ProbeWireGuard()..appliedKillSwitch = blocked);
+          wg.protectionActive = true;
+          final controller = fixtures.makeController(
+            wg: wg,
+            store: _SignedOutStore(),
+          );
+          final tray = TrayController(controller);
+          final messenger = tester.binding.defaultBinaryMessenger;
+          const channel = MethodChannel('tray_manager');
+          const window = MethodChannel('fuzevpn/window');
+          messenger.setMockMethodCallHandler(window, (_) async => null);
+          String? status;
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'setContextMenu') {
+              final menu = call.arguments['menu'] as Map;
+              status = (menu['items'] as List)[1]['label'] as String;
+            }
+            return null;
+          });
+          try {
+            await controller.initialize();
+            expect(controller.canDisconnectVpn, isTrue);
+            await tray.initialize();
+            await tester.pumpWidget(_host(controller));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Open exit confirmation'));
+            await tester.pumpAndSettle();
+            final disconnect = find.byKey(const ValueKey('exit-disconnect'));
+            expect(
+              tester.widget<OutlinedButton>(disconnect).onPressed,
+              isNotNull,
+            );
+            final full = find.text(
+              'The kill switch prevents leaks. Disconnecting restores Internet access.',
+            );
+            if (blocked == true) {
+              expect(controller.vpnStatus, VpnStatus.blocked);
+              expect(status, 'VPN : trafic bloqué');
+              expect(full, findsOneWidget);
+            } else {
+              expect(controller.vpnStatus, VpnStatus.error);
+              expect(full, findsNothing);
+              final message = controller.errorMessage!;
+              expect(
+                message,
+                contains(blocked == null ? 'confirmé' : 'partielles'),
+              );
+              expect(status, message);
+              expect(
+                find.text(
+                  AppStrings.forLanguage(AppLanguage.english).text(message),
+                ),
+                findsOneWidget,
+              );
+            }
+          } finally {
+            await tester.pumpWidget(const SizedBox.shrink());
+            messenger.setMockMethodCallHandler(channel, null);
+            messenger.setMockMethodCallHandler(window, null);
+            tray.dispose();
+            controller.dispose();
+          }
+        },
+        skip: !Platform.isLinux && !Platform.isWindows,
+      );
+    }
+
     test('the package is an installation, never a portable copy', () async {
       final environment = await const WindowsUpdateBridge().getEnvironment();
       expect(environment.installationMode, WindowsInstallationMode.installed);
@@ -308,6 +453,20 @@ void main() {
 
     for (final linux in [true, false]) {
       final mode = linux ? 'Linux' : 'Windows';
+
+      testWidgets('$mode startup describes the window fallback accurately', (
+        tester,
+      ) async {
+        await mount(tester, linux: linux);
+        expect(find.text('Lancer avec $mode'), findsOneWidget);
+        expect(
+          find.text(
+            'Démarre discrètement près de l’horloge, sans ouvrir la fenêtre.',
+          ),
+          linux ? findsNothing : findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
 
       testWidgets('$mode: update settings ${linux ? 'absent' : 'present'}', (
         tester,

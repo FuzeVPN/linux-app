@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Retrait de l’accès à {location}…",
   "Activation sur {location}…": "Activation sur {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.",
+  "Le suivi du changement de serveur est en pause.": "Le suivi du changement de serveur est en pause.",
   "La destination ne peut pas être confirmée.": "La destination ne peut pas être confirmée.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serveur modifié. Vous pouvez maintenant vous connecter.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG n’est pas disponible pour le moment.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Changer de compte interrompt la connexion VPN en cours."
 }

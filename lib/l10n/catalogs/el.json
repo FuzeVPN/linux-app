@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Κατάργηση πρόσβασης στην τοποθεσία {location}…",
   "Activation sur {location}…": "Ενεργοποίηση στην τοποθεσία {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Η αλλαγή διακομιστή απαιτεί παρέμβαση. Δοκιμάστε ξανά αργότερα ή επικοινωνήστε με την υποστήριξη.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Η αλλαγή διακομιστή συνεχίζεται. Ανοίξτε αργότερα την εφαρμογή για να τη συνεχίσετε.",
+  "Le suivi du changement de serveur est en pause.": "Η παρακολούθηση της αλλαγής διακομιστή έχει τεθεί σε παύση.",
   "La destination ne peut pas être confirmée.": "Ο προορισμός δεν μπορεί να επιβεβαιωθεί.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Ο διακομιστής άλλαξε. Μπορείτε πλέον να συνδεθείτε.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Μια αλλαγή διακομιστή βρίσκεται ήδη σε εξέλιξη για αυτήν τη συσκευή. Θα συνεχιστεί εδώ μόλις είναι διαθέσιμο το αναγνωριστικό της.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Ο διακομιστής AmneziaWG δεν επιβεβαίωσε τη σύνδεση. Αυτό το δίκτυο ίσως αποκλείει το UDP: επιλέξτε άλλη τοποθεσία ή άλλο πρωτόκολλο.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Απαιτείται ενημέρωση του FuzeVPN για τη χρήση του AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Το AmneziaWG δεν είναι διαθέσιμο αυτήν τη στιγμή.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard με πακέτα μεταμφιεσμένα ώστε να αντέχουν στον αποκλεισμό των VPN. Άμεση σύνδεση UDP με τον διακομιστή."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard με πακέτα μεταμφιεσμένα ώστε να αντέχουν στον αποκλεισμό των VPN. Άμεση σύνδεση UDP με τον διακομιστή.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Η αλλαγή λογαριασμού διακόπτει την τρέχουσα σύνδεση VPN."
 }

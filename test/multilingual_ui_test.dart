@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/app_theme.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
@@ -14,6 +16,29 @@ import 'connection_ux_test.dart' show ConnectionUxController;
 import 'support/material_fonts.dart';
 
 class _LanguageController extends ConnectionUxController {}
+
+// Material icons can mirror their own glyph, independently of row ordering.
+bool _pointsLeft(WidgetTester tester, Finder button) {
+  final icon = find.descendant(of: button, matching: find.byType(Icon));
+  final glyph = tester.widget<Icon>(icon).icon;
+  expect(
+    glyph,
+    isIn([
+      Icons.chevron_left,
+      Icons.chevron_right,
+      Icons.arrow_back,
+      Icons.arrow_forward,
+    ]),
+  );
+  final mirrors = tester
+      .widgetList<Transform>(
+        find.descendant(of: icon, matching: find.byType(Transform)),
+      )
+      .where((transform) => transform.transform.entry(0, 0) < 0)
+      .length;
+  return (glyph == Icons.chevron_left || glyph == Icons.arrow_back) !=
+      mirrors.isOdd;
+}
 
 void main() {
   testWidgets('language selector shows every language in alphabetical order', (
@@ -47,9 +72,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('RTL mirrors location navigation and keeps email input LTR', (
-    tester,
-  ) async {
+  for (final width in [580.0, 1080.0]) {
+    testWidgets('location arrows follow reading direction at width $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 860);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final language in [
+        AppLanguage.french,
+        ...AppLanguage.values.where((language) => language.isRightToLeft),
+      ]) {
+        final app = _LanguageController()
+          ..language = language
+          ..section = AppSection.locations;
+        await tester.pumpWidget(FuzeVpnApp(controller: app));
+        await tester.pumpAndSettle();
+        final select = find.byKey(const ValueKey('location-select-country-DE'));
+        final open = find.byKey(const ValueKey('location-open-country-DE'));
+        final rtl = language.isRightToLeft;
+        expect(tester.getCenter(open).dx < tester.getCenter(select).dx, rtl);
+        expect(_pointsLeft(tester, open), rtl, reason: language.name);
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        final back = find.byKey(const ValueKey('location-back-countries'));
+        expect(_pointsLeft(tester, back), !rtl, reason: language.name);
+        expect(tester.takeException(), isNull, reason: language.name);
+        await tester.pumpWidget(const SizedBox.shrink());
+        app.dispose();
+      }
+    });
+  }
+
+  testWidgets('RTL keeps email input LTR', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1080, 680);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -59,26 +115,6 @@ void main() {
       AppLanguage.persian,
       AppLanguage.urdu,
     ]) {
-      final app = _LanguageController()
-        ..language = language
-        ..section = AppSection.locations;
-      await tester.pumpWidget(FuzeVpnApp(controller: app));
-      await tester.pumpAndSettle();
-      final context = tester.element(find.byType(Scaffold).first);
-      expect(Directionality.of(context), TextDirection.rtl);
-      final select = find.byKey(const ValueKey('location-select-country-DE'));
-      final open = find.byKey(const ValueKey('location-open-country-DE'));
-      expect(tester.getCenter(open).dx, lessThan(tester.getCenter(select).dx));
-      expect(
-        find.descendant(of: open, matching: find.byIcon(Icons.chevron_left)),
-        findsOneWidget,
-      );
-      await tester.tap(open);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: language.name);
-      await tester.pumpWidget(const SizedBox.shrink());
-      app.dispose();
-
       final loggedOut = _LanguageController()
         ..language = language
         ..profile = null;
@@ -139,94 +175,166 @@ void main() {
     }
   });
 
-  testWidgets('render multilingual previews with installed Windows fonts', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      final fonts = {
-        'Archivo': 'assets/fonts/Archivo-Variable.ttf',
-        'Segoe UI Variable Display': 'C:/Windows/Fonts/SegUIVar.ttf',
-        'Segoe UI': 'C:/Windows/Fonts/segoeui.ttf',
-        'Roboto': 'C:/Windows/Fonts/segoeui.ttf',
-        'Tahoma': 'C:/Windows/Fonts/tahoma.ttf',
-        'Nirmala UI': 'C:/Windows/Fonts/Nirmala.ttf',
-        'Yu Gothic UI': 'C:/Windows/Fonts/YuGothR.ttc',
-        'Malgun Gothic': 'C:/Windows/Fonts/malgun.ttf',
-        'Microsoft JhengHei UI': 'C:/Windows/Fonts/msjh.ttc',
-        'Microsoft YaHei UI': 'C:/Windows/Fonts/msyh.ttc',
-        'Leelawadee UI': 'C:/Windows/Fonts/LeelawUI.ttf',
-        'MaterialIcons':
-            materialIconsFont().path,
-      };
-      for (final entry in fonts.entries) {
-        final file = File(entry.value);
-        if (!await file.exists()) continue;
-        final loader = FontLoader(entry.key);
-        loader.addFont(
-          Future.value(ByteData.sublistView(await file.readAsBytes())),
-        );
-        await loader.load();
-      }
-    });
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1080, 680);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    for (final scenario in [
-      (AppLanguage.arabic, AppSection.settings, ThemeMode.light, false),
-      (AppLanguage.japanese, AppSection.connection, ThemeMode.light, false),
-      (
-        AppLanguage.traditionalChinese,
-        AppSection.locations,
-        ThemeMode.dark,
-        false,
-      ),
-      (AppLanguage.urdu, AppSection.connection, ThemeMode.light, true),
-    ]) {
-      const requested = String.fromEnvironment('PREVIEW_LOCALES');
-      if (requested.isNotEmpty &&
-          !requested.split(',').contains(scenario.$1.storageValue)) {
-        continue;
-      }
-      final app = _LanguageController()
-        ..language = scenario.$1
-        ..section = scenario.$2
-        ..themeMode = scenario.$3;
-      if (scenario.$4) app.profile = null;
-      final boundaryKey = GlobalKey();
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: boundaryKey,
-          child: FuzeVpnApp(controller: app),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.runAsync(
-        () => precacheImage(
-          const AssetImage('assets/branding/fuzevpn-emblem-512.png'),
-          boundaryKey.currentContext!,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: scenario.$1.name);
-      final boundary =
-          boundaryKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
+  final linuxFonts =
+      Platform.isLinux &&
+      Platform.environment['FUZEVPN_TEST_LINUX_FONTS'] == '1';
+  testWidgets(
+    'render multilingual previews with desktop fonts',
+    (tester) async {
+      PlatformFeatures.debugLinuxOverride = linuxFonts;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
       await tester.runAsync(() async {
-        final image = await boundary.toImage(pixelRatio: 1);
+        final directory = await Directory.systemTemp.createTemp(
+          'fuzevpn-fonts-',
+        );
         try {
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          final file = File(
-            'build/previews/locales/${scenario.$1.storageValue}-${scenario.$2.name}.png',
-          );
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(bytes!.buffer.asUint8List());
+          if (linuxFonts) {
+            // Use the interpreter that owns Ubuntu's python3-fonttools.
+            final process = await Process.run('/usr/bin/python3', [
+              'test/support/linux_fonts.py',
+              directory.path,
+            ]);
+            expect(process.exitCode, 0, reason: process.stderr.toString());
+          }
+          final fonts = {
+            'Archivo': 'assets/fonts/Archivo-Variable.ttf',
+            if (linuxFonts)
+              for (final family in [
+                'Noto Sans Arabic',
+                'Noto Sans CJK JP',
+                'Noto Sans CJK TC',
+              ])
+                family: '${directory.path}/$family',
+            if (Platform.isWindows) ...{
+              'Segoe UI Variable Display': 'C:/Windows/Fonts/SegUIVar.ttf',
+              'Segoe UI': 'C:/Windows/Fonts/segoeui.ttf',
+              'Roboto': 'C:/Windows/Fonts/segoeui.ttf',
+              'Tahoma': 'C:/Windows/Fonts/tahoma.ttf',
+              'Nirmala UI': 'C:/Windows/Fonts/Nirmala.ttf',
+              'Yu Gothic UI': 'C:/Windows/Fonts/YuGothR.ttc',
+              'Malgun Gothic': 'C:/Windows/Fonts/malgun.ttf',
+              'Microsoft JhengHei UI': 'C:/Windows/Fonts/msjh.ttc',
+              'Microsoft YaHei UI': 'C:/Windows/Fonts/msyh.ttc',
+              'Leelawadee UI': 'C:/Windows/Fonts/LeelawUI.ttf',
+            },
+            'MaterialIcons': materialIconsFont().path,
+          };
+          for (final entry in fonts.entries) {
+            final file = File(entry.value);
+            if (Platform.isWindows && !await file.exists()) continue;
+            final loader = FontLoader(entry.key);
+            loader.addFont(
+              Future.value(ByteData.sublistView(await file.readAsBytes())),
+            );
+            await loader.load();
+          }
         } finally {
-          image.dispose();
+          await directory.delete(recursive: true);
         }
       });
-      await tester.pumpWidget(const SizedBox.shrink());
-      app.dispose();
-    }
-  });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1080, 680);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final scenario in [
+        (AppLanguage.arabic, AppSection.settings, ThemeMode.light, false),
+        (AppLanguage.japanese, AppSection.connection, ThemeMode.light, false),
+        (
+          AppLanguage.traditionalChinese,
+          AppSection.locations,
+          ThemeMode.dark,
+          false,
+        ),
+        (AppLanguage.urdu, AppSection.connection, ThemeMode.light, true),
+      ]) {
+        const requested = String.fromEnvironment('PREVIEW_LOCALES');
+        if (!linuxFonts &&
+            requested.isNotEmpty &&
+            !requested.split(',').contains(scenario.$1.storageValue)) {
+          continue;
+        }
+        if (linuxFonts) {
+          final language = scenario.$1;
+          final locale = language.locale!;
+          final label = AppStrings.forLanguage(
+            language,
+          ).text('Connexion rapide');
+          final theme = AppTheme.light(locale: locale);
+          final boundary = GlobalKey();
+          await tester.pumpWidget(
+            Center(
+              child: RepaintBoundary(
+                key: boundary,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: SizedBox(
+                    width: 240,
+                    height: 64,
+                    child: Center(
+                      child: Text(
+                        label,
+                        locale: locale,
+                        textDirection: language.isRightToLeft
+                            ? TextDirection.rtl
+                            : TextDirection.ltr,
+                        style: theme.textTheme.bodyMedium!.copyWith(
+                          fontSize: 24,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await expectLater(
+            find.byKey(boundary),
+            matchesGoldenFile('goldens/linux/${language.storageValue}.png'),
+          );
+        }
+        final app = _LanguageController()
+          ..language = scenario.$1
+          ..section = scenario.$2
+          ..themeMode = scenario.$3;
+        if (scenario.$4) app.profile = null;
+        final boundaryKey = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: boundaryKey,
+            child: FuzeVpnApp(controller: app),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => precacheImage(
+            const AssetImage('assets/branding/fuzevpn-emblem-512.png'),
+            boundaryKey.currentContext!,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: scenario.$1.name);
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 1);
+          try {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final file = File(
+              'build/previews/locales/${scenario.$1.storageValue}-${scenario.$2.name}.png',
+            );
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+        await tester.pumpWidget(const SizedBox.shrink());
+        app.dispose();
+      }
+    },
+    skip: !Platform.isWindows && !linuxFonts,
+  );
 }

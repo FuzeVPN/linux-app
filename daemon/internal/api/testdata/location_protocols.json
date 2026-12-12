@@ -1,0 +1,10 @@
+[
+  {"id":"legacy", "wireguard":true, "openvpn":false},
+  {"id":"empty", "supported_protocols":[], "wireguard":true, "openvpn":false},
+  {"id":"wg", "supported_protocols":["wireguard"], "wireguard":true, "openvpn":false},
+  {"id":"ovpn", "supported_protocols":["openvpn"], "wireguard":false, "openvpn":true},
+  {"id":"awg", "supported_protocols":["amneziawg"], "wireguard":false, "openvpn":false},
+  {"id":"future", "supported_protocols":["future-protocol"], "wireguard":false, "openvpn":false},
+  {"id":"partial", "supported_protocols":["amneziawg","openvpn","future-protocol"], "wireguard":false, "openvpn":true},
+  {"id":"both", "supported_protocols":["wireguard","openvpn","future-protocol"], "wireguard":true, "openvpn":true}
+]

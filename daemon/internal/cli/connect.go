@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -80,6 +81,9 @@ func deviceName(version string) string {
 // protocol check says why it cannot be used.
 func matchLocation(locations []api.Location, query string, usable func(api.Location) bool) (api.Location, bool) {
 	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return api.Location{}, false
+	}
 	tiers := []func(api.Location) bool{
 		func(l api.Location) bool { return strings.ToLower(l.ID) == q },
 		func(l api.Location) bool { return strings.ToLower(l.City) == q || strings.ToLower(l.DisplayName) == q },
@@ -176,6 +180,7 @@ func (a *App) openVPNAvailable(ctx context.Context) (bool, error) {
 }
 
 func (a *App) connect(ctx context.Context, args []string) error {
+	a.enrollment = enrollmentRecovery{}
 	fs := newFlags("connect")
 	protocolFlag := fs.String("protocol", "", "auto, wireguard, openvpn, stealth or amneziawg")
 	var positional []string
@@ -185,13 +190,20 @@ func (a *App) connect(ctx context.Context, args []string) error {
 		}
 		args = fs.Args()
 		if len(args) > 0 {
+			if strings.TrimSpace(args[0]) == "" {
+				return &api.Error{Status: http.StatusBadRequest, Code: "invalid_location"}
+			}
 			positional = append(positional, args[0])
 			args = args[1:]
 		}
 	}
 	protocol := *protocolFlag
-	if protocol == "" {
-		protocol = a.protocolPreference(ctx)
+	if fs.NFlag() == 0 {
+		var err error
+		protocol, err = a.protocolPreference(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	switch protocol {
 	case "auto", "wireguard", "openvpn":
@@ -202,6 +214,17 @@ func (a *App) connect(ctx context.Context, args []string) error {
 		return errAmneziaWGUnsupported
 	default:
 		return fmt.Errorf("protocol is auto, wireguard, openvpn, stealth or amneziawg")
+	}
+	var saved string
+	if len(positional) == 0 {
+		var err error
+		saved, _, err = a.readKey(ctx, "selected_location")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(saved) == "" {
+			return fmt.Errorf("choose a location: fuzevpn connect LOCATION (list: fuzevpn locations)")
+		}
 	}
 	client, err := a.apiClient(ctx, true)
 	if err != nil {
@@ -234,10 +257,15 @@ func (a *App) connect(ctx context.Context, args []string) error {
 			return &api.Error{Status: 400, Code: "invalid_location"}
 		}
 	} else {
-		saved, _, _ := a.readKey(ctx, "selected_location")
-		var ok bool
-		if location, ok = matchLocation(locations, saved, usable); !ok || saved == "" {
-			return fmt.Errorf("choose a location: fuzevpn connect LOCATION (list: fuzevpn locations)")
+		// The saved ID is an exact reference, never a search query.
+		for _, candidate := range locations {
+			if candidate.ID == saved {
+				location = candidate
+				break
+			}
+		}
+		if location.ID == "" {
+			return fmt.Errorf("the saved location is no longer available. Choose a location: fuzevpn connect LOCATION (list: fuzevpn locations)")
 		}
 	}
 	chosen, err := chooseProtocol(protocol, location, openVPNReady)
@@ -282,20 +310,25 @@ func (a *App) connect(ctx context.Context, args []string) error {
 // control the VPN, the network itself, the clock of this computer, the
 // service, or a cancellation.
 func otherProtocolCannotHelp(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errDeviceUpdate) {
 		return true
 	}
 	var apiErr *api.Error
 	if errors.As(err, &apiErr) {
+		if apiErr.Status == http.StatusTooManyRequests || apiErr.RetryAfter > 0 {
+			return true
+		}
 		switch apiErr.Code {
-		case "unauthorized", "subscription_required", "email_verification_required", "device_limit", "invalid_location":
+		case "unauthorized", "subscription_required", "email_verification_required", "device_limit", "invalid_location",
+			"rate_limited", "server_full", "capacity_unavailable", "device_identity_revoked", "device_location_locked",
+			"account_login_required", "invalid_api_response":
 			return true
 		}
 		return false
 	}
 	return hasServiceCode(err, "runtime_owned_by_another_user", "permission_denied", "not_logged_in",
 		"captive_portal_suspected", "clock_unsynchronized", "network_protection_failed", "broker_unavailable",
-		"network_unavailable")
+		"network_unavailable", "operation_cancelled", "broker_busy", "storage_failure")
 }
 
 // hasServiceCode reports whether err is a service error with one of codes.
@@ -418,7 +451,8 @@ func (a *App) connectivity(ctx context.Context) string {
 // left), one for permission leaves nothing this account can release, and the
 // captive portal and clock messages already say what to do.
 func (a *App) explainRemainingProtection(ctx context.Context, cause error) {
-	if hasServiceCode(cause, "runtime_owned_by_another_user", "permission_denied", "captive_portal_suspected", "clock_unsynchronized", "broker_unavailable") {
+	if hasServiceCode(cause, "runtime_owned_by_another_user", "permission_denied", "captive_portal_suspected", "clock_unsynchronized") ||
+		(ctx.Err() == nil && hasServiceCode(cause, "broker_unavailable")) {
 		return
 	}
 	// The connection may have failed because ctx ended (Ctrl+C); the state
@@ -443,15 +477,53 @@ var dualStack = []string{"ipv4", "ipv6"}
 // as the interface does.
 func ipv6Unavailable(err error) bool {
 	var apiErr *api.Error
-	return errors.As(err, &apiErr) && apiErr.Status == http.StatusServiceUnavailable && apiErr.Code == "ipv6_unavailable"
+	return errors.As(err, &apiErr) && apiErr.Code == "ipv6_unavailable" && apiErr.RetryAfter == 0 &&
+		(apiErr.Status == http.StatusServiceUnavailable || apiErr.Status == http.StatusConflict)
 }
 
-// enroll registers the WireGuard identity of this computer for location and
-// returns its configuration and the IP families it obtained (dual stack, or
-// nil for the server's default), recovering from a revoked identity, an
-// AmneziaWG or OpenVPN profile that locks the location and a location
-// without IPv6 addresses left.
-func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, location api.Location) (api.DeviceConfiguration, []string, error) {
+// Both protocols register the same device. Each recovery is attempted at
+// most once, even when a tunnel failure then sends auto to the other protocol.
+type enrollmentRecovery struct {
+	recreated, releasedOpenVPN bool
+	registeredDeviceID         string
+}
+
+// A failure to update the shared device must stop both protocol attempts.
+// Keep the underlying error available for the API and service messages.
+var errDeviceUpdate = errors.New("could not update the current device")
+
+func deviceUpdateError(err error) error {
+	return fmt.Errorf("%w: %w", errDeviceUpdate, err)
+}
+
+// enroll resolves the device shared by the interface and both CLI protocols.
+// The legacy registration can recover a revoked WireGuard key, an OpenVPN
+// location lock and a location without IPv6 addresses left.
+func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, location api.Location, protocol string) (api.DeviceConfiguration, []string, error) {
+	current, _, err := a.readKey(ctx, "current_device_id")
+	if err != nil {
+		return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+	}
+	// The interface can have created this device with AmneziaWG alone.
+	// POST /v1/devices would identify it by a WireGuard key it never had.
+	// Only skip discovery for a registration made by this same command.
+	canReleaseOpenVPN := false
+	if current == "" || current != a.enrollment.registeredDeviceID {
+		device, err := a.currentDevice(ctx, client, current)
+		if err != nil {
+			return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+		}
+		if device.HasActiveProfile("amneziawg") {
+			cfg, families, err := a.enrollSharedDevice(ctx, client, me, device, location, protocol)
+			if err != nil {
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+			}
+			return cfg, families, nil
+		}
+		canReleaseOpenVPN = device.DeviceID != "" &&
+			(device.Location == nil || device.Location.ID != location.ID) &&
+			(device.Profiles == nil || device.HasActiveProfile("wireguard") && device.HasActiveProfile("openvpn"))
+	}
 	account := map[string]string{"accountId": me.UserID}
 	if err := a.daemon.Call(ctx, "wireguard", "prepareIdentityForAccount", account, nil); err != nil {
 		return api.DeviceConfiguration{}, nil, err
@@ -460,14 +532,13 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 	// registers for the first time: the server keeps the families of the
 	// device afterwards.
 	var families []string
-	if current, _, _ := a.readKey(ctx, "current_device_id"); current == "" && location.SupportsIPv6() {
+	if current == "" && location.SupportsIPv6() {
 		families = dualStack
 	}
 	name := deviceName(a.Version)
-	// One attempt, and one more for each recovery: a new identity, then each
-	// of the two profiles that can hold the device.
-	releasedAmneziaWG, releasedOpenVPN := false, false
-	for attempt := 0; attempt < 4; attempt++ {
+	// Each pass that repeats consumes one recovery step.
+	recovery := &a.enrollment
+	for {
 		var publicKey string
 		if err := a.daemon.Call(ctx, "wireguard", "getOrCreatePublicKey", account, &publicKey); err != nil {
 			return api.DeviceConfiguration{}, nil, err
@@ -477,68 +548,94 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 			families = nil
 			cfg, err = client.RegisterDevice(ctx, name, publicKey, location.ID, nil)
 		}
-		switch {
-		case err == nil:
-			_ = a.writeKey(ctx, "current_device_id", cfg.DeviceID)
+		if err == nil {
+			if !api.ValidDeviceID(cfg.DeviceID) {
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(api.ErrInvalidDeviceID)
+			}
+			if err := a.writeKey(ctx, "current_device_id", cfg.DeviceID); err != nil {
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+			}
+			recovery.registeredDeviceID = cfg.DeviceID
 			return cfg, families, nil
-		case api.IsCode(err, "device_identity_revoked"):
-			// The key was revoked from another device: a new identity.
+		}
+		var refusal *api.Error
+		if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.RetryAfter > 0 {
+			return api.DeviceConfiguration{}, nil, err
+		}
+		switch refusal.Code {
+		case "device_identity_revoked":
+			if recovery.recreated {
+				return api.DeviceConfiguration{}, nil, err
+			}
+			recovery.recreated = true
 			if err := a.daemon.Call(ctx, "wireguard", "recreateIdentityForAccount", account, nil); err != nil {
-				return api.DeviceConfiguration{}, nil, err
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 			}
-		case api.IsCode(err, "device_location_locked"):
-			// A profile attached to the device pins its old location: the
-			// AmneziaWG one, which the interface attaches to the device the
-			// command line shares with it, then the OpenVPN one. Each is
-			// released once, in that order, so the OpenVPN profile and its
-			// local identity are kept when they did not hold the device; a
-			// device still held after both returns the refusal of the API.
-			current, _, _ := a.readKey(ctx, "current_device_id")
-			if current == "" {
-				return api.DeviceConfiguration{}, nil, err
-			}
-			if !releasedAmneziaWG {
-				releasedAmneziaWG = true
-				// An API without the route answers an error: OpenVPN is
-				// then released at once, as before AmneziaWG existed.
-				if client.RevokeAmneziaWGProfile(ctx, current) == nil {
-					// The profile kept for a blocked API, the key pair and
-					// the configuration the service would replay went with
-					// it (a service older than AmneziaWG has none).
-					_ = a.deleteKey(ctx, "amneziawg_profile")
-					_ = a.daemon.Call(ctx, "wireguard", "resetAmneziaWGIdentity", nil, nil)
-					continue
+			if current != "" {
+				if err := a.deleteKey(ctx, "current_device_id"); err != nil {
+					return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 				}
+				current = ""
 			}
-			if releasedOpenVPN {
+			// This is now a first registration, independent of the address
+			// families obtained by the revoked device.
+			if location.SupportsIPv6() {
+				families = dualStack
+			}
+		case "device_location_locked":
+			// The legacy flow may release OpenVPN once. A location lock
+			// never authorizes removing AmneziaWG, even on an older API.
+			if current == "" || !canReleaseOpenVPN || recovery.releasedOpenVPN {
 				return api.DeviceConfiguration{}, nil, err
 			}
-			releasedOpenVPN = true
+			if err := a.confirmDevice(ctx, current); err != nil {
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+			}
+			recovery.releasedOpenVPN = true
 			if err := client.RevokeOpenVPNProfile(ctx, current); err != nil {
-				return api.DeviceConfiguration{}, nil, err
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 			}
-			_ = a.daemon.Call(ctx, "openvpn", "deleteProfile", nil, nil)
+			if err := a.daemon.Call(ctx, "openvpn", "deleteProfile", nil, nil); err != nil {
+				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+			}
 		default:
 			return api.DeviceConfiguration{}, nil, err
 		}
 	}
-	return api.DeviceConfiguration{}, nil, fmt.Errorf("the device could not be enrolled")
 }
 
-// armed reopens the API connections after the protection is armed: a
-// connection opened before may lead to an address the firewall now blocks.
-func (a *App) armed(ctx context.Context, client *api.Client) {
+// A single generation follows this command across API calls and protocol
+// fallback. An explicit stop invalidates it, including while the command
+// is waiting for registration. Older services return no generation.
+func (a *App) prepareConnection(ctx context.Context, client *api.Client, protocol string, opts map[string]any) error {
+	args := maps.Clone(opts)
+	args["trackStop"] = true
+	var prepared struct {
+		StopGeneration string `json:"stopGeneration"`
+	}
+	if err := a.daemon.Call(ctx, protocol, "prepareConnection", args, &prepared); err != nil {
+		return err
+	}
+	if previous, ok := opts["stopGeneration"]; ok {
+		if previous != prepared.StopGeneration {
+			return &ipc.Error{Code: "operation_cancelled"}
+		}
+	} else if prepared.StopGeneration != "" {
+		opts["stopGeneration"] = prepared.StopGeneration
+	}
+	// A connection opened before the protection was armed may lead to an
+	// address the firewall now blocks.
 	client.DropConnections()
 	var addrs []string
 	_ = a.daemon.Call(ctx, "wireguard", "resolveApiAddresses", nil, &addrs)
+	return nil
 }
 
 func (a *App) connectWireGuard(ctx context.Context, client *api.Client, me api.Profile, location api.Location, opts map[string]any) error {
-	if err := a.daemon.Call(ctx, "wireguard", "prepareConnection", opts, nil); err != nil {
+	if err := a.prepareConnection(ctx, client, "wireguard", opts); err != nil {
 		return err
 	}
-	a.armed(ctx, client)
-	cfg, _, err := a.enroll(ctx, client, me, location)
+	cfg, _, err := a.enroll(ctx, client, me, location, "wireguard")
 	if err != nil {
 		return err
 	}
@@ -561,13 +658,12 @@ func (a *App) connectWireGuard(ctx context.Context, client *api.Client, me api.P
 }
 
 func (a *App) connectOpenVPN(ctx context.Context, client *api.Client, me api.Profile, location api.Location, opts map[string]any) error {
-	if err := a.daemon.Call(ctx, "openvpn", "prepareConnection", opts, nil); err != nil {
+	if err := a.prepareConnection(ctx, client, "openvpn", opts); err != nil {
 		return err
 	}
-	a.armed(ctx, client)
 	// The profile asks for the families the registration obtained, as the
 	// interface does.
-	cfg, families, err := a.enroll(ctx, client, me, location)
+	cfg, families, err := a.enroll(ctx, client, me, location, "openvpn")
 	if err != nil {
 		return err
 	}
@@ -587,13 +683,29 @@ func (a *App) connectOpenVPN(ctx context.Context, client *api.Client, me api.Pro
 		case rerr == nil:
 			activation = renewed
 			ipv6 = len(activation.IPFamilies) == 2 && activation.IPFamilies[1] == "ipv6"
-		case replaced:
-			// The key of the current certificate was discarded with the
-			// local identity: that certificate can no longer be used.
+		case replaced || ctx.Err() != nil || !time.Now().Before(notAfter) || !canKeepOpenVPNActivation(rerr):
 			return rerr
 		}
 	}
 	return a.daemon.Call(ctx, "openvpn", "importAndConnect", openVPNConnectArgs(activation, ipv6, opts), nil)
+}
+
+// Once the API has stored the renewal, the previous certificate cannot be
+// reused. Keep that fact even if the last poll fails with a transient error.
+var errRenewalStored = errors.New("the server accepted the pending OpenVPN renewal")
+
+func canKeepOpenVPNActivation(err error) bool {
+	if errors.Is(err, errRenewalStored) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var response *api.Error
+	if !errors.As(err, &response) {
+		return apiTransportFailure(err)
+	}
+	return response.Status >= http.StatusInternalServerError ||
+		response.Status == http.StatusTooManyRequests ||
+		(response.Status == http.StatusConflict && response.Code == "openvpn_operation_pending" &&
+			!response.HasRetryAfter && response.RetryAfter == 0)
 }
 
 // openVPNEnrollment returns the activation of this connection. Creating the
@@ -685,29 +797,53 @@ func (a *App) openVPNActivation(ctx context.Context, client *api.Client, csrArgs
 		return api.OpenVPNActivation{}, err
 	}
 	activation, err := a.openVPNProfile(ctx, client, csrArgs["deviceId"], csr, families, renew)
-	if len(families) > 0 && ipv6Unavailable(err) {
+	if len(families) > 0 && ipv6Unavailable(err) && !errors.Is(err, errRenewalStored) {
 		activation, err = a.openVPNProfile(ctx, client, csrArgs["deviceId"], csr, nil, renew)
 	}
 	return activation, err
 }
 
 func (a *App) openVPNProfile(ctx context.Context, client *api.Client, deviceID, csr string, families []string, renew bool) (api.OpenVPNActivation, error) {
-	for attempt := 0; ; attempt++ {
+	// Each request may itself wait for the node. Bound the total polling
+	// window as well as the number of requests and each individual wait.
+	deadline := time.Now().Add(45 * time.Second)
+	stored := false
+	for attempt := 1; ; attempt++ {
 		activation, err := client.OpenVPNProfile(ctx, deviceID, csr, families, renew)
 		var apiErr *api.Error
-		if attempt < 5 && errors.As(err, &apiErr) && apiErr.Code == "openvpn_operation_pending" {
-			wait := apiErr.RetryAfter
-			if wait <= 0 || wait > 30*time.Second {
-				wait = 3 * time.Second
+		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "openvpn_operation_pending" {
+			if stored && err != nil {
+				err = fmt.Errorf("%w: %w", errRenewalStored, err)
 			}
-			select {
-			case <-ctx.Done():
-				return api.OpenVPNActivation{}, ctx.Err()
-			case <-time.After(wait):
-			}
-			continue
+			return activation, err
 		}
-		return activation, err
+		wait := apiErr.RetryAfter
+		if apiErr.HasRetryAfter || wait > 0 {
+			stored = renew
+		} else if !renew && len(families) > 0 {
+			// A creation may still be allocating IPv6 before being counted.
+			wait = 3 * time.Second
+		} else {
+			// The API has already counted this request. A retry is only
+			// free while waiting for the node, which sends Retry-After.
+			if stored {
+				err = fmt.Errorf("%w: %w", errRenewalStored, err)
+			}
+			return activation, err
+		}
+		// If the requested interval exceeds our budget, let the caller try
+		// later rather than sending another POST ahead of the server's hint.
+		if attempt >= 6 || wait > 10*time.Second || time.Until(deadline) < wait {
+			return activation, err
+		}
+		select {
+		case <-ctx.Done():
+			return api.OpenVPNActivation{}, ctx.Err()
+		case <-time.After(wait):
+		}
+		if time.Now().After(deadline) {
+			return activation, err
+		}
 	}
 }
 

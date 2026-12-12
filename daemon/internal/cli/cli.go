@@ -12,9 +12,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"os/signal"
+	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 	"unicode/utf8"
@@ -32,6 +36,9 @@ type App struct {
 
 	// sessions is the session renewal state of this run (session.go).
 	sessions *sessionRenewal
+
+	// Shared by the protocol attempts of one connect command.
+	enrollment enrollmentRecovery
 }
 
 // New returns an App writing to the standard streams.
@@ -46,6 +53,7 @@ Usage:
                                       Sign in (browser of this computer by default)
   fuzevpn logout                      Sign out and disconnect
   fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth|amneziawg]
+                                      Stealth and AmneziaWG require the graphical app
   fuzevpn disconnect                  Disconnect and remove the kill switch
   fuzevpn status                      Connection and protection state
   fuzevpn locations [FILTER]          List the VPN locations
@@ -61,7 +69,7 @@ Usage:
       protocol auto|wireguard|openvpn|stealth|amneziawg
                                       (Stealth, AmneziaWG: FuzeVPN app only for now)
       autoconnect on|off              Connect when the computer starts
-      lan on|off                      Allow the local network (split tunnel)
+      lan on|off                      Allow the local network in active exclusion mode
       split-tunnel on|off
       split-mode exclude|include
   fuzevpn split add|remove RANGE      Edit the split-tunnel list of the mode
@@ -73,13 +81,20 @@ LOCATION is a location identifier, a city or a two-letter country code.
 
 // Run executes args and returns the process exit status.
 func (a *App) Run(args []string) int {
-	if len(args) == 0 {
+	if len(args) == 0 || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		fmt.Fprint(a.Out, usage)
 		return 0
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	command, rest := args[0], args[1:]
+	// Refuse stray arguments before opening a session or calling the service.
+	switch command {
+	case "logout", "disconnect", "d", "status", "s", "account", "settings", "diagnostics", "version", "--version", "-v":
+		if len(rest) != 0 {
+			fmt.Fprintf(a.Err, "Usage: fuzevpn %s\n", command)
+			return 2
+		}
+	}
+	ctx := context.Background()
 	var err error
 	switch command {
 	case "login":
@@ -87,7 +102,11 @@ func (a *App) Run(args []string) int {
 	case "logout":
 		err = a.logout(ctx)
 	case "connect", "c":
-		err = a.connect(ctx, rest)
+		var interrupted int
+		interrupted, err = a.connectWithSignals(ctx, rest)
+		if interrupted != 0 {
+			return interrupted
+		}
 	case "disconnect", "d":
 		err = a.disconnect(ctx)
 	case "status", "s":
@@ -112,7 +131,7 @@ func (a *App) Run(args []string) int {
 		if a.daemon.Call(ctx, "system", "hello", nil, &hello) == nil {
 			fmt.Fprintf(a.Out, "fuzevpnd %v\n", hello["version"])
 		}
-	case "help", "--help", "-h":
+	case "help":
 		fmt.Fprint(a.Out, usage)
 	default:
 		fmt.Fprintf(a.Err, "Unknown command %q.\n\n%s", command, usage)
@@ -128,6 +147,29 @@ func (a *App) Run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// Cancel only the connect command here. The password prompt has its own
+// signal handler to restore terminal echo. Let connect finish its bounded
+// status check after cancellation, with a second interrupt back to normal.
+func (a *App) connectWithSignals(ctx context.Context, args []string) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
+	done := make(chan error, 1)
+	go func() { done <- a.connect(ctx, args) }()
+	select {
+	case err := <-done:
+		return 0, err
+	case sig := <-signals:
+		signal.Stop(signals)
+		cancel()
+		<-done
+		fmt.Fprintln(a.Err, "Connection interrupted. Check the VPN state with: fuzevpn status")
+		return 128 + int(sig.(syscall.Signal)), nil
+	}
 }
 
 // ownerAwayMessage replaces the ownership refusal when the account holding
@@ -229,7 +271,11 @@ func sentence(err error) string {
 	}
 	var apiErr *api.Error
 	if errors.As(err, &apiErr) {
-		if message, ok := apiMessages[apiErr.Code]; ok {
+		message, known := apiMessages[apiErr.Code]
+		if !known && apiErr.Status == http.StatusTooManyRequests {
+			message, known = apiMessages["rate_limited"]
+		}
+		if known {
 			if apiErr.RetryAfter > 0 {
 				return fmt.Sprintf("%s Retry in %d s.", message, int(apiErr.RetryAfter.Seconds()))
 			}
@@ -251,6 +297,7 @@ const apiSilentMessage = "Neither the FuzeVPN API nor the connectivity checks an
 var serviceMessages = map[string]string{
 	"broker_unavailable":            "The FuzeVPN service is not running. Start it with: sudo systemctl enable --now fuzevpnd",
 	"broker_response_timeout":       "The FuzeVPN service did not answer in time.",
+	"operation_cancelled":           "The VPN operation was cancelled.",
 	"runtime_owned_by_another_user": "The VPN is controlled by another account of this computer. That account can disconnect it, or an administrator can release it with: sudo fuzevpn disconnect",
 	"not_logged_in":                 "Not signed in. Run: fuzevpn login",
 	"tunnel_handshake_timeout":      "The VPN server did not confirm the connection. Try another location; if this network requires a sign-in page, run `fuzevpn disconnect` and sign in first.",
@@ -267,18 +314,25 @@ var serviceMessages = map[string]string{
 }
 
 var apiMessages = map[string]string{
-	"unauthorized":                "Your session has expired. Run: fuzevpn login",
-	"invalid_credentials":         "Incorrect e-mail address or password.",
-	"email_verification_required": "Verify your e-mail address before using the VPN.",
-	"subscription_required":       "An active subscription is required. See https://app.fuzevpn.com",
-	"device_limit":                "The device limit of the account is reached. Remove one with: fuzevpn devices remove ID",
-	"node_unavailable":            "This location is unavailable. Choose another one.",
-	"server_full":                 "This location is full. Choose another one.",
-	"capacity_unavailable":        "This location has no capacity right now. Choose another one.",
-	"invalid_location":            "Unknown location. List them with: fuzevpn locations",
-	"rate_limited":                "Too many attempts.",
-	"account_login_required":      "Use a registered account to sign in.",
-	"desktop_auth_unavailable":    "Browser sign-in is unavailable. Use: fuzevpn login --email ADDRESS",
+	"unauthorized":                 "Your session has expired. Run: fuzevpn login",
+	"invalid_credentials":          "Incorrect e-mail address or password.",
+	"email_verification_required":  "Verify your e-mail address before using the VPN.",
+	"subscription_required":        "An active subscription is required. See https://app.fuzevpn.com",
+	"device_limit":                 "The device limit of the account is reached. Remove one with: fuzevpn devices remove ID",
+	"wireguard_profile_exists":     "This device already uses a different WireGuard key. Use its original identity.",
+	"device_exists":                "This key already belongs to another device or profile.",
+	"device_location_locked":       "The device cannot change location right now. Use its current location or try again later.",
+	"location_migration_pending":   "A location change is in progress. Try again later.",
+	"location_migration_blocked":   "The location change is blocked. Try again later or contact support.",
+	"manual_configuration_managed": "This device is managed by a manual configuration.",
+	"node_unavailable":             "This location is unavailable. Choose another one.",
+	"server_full":                  "This location is full. Choose another one.",
+	"capacity_unavailable":         "This location has no capacity right now. Choose another one.",
+	"invalid_location":             "Unknown location. List them with: fuzevpn locations",
+	"rate_limited":                 "Too many attempts.",
+	"openvpn_operation_pending":    "The OpenVPN profile is still being prepared.",
+	"account_login_required":       "Use a registered account to sign in.",
+	"desktop_auth_unavailable":     "Browser sign-in is unavailable. Use: fuzevpn login --email ADDRESS",
 }
 
 func (a *App) apiClient(ctx context.Context, withSession bool) (*api.Client, error) {
@@ -350,24 +404,26 @@ func (p *protectionState) applied() bool {
 	return p.Enforced == nil || *p.Enforced
 }
 
+type daemonTunnel struct {
+	Protocol       string `json:"protocol"`
+	Interface      string `json:"interface"`
+	Connected      bool   `json:"connected"`
+	DCO            bool   `json:"dco"`
+	ConnectedSince string `json:"connectedSince"`
+	Traffic        *struct {
+		Received uint64 `json:"received"`
+		Sent     uint64 `json:"sent"`
+	} `json:"traffic"`
+	// Transport of a WireGuard tunnel: "stealth", "amneziawg" or
+	// "direct" (absent from a service that predates the Stealth engine).
+	Transport string `json:"transport"`
+}
+
 // daemonState is the answer of system.status.
 type daemonState struct {
-	Protection *protectionState `json:"protection"`
-	Tunnel     *struct {
-		Protocol       string `json:"protocol"`
-		Interface      string `json:"interface"`
-		Connected      bool   `json:"connected"`
-		DCO            bool   `json:"dco"`
-		ConnectedSince string `json:"connectedSince"`
-		Traffic        *struct {
-			Received uint64 `json:"received"`
-			Sent     uint64 `json:"sent"`
-		} `json:"traffic"`
-		// Transport of a WireGuard tunnel: "stealth", "amneziawg" or
-		// "direct" (absent from a service that predates the Stealth engine).
-		Transport string `json:"transport"`
-	} `json:"tunnel"`
-	AutoConnect bool `json:"autoConnect"`
+	Protection  *protectionState `json:"protection"`
+	Tunnel      *daemonTunnel    `json:"tunnel"`
+	AutoConnect bool             `json:"autoConnect"`
 	// ReleasePending: no protection is armed, but the service could not
 	// remove its table yet, so the network stays blocked while it retries.
 	ReleasePending bool `json:"releasePending"`
@@ -379,7 +435,12 @@ type daemonState struct {
 
 func (a *App) daemonStatus(ctx context.Context) (daemonState, error) {
 	var status daemonState
-	err := a.daemon.Call(ctx, "system", "status", nil, &status)
+	err := a.readDaemonStatus(ctx, &status)
+	return status, err
+}
+
+func (a *App) readDaemonStatus(ctx context.Context, status *daemonState) error {
+	err := a.daemon.Call(ctx, "system", "status", nil, status)
 	if p := status.Protection; err == nil && p != nil {
 		if p.OwnedByAnotherUser {
 			p.OwnedByAnotherUser, p.OwnerAway = a.protectionOwnedByAnotherUser(ctx, p.Protocol, p.OwnerAway)
@@ -387,7 +448,7 @@ func (a *App) daemonStatus(ctx context.Context) (daemonState, error) {
 			p.OwnerAway = false
 		}
 	}
-	return status, err
+	return err
 }
 
 // protectionOwnedByAnotherUser confirms an ownership reported by
@@ -504,15 +565,15 @@ func (a *App) status(ctx context.Context) error {
 	if status.KillSwitchGapAtStart {
 		fmt.Fprintln(w, "Boot:\tthe kill switch was not in place when the service started: the traffic was not blocked until then. Check: systemctl status fuzevpnd-early-boot")
 	}
-	// The location saved by this account says nothing of a tunnel another
-	// account holds: it is shown only for this account's own state (a
-	// protection without owner included, as daemonStatus confirmed it). The
-	// interface stores the API's location id as it came, so it is cleaned
-	// like every other API string before it reaches the terminal.
+	// system.status does not identify the active location. Both clients
+	// can change the preference before a switch succeeds.
 	if p := status.Protection; p == nil || !p.OwnedByAnotherUser {
+		if status.Tunnel != nil {
+			fmt.Fprintln(w, "Location:\tunknown")
+		}
 		if location, ok, _ := a.readKey(ctx, "selected_location"); ok {
 			if location = api.Printable(location); location != "" {
-				fmt.Fprintf(w, "Location:\t%s\n", location)
+				fmt.Fprintf(w, "Next selection:\t%s\n", location)
 			}
 		}
 	}
@@ -575,6 +636,11 @@ func bytes(n uint64) string {
 }
 
 func (a *App) locations(ctx context.Context, args []string) error {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("usage: fuzevpn locations [FILTER]")
+		}
+	}
 	client, err := a.apiClient(ctx, false)
 	if err != nil {
 		return err
@@ -639,14 +705,40 @@ func (a *App) account(ctx context.Context) error {
 }
 
 func (a *App) devices(ctx context.Context, args []string) error {
+	if len(args) != 0 && (len(args) != 2 || args[0] != "remove" || strings.HasPrefix(args[1], "--")) {
+		return fmt.Errorf("usage: fuzevpn devices [remove DEVICE_ID]")
+	}
+	if len(args) == 2 && !api.ValidDeviceID(args[1]) {
+		return api.ErrInvalidDeviceID
+	}
+	current, _, err := a.readKey(ctx, "current_device_id")
+	if err != nil {
+		return err
+	}
+	var hint string
+	if current == "" {
+		hint, err = a.optionalDeviceKey(ctx, "amneziawg_device_id")
+		if err != nil {
+			return err
+		}
+	}
 	client, err := a.apiClient(ctx, true)
 	if err != nil {
 		return err
 	}
-	if len(args) == 2 && args[0] == "remove" {
-		current, _, _ := a.readKey(ctx, "current_device_id")
+	var list api.DeviceList
+	if len(args) == 0 || args[1] == hint {
+		list, err = client.Devices(ctx)
+		if err != nil {
+			return err
+		}
+		if d := list.Find(hint); d.Kind == "vpn" && d.HasActiveProfile("amneziawg") {
+			current = d.DeviceID
+		}
+	}
+	if len(args) == 2 {
 		if args[1] == current {
-			return fmt.Errorf("this is the current device; use `fuzevpn logout` or remove it from another device")
+			return errors.New("this is the current device. Remove it from another device")
 		}
 		if err := client.RevokeDevice(ctx, args[1]); err != nil {
 			return err
@@ -654,14 +746,6 @@ func (a *App) devices(ctx context.Context, args []string) error {
 		fmt.Fprintln(a.Out, "Device removed. The revocation reaches the server within a few moments.")
 		return nil
 	}
-	if len(args) != 0 {
-		return fmt.Errorf("usage: fuzevpn devices [remove DEVICE_ID]")
-	}
-	list, err := client.Devices(ctx)
-	if err != nil {
-		return err
-	}
-	current, _, _ := a.readKey(ctx, "current_device_id")
 	w := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	fmt.Fprintf(w, "Devices: %d of %d\n", len(list.Devices), list.Limit)
@@ -694,23 +778,35 @@ func (a *App) settings(ctx context.Context) error {
 		return err
 	}
 	var status struct {
-		AutoConnect bool `json:"autoConnect"`
+		AutoConnect *bool `json:"autoConnect"`
 	}
-	_ = a.daemon.Call(ctx, "system", "status", nil, &status)
+	statusErr := a.daemon.Call(ctx, "system", "status", nil, &status)
+	autoConnect := "unknown"
+	if statusErr == nil {
+		if status.AutoConnect == nil {
+			statusErr = errors.New("the service did not report the connection at startup")
+		} else {
+			autoConnect = yesNo(*status.AutoConnect)
+		}
+	}
+	protocol, protocolErr := a.protocolPreference(ctx)
+	if protocolErr != nil {
+		protocol = "unknown"
+	}
 	w := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
 	defer w.Flush()
 	fmt.Fprintf(w, "killswitch\t%s\n", yesNo(sec.KillSwitch))
 	fmt.Fprintf(w, "dns-protection\t%s\n", yesNo(sec.DNSProtection))
 	fmt.Fprintf(w, "webrtc-protection\t%s\n", yesNo(sec.WebRTCProtection))
 	fmt.Fprintf(w, "auto-reconnect\t%s\n", yesNo(sec.AutoReconnect))
-	fmt.Fprintf(w, "protocol\t%s\n", a.protocolPreference(ctx))
-	fmt.Fprintf(w, "autoconnect\t%s\n", yesNo(status.AutoConnect))
+	fmt.Fprintf(w, "protocol\t%s\n", protocol)
+	fmt.Fprintf(w, "autoconnect\t%s\n", autoConnect)
 	fmt.Fprintf(w, "split-tunnel\t%s\n", yesNo(split.Enabled))
 	fmt.Fprintf(w, "split-mode\t%s\n", split.Mode)
 	fmt.Fprintf(w, "lan\t%s\n", yesNo(split.LAN))
 	fmt.Fprintf(w, "excluded\t%s\n", strings.Join(split.Exclude, ", "))
 	fmt.Fprintf(w, "included\t%s\n", strings.Join(split.Include, ", "))
-	return nil
+	return errors.Join(statusErr, protocolErr)
 }
 
 func (a *App) set(ctx context.Context, args []string) error {
@@ -761,31 +857,36 @@ func (a *App) set(ctx context.Context, args []string) error {
 			return err
 		}
 	case "lan", "split-tunnel", "split-mode":
+		var enabled bool
+		if name == "split-mode" {
+			if value != "exclude" && value != "include" {
+				return fmt.Errorf("split-mode is exclude or include")
+			}
+		} else {
+			var err error
+			enabled, err = onOff(value)
+			if err != nil {
+				return err
+			}
+		}
 		split, err := a.splitTunnel(ctx)
 		if err != nil {
 			return err
 		}
 		switch name {
 		case "lan":
-			if split.LAN, err = onOff(value); err != nil {
-				return err
-			}
-			if split.LAN {
-				split.Enabled = true
-				split.Mode = "exclude"
-			}
+			split.LAN = enabled
 		case "split-tunnel":
-			if split.Enabled, err = onOff(value); err != nil {
-				return err
-			}
+			split.Enabled = enabled
 		case "split-mode":
-			if value != "exclude" && value != "include" {
-				return fmt.Errorf("split-mode is exclude or include")
-			}
 			split.Mode = value
 		}
 		if err := a.saveSplit(ctx, split); err != nil {
 			return err
+		}
+		if name == "lan" && (!split.Enabled || split.Mode != "exclude") {
+			fmt.Fprintf(a.Out, "lan saved as %s. Split tunneling remains %s (mode %s). LAN access only applies with split tunneling on in exclude mode.\n", yesNo(split.LAN), yesNo(split.Enabled), split.Mode)
+			return nil
 		}
 	default:
 		return fmt.Errorf("unknown setting %q (see fuzevpn help)", name)

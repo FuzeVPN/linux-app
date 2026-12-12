@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Вилучення доступу до {location}…",
   "Activation sur {location}…": "Активація на {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Зміна сервера потребує втручання. Спробуйте пізніше або зверніться до служби підтримки.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Зміна сервера триває. Відкрийте програму пізніше, щоб продовжити її.",
+  "Le suivi du changement de serveur est en pause.": "Відстеження зміни сервера призупинено.",
   "La destination ne peut pas être confirmée.": "Неможливо підтвердити призначення.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Сервер змінено. Тепер можна підключитися.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Для цього пристрою вже виконується зміна сервера. Її буде продовжено тут, щойно стане доступним ідентифікатор.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Сервер AmneziaWG не підтвердив з’єднання. Можливо, ця мережа блокує UDP: виберіть інше розташування або інший протокол.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Щоб використовувати AmneziaWG, потрібно оновити FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG наразі недоступний.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, пакети якого замасковано, щоб протистояти блокуванню VPN. Пряме з’єднання із сервером через UDP."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, пакети якого замасковано, щоб протистояти блокуванню VPN. Пряме з’єднання із сервером через UDP.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Зміна облікового запису перерве поточне VPN-з’єднання."
 }

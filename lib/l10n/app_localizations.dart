@@ -617,29 +617,27 @@ class AppStrings {
     'Délai avant réessai : {seconds} s.',
   ).replaceAll('{seconds}', seconds);
 
-  /// Translates [french], naming the running system (Linux or Windows).
-  String text(String french) => PlatformFeatures.adaptWording(_text(french));
-
-  String _text(String french) {
+  /// Adapt platform wording before substituting real server names.
+  String text(String french) {
     final catalog = translationCatalogs[_catalogCode];
     final exact = catalog?[french];
-    if (exact != null) return exact;
+    if (exact != null) return PlatformFeatures.adaptWording(exact);
     final retry = _retryPattern.firstMatch(french);
     if (retry != null) return _retryDelay(retry.group(1)!);
     // A controller notice may join catalogued sentences, one per line (the
     // API blocked notice and its Stealth suggestion): each is translated.
     if (french.contains('\n')) {
-      return french.split('\n').map(_text).join('\n');
+      return french.split('\n').map(text).join('\n');
     }
     // Controllers retain their original messages for state comparisons. Translate
     // their interpolated forms only at rendering, preserving user data.
     for (final template in _legacyTemplates) {
       final match = template.pattern.firstMatch(french);
       if (match != null) {
-        return (catalog?[template.source] ?? template.source).replaceAll(
-          template.parameter,
-          match.group(1)!,
-        );
+        final translated = catalog?[template.source] ?? template.source;
+        return PlatformFeatures.adaptWording(
+          translated,
+        ).replaceAll(template.parameter, match.group(1)!);
       }
     }
     return french;

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}へのアクセスを削除中…",
   "Activation sur {location}…": "{location}で有効化中…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "サーバー変更には対応が必要です。後でもう一度試すか、サポートにお問い合わせください。",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "サーバー変更を続行しています。後でアプリを開いて再開してください。",
+  "Le suivi du changement de serveur est en pause.": "サーバー変更の進捗確認を一時停止しています。",
   "La destination ne peut pas être confirmée.": "接続先を確認できません。",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "サーバーを変更しました。これで接続できます。",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "このデバイスではすでにサーバー変更が進行中です。識別子が利用可能になり次第、ここで再開します。",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWGサーバーが接続を確認しませんでした。このネットワークがUDPをブロックしている可能性があります。別の場所または別のプロトコルを選択してください。",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWGを使用するには、FuzeVPNの更新が必要です。",
   "AmneziaWG n’est pas disponible pour le moment.": "現在、AmneziaWGは利用できません。",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPNのブロックに対抗するため、パケットを偽装したWireGuardです。サーバーにUDPで直接接続します。"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPNのブロックに対抗するため、パケットを偽装したWireGuardです。サーバーにUDPで直接接続します。",
+  "Changer de compte interrompt la connexion VPN en cours.": "アカウントを切り替えると、現在の VPN 接続が切断されます。"
 }

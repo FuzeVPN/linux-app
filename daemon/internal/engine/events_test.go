@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
@@ -242,6 +243,9 @@ func TestWaitEventRequest(t *testing.T) {
 		}
 		var keys map[string]any
 		_ = json.Unmarshal(encoded, &keys)
+		if len(keys) != 3 {
+			t.Fatalf("unexpected fields in legacy response %s", encoded)
+		}
 		for _, key := range []string{"event", "seq", "epoch"} {
 			if _, ok := keys[key]; !ok {
 				t.Fatalf("answer %s has no %q", encoded, key)
@@ -250,14 +254,109 @@ func TestWaitEventRequest(t *testing.T) {
 		return result
 	}
 	epoch := e.events.epoch
-	if got := call(`{"after":0,"epoch":"` + epoch + `"}`); got != (waitEventResult{"networkAvailable", 1, epoch}) {
+	if got := call(`{"after":0,"epoch":"` + epoch + `"}`); got != (waitEventResult{Event: "networkAvailable", Seq: 1, Epoch: epoch}) {
 		t.Fatalf("missed event: got %+v", got)
 	}
 	for _, args := range []string{"", "null", `{}`, `{"after":"x"}`, `{"after":0,"epoch":"other"}`, `{"after":1,"epoch":"` + epoch + `"}`} {
-		if got := call(args); got != (waitEventResult{"none", 1, epoch}) {
+		if got := call(args); got != (waitEventResult{Event: "none", Seq: 1, Epoch: epoch}) {
 			t.Fatalf("waitEvent(%s) = %+v, want none #1", args, got)
 		}
 	}
+}
+
+// An initial sync or a cursor from another run must not wait for a new
+// event. Only a client already caught up waits for the full timeout.
+func TestWaitEventSynchronizesCursor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &Engine{events: &eventHub{epoch: "current"}}
+		caller := ipc.Caller{UID: 1000, PID: 123}
+		e.events.publishFor("tunnelConnected", caller)
+		for _, raw := range []string{
+			`{"sync":true}`,
+			`{"sync":true,"epoch":"current"}`,
+			`{"sync":true,"after":0,"epoch":"old"}`,
+			`{"sync":true,"after":2,"epoch":"current"}`,
+		} {
+			start := time.Now()
+			value, err := e.handleSystem(context.Background(), caller, ipc.Request{
+				Channel: "system", Method: "waitEvent", Args: json.RawMessage(raw),
+			})
+			if err != nil || time.Since(start) != 0 {
+				t.Fatalf("sync %s took %v, error %v", raw, time.Since(start), err)
+			}
+			checkSyncReply(t, value, "none", 1, false)
+		}
+		start := time.Now()
+		args := waitEventArgs{Sync: true, After: eventsTestAfter(1), Epoch: "current"}
+		reply := e.events.waitEvent(context.Background(), caller, args, time.Minute)
+		checkSyncReply(t, reply, "none", 1, false)
+		if elapsed := time.Since(start); elapsed != time.Minute {
+			t.Fatalf("up-to-date cursor waited %v", elapsed)
+		}
+	})
+}
+
+func checkSyncReply(t *testing.T, value any, name string, seq int64, own bool) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if len(fields) != 4 || fields["event"] != name || fields["seq"] != float64(seq) || fields["epoch"] != "current" || fields["own"] != own {
+		t.Fatalf("got %s, want only event %s, seq %d, epoch current and own %v", data, name, seq, own)
+	}
+}
+
+// Two windows waiting for the same publication must receive distinct own
+// values. The same rule applies to replayed events.
+func TestWaitEventEchoDependsOnTheWaitingProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &Engine{events: &eventHub{epoch: "current"}}
+		origin := ipc.Caller{UID: 1000, PID: 123}
+		other := ipc.Caller{UID: 1000, PID: 456}
+		wait := func(caller ipc.Caller) <-chan any {
+			done := make(chan any, 1)
+			go func() {
+				value, err := e.handleSystem(context.Background(), caller, ipc.Request{
+					Channel: "system", Method: "waitEvent",
+					Args: json.RawMessage(`{"sync":true,"after":0,"epoch":"current"}`),
+				})
+				if err != nil {
+					t.Errorf("waitEvent: %v", err)
+				}
+				done <- value
+			}()
+			return done
+		}
+		first, second := wait(origin), wait(other)
+		synctest.Wait()
+		e.events.publishFor("tunnelDisconnected", origin)
+		checkSyncReply(t, <-first, "tunnelDisconnected", 1, true)
+		checkSyncReply(t, <-second, "tunnelDisconnected", 1, false)
+		checkSyncReply(t, <-wait(origin), "tunnelDisconnected", 1, true)
+		checkSyncReply(t, <-wait(ipc.Caller{UID: 1001, PID: origin.PID}), "tunnelDisconnected", 1, false)
+	})
+}
+
+func TestWaitEventSyncKeepsTheOldestAvailableAfterOverflow(t *testing.T) {
+	h := &eventHub{epoch: "current"}
+	caller := ipc.Caller{UID: 1000, PID: 123}
+	h.publish("networkAvailable")
+	h.publishFor("statusChanged", caller)
+	h.publishFor("tunnelConnected", ipc.Caller{UID: caller.UID})
+	for range eventBacklog - 2 {
+		h.publish("systemResumed")
+	}
+	args := waitEventArgs{Sync: true, After: eventsTestAfter(0), Epoch: h.epoch}
+	checkSyncReply(t, h.waitEvent(context.Background(), caller, args, time.Second), "statusChanged", 2, true)
+	args.After = eventsTestAfter(2)
+	checkSyncReply(t, h.waitEvent(context.Background(), ipc.Caller{UID: caller.UID}, args, time.Second), "tunnelConnected", 3, false)
+	args.After = eventsTestAfter(3)
+	checkSyncReply(t, h.waitEvent(context.Background(), ipc.Caller{}, args, time.Second), "systemResumed", 4, false)
 }
 
 func TestLogPanicStopsAPanic(t *testing.T) {

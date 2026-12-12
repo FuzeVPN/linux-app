@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Премахване на достъпа до {location}…",
   "Activation sur {location}…": "Активиране в {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Смяната на сървъра изисква внимание. Опитайте по-късно или се свържете с поддръжката.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Смяната на сървъра продължава. Отворете приложението по-късно, за да я възобновите.",
+  "Le suivi du changement de serveur est en pause.": "Проследяването на смяната на сървъра е поставено на пауза.",
   "La destination ne peut pas être confirmée.": "Местоназначението не може да бъде потвърдено.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Сървърът е сменен. Вече можете да се свържете.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "За това устройство вече се извършва смяна на сървъра. Тя ще се възобнови тук, щом идентификаторът стане наличен.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Сървърът AmneziaWG не потвърди връзката. Възможно е тази мрежа да блокира UDP: изберете друго местоположение или друг протокол.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "За да използвате AmneziaWG, е необходима актуализация на FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG не е достъпен в момента.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard с пакети, маскирани така, че да устояват на блокирането на VPN. Директна UDP връзка със сървъра."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard с пакети, маскирани така, че да устояват на блокирането на VPN. Директна UDP връзка със сървъра.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Смяната на акаунта прекъсва текущата VPN връзка."
 }

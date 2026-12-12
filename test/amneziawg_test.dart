@@ -125,15 +125,60 @@ void main() {
         // Announced without its capabilities, or the reverse.
         location('no-capability', capability: null),
         location('not-announced', protocols: const ['wireguard']),
+        location('no-wireguard', protocols: const ['amneziawg']),
         location('broken', capability: {'protocol_versions': '3.1'}),
       ]);
-      expect(catalog.locationIdsFor(const ['3.1']), {'test-01', 'dual-01'});
+      expect(catalog.locationIdsFor(const ['3.1']), {
+        'test-01',
+        'dual-01',
+        'no-wireguard',
+      });
       expect(catalog.protocolVersionFor('test-01', const ['3.1']), '3.1');
       expect(catalog.protocolVersionFor('future-01', const ['3.1']), isNull);
       expect(catalog.locationIdsFor(const []), isEmpty);
       expect(catalog.ipFamiliesFor('test-01'), {IpFamily.ipv4});
       expect(catalog.ipFamiliesFor('dual-01'), {IpFamily.ipv4, IpFamily.ipv6});
       expect(catalog.ipFamiliesFor('not-announced'), isNull);
+      expect(catalog.ipFamiliesFor('no-wireguard'), {IpFamily.ipv4});
+    });
+
+    test('un serveur AmneziaWG seul ne propose aucun autre protocole', () {
+      final only = location('only-01', protocols: ['amneziawg']);
+      final catalog = AmneziaWgCatalog.fromLocations([only]);
+      expect(only.supportedProtocols, isEmpty);
+      expect(only.supportsIpv6, isTrue);
+      expect(only.amneziaWg?.supportsIpv6, isFalse);
+      for (final preference in VpnProtocolPreference.values) {
+        final chosen = preferredLocationForGroup(
+          [only],
+          selectedLocationId: only.id,
+          protocolPreference: preference,
+          openVpnRuntimeAvailable: true,
+          stealthLocationIds: {only.id},
+          amneziaWgLocationIds: catalog.locationIdsFor(const ['3.1']),
+        );
+        expect(
+          chosen,
+          preference == VpnProtocolPreference.amneziaWg ? same(only) : isNull,
+          reason: preference.name,
+        );
+      }
+    });
+
+    test('le catalogue filtré par version prime sur le choix précédent', () {
+      final old = location('old', protocols: ['wireguard']);
+      final only = location('only', protocols: ['amneziawg']);
+      final catalog = AmneziaWgCatalog.fromLocations([old, only]);
+      Location? select(Set<String>? ids) => preferredLocationForGroup(
+        [old, only],
+        selectedLocationId: old.id,
+        protocolPreference: VpnProtocolPreference.amneziaWg,
+        openVpnRuntimeAvailable: false,
+        amneziaWgLocationIds: ids,
+      );
+      expect(select(null), same(only));
+      expect(select(catalog.locationIdsFor(const ['3.1'])), same(only));
+      expect(select(catalog.locationIdsFor(const ['2.0'])), isNull);
     });
 
     test('filtre les emplacements de la préférence AmneziaWG', () {
@@ -433,7 +478,11 @@ void main() {
         ),
         isNull,
       );
+      await store.saveAmneziaWgDeviceId('dev-test-01');
       await store.clearAmneziaWgProfile();
+      expect(values, {'amneziawg_device_id': 'dev-test-01'});
+      expect(await store.amneziaWgDeviceId(), 'dev-test-01');
+      await store.clearAmneziaWgDeviceId();
       expect(values, isEmpty);
     });
   });

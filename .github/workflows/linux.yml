@@ -102,10 +102,16 @@ jobs:
   interface:
     name: Interface analysis and tests
     runs-on: ubuntu-24.04
+    env:
+      FUZEVPN_TEST_LINUX_FONTS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Linux fonts and glyph checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-core fonts-noto-cjk python3-fonttools
       - name: Flutter ${{ env.FLUTTER_VERSION }}
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -124,6 +130,8 @@ jobs:
           # changed without its lock file fails here instead of being
           # resolved again.
           flutter pub get --enforce-lockfile
+          pwsh -NoProfile -File tool/l10n/test_import_review_batch.ps1
+          dart tool/l10n/generate_catalogs.dart --check
           flutter analyze
           flutter test
 
@@ -269,6 +277,9 @@ jobs:
         run: |
           if command -v apt-get >/dev/null; then
             apt-get update
+            if [ "${{ matrix.image }}" = ubuntu:24.04 ]; then
+              apt-get install -y --no-install-recommends desktop-file-utils appstream
+            fi
             apt-get install -y ./dist/fuzevpn-core_*_"$DEB_ARCH".deb ./dist/fuzevpn_*_"$DEB_ARCH".deb
           else
             if [ "${{ matrix.epel || false }}" = true ]; then
@@ -276,6 +287,11 @@ jobs:
             fi
             dnf install -y --nogpgcheck ./dist/fuzevpn-core-[0-9]*."$RPM_ARCH".rpm ./dist/fuzevpn-[0-9]*."$RPM_ARCH".rpm
           fi
+      - name: Validate the installed desktop entry and rendered AppStream metadata
+        if: matrix.image == 'ubuntu:24.04'
+        run: |
+          desktop-file-validate /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
       - name: Check the installed files
         run: |
           # fuzevpn version exits 0 without the service: any failure here is
@@ -291,6 +307,7 @@ jobs:
           test -f /usr/lib/systemd/system/fuzevpnd.service
           test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
           test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
+          test -f /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
           if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
           if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
           # A missing library or symbol version of this distribution. ldd

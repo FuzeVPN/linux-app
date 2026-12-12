@@ -82,7 +82,7 @@ remplace `MethodChannel` côté Dart.
 | `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
 | `openvpn` | `resolveApiAddresses`, `isAvailable`, `prepareConnection`, `getOrCreateCsr`, `renewCsr`, `importAndConnect`, `reconnect`, `disconnect`, `suspendForMigration`, `deleteProfile`, statuts et compteurs |
 | `store` | `read`, `write`, `delete` sur une liste fermée de clés |
-| `system` | `hello`, `status`, `waitEvent` (changement de réseau, sortie de veille), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
+| `system` | `hello`, `status`, `waitEvent` (réseau, sortie de veille, préparation et état du tunnel), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
 
 Les méthodes ajoutées le sont sans changer la version du protocole (`v` vaut
 toujours 1) : un service plus ancien répond `not_implemented`, que
@@ -122,18 +122,43 @@ sur le système en marche, et `--early-boot` applique aussi le blocage sans
 qui partage le réseau de l'hôte avec son propre processus 1 n'est pas un
 chroot et n'est pas reconnu.
 
-`waitEvent` attend au plus 55 s et répond
+`system.setAutoConnect` exige un booléen `enabled`. Une valeur absente,
+nulle ou d'un autre type donne `invalid_argument` sans modifier le réglage
+ni arrêter une tentative en cours. Si la dernière configuration WireGuard
+utilise Stealth et que ses entrées sont déjà expirées ou inutilisables,
+l'activation échoue avec `autoconnect_stealth_unavailable`. Il faut d'abord se
+reconnecter dans l'application. La désactivation reste possible.
+
+`system.waitEvent` attend au plus 55 s et répond
 `{"event":"…","seq":N,"epoch":"…"}` (`none` à l'échéance, avec le dernier
-numéro). Les événements sont numérotés à partir de 1 et les 32 derniers sont
-conservés ; `epoch` change à chaque démarrage du service. Un client qui
-renvoie `{"after":N,"epoch":"…"}` reçoit aussitôt le plus ancien événement
-conservé publié après N, même s'il n'attendait pas au moment de sa
-publication. Sans ces arguments, avec un autre `epoch` ou s'il est à jour,
-il attend l'événement suivant. Un changement de réseau (`networkAvailable`)
-est une interface physique qui passe à l'état actif ou une nouvelle adresse
-globale préférée ; les adresses IPv6 temporaires de confidentialité, que le
-noyau renouvelle sur le même réseau, et celles encore en détection de
-doublon ne comptent pas.
+numéro). Les événements sont numérotés à partir de 1 et le service conserve
+les 32 derniers. L'identifiant `epoch` change à chaque démarrage du service.
+Un client qui renvoie `{"after":N,"epoch":"…"}` reçoit aussitôt le plus
+ancien événement conservé publié après N, même s'il n'attendait pas au
+moment de sa publication. À jour, il attend l'événement suivant.
+
+L'interface ajoute `"sync":true` à chaque appel. Le service répond
+immédiatement `none` avec le numéro et l'identifiant courants si `after`
+est absent, si `epoch` a changé ou si `after` dépasse le dernier numéro.
+L'interface peut ainsi relire l'état puis recevoir les changements
+survenus pendant cette lecture. Si plus de 32 événements se sont écoulés,
+le premier numéro renvoyé révèle le trou dans l'historique. Sans `sync`,
+un client sans position connue attend l'événement suivant comme auparavant.
+
+Avec `sync`, chaque réponse contient aussi `own`. Ce booléen vaut `true`
+quand le compte et le processus à l'origine de l'événement sont ceux de
+l'appelant (même uid et même pid strictement positif). Le service ne
+transmet aucun de ces deux identifiants. Une réponse `none` et les
+événements que le service produit de lui-même portent `"own":false`.
+
+Une préparation réussie (`prepareConnection`) publie `statusChanged`,
+même si l'enrôlement qui suit échoue. Le service annonce la connexion
+par `tunnelConnected` et la déconnexion explicite qui libère la protection
+par `tunnelDisconnected`. Une sortie de veille donne `systemResumed`.
+Un changement de réseau (`networkAvailable`) est une interface physique
+qui passe à l'état actif ou une nouvelle adresse globale préférée. Les
+adresses IPv6 temporaires de confidentialité, que le noyau renouvelle sur
+le même réseau, et celles encore en détection de doublon ne comptent pas.
 
 Les connexions que lance l'interface (`connect`, `connectStealth`,
 `connectAmneziaWG`, `importAndConnect`, `reconnect`) portent `"detach": true` : le service les
@@ -154,14 +179,56 @@ tour de la déconnexion. Une connexion non détachée dont le client est parti
 pendant cette attente est refusée de la même façon. Une connexion demandée
 après la déconnexion n'est pas concernée.
 
-L'interface attend `waitEvent` en continu. Elle rappelle le numéro du dernier
-événement reçu (`after`, `epoch`) pour obtenir aussitôt ceux publiés pendant
-qu'elle traitait le précédent, relance l'attente sans attendre la fin de ce
-traitement et regroupe les événements en attente. Sur `tunnelConnected` et
-`tunnelDisconnected`, elle relit l'état du tunnel : la commande `fuzevpn` et
-root agissent sur le même tunnel qu'elle. Une déconnexion qu'elle n'a pas
-envoyée vaut arrêt explicite : rien ne se reconnecte seul jusqu'à la
-prochaine connexion demandée, et aucune coupure inattendue n'est signalée.
+Pendant les échanges avec l'API, la commande `fuzevpn connect` peut
+n'avoir aucun appel en cours dans le service. Pour tenir compte d'un arrêt
+pendant cet intervalle, elle envoie `"trackStop":true` à chaque appel
+de `prepareConnection`, sur le canal WireGuard comme sur OpenVPN. Le service répond
+`{"stopGeneration":"…"}` (sans `trackStop`, le résultat reste `null`).
+Cette chaîne associe l'identifiant de démarrage du service à son compteur
+d'arrêts explicites. La commande renvoie la première valeur reçue dans
+`wireguard.connect` ou `openvpn.importAndConnect`, ainsi que dans la
+préparation suivante si elle se replie sur OpenVPN. La fenêtre suit
+la même règle pour les connexions, y compris Stealth, AmneziaWG et
+les reprises. Lorsque le kill switch est désactivé, elle obtient cette
+valeur par une lecture de `system.status` avec `trackStop`, sans activer
+de protection. Une déconnexion volontaire de la fenêtre termine ce suivi.
+
+Un arrêt effectif, même pendant l'enrôlement, ou un redémarrage du service
+invalide cette valeur. Le service la vérifie dès la réception puis sous le
+verrou du moteur avant de poursuivre. Une valeur périmée donne
+`operation_cancelled` et met fin à la commande, sans repli. La commande
+s'arrête aussi si une préparation ultérieure ne renvoie plus la même
+valeur. Un ancien service qui ne fournit pas `stopGeneration` à la première
+préparation reste utilisable, sans ce suivi entre appels.
+
+L'interface attend `waitEvent` en continu, relance l'attente dès la réponse
+et regroupe les changements de tunnel en attente dans l'ordre de leur
+dernière réception. Elle relit l'état à la première synchronisation, après
+un trou dans l'historique et à chaque redémarrage du service. Dans ce
+dernier cas et lors du premier abonnement, elle revérifie la disponibilité
+d'OpenVPN et des moteurs Stealth et AmneziaWG. Même déconnectée, elle relit l'état tous les cinq
+contrôles (environ 20 s au repos), pour retrouver un changement que le
+service n'aurait pas annoncé.
+
+L'interface ignore les confirmations de ses propres commandes (`own` vrai),
+dont elle connaît déjà le résultat. La durée d'une connexion locale reste
+donc affichée. Elle relit l'état pour une préparation, une connexion ou une
+déconnexion annoncée par un autre processus. Une connexion faite ailleurs
+rend l'emplacement précédent incertain, même si le protocole est identique.
+L'interface utilise le champ `tunnel` de `system.status` pour identifier
+le protocole actif en une seule lecture. Si elle doit interroger les deux
+canaux séparément et que les deux se disent connectés, elle revérifie
+WireGuard sans arrêter OpenVPN.
+
+Un arrêt externe reçu avant la dernière demande de connexion de
+l'utilisateur ne l'annule pas, même s'il est traité plus tard. Avec un
+ancien service qui omet `own`, l'interface peut encore rattacher une
+annonce à chacun de ses arrêts en cours ou terminés depuis moins de cinq
+secondes. Une nouvelle demande de connexion efface ces rapprochements.
+Un arrêt externe reçu depuis cette demande interrompt les reconnexions
+automatiques jusqu'à la prochaine connexion demandée, sans signaler de
+coupure inattendue.
+
 Si une commande de l'interface est alors en route vers une connexion, elle
 est annulée comme par le bouton Déconnecter, puis l'interface envoie sa
 propre déconnexion, qui relâche ce que cette commande a pu préparer ou
@@ -311,10 +378,11 @@ sont. Un uid de la plage `UID_MIN`–`UID_MAX` sans compte et hors de
 ## Comptes Unix et secrets
 
 Chaque compte Unix a son répertoire `/var/lib/fuzevpn/users/<uid>/`
-(`0700`, root) : session et préférences (`store.json`), clé privée WireGuard
-liée au compte FuzeVPN, clé privée et certificat OpenVPN. Les clés privées
-sont générées par le service et ne le quittent jamais : l'interface reçoit
-seulement la clé publique WireGuard ou le CSR OpenVPN (ECDSA P-256).
+(`0700`, root). Il contient la session et les préférences (`store.json`),
+les identités distinctes WireGuard et AmneziaWG liées au compte FuzeVPN,
+ainsi que la clé privée et le certificat OpenVPN. Le service génère et
+conserve les clés privées. Pour l'enrôlement, il transmet à l'interface la
+clé publique du protocole choisi ou le CSR OpenVPN (ECDSA P-256).
 
 Linux réattribue les uid (`useradd` reprend l'uid d'un compte supprimé),
 contrairement aux SID de Windows. Chaque répertoire enregistre donc le nom du
@@ -1232,34 +1300,78 @@ au démarrage ne doit pas le rejouer ; l'interface appelle en plus
 AmneziaWG d'un autre compte FuzeVPN, que l'identité WireGuard soit déjà liée
 au compte demandé ou non.
 
-Appareil et profil. L'interface lit AmneziaWG dans `GET /v1/locations`
-(public) : AmneziaWG est proposé sur un emplacement WireGuard dont
+**Catalogue.** L'interface lit le catalogue public `GET /v1/locations`.
+Elle propose AmneziaWG sur un emplacement dont
 `supported_protocols` contient `amneziawg` et dont
 `protocol_capabilities.amneziawg` annonce une version (`protocol_versions`)
 connue du moteur (`system.hello`, objet `amneziawg`) et l'IPv4
 (`supported_ip_families`). Une capacité mal formée masque AmneziaWG sur cet
-emplacement seulement ; une erreur temporaire garde ce qui était connu. Le
-profil est rattaché à l'appareil logique de l'ordinateur, celui de
-l'enregistrement WireGuard, comme le profil OpenVPN : l'interface enregistre
-(ou déplace) l'appareil avec la clé WireGuard sur l'emplacement demandé, puis
-appelle `POST /v1/devices/{id}/profiles/amneziawg` avec la clé AmneziaWG,
-`protocol_version` et `ip_families` : `["ipv4", "ipv6"]` quand la capacité
-de l'emplacement annonce l'IPv6, `["ipv4"]` sinon ; le rattachement ne prend
-pas d'autre place du quota du compte. Un profil double pile le reste :
-`amneziawg_ipv6_profile_locked` (demande IPv4 seule) relit le profil tel
-qu'il est ; `ipv6_unavailable` (sortie IPv6 du nœud perdue depuis la lecture
-du catalogue) relit le catalogue et redemande en IPv4. Pendant `activating` (`202`), elle relit
-`GET /v1/devices/{id}/profiles/amneziawg` toutes les `Retry-After` secondes,
-60 s au plus. Un profil existant avec une autre clé
-(`amneziawg_profile_exists`) est retiré (`DELETE`) puis rattaché de nouveau,
-une fois ; `device_identity_revoked` sur le profil recrée l'identité
-AmneziaWG, une fois. Le déplacement d'un appareil qui a un profil AmneziaWG
-est refusé (`device_location_locked`, aussi pour une migration d'emplacement
-OpenVPN) : l'interface retire d'abord le profil AmneziaWG, puis, si
-l'appareil reste retenu, le profil OpenVPN, et réessaie.
+emplacement seulement. Une erreur temporaire conserve le dernier catalogue.
+
+**Appareil et profils.** Si l'utilisateur choisit AmneziaWG en premier,
+le client crée l'appareil avec la seule clé publique AmneziaWG. Les deux
+protocoles peuvent ensuite partager l'identifiant, l'emplacement et une
+seule place dans le quota du compte.
+
+| Opération | Route | Champs envoyés |
+| --- | --- | --- |
+| Créer l'appareil avec AmneziaWG | `POST /v1/devices` | `protocol` fixé à `amneziawg`, `name`, `location_id`, `public_key`, `protocol_version`, `ip_families` |
+| Ajouter ou retrouver AmneziaWG sur l'appareil | `POST /v1/devices/{id}/profiles/amneziawg` | `public_key` AmneziaWG, `protocol_version`, `ip_families` |
+| Ajouter ou retrouver WireGuard sur un appareil AmneziaWG | `POST /v1/devices/{id}/profiles/wireguard` | `public_key` WireGuard et, si nécessaire, `ip_families` |
+
+Le rattachement WireGuard renvoie `201` à la création du profil et `200`
+si la même clé est déjà associée à l'appareil. OpenVPN peut utiliser
+directement l'identifiant de l'appareil sans créer de profil WireGuard.
+Le champ `limit` de `GET /v1/devices` fixe le quota affiché au client.
+
+Les listes `GET /v1/devices` et `GET /v1/devices/{id}/profiles` indiquent
+les profils actifs. L'entrée `{"protocol":"amneziawg","status":"active"}`
+ne comporte pas de date `created_at`. Le client ignore les protocoles
+inconnus. À la suite d'un échec du rattachement WireGuard, il conserve
+l'identifiant de l'appareil sans en créer un second.
+
+À la déconnexion du compte, le client efface la session, les caches
+`amneziawg_profile` et `stealth_cache`, ainsi que `current_device_id`.
+Le service conserve les clés locales. Lorsqu'il accepte la clé de stockage
+`amneziawg_device_id`, il conserve aussi cet identifiant pour retrouver
+l'appareil après une nouvelle connexion au compte.
+
+L'interface vérifie cet identifiant au chargement de la liste des appareils.
+La CLI le vérifie à la prochaine connexion VPN ou lors de la gestion des
+appareils. Dans les deux cas, la liste du compte connecté doit confirmer
+l'identifiant et la présence d'un profil AmneziaWG actif. Le nom de
+l'appareil ne sert jamais à l'identifier.
+
+**Activation.** L'interface enregistre l'identifiant dès la réponse de
+création, y compris si l'API renvoie `202`. Tant que l'état est `activating`,
+elle attend le délai `Retry-After` (2 s par défaut) avant de relire
+`GET /v1/devices/{id}/profiles/amneziawg`. Cette lecture peut renvoyer
+`200` pendant l'activation. Seul l'état `ready` autorise le démarrage du
+tunnel. L'interface cesse de programmer des lectures si l'attente suivante
+dépasse les 60 s de suivi. Une lecture déjà lancée peut se terminer au-delà.
+
+**Familles IP.** Pour AmneziaWG, l'interface demande `["ipv4", "ipv6"]`
+si la capacité AmneziaWG de l'emplacement annonce l'IPv6 et `["ipv4"]`
+sinon. WireGuard utilise les familles annoncées à la racine de l'emplacement.
+Avec `amneziawg_ipv6_profile_locked`, l'interface relit le profil double pile.
+Avec `ipv6_unavailable`, elle actualise le catalogue et peut demander IPv4
+si l'appareil n'a pas déjà de profil AmneziaWG double pile.
+
+**Conflits et changement de serveur.** Un conflit de clé
+(`amneziawg_profile_exists` ou `wireguard_profile_exists`) laisse le profil
+existant en place. Après `device_identity_revoked`, l'interface attend
+la confirmation de l'utilisateur pour renouveler la clé AmneziaWG.
+Lors du rattachement WireGuard, le client peut renouveler la clé
+WireGuard une fois et répéter la demande sur le même appareil.
+
+Tant que la migration atomique ne prend pas en charge
+AmneziaWG, l'API refuse de déplacer un appareil qui possède ce profil.
+Lors d'un refus `device_location_locked`, le client conserve les profils de
+cet appareil. Le retrait du seul profil AmneziaWG supprimerait aussi
+l'appareil logique.
 
 L'interface valide le profil avant tout appel au service : schéma, protocole,
-version, appareil, `endpoint` IPv4 littérale avec son port, clé du serveur,
+version, appareil, emplacement, `endpoint` IPv4 littérale avec son port, clé du serveur,
 familles (`["ipv4"]` ou `["ipv4", "ipv6"]`), adresses et routes (IPv4, plus
 IPv6 en double pile, les deux ou aucune), DNS, MTU (1280 à 1420),
 `persistent_keepalive_seconds` (10 à 120) et exactement les onze paramètres
@@ -1319,21 +1431,16 @@ La commande accepte `amneziawg` comme préférence de protocole (`fuzevpn set
 protocol`, `fuzevpn connect --protocol`), mais `fuzevpn connect` refuse
 alors, avant d'armer quoi que ce soit ou d'appeler l'API, par « AmneziaWG is
 available in the FuzeVPN app; the command line does not support it yet. ».
-`fuzevpn status` affiche `wireguard (amneziawg)`. La commande partage
-l'appareil de l'interface : quand l'API refuse de le déplacer
-(`device_location_locked`), `fuzevpn connect` retire d'abord le profil
-AmneziaWG que l'interface y a rattaché (`DELETE
-/v1/devices/{id}/profiles/amneziawg`), efface le profil gardé et l'identité
-AmneziaWG du service, réessaie, et ne retire le profil OpenVPN et son
-identité que si l'appareil reste retenu ; retenu encore après les deux, elle
-rend le refus de l'API. L'interface rattache un nouveau profil à sa
-prochaine connexion AmneziaWG.
+`fuzevpn status` affiche `wireguard (amneziawg)`. La commande réutilise
+l'appareil de l'interface pour WireGuard et OpenVPN. Elle vérifie les
+profils de cet appareil dans `GET /v1/devices` et lui rattache WireGuard
+si nécessaire. Elle respecte le verrou de déplacement d'un appareil
+AmneziaWG et conserve son profil et sa clé.
 
 ## Mode furtif (Stealth)
 
-Stealth est un transport de WireGuard, pas un troisième protocole : même
-appareil, même clé et même configuration (`POST /v1/devices`), mais les
-paquets UDP de WireGuard passent par un moteur Xray-core intégré au service,
+Stealth utilise le même appareil, la même clé et la même configuration
+que WireGuard. Les paquets UDP de WireGuard passent par un moteur Xray-core intégré au service,
 qui les enveloppe en VLESS + REALITY, sur TCP brut ou sur XHTTP, vers une
 *entrée Stealth* (TCP 443) : le serveur lui-même, ou un relais. L'entrée les
 remet au point d'accès WireGuard habituel du serveur. L'API classe l'entrée
@@ -1450,17 +1557,16 @@ démarre avant l'interface WireGuard, pour que la première poignée de main
 passe sans attendre une nouvelle tentative. Un essai réussit quand
 WireGuard voit une poignée de main plus récente que son début, lue une fois
 le moteur de l'essai précédent arrêté ; une poignée de main arrivée pendant
-ce changement reste à l'essai précédent, qui reprend. Il dispose
-de 8 s (WireGuard relance sa poignée de main toutes les 5 s), et s'arrête
-aussitôt quand une connexion à l'entrée échoue (refus, ou rien en 4 s) sans
-qu'aucune n'ait réussi : l'entrée est injoignable depuis ce réseau. Les
-essais ensemble ont 96 s au plus, comptées à partir du premier (la
-résolution et la mise en place s'y ajoutent, et, quand tous échouent, la
-recherche d'une page de connexion, de l'horloge et de la connectivité) :
-assez pour les douze essais de 8 s du plus grand nombre d'entrées que
-remet l'API (trois : le serveur et deux relais, chacune avec ses deux
-transports en IPv4 et en IPv6), même quand chaque essai attend jusqu'au
-bout. L'interface attend
+ce changement reste à l'essai précédent, qui reprend. Chaque essai attend
+au plus 8 s (WireGuard relance sa poignée de main toutes les 5 s). Il
+s'arrête dès qu'une connexion à l'entrée échoue (refus ou absence de réponse
+en 4 s) si aucune n'a réussi. Le délai global de 96 s à partir du premier
+essai prime. Il inclut les changements de moteur et leur pause de 100 ms.
+Le service recalcule le temps restant avant chaque attente. Les derniers
+des douze essais possibles (trois entrées, deux transports, IPv4 et IPv6)
+peuvent donc être écourtés ou omis. La résolution et la mise en place
+initiale précèdent ce délai. Si tous les essais échouent, les vérifications
+du portail, de l'horloge et de la connectivité le suivent. L'interface attend
 150 s, au lieu de 90 s, la réponse de `connectStealth`, de `reconnect` (qui
 peut rejouer une connexion Stealth) et de tout autre appel des canaux
 `wireguard` et `openvpn` qui prend le verrou du service, qu'une connexion
@@ -1903,8 +2009,9 @@ interface), désactive la connexion au démarrage de l'appelant, supprime son
 `wireguard-last.json` et ses caches de reconnexion (et donc les accès
 Stealth qu'ils contiennent). Il ne touche ni à la protection, ni au tunnel
 en cours, ni aux clés du stockage par compte, ni aux données d'un autre
-compte : `stealth_cache` est effacé par le client (l'interface, ou
-`fuzevpn logout` avec `current_device_id`).
+compte. Le client efface séparément les données de session et les profils
+en cache. La [reprise de l'appareil AmneziaWG](#amneziawg) utilise
+l'identifiant conservé quand le service le permet.
 
 À l'arrêt (`SIGTERM`), le service arrête ses surveillances et refuse toute
 nouvelle opération, puis retire tunnels, routes et DNS (un kill switch armé
@@ -1919,7 +2026,7 @@ abandonnent sans rien réinstaller.
 | Rapports de diagnostic | Non envoyés : l'API n'accepte pas encore `platform=linux`. La page Aide mène à l'assistance ; `fuzevpn diagnostics` affiche les faits locaux (`system.localDiagnostics`). L'interface ne lie pas de session de diagnostic : le runner n'a pas de gestionnaire pour les canaux Windows `com.fuzevpn/windows_diagnostics` et `fuzevpn/diagnostics_store` |
 | Journal de diagnostic | `$XDG_STATE_HOME/fuzevpn/diagnostic.log` (ou `~/.local/state/…`) : dossier ramené à `0700`, journal et `diagnostic.log.previous` à `0600` avant toute écriture ; une ligne qui ne peut pas être protégée n'est pas écrite |
 | Connexion navigateur | Utilise le client public `fuzevpn-windows` (seul client desktop enregistré par l'API) ; la page Web peut donc mentionner Windows. L'URL d'autorisation (state, défi PKCE) est lisible par tous dans `/proc/<pid>/cmdline` du navigateur : le rappel sur `127.0.0.1` n'est accepté que d'un socket du compte de l'interface (propriétaire lu dans `/proc/net/tcp` et `tcp6`), les autres sont refusés sans consommer la tentative ; `fuzevpn login` applique le même contrôle |
-| Session partagée avec `fuzevpn` | `fuzevpn login` écrit la même session par compte Unix. Avant un appel de compte, un jeton enregistré différent de celui du profil chargé est vérifié par `/me` : le même compte continue, un autre compte remplace le profil et ses appareils sans effacer sa session. Avant chaque connexion, l'interface lie l'identité du service au compte affiché (`prepareIdentityForAccount`), comme la commande |
+| Session partagée avec `fuzevpn` | `fuzevpn login` écrit la même session par compte Unix. Si le jeton enregistré a changé, l'interface vérifie le compte avec `/me` avant tout appel de compte. Si le compte diffère, elle remplace le profil et ses appareils sans effacer la nouvelle session. L'interface appelle `prepareIdentityForAccount` avant chaque connexion. La CLI prépare aussi cette identité pour WireGuard. Pour OpenVPN sur un appareil AmneziaWG, elle utilise directement l'identifiant de l'appareil et sa propre demande de certificat. |
 | Déconnexion du compte | Une fois la session effacée, appelle aussi `system.forgetAccount` : le service oublie la connexion au démarrage de ce compte, sa dernière configuration WireGuard et ses données de reconnexion (un service plus ancien répond `not_implemented`, ignoré) |
 | Mode Stealth | Linux seulement pour l'instant : le moteur est dans `fuzevpnd`. Sous Windows, l'interface ne trouve pas de moteur et ne propose pas le choix, et la connectivité vaut « inconnue » (messages inchangés) |
 | Proxy | L'API est toujours jointe directement aux adresses résolues par le service : `http_proxy`/`https_proxy` sont ignorés |

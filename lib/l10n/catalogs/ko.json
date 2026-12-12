@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}에 대한 액세스 제거 중…",
   "Activation sur {location}…": "{location}에서 활성화 중…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "서버 변경에 사용자 조치가 필요합니다. 나중에 다시 시도하거나 지원팀에 문의하세요.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "서버 변경이 계속 진행 중입니다. 나중에 앱을 열어 재개하세요.",
+  "Le suivi du changement de serveur est en pause.": "서버 변경 진행 상황 확인이 일시 중지되었습니다.",
   "La destination ne peut pas être confirmée.": "대상을 확인할 수 없습니다.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "서버가 변경되었습니다. 이제 연결할 수 있습니다.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "이 장치에서 이미 서버 변경이 진행 중입니다. ID를 사용할 수 있게 되면 여기에서 재개됩니다.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG 서버가 연결을 확인하지 않았습니다. 이 네트워크가 UDP를 차단하고 있을 수 있습니다. 다른 위치나 다른 프로토콜을 선택하세요.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG를 사용하려면 FuzeVPN 업데이트가 필요합니다.",
   "AmneziaWG n’est pas disponible pour le moment.": "현재 AmneziaWG를 사용할 수 없습니다.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN 차단에 대응하도록 패킷을 위장한 WireGuard입니다. 서버에 UDP로 직접 연결합니다."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN 차단에 대응하도록 패킷을 위장한 WireGuard입니다. 서버에 UDP로 직접 연결합니다.",
+  "Changer de compte interrompt la connexion VPN en cours.": "계정을 전환하면 현재 VPN 연결이 끊어집니다."
 }

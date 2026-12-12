@@ -130,16 +130,23 @@ annonce son commit d'origine et non celui de FuzeVPN.
 ## Interface
 
 ```sh
-flutter pub get
+flutter pub get --enforce-lockfile
+pwsh -NoProfile -File tool/l10n/test_import_review_batch.ps1
+dart tool/l10n/generate_catalogs.dart --check
 flutter analyze
 flutter test
 flutter run -d linux             # nécessite le service en marche
 ```
 
+Pour reproduire les contrôles de rendu de la CI sous Ubuntu 24.04, suivez
+les [instructions sur les polices Noto](../test/goldens/linux/README.md)
+et lancez `FUZEVPN_TEST_LINUX_FONTS=1 flutter test`.
+
 Les tests remplacent le service par des doubles de canaux
-(`test/flutter_test_config.dart`). Toute la suite partagée tourne en mode
-Windows (`PlatformFeatures.debugLinuxOverride = false`) : les branches propres
-à Linux de l'interface n'y sont pas exécutées. `test/linux_platform_test.dart`
+(`test/flutter_test_config.dart`). Le mode Windows est le mode par défaut
+(`PlatformFeatures.debugLinuxOverride = false`). Les suites qui utilisent
+`test/support/desktop_platforms.dart` exécutent les mêmes scénarios en
+mode Linux et en mode Windows. `test/linux_platform_test.dart`
 vérifie le transport par socket Unix (exécuté sous Linux ou macOS).
 `test/linux_mode_test.dart` exécute l'interface en mode Linux contre un faux
 service sur un socket Unix temporaire (sous Linux) : boucle `waitEvent`
@@ -169,19 +176,36 @@ effet au début d'un changement de serveur, `test/tunnel_state_restoration_test.
 le transport relu quand l'état est restauré après une première lecture en
 échec, et `test/session_renewal_test.dart` le renouvellement de session,
 dont l'horloge en avance.
-`test/amneziawg_test.dart` et `test/amneziawg_api_test.dart` couvrent AmneziaWG côté interface (catalogue,
-validation stricte du profil, enregistrement protégé, arguments du service,
-moteur annoncé par `hello`, transport du tunnel).
+`test/amneziawg_test.dart` et `test/amneziawg_api_test.dart` couvrent
+le catalogue commun, la création d'un appareil AmneziaWG, le rattachement
+des profils, leur validation, le stockage protégé, les arguments du service,
+le moteur annoncé par `hello` et le transport du tunnel.
 `test/amneziawg_controller_test.dart` parcourt la connexion AmneziaWG du
 contrôleur en mode Linux, avec un service qui a le moteur et un magasin qui
 garde le profil (les doublures partagées n'ont ni l'un ni l'autre) : refus
 avant toute protection (moteur absent, service muet, API injoignable sans
 profil gardé pour l'emplacement, emplacement hors du catalogue), profil
 gardé utilisé quand l'API est bloquée (jamais celui d'un autre emplacement
-ou d'une autre clé), connexion nominale et son ordre (protection,
-enrôlement, profil, `connectAmneziaWG`, jamais WireGuard simple), changement
-d'emplacement (profil libéré puis rattaché) et effacement à la déconnexion
-du compte.
+ou d'une autre clé), première connexion sans enrôlement WireGuard,
+réutilisation de l'appareil, activation du profil avant `connectAmneziaWG`,
+conservation du profil si le serveur refuse le déplacement et effacement
+du cache à la déconnexion du compte. Le test vérifie aussi l'enregistrement
+de l'identifiant dès le `202`, l'arrêt pendant l'activation et la reprise
+avec un identifiant confirmé par la liste du compte connecté.
+
+Pour contrôler le partage d'un appareil entre les clients sans compte
+réel, exécutez depuis la racine du dépôt les tests sur données synthétiques.
+
+```sh
+flutter test test/amneziawg_api_test.dart test/amneziawg_controller_test.dart test/amneziawg_test.dart
+(cd daemon && go test -count=1 ./internal/api ./internal/cli)
+```
+
+Les tests Go de `daemon/internal/api/shared_device_test.go` et
+`daemon/internal/cli/shared_device_test.go` couvrent le rattachement
+WireGuard, la réutilisation de l'appareil par OpenVPN et les refus de
+migration sans retrait du profil AmneziaWG.
+
 `test/stealth_controller_test.dart` couvre le contrôleur du mode Stealth
 (entrées et cache, erreurs de l'API, reconnexion, repli automatique, hors
 ligne ou API injoignable) et `test/stealth_ui_test.dart` les écrans (choix
@@ -228,18 +252,20 @@ le fichier du projet, et rotation de la clé.
 
 `.github/workflows/linux.yml` :
 
-- binaires de test Go compilés avec `-race`, lancés sans root puis en root,
-  chacun dans un espace de noms réseau à part (`sudo unshare -n`) ; le job
-  échoue si un test ignoré en root n'a pas réussi sans root
+- binaires de test Go compilés avec `-race` et exécutés d'abord sans root.
+  La seconde passe exécute chaque binaire en root dans un espace de noms
+  réseau distinct (`sudo unshare -n`). Le job échoue si un test ignoré en
+  root n'a pas réussi sans root
   (`tools/check-root-skips.sh` : un test ignoré dans les deux passes n'a
   jamais tourné), ou si `engine`, `ipc`, `netconf`, `vault`, `firewall`,
   `identity`, `ovpn`, `cli`, `wg`, `api`, `stealth` ou `cmd/fuzevpnd` n'a
   plus aucun test ; avant `go vet`, `tools/check-xray-tree.sh` vérifie que
   `third_party/xray-core` est le module épinglé avec ses seuls correctifs ;
   après les tests, dix secondes de fuzzing de `FuzzParseStartTime` ;
-- analyse et tests Flutter, avec les dépendances de `pubspec.lock`
-  (`flutter pub get --enforce-lockfile` : un `pubspec.yaml` modifié sans son
-  fichier de verrouillage fait échouer le job, comme celui des paquets) ;
+- vérification de l'import PowerShell et des catalogues, analyse et tests
+  Flutter avec les dépendances de `pubspec.lock` et comparaison des quatre
+  rendus Noto. Les jobs de l'interface et des paquets imposent tous deux
+  `flutter pub get --enforce-lockfile`.
 - test de `tools/publish-repos.sh` (`tools/test-publish-repos.sh`, avec des
   paquets générés et des clés jetables) ;
 - paquets amd64 sur Ubuntu 22.04 et arm64 sur Ubuntu 22.04 ARM (la plus
@@ -258,7 +284,9 @@ le fichier du projet, et rotation de la clé.
   `fuzevpn status`, réinstallation (chemin de mise à niveau des scripts),
   retrait (table nftables supprimée, secrets des comptes effacés par
   `rpm -e` et gardés par `apt remove`, source de mises à jour cohérente) et
-  purge ;
+  purge. Sous Ubuntu 24.04, les deux architectures passent aussi la
+  validation du fichier de bureau installé avec `desktop-file-validate`
+  et des métadonnées AppStream avec `appstreamcli validate --no-net`.
 - publication sur une étiquette `vX.Y.Z`, une à la fois (groupe de
   concurrence `linux-repo-publish`). Le script contrôle d'abord
   l'arborescence téléchargée du bucket, qu'il ne tient pas pour sûre (voir
