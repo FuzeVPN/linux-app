@@ -64,6 +64,7 @@ class _LocationsPageState extends State<_LocationsPage> {
     protocolPreference: widget.controller.protocolPreference,
     openVpnRuntimeAvailable: widget.controller.openVpnRuntimeAvailable,
     stealthLocationIds: widget.controller.stealthLocationIds,
+    amneziaWgLocationIds: widget.controller.amneziaWgLocationIds,
   );
 
   VoidCallback? _select(Location? location) =>

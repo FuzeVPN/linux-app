@@ -13,6 +13,16 @@ set(APPLICATION_ID "com.fuzevpn.FuzeVPN")
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)
 
+# FuzeVPN: a position-independent executable whatever the default of the
+# compiler. CMake passes -pie to the linker only under the policy CMP0083
+# (CMake 3.14).
+if(POLICY CMP0083)
+  cmake_policy(SET CMP0083 NEW)
+  include(CheckPIESupported)
+  check_pie_supported()
+endif()
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 # Load bundled libraries from the lib/ directory relative to the binary.
 set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
 
@@ -34,6 +44,30 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     "Debug" "Profile" "Release")
 endif()
 
+# FuzeVPN: hardening of the code compiled here, the runner and, through
+# APPLY_STANDARD_SETTINGS, the plugins. Without it these protections are
+# whatever the compiler of the build machine does by default.
+# packaging/check-bundle.sh checks the binaries of the bundle.
+#
+# Each compiler option is tried first, with -Werror as in
+# APPLY_STANDARD_SETTINGS: an option the compiler ignores for the target
+# (control-flow protection exists per architecture: -fcf-protection on
+# x86_64, -mbranch-protection on arm64) is a warning, which would stop the
+# build.
+include(CheckCXXCompilerFlag)
+set(FUZEVPN_HARDENING_OPTIONS "")
+foreach(option
+    -fstack-protector-strong
+    -fstack-clash-protection
+    -fcf-protection
+    -mbranch-protection=standard)
+  string(MAKE_C_IDENTIFIER "FUZEVPN_HAS${option}" supported)
+  check_cxx_compiler_flag("-Werror ${option}" ${supported})
+  if(${supported})
+    list(APPEND FUZEVPN_HARDENING_OPTIONS ${option})
+  endif()
+endforeach()
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by
@@ -44,6 +78,9 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_options(${TARGET} PRIVATE -Wall -Werror)
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
+  # FuzeVPN: hardening (above); read-only relocations, bound at start.
+  target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:${FUZEVPN_HARDENING_OPTIONS}>")
+  target_link_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Wl,-z,relro,-z,now>")
 endfunction()
 
 # Flutter library and tool build rules.

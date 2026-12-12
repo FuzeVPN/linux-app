@@ -3,10 +3,12 @@
 #
 # Checks of the packaging that need neither root nor a package manager:
 #   - maintainer scripts (core-*.sh) run against a temporary root with fake
-#     systemctl, deb-systemd-invoke, getent and groupadd that log their calls;
+#     systemctl, deb-systemd-invoke, getent, groupadd and useradd that log
+#     their calls;
 #   - the manual repository instructions of docs/distribution.md match the
 #     files the package installs;
-#   - packaging/check-bundle.sh on a system executable;
+#   - packaging/check-bundle.sh on a system executable, and on copies of it
+#     that lost one hardening property;
 #   - a few invariants of the systemd unit and the nfpm definitions.
 #
 #   bash packaging/tests/run.sh
@@ -28,17 +30,20 @@ fail() {
 
 # Fake commands: each appends "name args" to $work/calls.
 mkdir -p "$work/bin"
-for name in systemctl deb-systemd-invoke groupadd addgroup; do
+for name in systemctl deb-systemd-invoke groupadd addgroup useradd adduser; do
     cat >"$work/bin/$name" <<EOF
 #!/bin/sh
 echo "$name \$*" >>"$work/calls"
-exit 0
+# Fails when the test listed the command in $work/failing.
+! grep -qx "$name" "$work/failing" 2>/dev/null
 EOF
     chmod +x "$work/bin/$name"
 done
-cat >"$work/bin/getent" <<'EOF'
+# getent finds every entry, except those the test listed in $work/missing
+# ("passwd fuzevpn-openvpn").
+cat >"$work/bin/getent" <<EOF
 #!/bin/sh
-exit 0
+! grep -qx "\$1 \$2" "$work/missing" 2>/dev/null
 EOF
 chmod +x "$work/bin/getent"
 # A fuzevpnd that only records the recovery.
@@ -141,6 +146,57 @@ root=$(new_root upgrade-rpm offline)
 run_script core-postinstall.sh "$root" 0 2
 expect_calls "rpm %post 2, no running systemd" ""
 
+# F-03: the account OpenVPN runs under is created where it is missing,
+# before the service is started or restarted, and only then.
+account_call='useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --comment FuzeVPN OpenVPN client fuzevpn-openvpn'
+printf 'passwd fuzevpn-openvpn\ngroup fuzevpn-openvpn\n' >"$work/missing"
+root=$(new_root account-first running)
+run_script core-postinstall.sh "$root" 0 1
+expect_calls "first installation creates the account of OpenVPN before the start" "$account_call
+systemctl daemon-reload
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service
+systemctl start fuzevpnd.service"
+root=$(new_root account-upgrade running)
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "upgrade creates the account of OpenVPN before the restart" "$account_call
+systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+root=$(new_root account-offline offline)
+run_script core-postinstall.sh "$root" 1 configure ""
+expect_calls "image build creates the account of OpenVPN" "$account_call
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service"
+# A group of that name already there is reused, not created again.
+printf 'passwd fuzevpn-openvpn\n' >"$work/missing"
+root=$(new_root account-group running)
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "the account of OpenVPN joins an existing group of its name" "${account_call/--user-group/--gid fuzevpn-openvpn}
+systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+# useradd fails: adduser is tried, and whatever happens the service is still
+# restarted (it then runs OpenVPN as root, as before).
+printf 'passwd fuzevpn-openvpn\ngroup fuzevpn-openvpn\n' >"$work/missing"
+printf 'useradd\nadduser\n' >"$work/failing"
+root=$(new_root account-failing running)
+status=0
+run_script core-postinstall.sh "$root" 1 configure 1.0.0 || status=$?
+check "postinst succeeds when the account cannot be created" test "$status" = 0
+expect_calls "postinst restarts the service when the account cannot be created" "$account_call
+adduser --system --group --no-create-home --home /nonexistent --shell /usr/sbin/nologin fuzevpn-openvpn
+systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+rm -f "$work/missing" "$work/failing"
+# The account is in no group but its own, and the removal scripts leave it
+# (a uid given again would inherit what an old one left).
+check "the account of OpenVPN is never put in the fuzevpn group" \
+    bash -c "! grep -E 'usermod|gpasswd|--groups|-a?G ' packaging/scripts/core-postinstall.sh | grep -q 'fuzevpn-openvpn'"
+check "the removal scripts never delete an account or a group" \
+    bash -c "! grep -Eq 'userdel|deluser|groupdel|delgroup' packaging/scripts/core-postremove.sh packaging/scripts/core-preremove.sh"
+# The service looks the account up under the name the package creates.
+check "the service and the package agree on the name of the account" \
+    grep -q '^const AccountName = "fuzevpn-openvpn"$' daemon/internal/ovpn/confine_linux.go
+
 # So an install of 1.0.0 without a running systemd (chroot, image build),
 # which enabled nothing, stays disabled after the upgrade: the upgrade notes
 # tell how to enable both units once.
@@ -238,7 +294,9 @@ check "preinst without APT source creates none" test ! -e "$root/etc/apt/sources
 # --- core-preremove.sh -------------------------------------------------------
 
 # Removal without a running systemd: the units are disabled anyway (no
-# dangling link in *.wants), the network rules are removed.
+# dangling link in *.wants), and the recovery is asked. fuzevpnd itself tells
+# a chroot from the running system and leaves the network of the latter
+# alone (daemon/cmd/fuzevpnd/root_linux.go, tested there).
 root=$(new_root remove-offline offline)
 fake_daemon "$root"
 run_script core-preremove.sh "$root" 1 remove
@@ -262,6 +320,25 @@ expect_calls "prerm remove, running systemd (Debian)" "deb-systemd-invoke stop f
 systemctl disable fuzevpnd.service
 systemctl disable fuzevpnd-early-boot.service
 fuzevpnd --recover-network"
+
+# A recovery that fails does not stop the removal, but says so, with what to
+# do when the network stays blocked: the command goes away with the package.
+root=$(new_root remove-recovery-fails offline)
+fake_daemon "$root"
+echo 'echo "nft: Operation not permitted" >&2; exit 1' >>"$root/usr/sbin/fuzevpnd"
+status=0
+output=$(run_script core-preremove.sh "$root" 1 remove 2>&1) || status=$?
+check "prerm remove succeeds when the recovery fails" test "$status" = 0
+check "prerm remove says the rules were not removed" grep -q "could not be removed" <<<"$output"
+check "prerm remove shows the error of the recovery" grep -q "nft: Operation not permitted" <<<"$output"
+check "prerm remove gives the rescue commands" grep -q "nft delete table inet fuzevpn; nft delete table arp fuzevpn" <<<"$output"
+check "prerm remove leaves .package-removed when the recovery fails" test -e "$root/var/lib/fuzevpn/.package-removed"
+
+root=$(new_root remove-recovery-quiet offline)
+fake_daemon "$root"
+echo 'echo "network recovered"' >>"$root/usr/sbin/fuzevpnd"
+output=$(run_script core-preremove.sh "$root" 1 remove 2>&1)
+check "prerm remove prints nothing when the recovery succeeds" test -z "$output"
 
 for argument in upgrade 1; do
     root=$(new_root "upgrade-prerm-$argument" running)
@@ -346,6 +423,20 @@ check "no zypper promise in nfpm-core.yaml" bash -c '! grep -q "DNF / YUM / zypp
 unit=packaging/systemd/fuzevpnd.service
 directive() { grep -qx "$1" "$unit"; }
 check "unit: /etc stays writable (resolv.conf)" directive 'ReadWritePaths=/etc'
+# F-03: what gives root to whoever writes it is read-only. Every path is
+# optional (a missing one must not keep the service from starting), none is
+# /etc itself or resolv.conf, and the paths the finding names are there.
+read_only=$(grep '^ReadOnlyPaths=' "$unit" | sed 's/^ReadOnlyPaths=//' | tr ' ' '\n')
+check "unit: read-only paths are set" test -n "$read_only"
+check "unit: every read-only path is optional and under /etc" \
+    bash -c '! grep -Evq "^-/etc/[a-zA-Z0-9._/-]*[a-zA-Z0-9]\$" <<<"$1"' _ "$read_only"
+check "unit: resolv.conf is not read-only" bash -c '! grep -q resolv <<<"$1"' _ "$read_only"
+for path in sudoers sudoers.d systemd cron.d pam.d polkit-1 shadow passwd ld.so.preload modprobe.d \
+    alternatives ld.so.cache sudo.conf tmpfiles.d fstab default sysconfig NetworkManager apparmor.d selinux; do
+    check "unit: /etc/$path is read-only" grep -qx -- "-/etc/$path" <<<"$read_only"
+done
+check "unit: no home directory, one writable path" \
+    bash -c "grep -qx 'ProtectSystem=strict' $unit && grep -qx 'ProtectHome=yes' $unit && [ \"\$(grep -c '^ReadWritePaths=' $unit)\" = 1 ]"
 check "unit: state and runtime directories" bash -c "grep -qx 'StateDirectory=fuzevpn' $unit && grep -qx 'RuntimeDirectory=fuzevpn' $unit"
 check "unit: modules can be loaded (no ProtectKernelModules)" bash -c "! grep -q '^ProtectKernelModules=' $unit"
 check "unit: CAP_SYS_MODULE and CAP_NET_ADMIN kept" bash -c "grep -q '^CapabilityBoundingSet=.*CAP_NET_ADMIN' $unit && grep -q '^CapabilityBoundingSet=.*CAP_SYS_MODULE' $unit"
@@ -355,11 +446,97 @@ check "unit: module system calls allowed" bash -c "grep -q '^SystemCallFilter=.*
 check "unit: other accounts' /proc stays readable (no ProtectProc)" bash -c "! grep -q '^ProtectProc=' $unit"
 check "unit: the clock state can be read (adjtimex allowed, no ProtectClock)" bash -c "grep -q '^SystemCallFilter=.*adjtimex' $unit && ! grep -q '^ProtectClock=' $unit"
 check "unit: the clock cannot be changed (no CAP_SYS_TIME)" bash -c "grep -q '^CapabilityBoundingSet=' $unit && ! grep -q '^CapabilityBoundingSet=.*CAP_SYS_TIME' $unit"
-# OpenVPN runs as root (no "user"/"group" in its profile) and the service
-# signals only its own children.
-check "unit: no capability for a privilege drop that does not happen" bash -c "grep -q '^CapabilityBoundingSet=' $unit && ! grep -Eq '^CapabilityBoundingSet=.*(CAP_SETUID|CAP_SETGID|CAP_KILL)' $unit"
+# F-03: OpenVPN is started under its own account. The service needs
+# CAP_SETUID and CAP_SETGID to start it, CAP_CHOWN to give it its directory
+# and CAP_KILL to stop it; the child can gain nothing back.
+caps=$(grep '^CapabilityBoundingSet=' "$unit" | sed 's/^CapabilityBoundingSet=//' | tr ' ' '\n' | sort | tr '\n' ' ')
+check "unit: exactly the capabilities the service uses" \
+    test "$caps" = "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL CAP_NET_ADMIN CAP_NET_RAW CAP_SETGID CAP_SETUID CAP_SYS_MODULE "
+check "unit: one bounding set" test "$(grep -c '^CapabilityBoundingSet=' "$unit")" = 1
+check "unit: no executable gains privileges (confined OpenVPN)" directive 'NoNewPrivileges=yes'
+check "unit: the calls that change the account are allowed" bash -c "grep -q '^SystemCallFilter=@system-service ' $unit"
+check "unit: no ambient capability for the service itself" bash -c "! grep -q '^AmbientCapabilities=' $unit"
 
 # --- check-bundle.sh ---------------------------------------------------------
+
+# elf_number OFFSET SIZE: the little-endian number at OFFSET of $elf_hex.
+elf_number() {
+    local i value=0
+    for ((i = $2 - 1; i >= 0; i--)); do
+        value=$(((value << 8) | 16#${elf_hex:$((($1 + i) * 2)):2}))
+    done
+    echo "$value"
+}
+# elf_set_byte OFFSET VALUE: changes one byte of $elf_hex.
+elf_set_byte() {
+    elf_hex=${elf_hex:0:$(($1 * 2))}$(printf '%02x' "$2")${elf_hex:$(($1 * 2 + 2))}
+}
+# elf_without PROPERTY SOURCE TARGET: copies the 64-bit little-endian ELF
+# file SOURCE to TARGET without one hardening property, by changing bytes of
+# its headers (no compiler is needed here): pie (type DYN becomes EXEC),
+# stack (GNU_STACK gains x), relro (the RELRO header becomes a null one), now
+# (the BIND_NOW flags and entry of the dynamic section are cleared). Fails
+# when SOURCE does not have the property.
+elf_without() {
+    local property=$1 changed=0 phoff phentsize phnum i entry offset size value
+    elf_hex=$(od -An -v -tx1 "$2" | tr -d ' \n')
+    [[ "${elf_hex:0:12}" == 7f454c460201 ]] || return 1
+    if [[ "$property" == pie && "$(elf_number 16 2)" == 3 ]]; then
+        elf_set_byte 16 2
+        changed=1
+    fi
+    phoff=$(elf_number 32 8)
+    phentsize=$(elf_number 54 2)
+    phnum=$(elf_number 56 2)
+    for ((i = 0; i < phnum; i++)); do
+        entry=$((phoff + i * phentsize))
+        case "$property:$(elf_number "$entry" 4)" in
+            stack:$((0x6474e551)))
+                # PT_GNU_STACK: p_flags gains PF_X.
+                elf_set_byte $((entry + 4)) $(($(elf_number $((entry + 4)) 1) | 1))
+                changed=1
+                ;;
+            relro:$((0x6474e552)))
+                # PT_GNU_RELRO becomes PT_NULL.
+                for offset in 0 1 2 3; do elf_set_byte $((entry + offset)) 0; done
+                changed=1
+                ;;
+            now:2)
+                # PT_DYNAMIC: entries of a tag and a value, 8 bytes each.
+                offset=$(elf_number $((entry + 8)) 8)
+                size=$(elf_number $((entry + 32)) 8)
+                for (( ; size >= 16; offset += 16, size -= 16)); do
+                    value=$(elf_number $((offset + 8)) 1)
+                    case "$(elf_number "$offset" 8)" in
+                        0) break ;;
+                        24)
+                            # DT_BIND_NOW becomes DT_DEBUG.
+                            elf_set_byte "$offset" 21
+                            changed=1
+                            ;;
+                        30)
+                            # DT_FLAGS loses DF_BIND_NOW.
+                            if ((value & 8)); then
+                                elf_set_byte $((offset + 8)) $((value & ~8))
+                                changed=1
+                            fi
+                            ;;
+                        $((0x6ffffffb)))
+                            # DT_FLAGS_1 loses DF_1_NOW.
+                            if ((value & 1)); then
+                                elf_set_byte $((offset + 8)) $((value & ~1))
+                                changed=1
+                            fi
+                            ;;
+                    esac
+                done
+                ;;
+        esac
+    done
+    [[ "$changed" == 1 ]] || return 1
+    # The bytes as \xHH escapes: the format itself holds no data.
+    printf "$(sed 's/../\\x&/g' <<<"$elf_hex")" >"$3"
+}
 
 if command -v objdump >/dev/null 2>&1 && [[ -x /bin/true ]]; then
     mkdir -p "$work/bundle/lib"
@@ -398,6 +575,42 @@ if command -v objdump >/dev/null 2>&1 && [[ -x /bin/true ]]; then
             fail "check-bundle.sh refuses a library shipped in the bundle: $(cat "$work/err")"
         fi
     fi
+    # Hardening: a copy of the executable without one property is refused,
+    # for that property.
+    hardened() {
+        local property=$1 message=$2
+        tests=$((tests + 1))
+        rm -rf "$work/hardening" && mkdir -p "$work/hardening"
+        if ! elf_without "$property" /bin/true "$work/hardening/fuzevpn-gui"; then
+            fail "check-bundle.sh, $property: /bin/true of this system does not have the property to remove"
+        elif GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/hardening" >/dev/null 2>"$work/err"; then
+            fail "check-bundle.sh accepts an executable without $property"
+        elif ! grep -q "$message" "$work/err"; then
+            fail "check-bundle.sh, $property: unexpected message: $(cat "$work/err")"
+        fi
+    }
+    hardened pie 'fuzevpn-gui is not position-independent'
+    hardened stack 'fuzevpn-gui asks for an executable stack (GNU_STACK flags: rwx)'
+    hardened relro 'fuzevpn-gui has no read-only relocations'
+    hardened now 'fuzevpn-gui binds its functions lazily'
+    # The Dart code has neither relocations nor bindings, but keeps the rest.
+    mkdir -p "$work/hardening/lib"
+    cp /bin/true "$work/hardening/fuzevpn-gui"
+    tests=$((tests + 1))
+    if ! elf_without now /bin/true "$work/hardening/lib/libapp.so" ||
+        ! GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/hardening" >/dev/null 2>"$work/err"; then
+        fail "check-bundle.sh refuses lib/libapp.so without BIND_NOW: $(cat "$work/err")"
+    fi
+    tests=$((tests + 1))
+    if ! elf_without stack /bin/true "$work/hardening/lib/libapp.so"; then
+        fail "check-bundle.sh, stack: /bin/true of this system does not have the property to remove"
+    elif GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/hardening" >/dev/null 2>"$work/err"; then
+        fail "check-bundle.sh accepts lib/libapp.so with an executable stack"
+    fi
+    check "linux/CMakeLists.txt binds the functions at start, outside Debug builds" \
+        grep -qF 'target_link_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Wl,-z,relro,-z,now>")' linux/CMakeLists.txt
+    check "build-packages.sh checks the bundle it packages" \
+        grep -qx '    bash packaging/check-bundle.sh "$FLUTTER_BUNDLE"' tools/build-packages.sh
 else
     echo "skip: check-bundle.sh (no objdump)"
 fi

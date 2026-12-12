@@ -153,7 +153,11 @@ done
 
 if [[ "$core_only" == 0 ]]; then
     echo "==> Graphical interface"
-    flutter build linux --release --dart-define=FUZEVPN_VERSION="$VERSION"
+    # The dependencies of pubspec.lock and no others: a pubspec.yaml changed
+    # without its lock file stops the build instead of being resolved again,
+    # and the build itself resolves nothing (--no-pub).
+    flutter pub get --enforce-lockfile
+    flutter build linux --release --no-pub --dart-define=FUZEVPN_VERSION="$VERSION"
     FLUTTER_BUNDLE="build/linux/$FLUTTER_ARCH/release/bundle"
     test -x "$FLUTTER_BUNDLE/fuzevpn-gui"
     test -f "$FLUTTER_BUNDLE/fuzevpn_tray.png"

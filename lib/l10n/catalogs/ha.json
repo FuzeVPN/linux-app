@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ba a iya isa ga kowace hanyar shiga ta Stealth ba. Sake gwadawa daga baya ko zaɓi wata ƙa'ida.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Bayanan shiga na Stealth da aka adana sun ƙare, kuma ba a iya isa ga sabis ɗin FuzeVPN don sabunta su ba.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Buƙatun Stealth sun yi yawa. Sake gwadawa nan da ɗan lokaci.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Babu ƙa'idar da ta iya kafa haɗin, har da Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Babu ƙa'idar da ta iya kafa haɗin, har da Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Sabar AmneziaWG ba ta tabbatar da haɗin ba. Wataƙila wannan hanyar sadarwa tana toshe UDP: zaɓi wani wuri ko wata ƙa'ida.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ana buƙatar sabunta FuzeVPN don amfani da AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ba ya samuwa a yanzu.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard wanda aka ɓad da kamannin fakitinsa don jure toshewar VPN. Haɗin UDP kai tsaye zuwa sabar."
 }

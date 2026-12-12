@@ -650,6 +650,18 @@ func (c *Client) RevokeOpenVPNProfile(ctx context.Context, deviceID string) erro
 	return err
 }
 
+// RevokeAmneziaWGProfile removes the AmneziaWG profile of a device (204,
+// again for a profile already removed). The command line never attaches
+// one: it removes the profile the interface attached to the device they
+// share, which holds that device on its location.
+func (c *Client) RevokeAmneziaWGProfile(ctx context.Context, deviceID string) error {
+	if !deviceIDPattern.MatchString(deviceID) {
+		return ErrInvalidDeviceID
+	}
+	_, err := c.Do(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/amneziawg", nil, nil)
+	return err
+}
+
 // OpenVPNProfile creates (renew=false) or renews the OpenVPN profile.
 func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ipFamilies []string, renew bool) (OpenVPNActivation, error) {
 	if !deviceIDPattern.MatchString(deviceID) {

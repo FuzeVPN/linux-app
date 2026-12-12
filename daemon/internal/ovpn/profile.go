@@ -162,10 +162,11 @@ func (p Profile) Config() (string, error) {
 	line("data-ciphers %s", strings.Join(p.Ciphers, ":"))
 	line("server-poll-timeout 10")
 	line("connect-retry 2 10")
-	// No "user"/"group": OpenVPN keeps root, because the socket it recreates
-	// at each internal restart needs CAP_NET_ADMIN for its mark, and so does
-	// the key renegotiation of DCO. packaging/systemd/fuzevpnd.service keeps
-	// no capability for a privilege drop (CAP_SETUID, CAP_SETGID).
+	// No "user"/"group": OpenVPN would drop root only once the server has
+	// answered. The service starts it under its own account instead, with
+	// CAP_NET_ADMIN only (Start, AccountName): the socket it recreates at
+	// each internal restart needs that capability for its mark, and so does
+	// DCO.
 	line("persist-tun")
 	line("persist-key")
 	line("ifconfig-noexec")

@@ -88,7 +88,7 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		if !decode(req.Args, &args) {
 			return nil, ipc.Errorf("invalid_argument", "missing value")
 		}
-		return nil, e.setAutoConnect(caller, args.Enabled)
+		return nil, e.setAutoConnect(ctx, caller, args.Enabled)
 	case "forgetAccount":
 		return nil, e.forgetAccount(caller)
 	case "localDiagnostics":
@@ -159,9 +159,10 @@ func (e *Engine) hello() map[string]any {
 		"wireguard": map[string]any{
 			"kernelModule": moduleLoaded("wireguard"),
 		},
-		"openvpn":  openvpn,
-		"firewall": map[string]any{"nftables": firewall.Available()},
-		"stealth":  stealthHello(),
+		"openvpn":   openvpn,
+		"firewall":  map[string]any{"nftables": firewall.Available()},
+		"stealth":   stealthHello(),
+		"amneziawg": amneziaHello(),
 	}
 }
 
@@ -174,6 +175,8 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	transport := "direct"
 	if e.wgStealth != nil {
 		transport = "stealth"
+	} else if e.wgAmnezia {
+		transport = "amneziawg"
 	}
 	ovpnProc := e.ovpnProc
 	dco := e.ovpnDCO
@@ -184,6 +187,10 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 		"autoConnect": e.autoConnectEnabledFor(caller.UID),
 		// No protection, but its table is still installed (contract C9).
 		"releasePending": e.releasePending(),
+		// The kill switch restored at this start of the service was not in
+		// place when it started (Restore): the traffic was not blocked
+		// between the start of the network and that of the service.
+		"killSwitchGapAtStart": e.killSwitchGap.Load(),
 	}
 	if protected {
 		result["protection"] = map[string]any{

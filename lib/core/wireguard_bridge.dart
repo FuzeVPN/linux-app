@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'package:flutter/services.dart';
 
+import 'amneziawg_models.dart';
 import 'daemon_channel.dart';
 import 'models.dart';
 import 'platform_features.dart';
@@ -154,6 +155,57 @@ class WireGuardBridge {
     }),
   );
 
+  /// Linux: the AmneziaWG key pair, distinct from the WireGuard one and
+  /// bound to [accountId] like it. Only the public key crosses the Dart
+  /// boundary.
+  Future<String> getOrCreateAmneziaWgPublicKey({
+    required String accountId,
+  }) async =>
+      await _channel.invokeMethod<String>('getOrCreateAmneziaWGPublicKey', {
+        'accountId': accountId,
+      }) ??
+      (throw StateError('Clé publique AmneziaWG indisponible.'));
+
+  /// Replaces the AmneziaWG key pair (a key the API revoked is never
+  /// accepted again), stopping an AmneziaWG tunnel that uses it.
+  Future<String> recreateAmneziaWgIdentity({required String accountId}) async =>
+      await _channel.invokeMethod<String>('recreateAmneziaWGIdentity', {
+        'accountId': accountId,
+      }) ??
+      (throw StateError('Clé publique AmneziaWG indisponible.'));
+
+  /// Erases the AmneziaWG key pair, stopping an AmneziaWG tunnel that uses
+  /// it. The WireGuard identity is left alone.
+  Future<void> resetAmneziaWgIdentity() =>
+      _channel.invokeMethod('resetAmneziaWGIdentity');
+
+  /// Linux: the WireGuard tunnel run by fuzevpnd's amneziawg-go engine with
+  /// the AmneziaWG key and [profile]'s parameters. The service stops the
+  /// previous tunnel first and blocks native IPv6. Detached like [connect];
+  /// the reconnect cache then reconnects through AmneziaWG.
+  Future<void> connectAmneziaWg(AmneziaWgProfile profile) {
+    final configuration = profile.configuration;
+    if (configuration == null) {
+      throw StateError('Profil AmneziaWG en cours d’activation.');
+    }
+    return _channel.invokeMethod('connectAmneziaWG', {
+      ..._connectArguments(configuration),
+      'amneziawg': profile.toDaemonArgs(),
+    });
+  }
+
+  /// The AmneziaWG engine fuzevpnd embeds, from `system.hello`. Null on
+  /// Windows and with a service older than the protocol, which then is not
+  /// offered. A service that cannot be reached is an exception.
+  Future<AmneziaWgEngineInfo?> amneziaWgEngine() async {
+    if (!PlatformFeatures.isLinux) return null;
+    try {
+      return AmneziaWgEngineInfo.fromHello(await _serviceHello());
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Map<String, Object> _connectArguments(DeviceConfiguration configuration) => {
     'deviceId': configuration.deviceId,
     'address': configuration.address,
@@ -192,12 +244,27 @@ class WireGuardBridge {
   Future<StealthEngineInfo?> stealthEngine() async {
     if (!PlatformFeatures.isLinux) return null;
     try {
-      return StealthEngineInfo.fromHello(
-        await _system.invokeMapMethod<Object?, Object?>('hello'),
-      );
+      return StealthEngineInfo.fromHello(await _serviceHello());
     } on MissingPluginException {
       return null;
     }
+  }
+
+  // system.hello, asked once for both engines: a request in flight is
+  // shared, a successful answer kept (the interface reads each engine once),
+  // and a failure asked again next time.
+  Future<Map<Object?, Object?>?>? _hello;
+
+  Future<Map<Object?, Object?>?> _serviceHello() {
+    final running = _hello;
+    if (running != null) return running;
+    final request = _system.invokeMapMethod<Object?, Object?>('hello');
+    _hello = request;
+    request.catchError((Object _) {
+      if (identical(_hello, request)) _hello = null;
+      return null;
+    });
+    return request;
   }
 
   Future<void> disconnect() => _channel.invokeMethod('disconnect');

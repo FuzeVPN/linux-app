@@ -20,6 +20,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/sysbus"
 )
 
 // PolkitAction is the action declared by
@@ -122,6 +123,8 @@ type accessControl struct {
 
 	accounts accountCache
 	presence presenceEntry
+	// subuid holds the subordinate ranges of /etc/subuid; nil: none is read.
+	subuid *subuidFile
 
 	// Lookups, replaced by the tests.
 	lookupAccount func(ctx context.Context, uid uint32) (account, error)
@@ -146,6 +149,7 @@ type accessDecision struct {
 type groupEntry struct {
 	gid     uint32
 	found   bool
+	looked  time.Time
 	expires time.Time
 }
 
@@ -159,6 +163,7 @@ type presenceEntry struct {
 func newAccessControl() *accessControl {
 	uidMin, uidMax := loginUIDRange()
 	a := newAccessControlFor(uidMin, uidMax, overflowUID())
+	a.subuid = &subuidFile{path: accessSubuidFile}
 	a.lookupAccount = nssAccount
 	a.lookupGroup = nssGroup
 	a.polkit = polkitCheck
@@ -200,36 +205,52 @@ func (e *Engine) IsLoginUID(uid uint32) bool {
 }
 
 // isLoginUID is true for the [UID_MIN, UID_MAX] range of login.defs, and
-// above UID_MAX for an uid that NSS has already resolved to an account. A
+// outside it for an uid that NSS has already resolved to an account. A
 // subordinate uid has no account, or one that machined synthesizes for a
-// container (containerAccount), so it never gets a quota of its own. The
-// lookup of an uid above UID_MAX starts in the background, at most two at a
-// time: the connection that triggers it is counted with the other uids, the
-// following ones with the login accounts.
+// container (containerAccount), so it never gets a quota of its own; an uid
+// of the range that /etc/subuid hands out as a subordinate uid is treated
+// like one above UID_MAX. The lookup of such an uid starts in the
+// background, at most maxWarming at a time: the connection that triggers it
+// is counted with the other uids, the following ones with the login
+// accounts.
+//
+// An account stays one once resolved: when its entry is too old to
+// authorize anything, it still names the pool, and it is looked up again in
+// the background, in slots of its own (maxRefreshing) that the uids without
+// an account cannot fill. Only NSS answering that the account does not exist
+// takes its quota away.
 func (a *accessControl) isLoginUID(uid uint32) bool {
 	if !a.eligible(uid) {
 		return false
 	}
-	if uid <= a.uidMax {
+	if uid <= a.uidMax && !a.subuid.contains(uid) {
 		return true
 	}
-	acct, known, err := a.accounts.get(uid, time.Now())
-	if !known {
-		a.warm(uid)
+	entry, state := a.accounts.lookup(uid, time.Now())
+	switch state {
+	case accountFresh:
+	case accountStale:
+		a.warm(uid, true)
+	case accountMissing:
+		return false
+	default:
+		a.warm(uid, false)
 		return false
 	}
-	return err == nil && !containerAccount(acct)
+	return !containerAccount(entry.acct)
 }
 
-func (a *accessControl) warm(uid uint32) {
-	if !a.accounts.startWarming(uid) {
+// warm looks uid up in the background. resolved says that NSS has already
+// resolved it: its lookup does not wait behind those of unknown uids.
+func (a *accessControl) warm(uid uint32, resolved bool) {
+	if !a.accounts.startWarming(uid, resolved) {
 		return
 	}
 	go func() {
 		defer a.accounts.doneWarming(uid)
 		ctx, cancel := context.WithTimeout(context.Background(), authorizeTimeout)
 		defer cancel()
-		_, _ = a.account(ctx, uid)
+		_, _ = a.lookupAccountNow(ctx, uid)
 	}()
 }
 
@@ -282,7 +303,7 @@ func (a *accessControl) allowed(ctx context.Context, caller ipc.Caller, startTim
 	if hit && now.Before(decision.expires) {
 		return decision.allowed && caller.Process.Current(caller.UID)
 	}
-	allowed, settled := a.decide(ctx, caller, startTime, action)
+	allowed, settled, until := a.decide(ctx, caller, startTime, action)
 	if !caller.Process.Current(caller.UID) {
 		return false
 	}
@@ -294,63 +315,86 @@ func (a *accessControl) allowed(ctx context.Context, caller ipc.Caller, startTim
 	if len(a.cache) > 256 {
 		a.cache = map[accessKey]accessDecision{}
 	}
-	ttl := deniedTTL
+	// A refusal is kept for the process that got it only: another process
+	// of the account is decided on its own (see decide for what that costs).
+	expires := now.Add(deniedTTL)
 	if allowed {
-		ttl = allowedTTL
+		expires = now.Add(allowedTTL)
+		if !until.IsZero() && until.Before(expires) {
+			expires = until
+		}
 	}
-	a.cache[key] = accessDecision{allowed: allowed, expires: now.Add(ttl)}
+	a.cache[key] = accessDecision{allowed: allowed, expires: expires}
 	a.mu.Unlock()
 	return allowed
 }
 
 // decide makes one decision for action. settled is false when it could not
-// be made (timeout, lookup or D-Bus failure), so that it is not cached.
-func (a *accessControl) decide(ctx context.Context, caller ipc.Caller, startTime uint64, action string) (allowed, settled bool) {
-	acct, cached, err := a.cachedAccount(ctx, caller.UID)
+// be made (timeout, lookup or D-Bus failure), so that it is not cached. until,
+// when set, is when an acceptance stops being valid.
+//
+// An acceptance through ControlGroup rests on an NSS answer at most
+// allowedTTL old and ends allowedTTL after that answer: an account removed
+// from the group is refused within allowedTTL, whatever was cached.
+func (a *accessControl) decide(ctx context.Context, caller ipc.Caller, startTime uint64, action string) (allowed, settled bool, until time.Time) {
+	acct, fetched, err := a.cachedAccount(ctx, caller.UID)
 	if errors.Is(err, errNoAccount) {
-		return false, true
+		return false, true, time.Time{}
 	}
 	if err != nil {
 		slog.Warn("account lookup failed", "uid", caller.UID, "error", err)
-		return false, false
+		return false, false, time.Time{}
 	}
 	groupKnown := true
 	if action == PolkitAction {
-		member, err := a.inControlGroup(ctx, caller, acct, false)
+		member, err := a.inControlGroup(ctx, acct, false)
+		if member && time.Since(fetched) >= allowedTTL {
+			// Too old to accept on: the account may have left the group.
+			acct, err = a.lookupAccountNow(ctx, caller.UID)
+			fetched = time.Now()
+			switch {
+			case errors.Is(err, errNoAccount):
+				return false, true, time.Time{}
+			case err != nil:
+				member = false
+			default:
+				member, err = a.inControlGroup(ctx, acct, false)
+			}
+		}
 		if err != nil {
-			slog.Warn("group lookup failed", "group", ControlGroup, "error", err)
+			slog.Warn("group lookup failed", "group", ControlGroup, "uid", caller.UID, "error", err)
 			groupKnown = false
 		}
 		if member {
-			return true, true
+			return true, true, fetched.Add(allowedTTL)
 		}
 	}
 	ok, polkitErr := a.polkit(ctx, caller, startTime, action)
 	if ok {
-		return true, true
+		return true, true, time.Time{}
 	}
 	if polkitErr != nil {
 		slog.Warn("polkit check failed", "action", action, "uid", caller.UID, "error", polkitErr)
 	}
-	if action == PolkitAction && cached {
+	if action == PolkitAction && a.accounts.recheck(caller.UID, time.Now()) {
 		// About to refuse on cached groups, which may predate
 		// `usermod -aG fuzevpn`: look the account and the group up again,
-		// so that a new member is accepted at its next request, without
-		// signing in again. Refusals are cached for deniedTTL, which bounds
-		// these lookups.
+		// so that a new member is accepted without signing in again. Once
+		// per account and per deniedTTL, whatever the number of processes
+		// that are refused: these lookups run as root, in the service.
 		member, err := a.freshMembership(ctx, caller)
 		if err != nil {
-			slog.Warn("group lookup failed", "group", ControlGroup, "error", err)
+			slog.Warn("group lookup failed", "group", ControlGroup, "uid", caller.UID, "error", err)
 			groupKnown = false
 		}
 		if member {
-			return true, true
+			return true, true, time.Time{}
 		}
 	}
 	if polkitErr != nil {
-		return false, false
+		return false, false, time.Time{}
 	}
-	return false, groupKnown
+	return false, groupKnown, time.Time{}
 }
 
 // freshMembership is inControlGroup on an account and a group looked up
@@ -363,21 +407,22 @@ func (a *accessControl) freshMembership(ctx context.Context, caller ipc.Caller) 
 	if err != nil {
 		return false, err
 	}
-	return a.inControlGroup(ctx, caller, acct, true)
+	return a.inControlGroup(ctx, acct, true)
 }
 
-// inControlGroup reports whether the account of caller belongs to
-// ControlGroup, as its primary or supplementary group in NSS (what
-// getgrouplist returns), or whether the connection was opened with it as
-// effective gid. The groups of the process behind the pid are not used: they
-// belong to whichever process holds the pid when the request arrives. fresh
-// looks the group up again when the cache says it does not exist.
-func (a *accessControl) inControlGroup(ctx context.Context, caller ipc.Caller, acct account, fresh bool) (bool, error) {
+// inControlGroup reports whether acct belongs to ControlGroup, as its
+// primary or supplementary group in NSS (what getgrouplist returns). Nothing
+// the process carries counts: neither its supplementary groups, which belong
+// to whichever process holds the pid when the request arrives, nor the
+// effective gid of the connection, which a setgid file or a shell kept open
+// since before `gpasswd -d` would keep for ever. fresh looks the group up
+// again when the cache says it does not exist.
+func (a *accessControl) inControlGroup(ctx context.Context, acct account, fresh bool) (bool, error) {
 	gid, found, err := a.controlGID(ctx, fresh)
 	if err != nil || !found {
 		return false, err
 	}
-	if caller.GID == gid || acct.gid == gid {
+	if acct.gid == gid {
 		return true, nil
 	}
 	for _, g := range acct.groups {
@@ -393,14 +438,14 @@ func (a *accessControl) controlGID(ctx context.Context, fresh bool) (uint32, boo
 	a.mu.Lock()
 	entry := a.group
 	a.mu.Unlock()
-	if now.Before(entry.expires) && (entry.found || !fresh) {
+	if now.Before(entry.expires) && (entry.found || !fresh || now.Sub(entry.looked) < deniedTTL) {
 		return entry.gid, entry.found, nil
 	}
 	gid, err := a.lookupGroup(ctx, ControlGroup)
 	if err != nil && !errors.Is(err, errNoGroup) {
 		return 0, false, err
 	}
-	entry = groupEntry{gid: gid, found: err == nil, expires: now.Add(groupTTL)}
+	entry = groupEntry{gid: gid, found: err == nil, looked: now, expires: now.Add(groupTTL)}
 	a.mu.Lock()
 	a.group = entry
 	a.mu.Unlock()
@@ -413,14 +458,16 @@ func (a *accessControl) account(ctx context.Context, uid uint32) (account, error
 	return acct, err
 }
 
-// cachedAccount is account, and also reports whether the answer came from
-// the cache.
-func (a *accessControl) cachedAccount(ctx context.Context, uid uint32) (acct account, cached bool, err error) {
-	if acct, known, err := a.accounts.get(uid, time.Now()); known {
-		return acct, true, err
+// cachedAccount is account, and also reports when NSS gave the answer.
+func (a *accessControl) cachedAccount(ctx context.Context, uid uint32) (acct account, fetched time.Time, err error) {
+	switch entry, state := a.accounts.lookup(uid, time.Now()); state {
+	case accountFresh:
+		return entry.acct, entry.fetched, nil
+	case accountMissing:
+		return account{}, entry.fetched, errNoAccount
 	}
 	acct, err = a.lookupAccountNow(ctx, uid)
-	return acct, false, err
+	return acct, time.Now(), err
 }
 
 // lookupAccountNow asks NSS for uid and refreshes the cache with a definite
@@ -479,35 +526,87 @@ func (a *accessControl) ownerAway(owner uint32) bool {
 // accountCache keeps the NSS answers per uid. Accounts that do not exist
 // are kept apart, in a map emptied when it grows: one person may own
 // thousands of subordinate uids, and they must not evict real accounts.
+//
+// An entry of known authorizes for accountTTL. It is kept after that, until
+// NSS answers that the account does not exist: it still tells the connection
+// pool of its uid (isLoginUID).
 type accountCache struct {
 	mu      sync.Mutex
 	known   map[uint32]accountEntry
 	missing map[uint32]time.Time
+	// warming holds the uids being looked up in the background, and whether
+	// each one was already resolved.
 	warming map[uint32]bool
 }
 
 type accountEntry struct {
-	acct    account
+	acct account
+	// fetched is when NSS gave the answer.
+	fetched time.Time
 	expires time.Time
+	// rechecked is when a refusal last had the account looked up again.
+	rechecked time.Time
 }
 
 const (
 	maxKnownAccounts   = 4096
 	maxMissingAccounts = 1024
-	maxWarming         = 2
+	// Background lookups at a time: of uids NSS has not resolved, and of
+	// accounts it has. Counted apart, so that a person connecting from many
+	// subordinate uids cannot hold back the lookup of a real account.
+	maxWarming    = 2
+	maxRefreshing = 2
 )
+
+type accountState int
+
+const (
+	accountUnknown accountState = iota
+	accountFresh                // resolved less than accountTTL ago
+	accountStale                // resolved, too long ago to authorize
+	accountMissing              // NSS answered that it does not exist
+)
+
+// lookup returns what the cache holds for uid.
+func (c *accountCache) lookup(uid uint32, now time.Time) (accountEntry, accountState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry, ok := c.known[uid]; ok {
+		if now.Before(entry.expires) {
+			return entry, accountFresh
+		}
+		return entry, accountStale
+	}
+	if expires, ok := c.missing[uid]; ok && now.Before(expires) {
+		return accountEntry{fetched: expires.Add(-missingAccountTTL)}, accountMissing
+	}
+	return accountEntry{}, accountUnknown
+}
 
 // get returns the cached answer for uid: its account, or errNoAccount.
 func (c *accountCache) get(uid uint32, now time.Time) (acct account, known bool, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if entry, ok := c.known[uid]; ok && now.Before(entry.expires) {
+	switch entry, state := c.lookup(uid, now); state {
+	case accountFresh:
 		return entry.acct, true, nil
-	}
-	if expires, ok := c.missing[uid]; ok && now.Before(expires) {
+	case accountMissing:
 		return account{}, true, errNoAccount
 	}
 	return account{}, false, nil
+}
+
+// recheck reports whether a refusal may have uid looked up again: its entry
+// is at least deniedTTL old, and no refusal did so for deniedTTL. It counts
+// the lookup as done.
+func (c *accountCache) recheck(uid uint32, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.known[uid]
+	if !ok || now.Sub(entry.fetched) < deniedTTL || now.Sub(entry.rechecked) < deniedTTL {
+		return false
+	}
+	entry.rechecked = now
+	c.known[uid] = entry
+	return true
 }
 
 func (c *accountCache) put(uid uint32, acct account, exists bool, now time.Time) {
@@ -515,7 +614,8 @@ func (c *accountCache) put(uid uint32, acct account, exists bool, now time.Time)
 	defer c.mu.Unlock()
 	if exists {
 		delete(c.missing, uid)
-		if len(c.known) >= maxKnownAccounts {
+		previous, replaced := c.known[uid]
+		if !replaced && len(c.known) >= maxKnownAccounts {
 			for k, entry := range c.known {
 				if !now.Before(entry.expires) {
 					delete(c.known, k)
@@ -525,7 +625,7 @@ func (c *accountCache) put(uid uint32, acct account, exists bool, now time.Time)
 				c.known = map[uint32]accountEntry{}
 			}
 		}
-		c.known[uid] = accountEntry{acct: acct, expires: now.Add(accountTTL)}
+		c.known[uid] = accountEntry{acct: acct, fetched: now, expires: now.Add(accountTTL), rechecked: previous.rechecked}
 		return
 	}
 	delete(c.known, uid)
@@ -535,13 +635,27 @@ func (c *accountCache) put(uid uint32, acct account, exists bool, now time.Time)
 	c.missing[uid] = now.Add(missingAccountTTL)
 }
 
-func (c *accountCache) startWarming(uid uint32) bool {
+// startWarming reserves a background lookup of uid: one of maxRefreshing
+// for an account already resolved, one of maxWarming otherwise.
+func (c *accountCache) startWarming(uid uint32, resolved bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.warming[uid] || len(c.warming) >= maxWarming {
+	if _, running := c.warming[uid]; running {
 		return false
 	}
-	c.warming[uid] = true
+	same, limit := 0, maxWarming
+	if resolved {
+		limit = maxRefreshing
+	}
+	for _, r := range c.warming {
+		if r == resolved {
+			same++
+		}
+	}
+	if same >= limit {
+		return false
+	}
+	c.warming[uid] = resolved
 	return true
 }
 
@@ -551,12 +665,75 @@ func (c *accountCache) doneWarming(uid uint32) {
 	delete(c.warming, uid)
 }
 
+// subuidFile reads the subordinate uid ranges of /etc/subuid, again when the
+// file changes. A nil *subuidFile holds none.
+type subuidFile struct {
+	path string
+
+	mu      sync.Mutex
+	size    int64
+	modTime time.Time
+	ranges  [][2]uint32 // first and last uid of each range
+}
+
+// contains reports whether uid is in a subordinate range. It only reads a
+// local file, and only when it changed: it is called for every connection.
+func (f *subuidFile) contains(uid uint32) bool {
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	info, err := os.Stat(f.path)
+	switch {
+	case err != nil:
+		f.size, f.modTime, f.ranges = 0, time.Time{}, nil
+	case info.Size() != f.size || !info.ModTime().Equal(f.modTime):
+		f.size, f.modTime, f.ranges = info.Size(), info.ModTime(), nil
+		if data, err := os.ReadFile(f.path); err == nil {
+			f.ranges = parseSubuid(data)
+		}
+	}
+	for _, r := range f.ranges {
+		if uid >= r[0] && uid <= r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// parseSubuid parses the "owner:first:count" lines of subuid(5).
+func parseSubuid(data []byte) [][2]uint32 {
+	var ranges [][2]uint32
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) != 3 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		first, err := strconv.ParseUint(fields[1], 10, 32)
+		if err != nil {
+			continue
+		}
+		count, err := strconv.ParseUint(fields[2], 10, 32)
+		if err != nil || count == 0 {
+			continue
+		}
+		last := first + count - 1
+		if last > 0xFFFFFFFF {
+			last = 0xFFFFFFFF
+		}
+		ranges = append(ranges, [2]uint32{uint32(first), uint32(last)})
+	}
+	return ranges
+}
+
 // The account databases the access control reads, and the NSS lookup tool.
 // Variables for the tests.
 var (
 	accessLoginDefsFile = "/etc/login.defs"
 	accessPasswdFile    = "/etc/passwd"
 	accessGroupFile     = "/etc/group"
+	accessSubuidFile    = "/etc/subuid"
 	accessGetent        = "getent"
 )
 
@@ -799,7 +976,7 @@ type polkitResult struct {
 // polkitCheck asks polkit, without interaction, whether the process may
 // perform action. The call ends with ctx: a stuck polkitd refuses.
 func polkitCheck(ctx context.Context, caller ipc.Caller, startTime uint64, action string) (bool, error) {
-	conn, err := dbus.SystemBus()
+	conn, err := sysbus.Conn(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -825,7 +1002,7 @@ func polkitCheck(ctx context.Context, caller ipc.Caller, startTime uint64, actio
 // "offline", "lingering", "online" (sessions, none active), "active" or
 // "closing".
 func logindUserState(ctx context.Context, uid uint32) (string, error) {
-	conn, err := dbus.SystemBus()
+	conn, err := sysbus.Conn(ctx)
 	if err != nil {
 		return "", err
 	}

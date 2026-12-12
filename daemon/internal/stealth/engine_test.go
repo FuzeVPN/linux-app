@@ -384,3 +384,89 @@ func TestEngineLogsToSlog(t *testing.T) {
 		t.Fatalf("access message logged:\n%s", out)
 	}
 }
+
+// F-29: Xray abandons, without closing it, the socket of a TLS or REALITY
+// handshake that failed, and counts on the garbage collector to close it.
+// The engine does not hold such a connection: it is closed while the engine
+// runs, and the engine forgets it, instead of keeping every socket and its
+// descriptor until the tunnel stops.
+func TestEngineLetsGoOfAbandonedConnections(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	// Each connection accepted reports when its peer closed it.
+	closed := make(chan struct{}, 16)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = conn.Read(make([]byte, 1))
+				closed <- struct{}{}
+			}()
+		}
+	}()
+	entry := listener.Addr().(*net.TCPAddr).AddrPort()
+	e := startTest(t, StartConfig{
+		Listen: netip.MustParseAddrPort("127.0.0.1:0"), Destination: testDestination,
+		Attempt: testAttempt(testRaw, entry),
+	})
+	dest := xnet.Destination{Network: xnet.Network_TCP, Address: xnet.IPAddress(entry.Addr().AsSlice()), Port: xnet.Port(entry.Port())}
+	dial := func() net.Conn {
+		conn, err := (dialHook{}).Dial(context.Background(), nil, dest, nil)
+		if err != nil {
+			t.Fatalf("dial to the entry: %v", err)
+		}
+		return conn
+	}
+	tracked := func() (live, listed int) {
+		e.connsMu.Lock()
+		defer e.connsMu.Unlock()
+		for _, ref := range e.conns {
+			if ref.Value() != nil {
+				live++
+			}
+		}
+		return live, len(e.conns) + len(e.others)
+	}
+
+	kept := dial()
+	const abandoned = 4
+	for range abandoned {
+		// Dropped as Xray drops it: no Close, no reference left.
+		_ = dial()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for seen := 0; seen < abandoned; {
+		runtime.GC()
+		select {
+		case <-closed:
+			seen++
+		case <-time.After(50 * time.Millisecond):
+			if time.Now().After(deadline) {
+				t.Fatalf("%d of %d abandoned connections closed: the engine holds the others open", seen, abandoned)
+			}
+		}
+	}
+	if live, _ := tracked(); live != 1 {
+		t.Fatalf("%d connections held, want the one still in use", live)
+	}
+	// The next connection clears the list of those that are gone.
+	second := dial()
+	if live, listed := tracked(); live != 2 || listed != 2 {
+		t.Fatalf("%d connections listed, %d of them alive, want the two in use", listed, live)
+	}
+	// Those in use are still closed with the engine.
+	e.Close()
+	for _, conn := range []net.Conn{kept, second} {
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("connection in use left open by Close: %v", err)
+		}
+	}
+}

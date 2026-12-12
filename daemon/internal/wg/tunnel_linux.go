@@ -3,20 +3,23 @@
 // Package wg runs the WireGuard interface. The kernel implementation (Linux
 // 5.6 and later, or the backported module) is used when available; otherwise
 // the embedded userspace implementation (wireguard-go) creates a TUN device.
+// An AmneziaWG tunnel (Config.Amnezia) always runs on the embedded
+// amneziawg-go engine, on the same interface name.
 package wg
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	awgdevice "github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/conn"
@@ -43,6 +46,18 @@ type Config struct {
 	AllowedIPs          []netip.Prefix
 	Mark                uint32
 	PersistentKeepalive time.Duration
+	// MTU of the interface; 0 means DefaultMTU.
+	MTU int
+	// Amnezia, when set, runs the tunnel on the embedded AmneziaWG engine
+	// with these parameters instead of WireGuard.
+	Amnezia *AmneziaParams
+}
+
+func (cfg Config) mtu() int {
+	if cfg.MTU > 0 {
+		return cfg.MTU
+	}
+	return DefaultMTU
 }
 
 // Stats are the peer counters.
@@ -129,9 +144,12 @@ func (o *handshakeObservation) observe(last time.Time, now time.Duration, wallNo
 // Tunnel is a running WireGuard interface.
 type Tunnel struct {
 	Kernel bool
+	// Amnezia tells that the tunnel runs on the AmneziaWG engine.
+	Amnezia bool
 
 	mu        sync.Mutex
 	dev       *device.Device
+	awg       *awgdevice.Device
 	closed    bool
 	handshake handshakeObservation
 }
@@ -150,7 +168,10 @@ func (cfg Config) validate() error {
 	if !cfg.Endpoint.IsValid() {
 		return errors.New("invalid endpoint")
 	}
-	return nil
+	if cfg.MTU != 0 && (cfg.MTU < 1280 || cfg.MTU > 1500) {
+		return errors.New("invalid MTU")
+	}
+	return cfg.Amnezia.validate()
 }
 
 // ipNets converts prefixes for wgctrl, the mask taken from the family of the
@@ -165,16 +186,17 @@ func ipNets(prefixes []netip.Prefix) []net.IPNet {
 	return result
 }
 
-func createKernelLink() error {
+func createKernelLink(mtu int) error {
 	attrs := netlink.NewLinkAttrs()
 	attrs.Name = InterfaceName
-	attrs.MTU = DefaultMTU
+	attrs.MTU = mtu
 	err := netlink.LinkAdd(&netlink.Wireguard{LinkAttrs: attrs})
 	if err == nil {
 		return nil
 	}
-	// The module may simply not be loaded yet.
-	_ = exec.Command("modprobe", "wireguard").Run()
+	// The module may simply not be loaded yet. Bounded in time: this runs
+	// under the engine lock.
+	_ = netconf.LoadModule(context.Background(), "wireguard")
 	return netlink.LinkAdd(&netlink.Wireguard{LinkAttrs: attrs})
 }
 
@@ -187,7 +209,13 @@ func Up(cfg Config) (*Tunnel, error) {
 		return nil, fmt.Errorf("stale interface: %w", err)
 	}
 	t := &Tunnel{}
-	if err := createKernelLink(); err == nil {
+	if cfg.Amnezia != nil {
+		dev, err := startAmnezia(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("AmneziaWG unavailable: %w", err)
+		}
+		t.awg, t.Amnezia = dev, true
+	} else if err := createKernelLink(cfg.mtu()); err == nil {
 		t.Kernel = true
 		if err := configureKernel(cfg); err != nil {
 			_ = netconf.DeleteLink(InterfaceName)
@@ -242,7 +270,7 @@ func configureKernel(cfg Config) error {
 func hexKey(k wgtypes.Key) string { return fmt.Sprintf("%x", k[:]) }
 
 func startUserspace(cfg Config) (*device.Device, error) {
-	tunDev, err := tun.CreateTUN(InterfaceName, DefaultMTU)
+	tunDev, err := tun.CreateTUN(InterfaceName, cfg.mtu())
 	if err != nil {
 		return nil, err
 	}
@@ -293,6 +321,9 @@ func (t *Tunnel) readStats() (Stats, error) {
 	if t.dev != nil {
 		return userspaceStats(t.dev)
 	}
+	if t.awg != nil {
+		return userspaceStats(t.awg)
+	}
 	client, err := wgctrl.New()
 	if err != nil {
 		return Stats{}, err
@@ -309,7 +340,11 @@ func (t *Tunnel) readStats() (Stats, error) {
 	return Stats{Received: uint64(p.ReceiveBytes), Sent: uint64(p.TransmitBytes), LastHandshake: p.LastHandshakeTime}, nil
 }
 
-func userspaceStats(dev *device.Device) (Stats, error) {
+// uapiGetter is a userspace engine, wireguard-go or amneziawg-go: both report
+// their counters in the same UAPI format.
+type uapiGetter interface{ IpcGet() (string, error) }
+
+func userspaceStats(dev uapiGetter) (Stats, error) {
 	text, err := dev.IpcGet()
 	if err != nil {
 		return Stats{}, err
@@ -351,6 +386,10 @@ func (t *Tunnel) Close() error {
 	if t.dev != nil {
 		t.dev.Close()
 		t.dev = nil
+	}
+	if t.awg != nil {
+		t.awg.Close()
+		t.awg = nil
 	}
 	return netconf.DeleteLink(InterfaceName)
 }

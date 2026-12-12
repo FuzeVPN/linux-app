@@ -45,6 +45,9 @@ var AllowedKeys = map[string]bool{
 	// The Stealth entries of the device (JSON written by the interface),
 	// which hold credentials of the account.
 	"stealth_cache": true,
+	// The AmneziaWG profile of the device (JSON written by the interface),
+	// whose header protection key is a secret of the node.
+	"amneziawg_profile": true,
 }
 
 // ErrKeyNotAllowed is returned for a key outside AllowedKeys.

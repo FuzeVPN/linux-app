@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'api_client.dart';
+import 'diagnostic_log.dart';
 import 'models.dart';
 import 'secure_store.dart';
 
@@ -57,9 +58,14 @@ class SessionRenewal {
   bool _upgradeClosed = false;
   // A presented token the server refused in this run.
   String? _refused;
-  // The access token the last rotation replaced. Requests still carrying it
-  // are answered 401 and are retried once with the new one.
-  String? _retired;
+  // The access tokens replaced in this run. Requests still carrying one of
+  // them are answered 401 and are retried once with the current one.
+  final Set<String> _retired = {};
+  static const _retiredKept = 16;
+  // A pair this run received that the local clock already called due on
+  // arrival: a clock ahead of the server's, or a lifetime within the margin.
+  // The clock never renews it again; the server's 401 does.
+  String? _clockAhead;
   DateTime? _retryAt;
   Object? _failure;
 
@@ -94,7 +100,9 @@ class SessionRenewal {
   /// Null leaves the 401 to the caller's usual handling.
   Future<String?> retryToken(String rejected) async {
     if (!isApiToken(rejected)) return null;
-    if (rejected != _retired && rejected != await _store.token()) return null;
+    if (!_retired.contains(rejected) && rejected != await _store.token()) {
+      return null;
+    }
     // The server refused this access: it is renewed without waiting for the
     // local clock, which may run behind the server's, to call it due.
     final outcome = await _serial(
@@ -136,7 +144,8 @@ class SessionRenewal {
     _generation++;
     return _serial(() {
       _refused = null;
-      _retired = null;
+      _retired.clear();
+      _clockAhead = null;
       _retryAt = null;
       _failure = null;
       return change();
@@ -176,7 +185,8 @@ class SessionRenewal {
     // A pending request found in storage may restore an access that has
     // expired since: then, and only then, one new request follows at once.
     // A fresh request is never followed by another, so that a clock running
-    // ahead cannot rotate twice and retire tokens still in use.
+    // ahead cannot rotate twice and retire tokens still in use. Nor is its
+    // answer renewed by that clock in a later use ([_clockAhead]).
     final rotations = session?.pending != null ? 2 : 1;
     for (
       var rotation = 0;
@@ -185,10 +195,13 @@ class SessionRenewal {
     ) {
       final tokens = session?.tokens;
       var pending = session?.pending;
+      // A request found in storage may have been committed long ago: only
+      // the answer to one made now dates the pair it carries.
+      final fresh = pending == null;
       if (pending == null) {
         if (tokens != null) {
           final refused = rotation == 0 && tokens.accessToken == expired;
-          if ((!_due(tokens.expiresAt) && !refused) ||
+          if ((!_due(tokens) && !refused) ||
               tokens.refreshToken == _refused) {
             break;
           }
@@ -227,8 +240,17 @@ class SessionRenewal {
       }
       final (answer, renewed) = await _send(pending, generation);
       if (answer == _Answer.renewed) {
-        _retired = session!.accessToken;
+        _retire(session!.accessToken);
         session = RenewableSession(tokens: renewed);
+        if (fresh && renewed != null && _dueByClock(renewed.expiresAt)) {
+          // Just issued, and already due by this clock.
+          _clockAhead = renewed.accessToken;
+          unawaited(
+            DiagnosticLog.record(area: 'account', event: 'session_clock_ahead'),
+          );
+        } else {
+          _clockAhead = null;
+        }
         // One replacement stores the pair and drops the answered request.
         await _store.saveRenewableSession(session);
       } else if (answer == _Answer.refused ||
@@ -238,6 +260,7 @@ class SessionRenewal {
         if (latest != null &&
             latest.pending == null &&
             latest.accessToken != session!.accessToken) {
+          _retire(session.accessToken);
           session = latest;
         } else if (answer == _Answer.refused) {
           // Sign-in again follows from the 401 of the next account call.
@@ -319,8 +342,19 @@ class SessionRenewal {
     return (_Answer.unavailable, null);
   }
 
-  bool _due(DateTime expiresAt) =>
+  // The local clock decides, except for a pair it already called due when
+  // this run received it: every use would otherwise rotate again, each
+  // rotation retiring a token that requests in flight still carry.
+  bool _due(SessionTokens tokens) =>
+      tokens.accessToken != _clockAhead && _dueByClock(tokens.expiresAt);
+
+  bool _dueByClock(DateTime expiresAt) =>
       !_now().isBefore(expiresAt.subtract(renewalMargin));
+
+  void _retire(String accessToken) {
+    _retired.add(accessToken);
+    if (_retired.length > _retiredKept) _retired.remove(_retired.first);
+  }
 
   String _requestId() => base64Url
       .encode(List<int>.generate(32, (_) => _random.nextInt(256)))

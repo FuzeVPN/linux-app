@@ -13,6 +13,7 @@ Individual source files retain their own copyright and licence notices.
 | godbus/dbus | version in `daemon/go.sum` | BSD-2-Clause |
 | mdlayher/netlink, genetlink, socket; josharian/native | versions in `daemon/go.sum` | MIT |
 | golang.org/x/crypto, net, sync, sys, term | versions in `daemon/go.sum` | BSD-3-Clause and PATENTS |
+| amneziawg-go (`github.com/amnezia-vpn/amneziawg-go/v3`), AmneziaWG engine of `fuzevpnd` | v3.1.20260814, version in `daemon/go.sum` | MIT, `licenses/github.com_amnezia-vpn_amneziawg-go_v3/` |
 | Xray-core (`github.com/xtls/xray-core`), Stealth transport of `fuzevpnd` | v26.11.9 (commit `676eaf66f8f0`) with local patches; complete source in `third_party/xray-core/`, changes in its `FUZEVPN-PATCHES.md` | MPL-2.0, `licenses/github.com_xtls_xray-core/` |
 | xtls/reality | version in `daemon/go.sum` | MPL-2.0, with BSD-3-Clause for code derived from Go (`LICENSE-Go`) |
 | layeh.com/gopher-luar | version in `daemon/go.sum` | MPL-2.0 |

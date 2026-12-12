@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Ingen Stealth-inngangspunkter kunne nås. Prøv igjen senere, eller velg en annen protokoll.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "De lagrede Stealth-tilgangene har utløpt, og FuzeVPN-tjenesten kan ikke nås for å fornye dem.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "For mange Stealth-forespørsler. Prøv igjen om noen øyeblikk.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ingen protokoll kunne opprette tilkoblingen, heller ikke Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ingen protokoll kunne opprette tilkoblingen, heller ikke Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG-serveren bekreftet ikke tilkoblingen. Dette nettverket blokkerer kanskje UDP: Velg et annet sted eller en annen protokoll.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "En oppdatering av FuzeVPN kreves for å bruke AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG er ikke tilgjengelig akkurat nå.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard med pakker som er kamuflert for å motstå VPN-blokkering. Direkte UDP-tilkobling til serveren."
 }

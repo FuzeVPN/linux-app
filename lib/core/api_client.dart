@@ -10,6 +10,7 @@ import '../brand_config.dart';
 import 'diagnostic_log.dart';
 import 'diagnostics_models.dart';
 import 'dns_filter.dart';
+import 'amneziawg_models.dart';
 import 'models.dart';
 import 'wireguard_bridge.dart';
 import 'windows_update_models.dart';
@@ -1093,6 +1094,113 @@ class ApiClient {
         statusCode: HttpStatus.badGateway,
         errorCode: 'invalid_stealth_response',
       );
+    }
+  }
+
+  /// The AmneziaWG part of `GET /v1/locations` (public): the locations
+  /// whose `supported_protocols` name it, with their
+  /// `protocol_capabilities.amneziawg`.
+  Future<AmneziaWgCatalog> amneziaWgCatalog() async =>
+      AmneziaWgCatalog.fromLocations(await locations());
+
+  /// `POST /v1/devices/{id}/profiles/amneziawg`: attaches (or finds again)
+  /// the profile of an existing VPN device, at the device's location. With
+  /// [dualStack] the profile carries IPv6 too (`["ipv4","ipv6"]`), on a
+  /// location that announces it; the API adds IPv6 to an IPv4 profile of the
+  /// same key, and refuses to take it away (`amneziawg_ipv6_profile_locked`).
+  Future<AmneziaWgProfileAnswer> attachAmneziaWgProfile({
+    required String token,
+    required String deviceId,
+    required String publicKey,
+    required String protocolVersion,
+    bool dualStack = false,
+  }) => _amneziaWgProfileRequest(
+    'POST',
+    '/v1/devices/${Uri.encodeComponent(deviceId)}/profiles/amneziawg',
+    token: token,
+    body: {
+      'public_key': publicKey,
+      'protocol_version': protocolVersion,
+      'ip_families': dualStack ? const ['ipv4', 'ipv6'] : const ['ipv4'],
+    },
+    expectedDeviceId: deviceId,
+    protocolVersions: [protocolVersion],
+  );
+
+  /// `GET /v1/devices/{id}/profiles/amneziawg`: the current profile and its
+  /// state (`activating` until the node applied it).
+  Future<AmneziaWgProfileAnswer> amneziaWgProfile({
+    required String token,
+    required String deviceId,
+    required List<String> protocolVersions,
+  }) => _amneziaWgProfileRequest(
+    'GET',
+    '/v1/devices/${Uri.encodeComponent(deviceId)}/profiles/amneziawg',
+    token: token,
+    expectedDeviceId: deviceId,
+    protocolVersions: protocolVersions,
+  );
+
+  /// `DELETE /v1/devices/{id}/profiles/amneziawg`: 204, again for a profile
+  /// already removed. Removing the last profile of an AmneziaWG-only device
+  /// also removes the device.
+  Future<void> revokeAmneziaWgProfile({
+    required String token,
+    required String deviceId,
+  }) async {
+    final response = await _request(
+      'DELETE',
+      '/v1/devices/${Uri.encodeComponent(deviceId)}/profiles/amneziawg',
+      token: token,
+    );
+    await _readResponseBody(response);
+  }
+
+  /// The profile routes answer 200, 201 or 202 with `Cache-Control:
+  /// no-store` (the profile carries the node's header protection key). Any
+  /// other success, or a profile this version does not understand, is
+  /// `invalid_amneziawg_profile` and its content is never kept.
+  Future<AmneziaWgProfileAnswer> _amneziaWgProfileRequest(
+    String method,
+    String path, {
+    required String token,
+    Map<String, dynamic>? body,
+    required String expectedDeviceId,
+    required List<String> protocolVersions,
+  }) async {
+    final response = await _request(method, path, token: token, body: body);
+    const invalid = ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'invalid_amneziawg_profile',
+    );
+    if (!const {
+          HttpStatus.ok,
+          HttpStatus.created,
+          HttpStatus.accepted,
+        }.contains(response.statusCode) ||
+        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+      await _readResponseBody(response);
+      throw invalid;
+    }
+    final retryAfter = ApiException._retryAfter(
+      response.headers.value(HttpHeaders.retryAfterHeader),
+      now: _retryAfterClock(),
+    );
+    try {
+      final profile = AmneziaWgProfile.fromJson(
+        await _readJsonObject(response),
+        expectedDeviceId: expectedDeviceId,
+        protocolVersions: protocolVersions,
+      );
+      // 202 announces a profile still being applied.
+      if (response.statusCode == HttpStatus.accepted && profile.ready) {
+        throw invalid;
+      }
+      return (profile: profile, retryAfterSeconds: retryAfter);
+    } on FormatException {
+      throw invalid;
+    } on TypeError {
+      throw invalid;
     }
   }
 

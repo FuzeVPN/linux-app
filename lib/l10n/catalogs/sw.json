@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Hakuna sehemu ya kuingia ya Stealth iliyoweza kufikiwa. Jaribu tena baadaye au chagua itifaki nyingine.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Ufikiaji wa Stealth uliohifadhiwa umeisha muda wake na huduma ya FuzeVPN haifikiki ili kuusasisha.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Maombi mengi mno ya Stealth. Jaribu tena baada ya muda mfupi.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Hakuna itifaki iliyoweza kuanzisha muunganisho, ikiwemo Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Hakuna itifaki iliyoweza kuanzisha muunganisho, ikiwemo Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Seva ya AmneziaWG haikuthibitisha muunganisho. Huenda mtandao huu unazuia UDP: chagua eneo lingine au itifaki nyingine.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Sasisho la FuzeVPN linahitajika ili kutumia AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG haipatikani kwa sasa.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ambayo pakiti zake zimefichwa ili kustahimili uzuiaji wa VPN. Muunganisho wa moja kwa moja wa UDP kwenye seva."
 }

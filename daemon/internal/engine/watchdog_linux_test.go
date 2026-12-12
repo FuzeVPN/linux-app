@@ -81,6 +81,10 @@ func TestWatchdogReappliesEveryMinuteDuringAnOperation(t *testing.T) {
 	if !probed() {
 		t.Fatal("probe chain not added")
 	}
+	// As after Restore: the minute pass then finds the local networks
+	// unchanged and starts no refresh behind the lock held here.
+	e.refreshBridges()
+	e.refreshLocalNetworks()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	w := watchdogState{tick: 11}

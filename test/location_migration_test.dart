@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
@@ -241,6 +242,65 @@ void main() {
     expect(openVpn.protectionActive, isTrue);
     expect(controller.vpnStatus, VpnStatus.blocked);
     expect(api.renewCalls, 0);
+    controller.dispose();
+  });
+
+  test('une suspension refusée rend l’état natif au lieu de rester en '
+      'déconnexion', () async {
+    final api = MigrationApi(device: _device(frankfurt1))
+      ..startResult = _migration('draining');
+    final openVpn = _RefusedSuspendOpenVpn()
+      ..connected = true
+      ..protectionActive = true;
+    final controller =
+        _controller(api: api, openVpn: openVpn, device: _device(frankfurt1))
+          ..openVpnRuntimeAvailable = true
+          ..vpnProtocol = VpnProtocol.openVpn
+          ..vpnStatus = VpnStatus.connected
+          ..activeProtocol = VpnProtocol.openVpn;
+    await controller.prepareLocationChange(frankfurt2);
+    await controller.startPreparedLocationMigration();
+    expect(openVpn.suspendCalls, 1);
+    expect(api.startCalls, 0);
+    // The source tunnel never stopped: it is shown, with the failure.
+    expect(controller.vpnStatus, VpnStatus.connected);
+    expect(controller.activeProtocol, VpnProtocol.openVpn);
+    expect(controller.locationMigrationError, isNotNull);
+    expect(controller.isConnectionBusy, isFalse);
+
+    // The next command starts from that state.
+    await controller.toggleConnection();
+    expect(controller.vpnStatus, VpnStatus.disconnected);
+    expect(openVpn.connected, isFalse);
+    controller.dispose();
+  });
+
+  test('un tunnel encore actif après sa suspension reste affiché '
+      'connecté', () async {
+    final api = MigrationApi(device: _device(frankfurt1))
+      ..startResult = _migration('draining');
+    final openVpn = _IgnoredSuspendOpenVpn()
+      ..connected = true
+      ..protectionActive = true;
+    final controller =
+        _controller(api: api, openVpn: openVpn, device: _device(frankfurt1))
+          ..openVpnRuntimeAvailable = true
+          ..vpnProtocol = VpnProtocol.openVpn
+          ..vpnStatus = VpnStatus.connected
+          ..activeProtocol = VpnProtocol.openVpn;
+    await controller.prepareLocationChange(frankfurt2);
+    await controller.startPreparedLocationMigration();
+    expect(openVpn.suspendCalls, 1);
+    expect(api.startCalls, 0);
+    expect(controller.vpnStatus, VpnStatus.connected);
+    expect(controller.activeProtocol, VpnProtocol.openVpn);
+    expect(controller.locationMigrationError, isNotNull);
+
+    // A second attempt is accepted: the first one left no passing state.
+    await controller.prepareLocationChange(frankfurt2);
+    await controller.startPreparedLocationMigration();
+    expect(openVpn.suspendCalls, 2);
+    expect(controller.vpnStatus, VpnStatus.connected);
     controller.dispose();
   });
 
@@ -1058,4 +1118,22 @@ class MigrationOpenVpn extends OpenVpnBridge
 
   @override
   Future<bool> isNetworkProtectionActive() async => protectionActive;
+}
+
+// The service refuses the suspension (a session that is no longer the
+// active one, for instance): the tunnel stays up.
+class _RefusedSuspendOpenVpn extends MigrationOpenVpn {
+  @override
+  Future<void> suspendForMigration() async {
+    suspendCalls++;
+    throw PlatformException(code: 'permission_denied');
+  }
+}
+
+// The suspension is acknowledged, yet the tunnel is still read connected.
+class _IgnoredSuspendOpenVpn extends MigrationOpenVpn {
+  @override
+  Future<void> suspendForMigration() async {
+    suspendCalls++;
+  }
 }

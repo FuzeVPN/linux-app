@@ -148,8 +148,9 @@ func (e *Engine) applyFirewall(parent context.Context) error {
 	defer e.fwMu.Unlock()
 	p, policy := e.firewallPolicy()
 	if policy.Phase == firewall.PhasePrepared {
-		policy.TimeDaemonUIDs = timeDaemonUIDs(user.Lookup)
+		policy.TimeDaemonUIDs = timeDaemonUIDs(lookupUser)
 	}
+	policy.DHCPClientUIDs = accountUIDs(lookupUser, dhcpClientAccounts)
 	if p == nil {
 		return e.removeFirewallLocked(ctx)
 	}
@@ -209,7 +210,7 @@ func (e *Engine) firewallPolicy() (*protection, firewall.Policy) {
 	e.state.RLock()
 	defer e.state.RUnlock()
 	p := e.prot
-	policy := firewall.Policy{Mark: e.cfg.Mark, LocalBridges: safeBridgeNames(e.bridges)}
+	policy := firewall.Policy{Mark: e.cfg.Mark, LocalBridges: safeBridges(e.bridges)}
 	if p != nil {
 		policy.Phase = p.Phase
 		policy.KillSwitch = p.Options.KillSwitch
@@ -264,17 +265,18 @@ var skippedBridges struct {
 	names string
 }
 
-// safeBridgeNames returns the names of the local bridges the policy can
-// name. Linux accepts names nft could not quote safely: such a bridge is left
-// out, with a warning, instead of the whole protection failing. Its
+// safeBridges returns the local bridges the policy can name, with their
+// subnets. Linux accepts names nft could not quote safely: such a bridge is
+// left out, with a warning, instead of the whole protection failing. Its
 // containers or virtual machines are then filtered like any other
 // destination, and the strict reverse path check of the marking still
 // refuses the requests they could forge.
-func safeBridgeNames(bridges []netconf.Bridge) []string {
-	var names, skipped []string
+func safeBridges(bridges []netconf.Bridge) []firewall.Bridge {
+	var safe []firewall.Bridge
+	var skipped []string
 	for _, b := range bridges {
 		if firewall.SafeBridgeName(b.Name) {
-			names = append(names, b.Name)
+			safe = append(safe, firewall.Bridge{Name: b.Name, Prefixes: append([]netip.Prefix(nil), b.Prefixes...)})
 		} else {
 			skipped = append(skipped, strconv.Quote(b.Name))
 		}
@@ -287,7 +289,7 @@ func safeBridgeNames(bridges []netconf.Bridge) []string {
 	if changed && list != "" {
 		slog.Warn("local bridges left out of the network protection: unsupported name", "bridges", list)
 	}
-	return names
+	return safe
 }
 
 // timeDaemonAccounts are the accounts the time synchronization daemons of
@@ -299,8 +301,19 @@ var timeDaemonAccounts = []string{"systemd-timesync", "_chrony", "chrony", "ntp"
 // computer. Absent accounts are ignored, and root is never returned: the
 // exception must not open NTP to every process running as root.
 func timeDaemonUIDs(lookup func(string) (*user.User, error)) []uint32 {
+	return accountUIDs(lookup, timeDaemonAccounts)
+}
+
+// dhcpClientAccounts are the accounts DHCP clients run as besides root
+// (NetworkManager, dhclient, udhcpc): systemd-networkd, and dhcpcd with
+// privilege separation (Debian and Ubuntu, then Fedora and EL).
+var dhcpClientAccounts = []string{"systemd-network", "_dhcpcd", "dhcpcd"}
+
+// accountUIDs resolves the accounts of names present on this computer.
+// Absent accounts are ignored, and root is never returned.
+func accountUIDs(lookup func(string) (*user.User, error), names []string) []uint32 {
 	var uids []uint32
-	for _, name := range timeDaemonAccounts {
+	for _, name := range names {
 		u, err := lookup(name)
 		if err != nil {
 			continue
@@ -390,11 +403,17 @@ func (e *Engine) promoteLocked(ctx context.Context, iface string, addrs []netip.
 	e.tunnelAddrs = append([]netip.Addr(nil), addrs...)
 	e.tunnelIPv6 = tunnelIPv6
 	e.state.Unlock()
+	// A connectivity probe in flight may be proving the API by a handshake
+	// outside the tunnel: stopped, the tunnel carries that name from now on
+	// (connectivityAnchor).
+	anchorChanged()
 	return e.applyFirewall(ctx)
 }
 
 // lowerToPreparedLocked removes tunnel routing and DNS and returns the
-// protection to its prepared phase. The firewall keeps blocking.
+// protection to its prepared phase, without the exception of the server:
+// that of OpenVPN (an address and a port open to every process) must not
+// outlive its tunnel or a failed connection. The firewall keeps blocking.
 func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 	if err := e.dns.Revert(); err != nil {
 		slog.Warn("resolver revert failed", "error", err)
@@ -410,6 +429,7 @@ func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
 	e.route = nil
+	e.endpoints = nil
 	active := e.prot != nil
 	e.state.Unlock()
 	if active {
@@ -550,10 +570,12 @@ var (
 	resolveMarked     = netconf.Resolve
 	portalSuspected   = netconf.CaptivePortalSuspected
 	checkConnectivity = netconf.CheckConnectivity
+	anchorChanged     = netconf.ConnectivityAnchorChanged
 	removeTable       = firewall.Remove
 	nftAvailable      = firewall.Available
 	tablePresent      = firewall.Present
 	applyTable        = firewall.Apply
+	lookupUser        = user.Lookup
 )
 
 // leavesSystemResolverOpen reports whether a prepared protection with these
@@ -683,9 +705,11 @@ func (e *Engine) resolveAPI(ctx context.Context, caller ipc.Caller, apiUnreachab
 }
 
 // portalOr returns captive_portal_suspected instead of fallback when the
-// protection blocks the network in its prepared phase and a probe suggests a
-// sign-in page: neither the browser nor the connectivity check of the
-// desktop can reach it until the protection is lifted.
+// protection blocks the network in its prepared phase and the connectivity
+// probe suggests a sign-in page (netconf.CaptivePortalSuspected: a check
+// answered like one, none as expected, and the API does not answer over
+// TLS): neither the browser nor the connectivity check of the desktop can
+// reach it until the protection is lifted.
 func (e *Engine) portalOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
 	e.state.RLock()
 	blocking := e.prot != nil && e.prot.Phase == firewall.PhasePrepared &&
@@ -702,11 +726,11 @@ func (e *Engine) portalOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
 }
 
 // offlineOr returns network_unavailable instead of fallback when this
-// computer is offline (system.connectivity): no link or default route, or
-// no connectivity check answers. A failure there is not the server's, the
-// API's nor the protocol's. The check sends marked packets only, so it
-// answers whatever the protection blocks; a caller whose context ended
-// keeps fallback.
+// computer is offline (system.connectivity): no link or no default route,
+// which the kernel alone tells. A failure there is not the server's, the
+// API's nor the protocol's. A network that answers nothing keeps fallback:
+// its silence may be meant to stop the attempts, and the next protocol may
+// still get through. A caller whose context ended keeps fallback too.
 func (e *Engine) offlineOr(ctx context.Context, fallback *ipc.Error) *ipc.Error {
 	if ctx.Err() != nil {
 		return fallback

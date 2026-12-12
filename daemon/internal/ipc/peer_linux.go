@@ -132,8 +132,15 @@ func processStartTime(pid int32) (uint64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	// The command name (field 2) may contain spaces: count after its ")".
-	text := string(data)
+	return parseStartTime(string(data))
+}
+
+// parseStartTime returns field 22 (starttime) of the text of a
+// /proc/<pid>/stat file. Field 2, the command name between parentheses, is
+// chosen by the process itself (PR_SET_NAME) and may hold spaces, newlines
+// and parentheses: the fields are counted after its last ")", none of the
+// following ones can hold one.
+func parseStartTime(text string) (uint64, bool) {
 	end := strings.LastIndexByte(text, ')')
 	if end < 0 {
 		return 0, false

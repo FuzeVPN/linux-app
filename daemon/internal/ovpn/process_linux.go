@@ -29,6 +29,20 @@ import (
 
 var openvpnPaths = []string{"/usr/sbin/openvpn", "/sbin/openvpn", "/usr/bin/openvpn"}
 
+// stopKillWait is how long Stop waits for the end of an OpenVPN it killed.
+var stopKillWait = 2 * time.Second
+
+// outputGrace is how long the last lines of an OpenVPN that has ended are
+// waited for while another process keeps its output open.
+var outputGrace = time.Second
+
+// launchM orders what starts an OpenVPN and what cleans up after one: the
+// processes of the account are only killed on behalf of the latest OpenVPN.
+var (
+	launchM sync.Mutex
+	latest  *Process
+)
+
 // Binary returns the OpenVPN executable path.
 func Binary() (string, error) {
 	for _, path := range openvpnPaths {
@@ -88,15 +102,11 @@ func Supported() bool {
 	return err == nil && (major > 2 || major == 2 && minor >= 5)
 }
 
-// LoadDCOModule tries to load a DCO kernel module. Failure only means OpenVPN
-// will use the classic TUN data path.
-func LoadDCOModule() string {
-	for _, module := range []string{"ovpn", "ovpn-dco-v2", "ovpn-dco"} {
-		if exec.Command("modprobe", "-q", module).Run() == nil {
-			return module
-		}
-	}
-	return ""
+// LoadDCOModule tries to load a DCO kernel module, unless one is loaded
+// already. Failure only means OpenVPN will use the classic TUN data path.
+// It ends with ctx and is bounded in time (netconf.LoadModule).
+func LoadDCOModule(ctx context.Context) string {
+	return netconf.LoadModule(ctx, "ovpn", "ovpn-dco-v2", "ovpn-dco")
 }
 
 // Failure is a classified OpenVPN failure code (see the Windows contract).
@@ -164,58 +174,122 @@ type Process struct {
 	connectedAt  time.Time
 	stateChanged chan struct{}
 	log          []string
+	// account is the account the process runs as; nil: that of the service.
+	account *Account
+}
+
+// launch starts OpenVPN under account, in a run directory that holds nothing
+// of an earlier session. The profile at the path it returns is to be removed
+// by the caller.
+func launch(binary, runDir, config, managementSocket string, account *Account) (*Process, *os.File, string, error) {
+	launchM.Lock()
+	defer launchM.Unlock()
+	// What an earlier OpenVPN left behind would read the profile, which
+	// holds a private key, and answer on the management socket.
+	if err := account.sweep(); err != nil {
+		slog.Error("OpenVPN is not started: processes of an earlier session remain", "error", err)
+		return nil, nil, "", &Failure{Code: "openvpn_adapter_failed"}
+	}
+	if err := prepareRunDir(runDir, account); err != nil {
+		return nil, nil, "", err
+	}
+	_ = os.Remove(managementSocket)
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return nil, nil, "", err
+	}
+	configPath := filepath.Join(runDir, "profile-"+hex.EncodeToString(suffix)+".conf")
+	if err := writeProfile(configPath, config, account); err != nil {
+		return nil, nil, "", err
+	}
+	_ = netconf.DeleteLink(InterfaceName)
+	// A pipe of the service, not one of os/exec: Wait then returns when
+	// OpenVPN ends, whoever still holds its output.
+	output, input, err := os.Pipe()
+	if err != nil {
+		_ = os.Remove(configPath)
+		return nil, nil, "", err
+	}
+	cmd := exec.Command(binary, "--config", configPath)
+	cmd.SysProcAttr = account.attributes()
+	cmd.Stdout, cmd.Stderr = input, input
+	err = cmd.Start()
+	_ = input.Close()
+	if err != nil {
+		slog.Warn("OpenVPN could not be started", "confined", account != nil, "error", err)
+		_ = output.Close()
+		_ = os.Remove(configPath)
+		return nil, nil, "", &Failure{Code: "openvpn_adapter_failed"}
+	}
+	p := &Process{cmd: cmd, done: make(chan struct{}), stateChanged: make(chan struct{}), account: account}
+	latest = p
+	return p, output, configPath, nil
 }
 
 // Start launches OpenVPN with config and attaches to its management socket.
+// OpenVPN runs under its own account, with CAP_NET_ADMIN only, whenever the
+// system allows it (see AccountName).
 func Start(ctx context.Context, runDir string, config string, managementSocket string) (*Process, error) {
 	binary, err := Binary()
 	if err != nil {
 		return nil, &Failure{Code: "openvpn_adapter_failed"}
 	}
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
-		return nil, err
+	account, reason := confinement()
+	if parent := filepath.Dir(runDir); account != nil && !reachable(parent, account, 1) {
+		account, reason = nil, parent+" cannot be entered by the account "+AccountName
 	}
-	_ = os.Remove(managementSocket)
-	suffix := make([]byte, 8)
-	_, _ = rand.Read(suffix)
-	configPath := filepath.Join(runDir, "profile-"+hex.EncodeToString(suffix)+".conf")
-	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+	if account == nil {
+		slog.Warn("OpenVPN is not confined: it runs under the account of the service", "reason", reason)
+	}
+	p, output, configPath, err := launch(binary, runDir, config, managementSocket, account)
+	if err != nil {
 		return nil, err
 	}
 	// The profile contains the private key: it only exists until OpenVPN has
 	// parsed it (management-hold guarantees parsing is complete once the
 	// management socket answers).
 	defer os.Remove(configPath)
+	cmd := p.cmd
 
-	_ = netconf.DeleteLink(InterfaceName)
-	cmd := exec.Command(binary, "--config", configPath)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		return nil, &Failure{Code: "openvpn_adapter_failed"}
-	}
-	p := &Process{cmd: cmd, done: make(chan struct{}), stateChanged: make(chan struct{})}
 	drained := make(chan struct{})
 	go func() {
-		p.drainOutput(stdout)
+		p.drainOutput(output)
 		close(drained)
 	}()
 	go func() {
-		// Read the whole output before Wait (os/exec requirement): the last
-		// lines carry the reason of an early exit.
-		<-drained
 		_ = cmd.Wait()
+		// Whatever a confined OpenVPN left behind ends with it.
+		launchM.Lock()
+		if latest == p {
+			if err := account.sweep(); err != nil {
+				slog.Warn("OpenVPN has ended, processes of its account remain", "error", err)
+			}
+		}
+		launchM.Unlock()
+		// The last lines carry the reason of an early exit: they are read
+		// before the end is announced, unless a process that could not be
+		// killed (OpenVPN was not confined) keeps the output open.
+		select {
+		case <-drained:
+		case <-time.After(outputGrace):
+		}
+		_ = output.Close()
+		<-drained
 		close(p.done)
 		p.notify()
 	}()
 
+	owner, _ := account.owner()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		conn, err := net.Dial("unix", managementSocket)
 		if err == nil {
+			if err := checkPeer(conn, cmd.Process.Pid, uint32(owner)); err != nil {
+				slog.Warn("OpenVPN is stopped: its management socket is not its own", "error", err)
+				_ = conn.Close()
+				p.Kill()
+				return nil, &Failure{Code: "openvpn_core_stalled"}
+			}
 			p.mgmt = conn
 			break
 		}
@@ -247,15 +321,30 @@ func Start(ctx context.Context, runDir string, config string, managementSocket s
 	return p, nil
 }
 
+// command writes one line to the management interface. OpenVPN may have
+// stopped reading it: one write waits five seconds at most, and one at a
+// time.
 func (p *Process) command(line string) error {
-	p.writeM.Lock()
-	defer p.writeM.Unlock()
 	if p.mgmt == nil {
 		return errors.New("management closed")
 	}
+	p.writeM.Lock()
+	defer p.writeM.Unlock()
 	_ = p.mgmt.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := io.WriteString(p.mgmt, line+"\n")
 	return err
+}
+
+// askToStop asks OpenVPN to exit through the management interface too. Stop
+// does not wait for it: the signal has already been sent.
+func (p *Process) askToStop() {
+	if p.mgmt == nil {
+		return
+	}
+	p.writeM.Lock()
+	defer p.writeM.Unlock()
+	_ = p.mgmt.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = io.WriteString(p.mgmt, "signal SIGTERM\n")
 }
 
 func (p *Process) notify() {
@@ -415,16 +504,26 @@ func holdTime(line string) time.Duration {
 
 // releaseHold answers a hold that OpenVPN reports despite "hold off", after
 // the wait it suggests (the connect-retry backoff it would apply itself).
-func (p *Process) releaseHold(wait time.Duration) {
-	select {
-	case <-time.After(wait):
-	case <-p.done:
-		return
+// releaseHolds releases the holds OpenVPN reports, each after the wait it
+// asked for. One goroutine does it for the whole life of the process, and
+// holds reported while a release is on its way are answered by one more
+// release: an OpenVPN that reports holds without end, or that no longer
+// reads, costs one pending write, not one per line.
+func (p *Process) releaseHolds(holds <-chan time.Duration) {
+	for wait := range holds {
+		select {
+		case <-time.After(wait):
+		case <-p.done:
+			return
+		}
+		_ = p.command("hold release")
 	}
-	_ = p.command("hold release")
 }
 
 func (p *Process) readManagement() {
+	holds := make(chan time.Duration, 1)
+	defer close(holds)
+	go p.releaseHolds(holds)
 	scanner := bufio.NewScanner(p.mgmt)
 	scanner.Buffer(make([]byte, 64*1024), 64*1024)
 	for scanner.Scan() {
@@ -482,7 +581,10 @@ func (p *Process) readManagement() {
 				p.classifyLog(parts[2])
 			}
 		case strings.HasPrefix(line, ">HOLD:"):
-			go p.releaseHold(holdTime(line))
+			select {
+			case holds <- holdTime(line):
+			default:
+			}
 		case strings.HasPrefix(line, ">FATAL:"):
 			p.classifyLog(line)
 			p.mu.Lock()
@@ -493,12 +595,10 @@ func (p *Process) readManagement() {
 			p.notify()
 		}
 	}
-	p.writeM.Lock()
-	if p.mgmt != nil {
-		p.mgmt.Close()
-		p.mgmt = nil
-	}
-	p.writeM.Unlock()
+	// Closed, never forgotten: mgmt is set once, before this goroutine
+	// starts, and read without a lock by Kill and by the writers, which get
+	// an error from a closed connection.
+	_ = p.mgmt.Close()
 }
 
 func (p *Process) classifyExit() error {
@@ -607,40 +707,45 @@ func (p *Process) ConnectedAt() time.Time {
 	return p.connectedAt
 }
 
+// Confined reports whether the process runs under the account of OpenVPN
+// (AccountName) rather than under the account of the service.
+func (p *Process) Confined() bool { return p.account != nil }
+
 // Done is closed when the process exits.
 func (p *Process) Done() <-chan struct{} { return p.done }
 
-// Stop asks OpenVPN to exit and kills it after a grace period.
+// Stop asks OpenVPN to exit and kills it after a grace period. The interface
+// is removed in every case, also when the end of OpenVPN is not seen. Stop
+// never waits for an OpenVPN that no longer reads its management interface:
+// the engine calls it with its lock held.
 func (p *Process) Stop(timeout time.Duration) error {
-	_ = p.command("signal SIGTERM")
+	defer func() { _ = netconf.DeleteLink(InterfaceName) }()
 	if p.cmd.Process != nil {
 		_ = p.cmd.Process.Signal(os.Interrupt)
 	}
+	go p.askToStop()
 	select {
 	case <-p.done:
 	case <-time.After(timeout):
 		p.Kill()
 		select {
 		case <-p.done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(stopKillWait):
 			return &Failure{Code: "openvpn_stop_timeout"}
 		}
 	}
-	_ = netconf.DeleteLink(InterfaceName)
 	return nil
 }
 
-// Kill terminates the process immediately.
+// Kill terminates the process immediately. The management connection is
+// closed without waiting for a write in progress, which it ends.
 func (p *Process) Kill() {
 	if p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
 	}
-	p.writeM.Lock()
 	if p.mgmt != nil {
-		p.mgmt.Close()
-		p.mgmt = nil
+		_ = p.mgmt.Close()
 	}
-	p.writeM.Unlock()
 }
 
 // ConfigureInterface assigns addresses to the OpenVPN interface as host

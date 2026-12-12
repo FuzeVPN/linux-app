@@ -10,6 +10,7 @@ import 'app_controller.dart';
 import 'app_exit.dart';
 import 'app_theme.dart';
 import 'brand_config.dart';
+import 'core/amneziawg_models.dart';
 import 'core/location_directory.dart';
 import 'core/models.dart';
 import 'core/platform_features.dart';
@@ -2248,38 +2249,38 @@ class _SignInDialogState extends State<_SignInDialog> {
                         child: Text(context.tr('Créer un compte sur le Web')),
                       ),
                       if (PlatformFeatures.diagnosticReports)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => _showUpdatesDialog(
-                                      context,
-                                      widget.controller,
-                                    ),
-                              child: Text(
-                                context.tr('Mises à jour'),
-                                textAlign: TextAlign.center,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => _showUpdatesDialog(
+                                        context,
+                                        widget.controller,
+                                      ),
+                                child: Text(
+                                  context.tr('Mises à jour'),
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
                             ),
-                          ),
-                          Expanded(
-                            child: TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => _showDiagnosticsDialog(
-                                      context,
-                                      widget.controller,
-                                    ),
-                              child: Text(
-                                context.tr('Diagnostic local'),
-                                textAlign: TextAlign.center,
+                            Expanded(
+                              child: TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => _showDiagnosticsDialog(
+                                        context,
+                                        widget.controller,
+                                      ),
+                                child: Text(
+                                  context.tr('Diagnostic local'),
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
                     ],
                   ),
                 ],

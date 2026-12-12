@@ -37,6 +37,27 @@ Xray setting reaches these two values (`policy.levels.N.bufferSize` and
 during an upload rises from about 0.25 s to 0.3-0.7 s. The sizes were not
 tuned further.
 
+## `xray-reality-no-spider.patch`
+
+`transport/internet/reality/reality.go`, in the REALITY client (`UClient`).
+
+When the server reached at the address of the entry completes the TLS
+handshake with a certificate that is valid for the server name, it is not
+the REALITY entry but a real site (the entry was replaced or redirected, or
+whoever asked for the connection chose it). Upstream then browses that site
+over the connection to look like a browser (the "spider"): HTTP/2 requests
+whose bodies are read whole (`io.ReadAll`, client without timeout, gzip
+decoded by the transport), and every link found is kept in a table of the
+process that is never emptied (`maps.maps`). FuzeVPN links this client in
+its root service, and any account allowed to connect can name the entry: a
+server of its own could fill the memory of the service.
+
+With the patch the connection is closed and the error is returned at once,
+before the spider starts; the upstream code stays below, unreachable, to
+keep the patch small. Nothing is requested from that server, which sees a
+TLS handshake followed by a close. `daemon/internal/stealth` tests it
+(`TestRealityFetchesNothingFromARealSite`).
+
 # Updating
 
 1. Pick the new upstream version and resolve its pseudo-version and `h1:`

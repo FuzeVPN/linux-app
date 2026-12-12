@@ -167,6 +167,11 @@ type sessionRenewal struct {
 	random io.Reader
 	// A presented token the server refused in this run.
 	refused string
+	// The access token of a pair this run received that the clock already
+	// called due on arrival: a clock ahead of the server's, or a lifetime
+	// within the margin. The clock does not renew it again in this run; the
+	// API's refusal does.
+	clockAhead string
 	// The failure that stopped the requests of this run: a later use in the
 	// same run does not send the stored request again.
 	unavailable error
@@ -190,7 +195,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (r *sessionRenewal) due(expiresAt time.Time) bool {
+// due applies the clock to tokens, except to the pair it already called due
+// when this run received it: every use would otherwise rotate again, each
+// rotation retiring a token that the interface may still be using.
+func (r *sessionRenewal) due(tokens *api.SessionTokens) bool {
+	return tokens.AccessToken != r.clockAhead && r.dueByClock(tokens.ExpiresAt)
+}
+
+func (r *sessionRenewal) dueByClock(expiresAt time.Time) bool {
 	return !r.now().Before(expiresAt.Add(-renewalMargin))
 }
 
@@ -310,10 +322,13 @@ func (a *App) settleSession(ctx context.Context, expired string) (string, error)
 rotate:
 	for rotation := 0; rotation < rotations && ok; rotation++ {
 		pending := session.Pending
+		// A request found in storage may have been committed long ago: only
+		// the answer to one made now dates the pair it carries.
+		fresh := pending == nil
 		if pending == nil {
 			tokens := session.Tokens
 			refused := rotation == 0 && tokens.AccessToken == expired
-			if (!r.due(tokens.ExpiresAt) && !refused) || tokens.RefreshToken == r.refused {
+			if (!r.due(tokens) && !refused) || tokens.RefreshToken == r.refused {
 				break
 			}
 			id, err := r.requestID()
@@ -354,6 +369,11 @@ rotate:
 		switch answer {
 		case answerRenewed:
 			session = renewableSession{Tokens: &renewed}
+			r.clockAhead = ""
+			if fresh && r.dueByClock(renewed.ExpiresAt) {
+				// Just issued, and already due by this clock.
+				r.clockAhead = renewed.AccessToken
+			}
 			// One replacement stores the pair and drops the answered request.
 			if err := a.writeRenewable(ctx, session); err != nil {
 				failure = err
@@ -404,6 +424,13 @@ rotate:
 	return token, failure
 }
 
+// renewalFailure is a temporary failure to renew the session. Its cause is
+// named by transportCause: for a refused certificate a fixed sentence, never
+// the text of the error, which quotes what the server presented.
+func renewalFailure(err error) error {
+	return fmt.Errorf("the session could not be renewed now (%s); it is kept, try again later", transportCause(err))
+}
+
 // renewAfterUnauthorized is the api.Client Renew hook: after the API refused
 // rejected, the token for a single retry when the stored session was renewed
 // meanwhile or renewing it now succeeds. A temporary renewal failure is
@@ -418,7 +445,7 @@ func (a *App) renewAfterUnauthorized(ctx context.Context, rejected string) (stri
 		return "", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("the session could not be renewed now (%v); it is kept, try again later", err)
+		return "", renewalFailure(err)
 	}
 	if token != "" && token != rejected {
 		return token, nil

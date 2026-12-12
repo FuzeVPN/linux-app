@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Lama gaari karin wax barta gelitaanka Stealth ah. Mar kale isku day goor dambe ama dooro borotokool kale.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Gelitaannada Stealth ee la keydiyay way dhaceen, adeegga FuzeVPN-na lama gaari karo si loo cusboonaysiiyo.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Codsiyo Stealth oo aad u badan. Fadlan wax yar ka dib mar kale isku day.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ma jiro borotokool, oo uu ku jiro Stealth, oo samayn karay xiriirka."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Ma jiro borotokool, oo uu ku jiro Stealth, oo samayn karay xiriirka.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server-ka AmneziaWG ma xaqiijin xiriirka. Shabakaddani waxay xannibi kartaa UDP: dooro goob kale ama borotokool kale.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Si loo isticmaalo AmneziaWG, waxaa loo baahan yahay cusboonaysiin FuzeVPN ah.",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG hadda lama heli karo.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard leh xirmooyin la qariyay si ay ugu adkaystaan xannibaadda VPN. Xiriir UDP oo toos ah oo server-ka lala sameeyo."
 }

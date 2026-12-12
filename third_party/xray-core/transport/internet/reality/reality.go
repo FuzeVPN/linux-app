@@ -206,6 +206,14 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
 	}
 	if !uConn.Verified {
 		errors.LogError(ctx, "REALITY: received real certificate (potential MITM or redirection)")
+		// FuzeVPN (FUZEVPN-PATCHES/xray-reality-no-spider.patch): the
+		// connection is closed and nothing is fetched from that server. The
+		// upstream code below, left in place and never reached, browses the
+		// site over this connection: it reads every body whole, with no
+		// limit and no deadline, and keeps each link it finds in a table
+		// of the process that is never emptied.
+		uConn.Close()
+		return nil, errors.New("REALITY: processed invalid connection")
 		go func() {
 			client := &http.Client{
 				Transport: &http2.Transport{

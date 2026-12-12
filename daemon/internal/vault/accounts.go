@@ -25,6 +25,9 @@ type Account struct {
 	// is then certain once the uid is gone from that file; an account of a
 	// directory service (SSSD, LDAP, systemd-homed) may only be unreachable.
 	Local bool
+	// Home is the home directory of a Local account, as /etc/passwd gives
+	// it; empty otherwise.
+	Home string
 }
 
 // ErrNoAccount means that no account has the uid.
@@ -76,10 +79,10 @@ func newSystemAccounts() *systemAccounts {
 func (s *systemAccounts) lookup(uid uint32) (Account, error) {
 	f, err := os.Open(s.passwd)
 	if err == nil {
-		name, found := findPasswdUID(f, uid)
+		name, home, found := findPasswdEntry(f, uid)
 		f.Close()
 		if found {
-			return Account{Name: name, Local: true}, nil
+			return Account{Name: name, Local: true, Home: home}, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Account{}, err
@@ -138,6 +141,12 @@ func (s *systemAccounts) getentLookup(uid uint32) (Account, error) {
 // findPasswdUID returns the name of the first passwd(5) entry with uid,
 // as getpwuid does. NIS compat entries (+ and -) are skipped.
 func findPasswdUID(r io.Reader, uid uint32) (string, bool) {
+	name, _, found := findPasswdEntry(r, uid)
+	return name, found
+}
+
+// findPasswdEntry is findPasswdUID, with the home directory of the entry.
+func findPasswdEntry(r io.Reader, uid uint32) (name, home string, found bool) {
 	want := strconv.FormatUint(uint64(uid), 10)
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
@@ -145,11 +154,14 @@ func findPasswdUID(r io.Reader, uid uint32) (string, bool) {
 		if line == "" || line[0] == '#' || line[0] == '+' || line[0] == '-' {
 			continue
 		}
-		fields := strings.SplitN(line, ":", 4)
+		fields := strings.Split(line, ":")
 		if len(fields) < 4 || fields[0] == "" || fields[2] != want {
 			continue
 		}
-		return fields[0], true
+		if len(fields) > 5 {
+			home = fields[5]
+		}
+		return fields[0], home, true
 	}
-	return "", false
+	return "", "", false
 }

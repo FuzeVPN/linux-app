@@ -10,28 +10,19 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
 	"time"
 )
 
-// The captive portal probe fetches the fixed connectivity check of
-// NetworkManager, the request a desktop already sends on every network
-// change: plain HTTP, no account data, no cookie, no proxy. A sign-in page
-// answers it with a redirection or with its own content.
+// The connectivity checks are the fixed requests a desktop already sends on
+// every network change: plain HTTP, no account data, no cookie, no proxy. A
+// sign-in page answers them with a redirection or with its own content.
 const (
 	portalHost     = "nmcheck.gnome.org"
 	portalPath     = "/check_network_status.txt"
 	portalExpected = "NetworkManager is online"
-	// portalTimeout bounds the whole probe, resolution included (and the
-	// connectivity probe, see connectivity_linux.go).
+	// portalTimeout bounds the whole connectivity probe, resolution
+	// included (connectivity_linux.go).
 	portalTimeout = 8 * time.Second
-	// portalCacheLife reuses a conclusive result, so repeated failures of
-	// the clients do not send a probe each.
-	portalCacheLife = 30 * time.Second
-	// portalRetryLife reuses an inconclusive probe (nothing answered): on a
-	// network that answers nothing, every caller would otherwise wait for a
-	// new probe of its own.
-	portalRetryLife = 10 * time.Second
 )
 
 // connectivityCheck is a plain HTTP URL whose answer on an open Internet
@@ -50,80 +41,24 @@ var networkManagerCheck = connectivityCheck{host: portalHost, path: portalPath, 
 
 func (c connectivityCheck) url() string { return "http://" + c.host + c.path }
 
-// portalState holds the last result and the probe in flight. Its mutex is
-// never held across network I/O: one probe runs at a time, outside every
-// caller's lock, and each caller waits for it only as long as its own
-// context allows.
-var portalState struct {
-	sync.Mutex
-	until     time.Time
-	suspected bool
-	running   chan struct{} // closed when the probe in flight has stored its result
-}
-
-// portalProbe is the network probe; the tests replace it. An error means
-// the probe could not conclude.
-var portalProbe = probeNetwork
-
 // CaptivePortalSuspected reports whether the network seems to hold this
-// computer behind a sign-in page. It resolves and connects with marked
-// sockets, so it works while the protection blocks everything else. An
-// inconclusive probe (no answer at all) reports false, and so does a caller
-// whose context ends before the probe.
+// computer behind a sign-in page: the verdict of the connectivity probe
+// (CheckConnectivity), which it shares with its result. No check got its
+// expected answer, at least one got the answer of a sign-in page, and the
+// API could not be reached over TLS. The answers of the checks are not
+// authenticated: a network that also blocks the API can still make this
+// true. Any other outcome reports false, and so does a caller whose context
+// ends before the probe.
 func CaptivePortalSuspected(ctx context.Context, mark uint32) bool {
-	portalState.Lock()
-	if time.Now().Before(portalState.until) {
-		suspected := portalState.suspected
-		portalState.Unlock()
-		return suspected
-	}
-	done := portalState.running
-	if done == nil {
-		done = make(chan struct{})
-		portalState.running = done
-		go runPortalProbe(mark, done)
-	}
-	portalState.Unlock()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return false
-	}
-	portalState.Lock()
-	defer portalState.Unlock()
-	return portalState.suspected
-}
-
-// runPortalProbe runs one probe, bounded by portalTimeout whoever waits for
-// it, and stores its result.
-func runPortalProbe(mark uint32, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
-	defer cancel()
-	suspected, err := portalProbe(ctx, mark)
-	life := portalCacheLife
-	if err != nil {
-		suspected, life = false, portalRetryLife
-	}
-	portalState.Lock()
-	portalState.suspected = suspected
-	portalState.until = time.Now().Add(life)
-	portalState.running = nil
-	portalState.Unlock()
-	close(done)
-}
-
-// probeNetwork fetches the connectivity check of NetworkManager with marked
-// sockets.
-func probeNetwork(ctx context.Context, mark uint32) (bool, error) {
-	return probeCheck(ctx, mark, networkManagerCheck)
+	return CheckConnectivity(ctx, mark) == ConnectivityCaptivePortal
 }
 
 // probeCheck fetches check with marked sockets: it reports whether the
 // answer is a sign-in page's, and an error when nothing answered.
-func probeCheck(ctx context.Context, mark uint32, check connectivityCheck) (bool, error) {
+func probeCheck(ctx context.Context, lookup markedLookup, mark uint32, check connectivityCheck) (bool, error) {
 	// A portal often answers every name with an address of its own network:
 	// private addresses are kept, they are what the probe must reach.
-	addrs, err := lookupMarked(ctx, check.host, mark, portalCandidate)
+	addrs, err := lookup.lookup(ctx, check.host, mark, portalCandidate)
 	if err != nil {
 		return false, err
 	}
@@ -136,7 +71,7 @@ func probeCheck(ctx context.Context, mark uint32, check connectivityCheck) (bool
 	}
 	target := netip.AddrPortFrom(addr, 80).String()
 	client := portalClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return MarkedDialer(mark, 3*time.Second).DialContext(ctx, "tcp", target)
+		return lookup.dial(ctx, mark, "tcp", target)
 	})
 	return probePortal(ctx, client, check)
 }

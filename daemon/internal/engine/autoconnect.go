@@ -24,7 +24,9 @@ import (
 // lastWireGuardRecord keeps the last WireGuard configuration that connected:
 // addresses, DNS servers, the server public key and the endpoint, and for a
 // Stealth connection its entries, whose credentials (uuid, REALITY public key
-// and short id) are secrets of the account. It is kept in the vault of the
+// and short id) are secrets of the account, or for an AmneziaWG connection
+// its profile, whose header protection key is a secret shared by the
+// profiles of the node. It is kept in the vault of the
 // account (root only, 0600) beside the identity, as the API asks of them;
 // the private key stays in the identity record.
 const lastWireGuardRecord = "wireguard-last.json"
@@ -37,7 +39,7 @@ type lastWireGuard struct {
 }
 
 func (e *Engine) saveLastWireGuard(uid uint32, args wgConnectArgs, opts Options) error {
-	id, err := e.wgIDs.Load(uid)
+	id, err := e.idsFor(args).Load(uid)
 	if err != nil {
 		return err
 	}
@@ -92,7 +94,15 @@ var errAutoConnectAccount = &ipc.Error{
 }
 
 // setAutoConnect enables or disables the boot connection for caller.
-func (e *Engine) setAutoConnect(caller ipc.Caller, enabled bool) *ipc.Error {
+//
+// Enabling it is a setting of the computer, kept across restarts: a caller
+// that only PolkitOwnAction allowed (an inactive session that holds the
+// protection or a tunnel, see Engine.ownScope) may keep up what it holds, not
+// enable it. It may still disable its own.
+func (e *Engine) setAutoConnect(ctx context.Context, caller ipc.Caller, enabled bool) *ipc.Error {
+	if only, _ := ctx.Value(ownScopeOnlyKey{}).(bool); only && enabled {
+		return errPermissionDenied
+	}
 	var account bootCheck
 	if enabled {
 		// Outside the engine lock: the lookup may ask NSS (getent).
@@ -508,13 +518,13 @@ type bootRun struct {
 // account allowed to use them at that moment takes over from the boot
 // connection; other methods only act on the caller's own data.
 var bootSharedMethods = map[string]bool{
-	"prepareConnection": true, "connect": true, "connectStealth": true, "importAndConnect": true, "reconnect": true,
+	"prepareConnection": true, "connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true,
 	"disconnect": true, "suspendForMigration": true,
 }
 
 // connectionMethods start a connection (beginOperation): once Shutdown has
 // begun, they are refused with service_stopping.
-var connectionMethods = map[string]bool{"connect": true, "connectStealth": true, "importAndConnect": true, "reconnect": true}
+var connectionMethods = map[string]bool{"connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true}
 
 // supersedeBoot stops the boot connection when a client action of caller
 // takes over from it: any tunnel action of root or of the account of the
@@ -692,9 +702,15 @@ func (e *Engine) runBoot(run *bootRun) {
 	// The guard runs once connectWireGuard holds the engine lock: a client
 	// operation that took over while the attempt waited for the lock is
 	// never undone.
-	ctx := withOperationGuard(run.ctx, func() *ipc.Error { return e.bootStillWanted(run) })
+	// The options of a protection in place win over those of the record
+	// (armedOptions).
+	ctx := withArmedOptions(withOperationGuard(run.ctx, func() *ipc.Error { return e.bootStillWanted(run) }))
 	caller := ipc.Caller{UID: run.uid}
 	delay := bootRetryFirst
+	// failure is the cause of the last failed attempt: the same one again is
+	// not worth a line of the journal every five minutes for as long as it
+	// lasts (a local network that covers a tunnel address).
+	failure := ""
 	for attempt := 1; ; attempt++ {
 		if run.unverified && !e.refreshBootConnection(run) {
 			// Abandoned for good. A run that went back to waiting after an
@@ -739,6 +755,12 @@ func (e *Engine) runBoot(run *bootRun) {
 				run.unverified = true
 				continue
 			}
+		case err == errNetworkConflict:
+			// Refused because of the network of the moment (a subnet that
+			// covers a tunnel address, the answer of a resolver): another
+			// network may accept it. The attempts go on, and the protection
+			// an earlier attempt armed stays: giving up here would let any
+			// network that announces such a subnet lift the kill switch.
 		case err.Code == errInvalidConfig.Code || err.Code == errKeyUnavailable.Code || err.Code == errStealthExpired.Code:
 			// Expired Stealth entries never come back: only a client can
 			// ask the API for new ones.
@@ -747,15 +769,27 @@ func (e *Engine) runBoot(run *bootRun) {
 			e.releaseBootProtection(run)
 			return
 		}
-		if err.Code == errClockUnsynchronized.Code {
+		cause := err.Code
+		if err == errNetworkConflict {
+			cause = "network_conflict"
+		}
+		switch {
+		case cause == failure:
+			slog.Debug("boot connection attempt failed again", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
+		case err.Code == errClockUnsynchronized.Code:
 			// The clock may synchronize meanwhile (the protection lets the
 			// time daemons reach servers given by address): the attempts
 			// go on.
 			slog.Warn("boot connection attempt failed: the server did not confirm the handshake and the clock seems wrong",
 				"kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
-		} else {
+		case err == errNetworkConflict:
+			slog.Warn("boot connection attempt failed: a tunnel address lies in a local network of this computer, or the name of the server resolves to a DNS server of the VPN; "+
+				"the attempts go on, and an armed protection keeps blocking until a disconnect",
+				"kind", string(run.kind), "attempt", attempt, "retry_in", delay.String())
+		default:
 			slog.Info("boot connection attempt failed", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
 		}
+		failure = cause
 		if !e.bootPause(run, wake, delay) {
 			return
 		}
@@ -882,7 +916,8 @@ func (e *Engine) releaseBootProtection(run *bootRun) {
 
 // resumeRecord is the connection to resume, in the state directory (root
 // only, 0600). Like wireguard-last.json it holds the credentials of the
-// Stealth entries of a Stealth connection, and no other secret.
+// Stealth entries of a Stealth connection, or the header protection key of
+// the profile of an AmneziaWG connection, and no other secret.
 const resumeRecord = "resume.json"
 
 // resumeMaxAge bounds the stop of the service that a resume may follow.
@@ -1021,7 +1056,7 @@ func (e *Engine) startResume(ctx context.Context, intent *resumeIntent, ownerHin
 		slog.Warn("previous connection not resumed", "uid", intent.UID, "reason", account.reason)
 		return false
 	}
-	id, err := e.wgIDs.Load(intent.UID)
+	id, err := e.idsFor(intent.Args).Load(intent.UID)
 	if err != nil {
 		return false
 	}
@@ -1049,7 +1084,10 @@ func (e *Engine) adoptOrphanProtection(ctx context.Context, saved *protection) {
 		return
 	}
 	slog.Warn("the restored kill switch belonged to a removed account: any authorized account may release it", "uid", saved.Owner)
+	// saved may already be the protection in place (Restore).
+	e.state.Lock()
 	saved.Owner = ownerAnyone
+	e.state.Unlock()
 	if err := e.persistProtection(saved); err != nil {
 		slog.Warn("protection intent not persisted", "error", err)
 	}
@@ -1160,7 +1198,7 @@ func (e *Engine) loadBootConnection(uid uint32, last *lastWireGuard) (ready, ok 
 			slog.Warn("boot connection unavailable", "error", err)
 		}
 		return false, false
-	case e.wgIDs.BoundAccount(uid) != last.AccountID:
+	case e.idsFor(last.Args).BoundAccount(uid) != last.AccountID:
 		return false, false
 	}
 	return true, true

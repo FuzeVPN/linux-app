@@ -39,7 +39,7 @@ func clockTestEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
+	return &Engine{vault: v, wgIDs: identity.WireGuardStore{Vault: v}, awgIDs: identity.WireGuardStore{Vault: v, Record: identity.AmneziaWGRecord}, ovpnIDs: identity.OpenVPNStore{Vault: v}}
 }
 
 const clockTestUID = 1000

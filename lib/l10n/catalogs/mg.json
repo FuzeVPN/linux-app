@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Tsy nisy teboka fidirana Stealth azo tratrarina. Andramo indray rehefa afaka kelikely na misafidiana protokola hafa.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Lany daty ny fidirana Stealth voatahiry, ary tsy azo tratrarina ny serivisy FuzeVPN hanavaozana azy ireo.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Be loatra ny fangatahana Stealth. Andramo indray afaka fotoana fohy.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Tsy nisy protokola nahavita nametraka ny fifandraisana, anisan'izany ny Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Tsy nisy protokola nahavita nametraka ny fifandraisana, anisan'izany ny Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Tsy nanamarina ny fifandraisana ny mpizara AmneziaWG. Mety manakana ny UDP ity tambajotra ity: misafidiana toerana hafa na protokola hafa.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ilaina ny fanavaozana FuzeVPN mba hampiasana ny AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "Tsy misy ny AmneziaWG amin'izao fotoana izao.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard misy fonosana voasaron-tava mba hanoherana ny fanakanana VPN. Fifandraisana UDP mivantana amin'ny mpizara."
 }

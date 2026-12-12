@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "ምንም የ Stealth መግቢያ ነጥብ ሊደረስበት አልቻለም። ቆይተው እንደገና ይሞክሩ ወይም ሌላ ፕሮቶኮል ይምረጡ።",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "የተቀመጡት የ Stealth መዳረሻዎች ጊዜያቸው አልፏል፣ እነሱን ለማደስ ደግሞ የ FuzeVPN አገልግሎት ሊደረስበት አልቻለም።",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "በጣም ብዙ የ Stealth ጥያቄዎች። በጥቂት ጊዜ ውስጥ እንደገና ይሞክሩ።",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ን ጨምሮ ምንም ፕሮቶኮል ግንኙነቱን መመስረት አልቻለም።"
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth ን ጨምሮ ምንም ፕሮቶኮል ግንኙነቱን መመስረት አልቻለም።",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "የ AmneziaWG አገልጋዩ ግንኙነቱን አላረጋገጠም። ይህ አውታረ መረብ UDP ን እያገደ ሊሆን ይችላል፦ ሌላ አካባቢ ወይም ሌላ ፕሮቶኮል ይምረጡ።",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ን ለመጠቀም የ FuzeVPN ዝማኔ ያስፈልጋል።",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG በአሁኑ ጊዜ አይገኝም።",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "የ VPN እገዳን ለመቋቋም እሽጎቹ የተሸሸጉበት WireGuard። ከአገልጋዩ ጋር ቀጥተኛ የ UDP ግንኙነት።"
 }

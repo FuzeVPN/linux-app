@@ -193,6 +193,77 @@ func TestReconnectNeverResumesReplacedRecord(t *testing.T) {
 	}
 }
 
+// The same for the caches in memory: a new connection that stopped the
+// previous tunnel and then failed leaves nothing to reconnect to, for either
+// protocol, and neither does a tunnel suspended for a migration. A
+// reconnection that fails keeps its cache for its next attempt.
+func TestReconnectNeverResumesReplacedCache(t *testing.T) {
+	e := disconnectTestEngine(t)
+	ctx := context.Background()
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	disconnectTestPrepare(t, e, WireGuard)
+	id, err := e.wgIDs.Load(disconnectTestUser.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := id.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{KillSwitch: true, DNSProtection: true, WebRTCProtection: true}
+	cache := func() *wgReconnectCache {
+		return &wgReconnectCache{uid: disconnectTestUser.UID, account: id.AccountID, publicKey: public, args: wgRootTestArgs(t), opts: opts}
+	}
+	caches := func() (*wgReconnectCache, *ovpnReconnectCache) {
+		e.state.RLock()
+		defer e.state.RUnlock()
+		return e.wgReconnect, e.ovpnReconnect
+	}
+	nothingToReconnect := func(after string) {
+		t.Helper()
+		if ok, ipcErr := e.reconnectWireGuard(ctx, disconnectTestUser); ipcErr != nil || ok != false {
+			t.Fatalf("reconnect after %s = %v, %+v, want false", after, ok, ipcErr)
+		}
+		disconnectTestAssertProtected(t, e, WireGuard)
+	}
+
+	e.state.Lock()
+	e.wgReconnect = cache()
+	e.ovpnReconnect = &ovpnReconnectCache{uid: disconnectTestUser.UID}
+	e.state.Unlock()
+	other := wgRootTestArgs(t)
+	other.Endpoint = "fuzevpn-wireguard-other.invalid:51820"
+	if ipcErr := e.connectWireGuard(ctx, disconnectTestUser, other, opts); ipcErr == nil || ipcErr.Code != errEndpoint.Code {
+		t.Fatalf("connect = %+v, want %s", ipcErr, errEndpoint.Code)
+	}
+	if wgCache, ovpnCache := caches(); wgCache != nil || ovpnCache != nil {
+		t.Fatal("reconnection caches kept by a new connection that failed")
+	}
+	nothingToReconnect("a new connection that failed")
+
+	kept := cache()
+	e.state.Lock()
+	e.wgReconnect = kept
+	e.state.Unlock()
+	if ok, ipcErr := e.reconnectWireGuard(ctx, disconnectTestUser); ipcErr == nil || ipcErr.Code != errEndpoint.Code {
+		t.Fatalf("reconnect = %v, %+v, want %s", ok, ipcErr, errEndpoint.Code)
+	}
+	if wgCache, _ := caches(); wgCache != kept {
+		t.Fatal("a reconnection that failed dropped its own cache")
+	}
+
+	e.state.Lock()
+	e.ovpnReconnect = &ovpnReconnectCache{uid: disconnectTestUser.UID}
+	e.state.Unlock()
+	if ipcErr := e.suspend(ctx, disconnectTestUser, WireGuard); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	if wgCache, ovpnCache := caches(); wgCache != nil || ovpnCache == nil {
+		t.Fatalf("after a WireGuard suspension: WireGuard cache kept %v, OpenVPN cache kept %v, want false and true", wgCache != nil, ovpnCache != nil)
+	}
+	nothingToReconnect("a suspension for a migration")
+}
+
 // F037: both reconnect paths (the cache in memory and the record restored
 // with the protection) connect with the options of the protection prepared
 // by the client, never the cached ones, and persist those.

@@ -987,6 +987,10 @@ void main() {
         (harness) => harness.wireGuard.directFailure = 'network_unavailable',
       ),
       (
+        'une opération annulée par le service',
+        (harness) => harness.wireGuard.directFailure = 'operation_cancelled',
+      ),
+      (
         'une API injoignable hors ligne',
         (harness) {
           harness.api.registerFailure = const SocketException('synthetic');

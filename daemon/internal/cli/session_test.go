@@ -209,6 +209,16 @@ func writeTokens(w http.ResponseWriter, access, refresh string) {
 	})
 }
 
+// writeTokensUntil answers a pair whose access expires at expires.
+func writeTokensUntil(w http.ResponseWriter, access, refresh string, expires time.Time) {
+	json.NewEncoder(w).Encode(map[string]string{
+		"access_token":       access,
+		"expires_at":         expires.Format(time.RFC3339),
+		"refresh_token":      refresh,
+		"refresh_expires_at": testNow.Add(30 * 24 * time.Hour).Format(time.RFC3339),
+	})
+}
+
 func unauthorized(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusUnauthorized)
 	io.WriteString(w, `{"error":"unauthorized"}`)
@@ -300,6 +310,91 @@ func TestFreshSessionIsNotRenewed(t *testing.T) {
 	}
 	if len(fake.seen()) != 0 {
 		t.Errorf("requests: %v", fake.seen())
+	}
+}
+
+// A clock running ahead of the server's calls a pair due the moment it is
+// received. The command renews once, then leaves that pair to the server's
+// refusal: every further rotation would retire a token that the interface,
+// which shares this storage, may still be using.
+func TestClockAheadDoesNotRenewAFreshPairAgain(t *testing.T) {
+	access3, refresh3 := apiForm("accessTHIRD"), apiForm("refreshTHIRD")
+	service, daemon := startService(t, map[string]string{
+		"renewable_session": renewableRecord(t, accessOld, testNow.Add(-time.Hour), refreshOld, nil),
+	})
+	var presented []string
+	startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
+		if r.URL.Path != "/v1/auth/session/refresh" {
+			t.Errorf("unexpected %s", r.URL.Path)
+			return
+		}
+		presented = append(presented, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		// Just issued, and already inside the margin by the command's clock.
+		if len(presented) == 1 {
+			writeTokensUntil(w, accessNew, refreshNew, testNow.Add(2*time.Minute))
+		} else {
+			writeTokensUntil(w, access3, refresh3, testNow.Add(2*time.Minute))
+		}
+	})
+	app, _, _ := testApp(daemon)
+	for use := 0; use < 3; use++ {
+		if token, err := app.sessionToken(context.Background()); err != nil || token != accessNew {
+			t.Fatalf("use %d: got %q %v", use, token, err)
+		}
+	}
+	if len(presented) != 1 || presented[0] != refreshOld {
+		t.Fatalf("rotations: %v", presented)
+	}
+	// A call still carrying the replaced token gets the stored one, without
+	// another rotation.
+	if token, err := app.renewAfterUnauthorized(context.Background(), accessOld); err != nil || token != accessNew {
+		t.Fatalf("retry of the replaced token: got %q %v", token, err)
+	}
+	if len(presented) != 1 {
+		t.Fatalf("rotations: %v", presented)
+	}
+	// The server's refusal of that pair still renews it.
+	if token, err := app.renewAfterUnauthorized(context.Background(), accessNew); err != nil || token != access3 {
+		t.Fatalf("after a refusal: got %q %v", token, err)
+	}
+	if len(presented) != 2 || presented[1] != refreshNew {
+		t.Fatalf("rotations: %v", presented)
+	}
+	if token, err := app.sessionToken(context.Background()); err != nil || token != access3 {
+		t.Fatalf("got %q %v", token, err)
+	}
+	if len(presented) != 2 {
+		t.Fatalf("rotations: %v", presented)
+	}
+	raw, _ := service.get("renewable_session")
+	if stored, ok := decodeRenewable(raw); !ok || stored.Pending != nil || stored.Tokens.AccessToken != access3 {
+		t.Errorf("stored: %s", raw)
+	}
+}
+
+// The answer to a request found in storage may be as old as that request: a
+// restored pair that has expired since is renewed at once, as before.
+func TestRestoredPairAlreadyExpiredIsRenewedAtOnce(t *testing.T) {
+	access3, refresh3 := apiForm("accessTHIRD"), apiForm("refreshTHIRD")
+	_, daemon := startService(t, map[string]string{
+		"renewable_session": renewableRecord(t, accessOld, testNow.Add(-2*time.Hour), refreshOld,
+			&pendingRequest{Token: refreshOld, RequestID: storedReqID}),
+	})
+	var presented []string
+	startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
+		presented = append(presented, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if len(presented) == 1 {
+			writeTokensUntil(w, accessNew, refreshNew, testNow.Add(-time.Minute))
+		} else {
+			writeTokensUntil(w, access3, refresh3, testNow.Add(time.Hour))
+		}
+	})
+	app, _, _ := testApp(daemon)
+	if token, err := app.sessionToken(context.Background()); err != nil || token != access3 {
+		t.Fatalf("got %q %v", token, err)
+	}
+	if len(presented) != 2 || presented[0] != refreshOld || presented[1] != refreshNew {
+		t.Fatalf("rotations: %v", presented)
 	}
 }
 
@@ -447,6 +542,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 		"access_token":      accessOld,
 		"current_device_id": "device-1",
 		"stealth_cache":     `{"version":1}`,
+		"amneziawg_profile": `{"version":1}`,
 		"selected_location": "paris-01",
 	})
 	fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
@@ -464,7 +560,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 			t.Errorf("%s not called", call)
 		}
 	}
-	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache"} {
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache", "amneziawg_profile"} {
 		if _, ok := service.get(key); ok {
 			t.Errorf("%s kept", key)
 		}

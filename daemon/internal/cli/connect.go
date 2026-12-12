@@ -153,6 +153,11 @@ var errOpenVPNMissing = errors.New("OpenVPN is not installed: install OpenVPN 2.
 // choice on a network that blocks it.
 var errStealthUnsupported = errors.New("Stealth mode is available in the FuzeVPN app; the command line does not support it yet.")
 
+// errAmneziaWGUnsupported refuses the AmneziaWG protocol in the same way:
+// the command line does not ask the API for AmneziaWG profiles yet, and a
+// plain WireGuard connection instead would defeat the choice.
+var errAmneziaWGUnsupported = errors.New("AmneziaWG is available in the FuzeVPN app; the command line does not support it yet.")
+
 func offered(location api.Location) string {
 	if len(location.SupportedProtocols) == 0 {
 		return "wireguard"
@@ -172,11 +177,11 @@ func (a *App) openVPNAvailable(ctx context.Context) (bool, error) {
 
 func (a *App) connect(ctx context.Context, args []string) error {
 	fs := newFlags("connect")
-	protocolFlag := fs.String("protocol", "", "auto, wireguard, openvpn or stealth")
+	protocolFlag := fs.String("protocol", "", "auto, wireguard, openvpn, stealth or amneziawg")
 	var positional []string
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
-			return fmt.Errorf("usage: fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth]")
+			return fmt.Errorf("usage: fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth|amneziawg]")
 		}
 		args = fs.Args()
 		if len(args) > 0 {
@@ -193,8 +198,10 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	case "stealth":
 		// Refused before anything is armed or asked of the API.
 		return errStealthUnsupported
+	case "amneziawg":
+		return errAmneziaWGUnsupported
 	default:
-		return fmt.Errorf("protocol is auto, wireguard, openvpn or stealth")
+		return fmt.Errorf("protocol is auto, wireguard, openvpn, stealth or amneziawg")
 	}
 	client, err := a.apiClient(ctx, true)
 	if err != nil {
@@ -309,7 +316,8 @@ func hasServiceCode(err error, codes ...string) bool {
 // service has been asked whether a captive portal explains it
 // (diagnoseAPIFailure): it is not asked again for the same failure.
 // connectivity is what system.connectivity answered then ("online",
-// "captivePortal" or "unknown"; empty from a service that predates it).
+// "captivePortal", "noAnswer" or "unknown"; empty from a service that
+// predates it).
 type apiUnreachable struct {
 	err          error
 	connectivity string
@@ -357,9 +365,11 @@ func apiTransportFailure(err error) bool {
 // otherwise the failure marked as diagnosed; any other error unchanged.
 //
 // The service is then asked whether this computer reaches the Internet at
-// all (system.connectivity): offline gives network_unavailable, which no
-// other protocol can help; otherwise the answer tells describe whether the
-// API seems blocked on a working connection.
+// all (system.connectivity): offline (no link or no route) gives
+// network_unavailable, which no other protocol can help; otherwise the
+// answer tells describe whether the API seems blocked on a working
+// connection, or whether nothing answered at all. That last state ends
+// nothing: the network may drop the checks on purpose.
 func (a *App) diagnoseAPIFailure(ctx context.Context, err error) error {
 	if !apiTransportFailure(err) {
 		return err
@@ -383,9 +393,9 @@ func (a *App) diagnoseAPIFailure(ctx context.Context, err error) error {
 var errNetworkUnavailable = &ipc.Error{Code: "network_unavailable", Message: "This computer is not connected to the Internet."}
 
 // connectivity asks the service whether this computer reaches the Internet:
-// "online", "offline", "captivePortal" or "unknown". A service that predates
-// system.connectivity (not_implemented), or that fails, gives "": the
-// messages stay those of before.
+// "online", "offline", "captivePortal", "noAnswer" or "unknown". A service
+// that predates system.connectivity (not_implemented), or that fails, gives
+// "": the messages stay those of before.
 func (a *App) connectivity(ctx context.Context) string {
 	var answer struct {
 		State string `json:"state"`
@@ -394,7 +404,7 @@ func (a *App) connectivity(ctx context.Context) string {
 		return ""
 	}
 	switch answer.State {
-	case "online", "offline", "captivePortal", "unknown":
+	case "online", "offline", "captivePortal", "noAnswer", "unknown":
 		return answer.State
 	}
 	return ""
@@ -439,8 +449,8 @@ func ipv6Unavailable(err error) bool {
 // enroll registers the WireGuard identity of this computer for location and
 // returns its configuration and the IP families it obtained (dual stack, or
 // nil for the server's default), recovering from a revoked identity, an
-// OpenVPN profile that locks the location and a location without IPv6
-// addresses left.
+// AmneziaWG or OpenVPN profile that locks the location and a location
+// without IPv6 addresses left.
 func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, location api.Location) (api.DeviceConfiguration, []string, error) {
 	account := map[string]string{"accountId": me.UserID}
 	if err := a.daemon.Call(ctx, "wireguard", "prepareIdentityForAccount", account, nil); err != nil {
@@ -454,7 +464,10 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 		families = dualStack
 	}
 	name := deviceName(a.Version)
-	for attempt := 0; attempt < 3; attempt++ {
+	// One attempt, and one more for each recovery: a new identity, then each
+	// of the two profiles that can hold the device.
+	releasedAmneziaWG, releasedOpenVPN := false, false
+	for attempt := 0; attempt < 4; attempt++ {
 		var publicKey string
 		if err := a.daemon.Call(ctx, "wireguard", "getOrCreatePublicKey", account, &publicKey); err != nil {
 			return api.DeviceConfiguration{}, nil, err
@@ -474,11 +487,33 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 				return api.DeviceConfiguration{}, nil, err
 			}
 		case api.IsCode(err, "device_location_locked"):
-			// An OpenVPN profile pins the old location: release it once.
+			// A profile attached to the device pins its old location: the
+			// AmneziaWG one, which the interface attaches to the device the
+			// command line shares with it, then the OpenVPN one. Each is
+			// released once, in that order, so the OpenVPN profile and its
+			// local identity are kept when they did not hold the device; a
+			// device still held after both returns the refusal of the API.
 			current, _, _ := a.readKey(ctx, "current_device_id")
 			if current == "" {
 				return api.DeviceConfiguration{}, nil, err
 			}
+			if !releasedAmneziaWG {
+				releasedAmneziaWG = true
+				// An API without the route answers an error: OpenVPN is
+				// then released at once, as before AmneziaWG existed.
+				if client.RevokeAmneziaWGProfile(ctx, current) == nil {
+					// The profile kept for a blocked API, the key pair and
+					// the configuration the service would replay went with
+					// it (a service older than AmneziaWG has none).
+					_ = a.deleteKey(ctx, "amneziawg_profile")
+					_ = a.daemon.Call(ctx, "wireguard", "resetAmneziaWGIdentity", nil, nil)
+					continue
+				}
+			}
+			if releasedOpenVPN {
+				return api.DeviceConfiguration{}, nil, err
+			}
+			releasedOpenVPN = true
 			if err := client.RevokeOpenVPNProfile(ctx, current); err != nil {
 				return api.DeviceConfiguration{}, nil, err
 			}

@@ -6,6 +6,7 @@
 // stealth engine. A test that needs the mode overrides these members.
 import 'package:flutter/services.dart';
 
+import 'package:fuzevpn_linux/core/amneziawg_models.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
@@ -38,11 +39,29 @@ mixin NoStealthStore on SecureStore {
 
   @override
   Future<void> clearStealthCache() async {}
+
+  // Nor an AmneziaWG profile, kept in the same service vault.
+  @override
+  Future<AmneziaWgProfileRecord?> amneziaWgProfile({
+    required String userId,
+    required String deviceId,
+    required List<String> protocolVersions,
+  }) async => null;
+
+  @override
+  Future<void> saveAmneziaWgProfile(String value) async {}
+
+  @override
+  Future<void> clearAmneziaWgProfile() async {}
 }
 
 mixin NoStealthWireGuard on WireGuardBridge {
   @override
   Future<StealthEngineInfo?> stealthEngine() async => null;
+
+  // Nor the AmneziaWG engine, announced by the same system.hello.
+  @override
+  Future<AmneziaWgEngineInfo?> amneziaWgEngine() async => null;
 
   @override
   Future<StealthTunnelState> tunnelTransport() async =>

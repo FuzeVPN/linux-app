@@ -4,12 +4,16 @@ package netconf
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -38,41 +42,126 @@ func MarkedDialer(mark uint32, timeout time.Duration) *net.Dialer {
 	}
 }
 
+// markedDial opens a marked socket to address.
+type markedDial func(ctx context.Context, mark uint32, network, address string) (net.Conn, error)
+
+// dialMarked is the markedDial of the service. The tests replace it: a
+// socket mark needs CAP_NET_ADMIN.
+var dialMarked markedDial = func(ctx context.Context, mark uint32, network, address string) (net.Conn, error) {
+	return MarkedDialer(mark, 3*time.Second).DialContext(ctx, network, address)
+}
+
 // resolvedUpstream is written by systemd-resolved: the servers it queries
 // itself, learnt from every link (DHCP, NetworkManager, systemd-networkd).
 const resolvedUpstream = "/run/systemd/resolve/resolv.conf"
 
 // maxSystemNameservers bounds the servers tried before the public ones, as
-// the C library does: each one costs up to 4 s when it does not answer.
+// the C library does.
 const maxSystemNameservers = 3
+
+// tunnelDNS is what the DNS manager has in place while a tunnel is up
+// (DNS.Apply, DNS.Revert): the DNS servers of the VPN, and where the
+// resolv.conf of the network was saved. The marked resolver must not take
+// these servers for those of the network: its sockets leave by the main
+// table, so the query would go in clear to whoever holds that address on
+// the physical network.
+var tunnelDNS struct {
+	sync.Mutex
+	servers []netip.Addr
+	backup  string
+}
+
+func setTunnelDNS(servers []netip.Addr, backup string) {
+	tunnelDNS.Lock()
+	defer tunnelDNS.Unlock()
+	tunnelDNS.servers = nil
+	for _, server := range servers {
+		tunnelDNS.servers = append(tunnelDNS.servers, server.Unmap())
+	}
+	tunnelDNS.backup = backup
+}
 
 // systemNameservers returns the DNS servers of the network. When
 // /etc/resolv.conf only names a local stub, whose own upstream queries are
 // not marked, the stub's upstream servers are queried directly instead:
 // those of systemd-resolved, the default of Ubuntu and Fedora.
 func systemNameservers() []string {
-	return nameserversFrom(resolvConf, resolvedUpstream)
+	tunnelDNS.Lock()
+	exclude, backup := slices.Clone(tunnelDNS.servers), tunnelDNS.backup
+	tunnelDNS.Unlock()
+	return nameserversFrom(resolvConf, resolvedUpstream, backup, exclude)
 }
 
-func nameserversFrom(resolvConfPath, upstreamPath string) []string {
-	servers, stub := readNameservers(resolvConfPath)
+// nameserversFrom reads the servers of the network. A resolv.conf FuzeVPN
+// wrote (generatedHeader) names the servers of the VPN, never those of the
+// network, whether this run or a previous one wrote it: those of the
+// network are then read in the configuration saved at backupPath (empty
+// when unknown). The servers in exclude, the DNS servers of the VPN the
+// upstream file of resolved lists with those of the other links, are left
+// out before the list is bounded.
+func nameserversFrom(resolvConfPath, upstreamPath, backupPath string, exclude []netip.Addr) []string {
+	var servers []netip.Addr
+	stub := false
+	if data, err := os.ReadFile(resolvConfPath); err == nil {
+		if isGenerated(data) {
+			servers, stub = savedNameservers(resolvConfPath, backupPath)
+		} else {
+			servers, stub = parseNameservers(data)
+		}
+	}
 	if len(servers) == 0 && stub {
-		servers, _ = readNameservers(upstreamPath)
+		if data, err := os.ReadFile(upstreamPath); err == nil {
+			servers, _ = parseNameservers(data)
+		}
 	}
-	if len(servers) > maxSystemNameservers {
-		servers = servers[:maxSystemNameservers]
+	var result []string
+	for _, server := range servers {
+		if slices.Contains(exclude, server) {
+			continue
+		}
+		if len(result) == maxSystemNameservers {
+			break
+		}
+		result = append(result, net.JoinHostPort(server.String(), "53"))
 	}
-	return servers
+	return result
 }
 
-// readNameservers lists the non-local servers of a resolv.conf file and
-// reports whether it also names a local one (a stub).
-func readNameservers(path string) (servers []string, stub bool) {
-	data, err := os.ReadFile(path)
+// savedNameservers reads the servers of the resolv.conf the DNS manager
+// saved before it wrote its own: its content, or the file its symbolic link
+// pointed to (the stub of resolved, for instance).
+func savedNameservers(resolvConfPath, backupPath string) (servers []netip.Addr, stub bool) {
+	if backupPath == "" {
+		return nil, false
+	}
+	data, err := os.ReadFile(backupPath)
 	if err != nil {
 		return nil, false
 	}
-	seen := map[netip.Addr]bool{}
+	var backup resolvBackup
+	if err := json.Unmarshal(data, &backup); err != nil {
+		return nil, false
+	}
+	switch {
+	case backup.Symlink != "":
+		target := backup.Symlink
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(resolvConfPath), target)
+		}
+		data, err := os.ReadFile(target)
+		if err != nil || isGenerated(data) {
+			return nil, false
+		}
+		return parseNameservers(data)
+	case len(backup.Content) != 0 && !isGenerated(backup.Content):
+		return parseNameservers(backup.Content)
+	}
+	return nil, false
+}
+
+// parseNameservers lists the non-local servers of a resolv.conf and reports
+// whether it also names a local one (a stub).
+func parseNameservers(data []byte) (servers []netip.Addr, stub bool) {
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[0] != "nameserver" {
@@ -87,11 +176,10 @@ func readNameservers(path string) (servers []string, stub bool) {
 			stub = true
 			continue
 		}
-		if addr.IsUnspecified() || addr.IsMulticast() || seen[addr] {
+		if addr.IsUnspecified() || addr.IsMulticast() || slices.Contains(servers, addr) {
 			continue
 		}
-		seen[addr] = true
-		servers = append(servers, net.JoinHostPort(addr.String(), "53"))
+		servers = append(servers, addr)
 	}
 	return servers, stub
 }
@@ -102,13 +190,17 @@ func readNameservers(path string) (servers []string, stub bool) {
 // the answer; DNS only selects the address. Only public addresses are
 // returned, IPv4 first, at most 8.
 func Resolve(ctx context.Context, host string, mark uint32) ([]netip.Addr, error) {
+	return currentLookup().resolve(ctx, host, mark)
+}
+
+func (l markedLookup) resolve(ctx context.Context, host string, mark uint32) ([]netip.Addr, error) {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		if addr.Zone() != "" || !addr.IsGlobalUnicast() {
 			return nil, errors.New("invalid address")
 		}
 		return []netip.Addr{addr.Unmap()}, nil
 	}
-	result, err := lookupMarked(ctx, host, mark, publicAddress)
+	result, err := l.lookup(ctx, host, mark, publicAddress)
 	if err != nil {
 		return nil, err
 	}
@@ -123,48 +215,173 @@ func publicAddress(a netip.Addr) bool {
 	return !a.IsLoopback() && !a.IsUnspecified() && !a.IsMulticast() && !a.IsPrivate() && !a.IsLinkLocalUnicast()
 }
 
+// The pace of lookupMarked. The resolver of Go only sends a query again
+// after the timeout of resolv.conf (5 s by default), and waits for both
+// families: a lost datagram, or a server that ignores AAAA queries, cost
+// the whole server. Here each family is asked on its own, a query that
+// gets no answer within the time of one try is sent again (twice in all), and
+// the next server is asked as soon as the first query to the previous one
+// went unanswered: a caller with 8 s (the connectivity probes) reaches four
+// servers, and the seven servers of the longest list are done in 16 s.
+type lookupPace struct {
+	try   time.Duration
+	tries int
+	// grace is how long the other family may still answer once one gave an
+	// address.
+	grace time.Duration
+}
+
+// Variables for the tests.
+var (
+	lookupTiming = lookupPace{try: 2 * time.Second, tries: 2, grace: 250 * time.Millisecond}
+	// lookupServers lists the servers to ask, in order.
+	lookupServers = func() []string { return append(systemNameservers(), publicResolvers...) }
+)
+
+// markedLookup is what a lookup works with: the servers to ask, the pace
+// and the dialer. currentLookup reads them once; what a probe then runs
+// beside its caller never reads the variables above again.
+type markedLookup struct {
+	servers []string
+	pace    lookupPace
+	dial    markedDial
+}
+
+func currentLookup() markedLookup {
+	return markedLookup{servers: lookupServers(), pace: lookupTiming, dial: dialMarked}
+}
+
+type lookupAnswer struct {
+	addrs []netip.Addr
+	err   error
+}
+
 // lookupMarked asks the DNS servers of the network, then the public
 // resolvers, with marked sockets. It returns the answers of the first server
 // that gives at least one address keep accepts.
 func lookupMarked(ctx context.Context, host string, mark uint32, keep func(netip.Addr) bool) ([]netip.Addr, error) {
-	servers := append(systemNameservers(), publicResolvers...)
-	var lastErr error
-	for _, server := range servers {
-		server := server
-		resolver := &net.Resolver{
-			PreferGo: true,
-			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return MarkedDialer(mark, 3*time.Second).DialContext(ctx, network, server)
-			},
+	return currentLookup().lookup(ctx, host, mark, keep)
+}
+
+func (l markedLookup) lookup(ctx context.Context, host string, mark uint32, keep func(netip.Addr) bool) ([]netip.Addr, error) {
+	servers, pace, dial := l.servers, l.pace, l.dial
+	// Ends the queries still in flight once an answer is returned.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan lookupAnswer, len(servers))
+	next, pending := 0, 0
+	var following <-chan time.Time
+	ask := func() {
+		server := servers[next]
+		next++
+		pending++
+		go func() {
+			addrs, err := lookupServer(ctx, pace, dial, host, mark, server, keep)
+			answers <- lookupAnswer{addrs, err}
+		}()
+		following = nil
+		if next < len(servers) {
+			following = time.After(pace.try)
 		}
-		attempt, cancel := context.WithTimeout(ctx, 4*time.Second)
-		addrs, err := resolver.LookupNetIP(attempt, "ip", host)
-		cancel()
-		if err != nil {
-			lastErr = err
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			continue
-		}
-		var result []netip.Addr
-		seen := map[netip.Addr]bool{}
-		for _, a := range addrs {
-			a = a.Unmap()
-			if !a.IsValid() || a.Zone() != "" || seen[a] || !keep(a) {
-				continue
-			}
-			seen[a] = true
-			result = append(result, a)
-		}
-		if len(result) == 0 {
-			lastErr = errors.New("no usable address")
-			continue
-		}
-		return result, nil
 	}
-	if lastErr == nil {
-		lastErr = errors.New("resolution failed")
+	if len(servers) > 0 {
+		ask()
+	}
+	lastErr := errors.New("resolution failed")
+	for pending > 0 {
+		select {
+		case answer := <-answers:
+			pending--
+			if answer.err == nil {
+				return answer.addrs, nil
+			}
+			lastErr = answer.err
+			if next < len(servers) {
+				ask()
+			}
+		case <-following:
+			ask()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	return nil, lastErr
+}
+
+// lookupServer asks one server for the IPv4 and IPv6 addresses of host, each
+// family on its own. The first family that gives an address keep accepts
+// decides; the other one is waited for pace.grace more.
+func lookupServer(ctx context.Context, pace lookupPace, dial markedDial, host string, mark uint32, server string, keep func(netip.Addr) bool) ([]netip.Addr, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	resolver := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dial(ctx, mark, network, server)
+		},
+	}
+	families := []string{"ip4", "ip6"}
+	answers := make(chan lookupAnswer, len(families))
+	for _, family := range families {
+		go func() {
+			addrs, err := lookupFamily(ctx, pace, resolver, family, host)
+			answers <- lookupAnswer{addrs, err}
+		}()
+	}
+	var result []netip.Addr
+	var grace <-chan time.Time
+	lastErr := errors.New("no usable address")
+	for pending := len(families); pending > 0; {
+		select {
+		case answer := <-answers:
+			pending--
+			if answer.err != nil {
+				lastErr = answer.err
+				continue
+			}
+			for _, a := range answer.addrs {
+				a = a.Unmap()
+				if a.IsValid() && a.Zone() == "" && !slices.Contains(result, a) && keep(a) {
+					result = append(result, a)
+				}
+			}
+			if len(result) > 0 && grace == nil {
+				grace = time.After(pace.grace)
+			}
+		case <-grace:
+			return result, nil
+		case <-ctx.Done():
+			if len(result) > 0 {
+				return result, nil
+			}
+			return nil, ctx.Err()
+		}
+	}
+	if len(result) == 0 {
+		return nil, lastErr
+	}
+	return result, nil
+}
+
+// lookupFamily asks for one family and sends the query again when no answer
+// came in time. An answer, even a negative one, is never asked again.
+func lookupFamily(ctx context.Context, pace lookupPace, resolver *net.Resolver, family, host string) ([]netip.Addr, error) {
+	var err error
+	for try := 0; try < pace.tries; try++ {
+		attempt, cancel := context.WithTimeout(ctx, pace.try)
+		var addrs []netip.Addr
+		addrs, err = resolver.LookupNetIP(attempt, family, host)
+		cancel()
+		if err == nil {
+			return addrs, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var dnsErr *net.DNSError
+		if !(errors.As(err, &dnsErr) && dnsErr.IsTimeout) && !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	return nil, err
 }

@@ -34,9 +34,17 @@ var (
 	errKeyUnavailable = &ipc.Error{Code: "key_unavailable", Message: "The secure identity of this device cannot be used."}
 	errStorage        = &ipc.Error{Code: "storage_failure", Message: "FuzeVPN cannot prepare the secure configuration."}
 	errInvalidConfig  = &ipc.Error{Code: "invalid_configuration", Message: "The configuration received from the VPN service is invalid."}
-	errTunnel         = &ipc.Error{Code: "tunnel_failure", Message: "The VPN tunnel could not be started."}
-	errHandshake      = &ipc.Error{Code: "tunnel_handshake_timeout", Message: "The VPN server did not confirm the secure connection."}
-	errEndpoint       = &ipc.Error{Code: "endpoint_resolution_failed", Message: "The WireGuard server name could not be resolved."}
+	// errNetworkConflict refuses a configuration that is valid by itself and
+	// that the network of the moment makes unusable: a tunnel address inside
+	// the subnet of an interface or of a local bridge, a DNS server at the
+	// address the name of the server resolves to. The clients read the code
+	// of errInvalidConfig; the boot connection tells the two apart (runBoot):
+	// another network, or another answer, may lift this one.
+	errNetworkConflict = &ipc.Error{Code: "invalid_configuration", Message: "The configuration received from the VPN service is invalid.",
+		Details: map[string]any{"reason": "network_conflict"}}
+	errTunnel    = &ipc.Error{Code: "tunnel_failure", Message: "The VPN tunnel could not be started."}
+	errHandshake = &ipc.Error{Code: "tunnel_handshake_timeout", Message: "The VPN server did not confirm the secure connection."}
+	errEndpoint  = &ipc.Error{Code: "endpoint_resolution_failed", Message: "The WireGuard server name could not be resolved."}
 )
 
 const (
@@ -59,6 +67,9 @@ type wgConnectArgs struct {
 	// through the Stealth engine (stealth.go); Endpoint is then where the
 	// entries deliver its packets.
 	Stealth *stealthArgs `json:"stealth,omitempty"`
+	// AmneziaWG, set only by wireguard.connectAmneziaWG, runs the tunnel on
+	// the AmneziaWG engine with its own key pair (amneziawg.go).
+	AmneziaWG *amneziaArgs `json:"amneziawg,omitempty"`
 }
 
 type wgPlan struct {
@@ -115,9 +126,11 @@ var privateIPv4Blocks = []netip.Prefix{
 }
 
 // tunnelAddress validates an address of the tunnel interface and returns it
-// as a host prefix, with the network it announces when it is shorter. Like
-// the OpenVPN activation and the Dart model, the address is a private IPv4
-// address (any announced length within its private block) or an IPv6 unique
+// as a host prefix, with the network it announces when it is shorter. As in
+// the Dart model, the address is a private IPv4 address (any announced
+// length within its private block; the OpenVPN activation takes any IPv4
+// address, as the Windows client does, with the same conflict check:
+// openVPNAddressConflict) or an IPv6 unique
 // local address announced as /128. It is installed as /32 or /128 whatever
 // the announced length: all the tunnel routing goes through the FuzeVPN
 // table, and a prefix route of the interface in the main table would capture
@@ -425,6 +438,14 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		return e.statusFor(ctx, caller, WireGuard), nil
 	case "trafficStatistics":
 		return e.wireGuardTraffic(caller), nil
+	case "getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity":
+		var args accountArgs
+		if !decode(req.Args, &args) || !identity.ValidAccountID(args.AccountID) {
+			return nil, errKeyUnavailable
+		}
+		return e.amneziaWGIdentity(ctx, caller, req.Method, args.AccountID)
+	case "resetAmneziaWGIdentity":
+		return nil, e.resetAmneziaWGIdentity(ctx, caller)
 	case "getOrCreatePublicKey", "prepareIdentityForAccount", "recreateIdentityForAccount":
 		var args accountArgs
 		if !decode(req.Args, &args) || !identity.ValidAccountID(args.AccountID) {
@@ -444,11 +465,13 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		defer e.mu.Unlock()
 		return nil, e.prepareLocked(ctx, caller, WireGuard, opts)
 	case "connect":
-		// The plain method never uses the Stealth transport: a stealth field
-		// is left undecoded, as by the versions before it.
+		// The plain method never uses the Stealth transport nor the
+		// AmneziaWG engine: their fields are left undecoded, as by the
+		// versions before them.
 		var args struct {
 			wgConnectArgs
-			Stealth json.RawMessage `json:"stealth"`
+			Stealth   json.RawMessage `json:"stealth"`
+			AmneziaWG json.RawMessage `json:"amneziawg"`
 		}
 		opts, err := parseOptions(req.Args)
 		if err != nil || !decode(req.Args, &args) {
@@ -459,7 +482,7 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 	case "connectStealth":
 		var args wgConnectArgs
 		opts, err := parseOptions(req.Args)
-		if err != nil || !decode(req.Args, &args) || args.Stealth == nil {
+		if err != nil || !decode(req.Args, &args) || args.Stealth == nil || args.AmneziaWG != nil {
 			return nil, errInvalidConfig
 		}
 		e.forgetRestoredResumeFor(caller)
@@ -468,6 +491,17 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 			return nil, ipcErr
 		}
 		return result, nil
+	case "connectAmneziaWG":
+		var args struct {
+			wgConnectArgs
+			Stealth json.RawMessage `json:"stealth"`
+		}
+		opts, err := parseOptions(req.Args)
+		if err != nil || !decode(req.Args, &args) || args.AmneziaWG == nil || args.Stealth != nil {
+			return nil, errInvalidConfig
+		}
+		e.forgetRestoredResumeFor(caller)
+		return nil, e.connectWireGuard(ctx, caller, args.wgConnectArgs, opts)
 	case "tunnelTransport":
 		return e.tunnelTransport(), nil
 	case "reconnect":
@@ -560,6 +594,18 @@ func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, metho
 		}
 		return nil, nil
 	case "prepareIdentityForAccount":
+		// The AmneziaWG identity of another account is not usable, whichever
+		// account the WireGuard one is bound to: the two records are replaced
+		// separately (recreateIdentityForAccount, a damaged record), so the
+		// WireGuard one may already be bound to account while this one is not.
+		// Kept, it would refuse every AmneziaWG connection (key_unavailable).
+		if bound := e.awgIDs.BoundAccount(caller.UID); bound != "" && bound != account {
+			e.forgetAmneziaWGLocked(ctx, caller.UID)
+			if err := e.awgIDs.Delete(caller.UID); err != nil {
+				slog.Error("AmneziaWG identity of another account not removed", "error", err)
+				return nil, errStorage
+			}
+		}
 		if exists && current.AccountID == account {
 			return nil, nil
 		}
@@ -591,12 +637,20 @@ func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, metho
 	}
 }
 
+// resetWireGuardIdentity erases the WireGuard identity of caller: the device
+// it registered is being removed. The AmneziaWG profile is attached to that
+// device and goes with it on the server, so its key pair, its reconnection
+// cache and its last configuration go here too, whether or not the client
+// knows AmneziaWG: the boot connection must not replay a profile of a device
+// that no longer exists.
 func (e *Engine) resetWireGuardIdentity(ctx context.Context, caller ipc.Caller) *ipc.Error {
 	e.cancelOperation(caller, false)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forgetWireGuardLocked(ctx, caller.UID)
-	if err := e.wgIDs.Delete(caller.UID); err != nil {
+	e.forgetAmneziaWGLocked(ctx, caller.UID)
+	awgErr := e.awgIDs.Delete(caller.UID)
+	if err := e.wgIDs.Delete(caller.UID); err != nil || awgErr != nil {
 		return errStorage
 	}
 	return nil
@@ -604,14 +658,26 @@ func (e *Engine) resetWireGuardIdentity(ctx context.Context, caller ipc.Caller) 
 
 // forgetWireGuardLocked stops the WireGuard tunnel of uid and forgets the
 // configurations bound to its identity: its reconnection cache and its last
-// configuration. The tunnel and the cache of another account are left alone.
+// configuration. The tunnel and the cache of another account are left alone,
+// and so are an AmneziaWG tunnel and its configurations, bound to the other
+// key pair (forgetAmneziaWGLocked).
 func (e *Engine) forgetWireGuardLocked(ctx context.Context, uid uint32) {
-	e.stopWireGuardOwnedLocked(ctx, uid)
+	e.state.RLock()
+	running := e.wgTunnel != nil && !e.wgAmnezia && e.wgOwner == uid
+	e.state.RUnlock()
+	if running {
+		e.stopWireGuardLocked()
+		e.lowerToPreparedLocked(ctx)
+	}
 	e.state.Lock()
-	if e.wgReconnect != nil && e.wgReconnect.uid == uid {
+	if e.wgReconnect != nil && e.wgReconnect.uid == uid && e.wgReconnect.args.AmneziaWG == nil {
 		e.wgReconnect = nil
 	}
 	e.state.Unlock()
+	var last lastWireGuard
+	if err := e.vault.ReadJSON(uid, lastWireGuardRecord, &last); err == nil && last.Args.AmneziaWG != nil {
+		return
+	}
 	if err := e.vault.Delete(uid, lastWireGuardRecord); err != nil {
 		slog.Warn("last WireGuard configuration not removed", "error", err)
 	}
@@ -623,6 +689,7 @@ func (e *Engine) stopWireGuardLocked() {
 	e.state.Lock()
 	tunnel := e.wgTunnel
 	e.wgTunnel = nil
+	e.wgAmnezia = false
 	e.state.Unlock()
 	if tunnel != nil {
 		if err := tunnel.Close(); err != nil {
@@ -681,6 +748,36 @@ func (e *Engine) resumeOptions(protocol Protocol, fallback Options) Options {
 	return fallback
 }
 
+// armedOptions returns the options of the protection in place, whatever its
+// protocol, or fallback without one. The connection the service makes at
+// startup uses them: the protection in place is the kill switch restored
+// from the previous run, or the one an earlier attempt of the same run
+// armed (a client that arms one stops the run), and it is at least as
+// recent as the options recorded with the last connection, which must
+// never replace it (a kill switch restored and then removed by the service
+// alone).
+func (e *Engine) armedOptions(fallback Options) Options {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	if e.prot != nil {
+		return e.prot.Options
+	}
+	return fallback
+}
+
+type armedOptionsKey struct{}
+
+// withArmedOptions returns ctx telling a connection to keep the options of
+// the protection in place (armedOptions), read once the engine lock is held.
+func withArmedOptions(ctx context.Context) context.Context {
+	return context.WithValue(ctx, armedOptionsKey{}, true)
+}
+
+func keepsArmedOptions(ctx context.Context) bool {
+	kept, _ := ctx.Value(armedOptionsKey{}).(bool)
+	return kept
+}
+
 // claimProtectionLocked gives the protection to caller before a connection.
 // The tunnel uses the identity of caller, so the protection, the tunnel and
 // its reconnection cache belong to the same account: root connecting with
@@ -694,13 +791,14 @@ func (e *Engine) claimProtectionLocked(caller ipc.Caller) {
 	e.state.Unlock()
 }
 
-// connectKey returns the WireGuard identity of uid and its private key for a
-// connection. An account the vault cannot verify now (directory service not
-// answering) gives storage_failure, as in wireGuardIdentity: the identity is
-// not missing, and the boot connection retries this code instead of giving
-// up for good, as it does on key_unavailable.
-func (e *Engine) connectKey(uid uint32) (identity.WireGuardIdentity, wgtypes.Key, *ipc.Error) {
-	id, err := e.wgIDs.Load(uid)
+// connectKey returns the identity of uid in ids (WireGuard or AmneziaWG) and
+// its private key for a connection. An account the vault cannot verify now
+// (directory service not answering) gives storage_failure, as in
+// wireGuardIdentity: the identity is not missing, and the boot connection
+// retries this code instead of giving up for good, as it does on
+// key_unavailable.
+func (e *Engine) connectKey(ids identity.WireGuardStore, uid uint32) (identity.WireGuardIdentity, wgtypes.Key, *ipc.Error) {
+	id, err := ids.Load(uid)
 	if errors.Is(err, vault.ErrAccountUnverified) {
 		slog.Warn("WireGuard identity unavailable: the account cannot be verified", "error", err)
 		return identity.WireGuardIdentity{}, wgtypes.Key{}, errStorage
@@ -734,6 +832,14 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		return nil, errInvalidConfig
 	}
 	var stealthPlan *stealthPlan
+	var awgPlan *amneziaPlan
+	if args.AmneziaWG != nil {
+		ap, ok := args.AmneziaWG.plan()
+		if !ok || args.Stealth != nil || !amneziaTunnelPlan(plan) {
+			return nil, errInvalidConfig
+		}
+		awgPlan = &ap
+	}
 	if args.Stealth != nil {
 		sp, ok := args.Stealth.plan()
 		if !ok {
@@ -763,14 +869,27 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 			return nil, errNothingToResume
 		}
 		opts = e.resumeOptions(WireGuard, opts)
+	} else if keepsArmedOptions(parent) {
+		opts = e.armedOptions(opts)
 	}
-	local := e.localSubnets()
-	if addressConflict(plan.addresses, local, opts) {
-		slog.Warn("WireGuard configuration refused: a tunnel address lies in a local network or an excluded range")
+	// The excluded ranges come with the options: that conflict stays
+	// whatever the network. The local networks change with it.
+	if addressConflict(plan.addresses, nil, opts) {
+		slog.Warn("WireGuard configuration refused: a tunnel address lies in an excluded range")
 		return nil, errInvalidConfig
 	}
+	if addressConflict(plan.addresses, e.localSubnets(), Options{}) {
+		// The boot connection reports its attempts itself, once per cause
+		// (runBoot): this one may last as long as the local network does.
+		report := slog.Warn
+		if keepsArmedOptions(parent) {
+			report = slog.Debug
+		}
+		report("WireGuard configuration refused: a tunnel address lies in a local network")
+		return nil, errNetworkConflict
+	}
 
-	id, key, ipcErr := e.connectKey(caller.UID)
+	id, key, ipcErr := e.connectKey(e.idsFor(args), caller.UID)
 	if ipcErr != nil {
 		return nil, ipcErr
 	}
@@ -780,6 +899,9 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	// keep reporting fresh handshakes while the traffic leaves outside it.
 	e.stopOpenVPNLocked()
 	e.stopWireGuardLocked()
+	if current == nil {
+		e.forgetReconnectLocked(WireGuard, OpenVPN)
+	}
 	e.state.Lock()
 	e.endpoints = nil
 	e.state.Unlock()
@@ -813,8 +935,19 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	}
 	endpoint := endpoints[0]
 	if plan.servesDNS(endpoint) {
-		slog.Warn("WireGuard configuration refused: a DNS server is the endpoint")
-		return nil, errInvalidConfig
+		if _, err := netip.ParseAddr(plan.host); err == nil {
+			// Given by address: no other answer will come.
+			slog.Warn("WireGuard configuration refused: a DNS server is the endpoint")
+			return nil, errInvalidConfig
+		}
+		// As for a tunnel address in a local network: the boot connection
+		// reports it once per cause (runBoot).
+		report := slog.Warn
+		if keepsArmedOptions(parent) {
+			report = slog.Debug
+		}
+		report("WireGuard configuration refused: the name of the endpoint resolves to a DNS server of the VPN")
+		return nil, errNetworkConflict
 	}
 	server := netip.AddrPortFrom(endpoint, plan.port)
 	// peer is where WireGuard sends its packets: the server, or the Stealth
@@ -859,7 +992,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
 
-	tunnel, err := wg.Up(wg.Config{
+	tunnelCfg := wg.Config{
 		PrivateKey:          key,
 		PeerPublicKey:       plan.peer,
 		Endpoint:            peer,
@@ -867,13 +1000,19 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		AllowedIPs:          plan.allowed,
 		Mark:                e.cfg.Mark,
 		PersistentKeepalive: keepalive,
-	})
+	}
+	if awgPlan != nil {
+		params := awgPlan.params
+		tunnelCfg.Amnezia, tunnelCfg.MTU, tunnelCfg.PersistentKeepalive = &params, awgPlan.mtu, awgPlan.keepalive
+	}
+	tunnel, err := wg.Up(tunnelCfg)
 	if err != nil {
-		slog.Error("WireGuard interface not created", "error", err)
+		slog.Error("WireGuard interface not created", "amneziawg", awgPlan != nil, "error", err)
 		return nil, fail(errTunnel)
 	}
 	e.state.Lock()
 	e.wgTunnel = tunnel
+	e.wgAmnezia = tunnel.Amnezia
 	e.wgOwner = caller.UID
 	e.state.Unlock()
 
@@ -938,7 +1077,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	if err := e.saveLastWireGuard(caller.UID, args, opts); err != nil {
 		slog.Warn("last WireGuard configuration not saved", "error", err)
 	}
-	slog.Info("WireGuard connected", "kernel", tunnel.Kernel, "ipv6", plan.tunnelIPv6, "split", string(opts.splitMode()))
+	slog.Info("WireGuard connected", "kernel", tunnel.Kernel, "amneziawg", tunnel.Amnezia, "ipv6", plan.tunnelIPv6, "split", string(opts.splitMode()))
 	if result != nil {
 		slog.Info("WireGuard goes through the Stealth engine", "entry", result.EntryID, "transport", result.Transport)
 	}
@@ -984,13 +1123,19 @@ func sendHandshakeProbe(probe netip.Addr) {
 // connection of either protocol succeeded since (connections), so a
 // reconnection queued behind an explicit disconnect never undoes it, and one
 // queued behind a newer connection never brings back the older server.
+//
+// Stealth entries are only valid for a time, and nothing renews those the
+// service keeps: once they expired, replaying them would answer
+// stealth_entries_expired at every attempt. The cache is forgotten and the
+// answer is false, which tells the client to make a new connection, with
+// the entries it renewed.
 func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any, *ipc.Error) {
 	e.state.RLock()
 	cache, seen := e.wgReconnect, e.connections
 	e.state.RUnlock()
 	if cache == nil || cache.uid != caller.UID {
 		last, ok := e.lastWireGuardFor(caller)
-		if !ok {
+		if !ok || !stealthReplayable(last.Args) {
 			return false, nil
 		}
 		return reconnected(e.connectWireGuardWith(ctx, caller, last.Args, last.Options, func() bool {
@@ -998,12 +1143,12 @@ func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any
 			return ok && again.SavedAt.Equal(last.SavedAt) && !e.connectedSince(seen)
 		}))
 	}
-	id, err := e.wgIDs.Load(caller.UID)
+	id, err := e.idsFor(cache.args).Load(caller.UID)
 	if err != nil {
 		return false, nil
 	}
 	public, err := id.PublicKey()
-	if err != nil || id.AccountID != cache.account || public != cache.publicKey {
+	if err != nil || id.AccountID != cache.account || public != cache.publicKey || !stealthReplayable(cache.args) {
 		e.state.Lock()
 		if e.wgReconnect == cache {
 			e.wgReconnect = nil
@@ -1018,6 +1163,16 @@ func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any
 	}))
 }
 
+// stealthReplayable reports whether the Stealth entries of args, if it has
+// any, can still be used: readable and not expired.
+func stealthReplayable(args wgConnectArgs) bool {
+	if args.Stealth == nil {
+		return true
+	}
+	plan, ok := args.Stealth.plan()
+	return ok && !plan.expired(stealthNow())
+}
+
 // wireGuardConnectedLocked records the reconnection cache of a WireGuard
 // connection that succeeded, ends the resumption of wireguard-last.json and
 // counts the connection.
@@ -1027,6 +1182,26 @@ func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 	e.wgResumeLast = false
 	e.connections++
 	e.state.Unlock()
+}
+
+// forgetReconnectLocked drops the reconnection caches of protocols once the
+// tunnels they describe were stopped by a newer request: a new connection
+// (not a reconnection, which replays the cache and keeps it for its next
+// attempt) or a suspension for a migration. Until a connection succeeds, a
+// reconnection then resumes nothing instead of the configuration that was
+// left, on another server or without the disguise the newer request asked
+// for (as forgetRestoredResume does for wireguard-last.json). The engine
+// lock is held.
+func (e *Engine) forgetReconnectLocked(protocols ...Protocol) {
+	e.state.Lock()
+	defer e.state.Unlock()
+	for _, protocol := range protocols {
+		if protocol == WireGuard {
+			e.wgReconnect = nil
+		} else {
+			e.ovpnReconnect = nil
+		}
+	}
 }
 
 // connectedSince reports whether a connection of either protocol succeeded
@@ -1080,7 +1255,7 @@ func (e *Engine) lastWireGuardFor(caller ipc.Caller) (lastWireGuard, bool) {
 	if err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); err != nil {
 		return last, false
 	}
-	if last.AccountID == "" || e.wgIDs.BoundAccount(caller.UID) != last.AccountID {
+	if last.AccountID == "" || e.idsFor(last.Args).BoundAccount(caller.UID) != last.AccountID {
 		return last, false
 	}
 	return last, true
@@ -1167,7 +1342,8 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 }
 
 // suspend stops the tunnel of protocol and keeps the protection prepared,
-// for a server migration.
+// for a server migration. The server being left is not one to reconnect to:
+// its reconnection cache goes with the tunnel.
 func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
 	if !e.callerMayRelease(caller) {
 		return errOwnedByAnotherUser
@@ -1182,6 +1358,7 @@ func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protoc
 	} else {
 		e.stopOpenVPNLocked()
 	}
+	e.forgetReconnectLocked(protocol)
 	e.lowerToPreparedLocked(ctx)
 	return nil
 }

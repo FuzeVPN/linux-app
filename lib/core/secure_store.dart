@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:convert';
 
+import 'amneziawg_models.dart';
 import 'daemon_channel.dart';
 
 import 'models.dart';
@@ -107,6 +108,11 @@ class SecureStore {
   // secrets, which the contract keeps with the WireGuard key.
   static const _stealthCache = 'stealth_cache';
   static const _maxStealthCacheBytes = 64 * 1024;
+  // One JSON record (AmneziaWgProfileRecord): the profile carries the
+  // node's header protection key, which the contract keeps in protected
+  // storage.
+  static const _amneziaWgProfile = 'amneziawg_profile';
+  static const _maxAmneziaWgProfileBytes = 16 * 1024;
   static const _channel = DaemonChannel('store');
   // Serializes the record's read-modify-write updates.
   Future<void> _migrationStateUpdates = Future.value();
@@ -272,6 +278,37 @@ class SecureStore {
       return null;
     }
     return StealthCacheRecord.decode(value, userId: userId, deviceId: deviceId);
+  }
+
+  /// Replaces the AmneziaWG profile record.
+  Future<void> saveAmneziaWgProfile(String value) async {
+    if (utf8.encode(value).length > _maxAmneziaWgProfileBytes) {
+      throw const FormatException('Profil AmneziaWG trop volumineux.');
+    }
+    await _write(_amneziaWgProfile, value);
+  }
+
+  Future<void> clearAmneziaWgProfile() => _delete(_amneziaWgProfile);
+
+  /// The AmneziaWG profile of [deviceId] for [userId]: null when absent,
+  /// unreadable, of another account or device, or no longer understood.
+  Future<AmneziaWgProfileRecord?> amneziaWgProfile({
+    required String userId,
+    required String deviceId,
+    required List<String> protocolVersions,
+  }) async {
+    final String? value;
+    try {
+      value = await _read(_amneziaWgProfile);
+    } catch (_) {
+      return null;
+    }
+    return AmneziaWgProfileRecord.decode(
+      value,
+      userId: userId,
+      deviceId: deviceId,
+      protocolVersions: protocolVersions,
+    );
   }
 
   Future<StoredLocationMigration?> locationMigration() async {

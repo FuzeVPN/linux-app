@@ -577,6 +577,63 @@ void main() {
       expect(stored()!.pending, isNull);
     });
 
+    test('under a clock running ahead, later uses never rotate again and '
+        'calls carrying a replaced token are retried', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      // Just issued, yet inside the margin by this clock.
+      api.answers.add(
+        _pair(_access2, _refresh2, now.add(const Duration(minutes: 2))),
+      );
+      final sessions = renewal();
+      expect(await sessions.accessToken(), _access2);
+      expect(await sessions.accessToken(), _access2);
+      expect(await sessions.current(_access2), _access2);
+      // Calls that left with the replaced token, one after the other or
+      // together, are retried with the new one without another rotation.
+      expect(await sessions.retryToken(_access1), _access2);
+      expect(
+        await Future.wait([
+          sessions.retryToken(_access1),
+          sessions.retryToken(_access1),
+        ]),
+        [_access2, _access2],
+      );
+      expect(api.sent, hasLength(1));
+
+      // The server ends that access: its 401 renews it, the clock never.
+      api.answers.add(
+        _pair(_access3, _refresh3, now.add(const Duration(minutes: 2))),
+      );
+      expect(await sessions.retryToken(_access2), _access3);
+      expect(api.sent, hasLength(2));
+      // Calls still carrying either replaced token get the current one.
+      expect(await sessions.retryToken(_access1), _access3);
+      expect(await sessions.retryToken(_access2), _access3);
+      expect(await sessions.accessToken(), _access3);
+      expect(api.sent, hasLength(2));
+      expect(stored()!.tokens!.accessToken, _access3);
+      expect(stored()!.pending, isNull);
+    });
+
+    test('a pair received in this run is still renewed when it comes due by '
+        'a clock that was right', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      api.answers.add(
+        _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+      );
+      final sessions = renewal();
+      expect(await sessions.accessToken(), _access2);
+      expect(await sessions.accessToken(), _access2);
+      expect(api.sent, hasLength(1));
+
+      now = now.add(const Duration(minutes: 56));
+      api.answers.add(
+        _pair(_access3, _refresh3, now.add(const Duration(hours: 1))),
+      );
+      expect(await sessions.accessToken(), _access3);
+      expect(api.sent, hasLength(2));
+    });
+
     test('a request that cannot be stored is not sent, and the session in '
         'use stays', () async {
       disk['access_token'] = _classic;

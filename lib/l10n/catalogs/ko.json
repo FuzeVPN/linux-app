@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Stealth 진입 지점에 연결할 수 없습니다. 나중에 다시 시도하거나 다른 프로토콜을 선택하세요.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "저장된 Stealth 액세스 정보가 만료되었으며, 이를 갱신할 FuzeVPN 서비스에 연결할 수 없습니다.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Stealth 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth를 포함한 모든 프로토콜로 연결하지 못했습니다."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Stealth를 포함한 모든 프로토콜로 연결하지 못했습니다.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG 서버가 연결을 확인하지 않았습니다. 이 네트워크가 UDP를 차단하고 있을 수 있습니다. 다른 위치나 다른 프로토콜을 선택하세요.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG를 사용하려면 FuzeVPN 업데이트가 필요합니다.",
+  "AmneziaWG n’est pas disponible pour le moment.": "현재 AmneziaWG를 사용할 수 없습니다.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN 차단에 대응하도록 패킷을 위장한 WireGuard입니다. 서버에 UDP로 직접 연결합니다."
 }

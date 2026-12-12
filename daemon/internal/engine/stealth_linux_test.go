@@ -616,7 +616,9 @@ func TestStealthFailedDialEndsTheAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond) // the success is reported
+	// The success is reported by a goroutine of the engine: the failure
+	// only follows it once it is recorded.
+	waitFor(t, try.connected.Load)
 	try.failed <- struct{}{}
 	start = time.Now()
 	never := handshakeWatch{last: func() time.Time { return time.Time{} }, probe: func() {}}
@@ -882,10 +884,12 @@ func TestStealthFailureOrder(t *testing.T) {
 	calls := 0
 	stubPortal(t, false, &calls)
 	stubClock(t, time.Now(), false, false)
-	stubConnectivity(t, netconf.ConnectivityOnline, nil)
-
-	if got := e.stealthFailure(ctx, disconnectTestUser.UID); got != errStealthFailed {
-		t.Fatalf("failure = %+v, want %s", got, errStealthFailed.Code)
+	// Online, or on a network where nothing answered (F-27): the entries.
+	for _, state := range []netconf.Connectivity{netconf.ConnectivityOnline, netconf.ConnectivityNoAnswer} {
+		stubConnectivity(t, state, nil)
+		if got := e.stealthFailure(ctx, disconnectTestUser.UID); got != errStealthFailed {
+			t.Fatalf("%s: failure = %+v, want %s", state, got, errStealthFailed.Code)
+		}
 	}
 	stubConnectivity(t, netconf.ConnectivityOffline, nil)
 	if got := e.stealthFailure(ctx, disconnectTestUser.UID); got != errNetworkUnavailable {

@@ -30,7 +30,7 @@ func TestNameserversFollowTheResolvedStub(t *testing.T) {
 	stub := writeResolvConf(t, dir, "stub.conf", "# managed by resolved\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n")
 	upstream := writeResolvConf(t, dir, "upstream.conf",
 		"nameserver 192.168.1.1\nnameserver fe80::1%wlan0\nnameserver 192.168.1.1\nnameserver 0.0.0.0\nnameserver 10.0.0.53\nnameserver 10.0.0.54\n")
-	got := nameserversFrom(stub, upstream)
+	got := nameserversFrom(stub, upstream, "", nil)
 	want := []string{"192.168.1.1:53", "[fe80::1%wlan0]:53", "10.0.0.53:53"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("servers = %v, want %v", got, want)
@@ -41,16 +41,16 @@ func TestNameserversPreferAPlainResolvConf(t *testing.T) {
 	dir := t.TempDir()
 	plain := writeResolvConf(t, dir, "plain.conf", "nameserver 127.0.0.53\nnameserver 9.9.9.10\n")
 	upstream := writeResolvConf(t, dir, "upstream.conf", "nameserver 192.168.1.1\n")
-	if got := nameserversFrom(plain, upstream); !reflect.DeepEqual(got, []string{"9.9.9.10:53"}) {
+	if got := nameserversFrom(plain, upstream, "", nil); !reflect.DeepEqual(got, []string{"9.9.9.10:53"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	// No stub named: the file of resolved is not a source.
 	empty := writeResolvConf(t, dir, "empty.conf", "search lan\n")
-	if got := nameserversFrom(empty, upstream); len(got) != 0 {
+	if got := nameserversFrom(empty, upstream, "", nil); len(got) != 0 {
 		t.Fatalf("servers = %v", got)
 	}
 	// resolved stopped: nothing but the public resolvers.
-	if got := nameserversFrom(writeResolvConf(t, dir, "stub.conf", "nameserver 127.0.0.53\n"), filepath.Join(dir, "missing")); len(got) != 0 {
+	if got := nameserversFrom(writeResolvConf(t, dir, "stub.conf", "nameserver 127.0.0.53\n"), filepath.Join(dir, "missing"), "", nil); len(got) != 0 {
 		t.Fatalf("servers = %v", got)
 	}
 }

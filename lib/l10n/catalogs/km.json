@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "មិនអាចទាក់ទងចំណុចចូល Stealth ណាមួយបានទេ។ សូមព្យាយាមម្ដងទៀតពេលក្រោយ ឬជ្រើសរើសពិធីការផ្សេង។",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "សិទ្ធិចូលប្រើ Stealth ដែលបានរក្សាទុកបានផុតកំណត់ ហើយមិនអាចទាក់ទងសេវាកម្ម FuzeVPN ដើម្បីបន្តវាបានទេ។",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "សំណើ Stealth ច្រើនពេក។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "គ្មានពិធីការណាមួយអាចបង្កើតការតភ្ជាប់បានទេ រួមទាំង Stealth ផងដែរ។"
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "គ្មានពិធីការណាមួយអាចបង្កើតការតភ្ជាប់បានទេ រួមទាំង Stealth ផងដែរ។",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "ម៉ាស៊ីនមេ AmneziaWG មិនបានបញ្ជាក់ការតភ្ជាប់ទេ។ បណ្ដាញនេះប្រហែលជាកំពុងរារាំង UDP៖ ជ្រើសរើសទីតាំងផ្សេង ឬពិធីការផ្សេង។",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ត្រូវធ្វើបច្ចុប្បន្នភាព FuzeVPN ដើម្បីប្រើ AmneziaWG។",
+  "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG មិនមាននៅពេលនេះទេ។",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ដែលកញ្ចប់ទិន្នន័យត្រូវបានក្លែងបន្លំ ដើម្បីទប់ទល់នឹងការរារាំង VPN។ ការតភ្ជាប់ UDP ផ្ទាល់ទៅម៉ាស៊ីនមេ។"
 }

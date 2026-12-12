@@ -10,7 +10,10 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"math/big"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -35,9 +38,16 @@ import (
 //	sudo unshare -n ./ovpn.test -test.v -test.run TestClientAgainstLocalServer
 //
 // It checks that OpenVPN reports the pushed addresses but configures none
-// (ifconfig-noexec), that the service's host addresses leave the main table
+// (ifconfig-noexec), that it ignores the pushed MTU, routes and DNS server
+// (pull-filter), that the service's host addresses leave the main table
 // alone and carry traffic, and that the client reconnects by itself after
 // the server restarts, also when the restart changes the pushed options.
+//
+// F-03: the client runs under the account of OpenVPN, never as root, with
+// CAP_NET_ADMIN only, from its start to its last reconnection; and every
+// packet of its transport carries the mark of the profile, also on the
+// socket it recreates at each restart: an nftables rule drops any other
+// packet to the server, as the kill switch does.
 func TestClientAgainstLocalServer(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root, in a network namespace of its own (unshare -n)")
@@ -51,7 +61,7 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	if err != nil || !Supported() {
 		t.Skip("OpenVPN 2.5 or later is not installed")
 	}
-	for _, command := range []string{"ip", "nsenter", "sleep"} {
+	for _, command := range []string{"ip", "nsenter", "sleep", "nft"} {
 		if _, err := exec.LookPath(command); err != nil {
 			t.Skipf("%s is not installed", command)
 		}
@@ -62,6 +72,17 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
+	// The account of OpenVPN traverses the directories above its own, as it
+	// does /run/fuzevpn.
+	for parent := dir; parent != filepath.Clean(os.TempDir()) && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
+		if err := os.Chmod(parent, 0o711); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withConfinement(t, testPasswd, nil)
+	if account, reason := confinement(); account == nil {
+		t.Skipf("this root cannot confine a process: %s", reason)
+	}
 	run := func(name string, args ...string) {
 		t.Helper()
 		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
@@ -108,7 +129,11 @@ func TestClientAgainstLocalServer(t *testing.T) {
 			"topology subnet", "server " + subnet + " 255.255.255.0", "server-ipv6 fd00:8::/64",
 			"keepalive 1 5", "dh none", "data-ciphers AES-256-GCM:CHACHA20-POLY1305",
 			"ca " + pki.caPath, "cert " + pki.serverCertPath, "key " + pki.serverKeyPath,
-			"tls-crypt-v2 " + serverTLSCrypt, `push "tun-mtu 1400"`, "verb 3", "",
+			"tls-crypt-v2 " + serverTLSCrypt, `push "tun-mtu 1400"`,
+			// What a hostile or misconfigured server would push to take
+			// the routing or the name resolution of the client.
+			`push "route 198.51.100.0 255.255.255.0"`, `push "redirect-gateway def1"`,
+			`push "dhcp-option DNS 10.8.0.53"`, "verb 3", "",
 		}, "\n")
 		if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 			t.Fatal(err)
@@ -156,7 +181,7 @@ func TestClientAgainstLocalServer(t *testing.T) {
 		PrivateKey:       pki.clientKeyPEM,
 		TLSCryptV2Key:    string(clientKey),
 		IPv6:             true,
-		ManagementSocket: "/run/fuzevpn/openvpn-management.sock",
+		ManagementSocket: "/run/fuzevpn/openvpn/management.sock",
 		Mark:             0x6675,
 	}
 	config, err := profile.Config()
@@ -164,12 +189,63 @@ func TestClientAgainstLocalServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The test never writes to /run: same profile, management socket in the
-	// temporary directory.
-	socket := filepath.Join(dir, "management.sock")
+	// run directory of the client, as in the service.
+	runDir := filepath.Join(dir, "client")
+	socket := filepath.Join(runDir, "management.sock")
 	config = strings.Replace(config, "management "+profile.ManagementSocket+" unix", "management "+socket+" unix", 1)
-	proc, err := Start(ctx, filepath.Join(dir, "client"), config, socket)
+	// Only marked packets reach the server.
+	rules := fmt.Sprintf(`table inet fvtmark {
+	chain output {
+		type filter hook output priority 0; policy accept;
+		ip daddr 203.0.113.10 udp dport %d meta mark != 0x%x counter drop
+	}
+}
+`, Port, profile.Mark)
+	nft := exec.Command("nft", "-f", "-")
+	nft.Stdin = strings.NewReader(rules)
+	if out, err := nft.CombinedOutput(); err != nil {
+		t.Fatalf("nft: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fvtmark").Run() })
+	// The rule does drop: an unmarked datagram to the server is refused.
+	if probe, err := net.Dial("udp4", fmt.Sprintf("203.0.113.10:%d", Port)); err != nil {
+		t.Fatal(err)
+	} else {
+		_, err := probe.Write([]byte("unmarked"))
+		probe.Close()
+		if !errors.Is(err, syscall.EPERM) {
+			t.Fatalf("an unmarked packet to the server was not dropped: %v", err)
+		}
+	}
+	proc, err := Start(ctx, runDir, config, socket)
 	if err != nil {
 		t.Fatalf("start: %v", err)
+	}
+	// confined checks who the client runs as.
+	confined := func(when string) {
+		t.Helper()
+		if !proc.Confined() {
+			t.Fatalf("%s: OpenVPN is not confined", when)
+		}
+		status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", proc.cmd.Process.Pid))
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		uid, gid := fmt.Sprint(testAccount.UID), fmt.Sprint(testAccount.GID)
+		for name, want := range map[string]string{
+			"Uid":        strings.Join([]string{uid, uid, uid, uid}, " "),
+			"Gid":        strings.Join([]string{gid, gid, gid, gid}, " "),
+			"Groups":     "",
+			"CapInh":     "0000000000001000",
+			"CapPrm":     "0000000000001000",
+			"CapEff":     "0000000000001000",
+			"CapAmb":     "0000000000001000",
+			"NoNewPrivs": "1",
+		} {
+			if got := statusField(string(status), name); got != want {
+				t.Errorf("%s: %s of OpenVPN is %q, want %q", when, name, got, want)
+			}
+		}
 	}
 	defer func() {
 		if t.Failed() {
@@ -177,6 +253,7 @@ func TestClientAgainstLocalServer(t *testing.T) {
 		}
 		_ = proc.Stop(5 * time.Second)
 	}()
+	confined("at start")
 
 	status, err := proc.WaitConnected(ctx, 40*time.Second)
 	if err != nil {
@@ -186,10 +263,28 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	if status.Addresses != first {
 		t.Fatalf("reported addresses %+v, want %+v", status.Addresses, first)
 	}
+	confined("once connected")
+	// The profile, which holds the private key, is gone, and the directory
+	// belongs to the account alone.
+	if left, _ := filepath.Glob(filepath.Join(runDir, "profile-*")); len(left) != 0 {
+		t.Errorf("profile left behind: %v", left)
+	}
+	if info, err := os.Lstat(runDir); err != nil {
+		t.Fatal(err)
+	} else if stat := info.Sys().(*syscall.Stat_t); info.Mode().Perm() != 0o700 || stat.Uid != testAccount.UID {
+		t.Errorf("run directory: mode %o, owner %d", info.Mode().Perm(), stat.Uid)
+	}
 	// The pushed tun-mtu is ignored: OpenVPN frames for the MTU that
 	// ConfigureInterface sets.
 	if !waitLog(proc, 5*time.Second, "removed by filter", "tun-mtu 1400") {
 		t.Fatal("the pushed tun-mtu was not ignored")
+	}
+	// So are the pushed routes and DNS server: the service alone decides
+	// what is routed into the tunnel and which resolvers are used.
+	for _, option := range []string{"route 198.51.100.0 255.255.255.0", "redirect-gateway def1", "dhcp-option DNS 10.8.0.53"} {
+		if !waitLog(proc, 5*time.Second, "removed by filter", option) {
+			t.Fatalf("the pushed %q was not ignored", option)
+		}
 	}
 	// ifconfig-noexec: the pushed /24 and /64 are nowhere on the interface.
 	if addrs := globalAddresses(t); len(addrs) != 0 {
@@ -234,6 +329,18 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	})
 	if status.Addresses.IPv4 != netip.MustParseAddr("10.9.0.2") {
 		t.Fatalf("addresses after the change %+v", status.Addresses)
+	}
+	confined("after two reconnections")
+	// The service, which is root, still stops a process of another account.
+	client := proc.cmd.Process.Pid
+	if err := proc.Stop(5 * time.Second); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", client)); err == nil {
+		t.Fatal("OpenVPN still runs after Stop")
+	}
+	if _, err := netlink.LinkByName(InterfaceName); err == nil {
+		t.Fatal("the interface of OpenVPN is still there after Stop")
 	}
 }
 
@@ -381,4 +488,185 @@ func newTestPKI(t *testing.T, dir string) testPKI {
 		}
 	}
 	return pki
+}
+
+// TestConfinedClientConnectsInOneNamespace connects the confined client to a
+// server of its own network namespace, reached at a public address held by a
+// dummy interface. Unlike TestClientAgainstLocalServer it creates no
+// namespace, so it needs no capability beyond those of the service
+// (CAP_NET_ADMIN for the interfaces and nftables, and what confines
+// OpenVPN): it also runs inside the sandbox of
+// packaging/systemd/fuzevpnd.service, where it shows that the service still
+// starts OpenVPN under its account, that this OpenVPN opens its management
+// socket, marks its transport, opens /dev/net/tun and connects, and that
+// the service stops it. Both ends being local, the data path is left to
+// TestClientAgainstLocalServer.
+func TestConfinedClientConnectsInOneNamespace(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, in a network namespace of its own (unshare -n)")
+	}
+	if !ownNetworkNamespace() {
+		t.Skip("refusing to change the host network: run in a network namespace of its own (unshare -n)")
+	}
+	binary, err := Binary()
+	if err != nil || !Supported() {
+		t.Skip("OpenVPN 2.5 or later is not installed")
+	}
+	for _, command := range []string{"ip", "nft"} {
+		if _, err := exec.LookPath(command); err != nil {
+			t.Skipf("%s is not installed", command)
+		}
+	}
+	if _, err := os.Stat("/dev/net/tun"); err != nil {
+		t.Skip("no tun driver")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	for parent := dir; parent != filepath.Clean(os.TempDir()) && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
+		if err := os.Chmod(parent, 0o711); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withConfinement(t, testPasswd, nil)
+	if account, reason := confinement(); account == nil {
+		t.Skipf("this root cannot confine a process: %s", reason)
+	}
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+		}
+	}
+	run("ip", "link", "set", "lo", "up")
+	run("ip", "link", "add", "fvt-d", "type", "dummy")
+	t.Cleanup(func() { _ = netconf.DeleteLink("fvt-d") })
+	run("ip", "addr", "add", "203.0.113.10/32", "dev", "fvt-d")
+	run("ip", "link", "set", "fvt-d", "up")
+
+	pki := newTestPKI(t, dir)
+	serverTLSCrypt := filepath.Join(dir, "tls-crypt-v2-server.key")
+	clientTLSCrypt := filepath.Join(dir, "tls-crypt-v2-client.key")
+	run(binary, "--genkey", "tls-crypt-v2-server", serverTLSCrypt)
+	run(binary, "--tls-crypt-v2", serverTLSCrypt, "--genkey", "tls-crypt-v2-client", clientTLSCrypt)
+	clientKey, err := os.ReadFile(clientTLSCrypt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverConfig := filepath.Join(dir, "server.conf")
+	if err := os.WriteFile(serverConfig, []byte(strings.Join([]string{
+		"dev fvt-srv", "dev-type tun", "proto udp4", "local 203.0.113.10", "port 1194",
+		"topology subnet", "server 10.8.0.0 255.255.255.0",
+		"keepalive 1 5", "dh none", "data-ciphers AES-256-GCM:CHACHA20-POLY1305",
+		"ca " + pki.caPath, "cert " + pki.serverCertPath, "key " + pki.serverKeyPath,
+		"tls-crypt-v2 " + serverTLSCrypt, "verb 3", "",
+	}, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serverLog, err := os.OpenFile(filepath.Join(dir, "server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverLog.Close()
+	server := exec.Command(binary, "--config", serverConfig)
+	server.Stdout, server.Stderr = serverLog, serverLog
+	if err := server.Start(); err != nil {
+		t.Fatalf("server: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = server.Process.Kill()
+		_ = server.Wait()
+		_ = netconf.DeleteLink("fvt-srv")
+	})
+	defer func() {
+		if t.Failed() {
+			log, _ := os.ReadFile(filepath.Join(dir, "server.log"))
+			t.Logf("server log:\n%s", log)
+		}
+	}()
+
+	profile := Profile{
+		Endpoint:         netip.MustParseAddr("203.0.113.10"),
+		ServerName:       "node-01.openvpn.test",
+		Ciphers:          []string{"AES-256-GCM", "CHACHA20-POLY1305"},
+		CACertificates:   pki.caPEM,
+		Certificate:      pki.clientCertPEM,
+		PrivateKey:       pki.clientKeyPEM,
+		TLSCryptV2Key:    string(clientKey),
+		ManagementSocket: "/run/fuzevpn/openvpn/management.sock",
+		Mark:             0x6675,
+	}
+	config, err := profile.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(dir, "client")
+	socket := filepath.Join(runDir, "management.sock")
+	config = strings.Replace(config, "management "+profile.ManagementSocket+" unix", "management "+socket+" unix", 1)
+	// Only marked packets reach the server.
+	rules := fmt.Sprintf(`table inet fvtmark {
+	chain output {
+		type filter hook output priority 0; policy accept;
+		ip daddr 203.0.113.10 udp dport %d meta mark != 0x%x counter drop
+	}
+}
+`, Port, profile.Mark)
+	nft := exec.Command("nft", "-f", "-")
+	nft.Stdin = strings.NewReader(rules)
+	if out, err := nft.CombinedOutput(); err != nil {
+		t.Fatalf("nft: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fvtmark").Run() })
+
+	proc, err := Start(ctx, runDir, config, socket)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer func() {
+		if t.Failed() {
+			t.Logf("client log:\n%s", strings.Join(proc.RecentLog(), "\n"))
+		}
+		_ = proc.Stop(5 * time.Second)
+	}()
+	status, err := proc.WaitConnected(ctx, 40*time.Second)
+	if err != nil {
+		t.Fatalf("connection: %v", err)
+	}
+	if status.Addresses.IPv4 != netip.MustParseAddr("10.8.0.2") {
+		t.Fatalf("reported addresses %+v", status.Addresses)
+	}
+	if !proc.Confined() {
+		t.Fatal("OpenVPN is not confined")
+	}
+	text, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", proc.cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, gid := fmt.Sprint(testAccount.UID), fmt.Sprint(testAccount.GID)
+	for name, want := range map[string]string{
+		"Uid":    strings.Join([]string{uid, uid, uid, uid}, " "),
+		"Gid":    strings.Join([]string{gid, gid, gid, gid}, " "),
+		"Groups": "",
+		"CapInh": "0000000000001000",
+		"CapPrm": "0000000000001000",
+		"CapEff": "0000000000001000",
+		"CapAmb": "0000000000001000",
+	} {
+		if got := statusField(string(text), name); got != want {
+			t.Errorf("%s of OpenVPN is %q, want %q", name, got, want)
+		}
+	}
+	if err := ConfigureInterface([]netip.Addr{status.Addresses.IPv4}); err != nil {
+		t.Fatalf("interface: %v", err)
+	}
+	client := proc.cmd.Process.Pid
+	if err := proc.Stop(5 * time.Second); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", client)); err == nil {
+		t.Fatal("OpenVPN still runs after Stop")
+	}
+	if _, err := netlink.LinkByName(InterfaceName); err == nil {
+		t.Fatal("the interface of OpenVPN is still there after Stop")
+	}
 }

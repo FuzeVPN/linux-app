@@ -916,5 +916,9 @@
   "Aucune entrée Stealth n’a pu être jointe. Réessayez plus tard ou choisissez un autre protocole.": "Không thể kết nối đến điểm truy cập Stealth nào. Hãy thử lại sau hoặc chọn giao thức khác.",
   "Les accès Stealth enregistrés ont expiré et le service FuzeVPN est injoignable pour les renouveler.": "Thông tin truy cập Stealth đã lưu đã hết hạn và không thể liên hệ dịch vụ FuzeVPN để gia hạn.",
   "Trop de demandes Stealth. Réessayez dans quelques instants.": "Quá nhiều yêu cầu Stealth. Hãy thử lại sau ít phút.",
-  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Không giao thức nào thiết lập được kết nối, kể cả Stealth."
+  "Aucun protocole n’a pu établir la connexion, Stealth compris.": "Không giao thức nào thiết lập được kết nối, kể cả Stealth.",
+  "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Máy chủ AmneziaWG không xác nhận kết nối. Mạng này có thể đang chặn UDP: hãy chọn vị trí khác hoặc giao thức khác.",
+  "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Cần cập nhật FuzeVPN để sử dụng AmneziaWG.",
+  "AmneziaWG n’est pas disponible pour le moment.": "Hiện AmneziaWG không khả dụng.",
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard với các gói tin được ngụy trang để chống lại việc chặn VPN. Kết nối UDP trực tiếp đến máy chủ."
 }

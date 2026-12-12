@@ -23,7 +23,19 @@ d'`libayatana-appindicator3` (pas de l'ancienne `libappindicator3`, qui est
 une autre bibliothèque). nfpm ne calcule pas ces dépendances :
 `packaging/check-bundle.sh` vérifie à chaque construction que le bundle ne lie
 aucune bibliothèque non déclarée et ne demande aucune version de symbole
-au-dessus de ce plancher.
+au-dessus de ce plancher. Il vérifie aussi le durcissement des binaires du
+bundle : code indépendant de la position (exécutable compris), pile non
+exécutable, relocalisations en lecture seule et liées dès le démarrage (RELRO
+et BIND_NOW ; `lib/libapp.so`, le code Dart, n'a ni relocalisation ni liaison
+et en est dispensé). `linux/CMakeLists.txt` demande ces protections pour le
+lanceur et les greffons, hors mode Debug, avec le canari de pile, la
+protection contre les collisions de pile et celle du flot de contrôle du
+processeur (`-fcf-protection` en x86_64, `-mbranch-protection=standard` en
+arm64) quand le compilateur les accepte ; ces trois dernières ne laissent pas
+de marque exigible de chaque binaire et ne sont pas vérifiées.
+`libflutter_linux_gtk.so` est livré tel que Flutter le construit : s'il
+perdait une de ces propriétés, la construction des paquets s'arrêterait en
+le nommant.
 
 Sur RHEL, AlmaLinux et Rocky 9, `libayatana-appindicator3` (interface) et
 `openvpn` viennent d'EPEL, à activer avant l'installation :
@@ -49,13 +61,32 @@ si systemd tourne (sous Debian, par `deb-systemd-invoke`, qui respecte
 coupé quelques secondes ; le kill switch reste armé et l'interface se
 reconnecte) ; une unité désactivée par l'administrateur le reste. À la
 désinstallation : service arrêté (si systemd tourne) et désactivé, règles
-réseau retirées.
+réseau retirées. Dans un chroot ou sur une autre racine (`dpkg --root`,
+`dnf --installroot`, construction d'image), les règles réseau sont celles du
+système en marche : le retrait n'y touche pas et efface seulement la
+protection enregistrée dans cette racine.
+
+Le paquet crée aussi le compte système `fuzevpn-openvpn` (sans répertoire
+personnel, sans shell, dans aucun groupe que le sien), avant de démarrer ou
+de redémarrer le service : OpenVPN tourne sous ce compte, avec
+`CAP_NET_ADMIN` pour seule capacité, et non plus en root. Si le compte ne
+peut pas être créé, l'installation réussit quand même et le service lance
+OpenVPN en root comme avant, en le disant dans son journal (`journalctl -u
+fuzevpnd | grep 'OpenVPN is not confined'`). Rien ne change pour qui
+utilise le VPN ; `ps` montre seulement `openvpn` sous ce compte. Ce compte
+ne doit servir à rien d'autre : le service tue tous les processus qui
+tournent sous lui avant et après chaque connexion OpenVPN, pour que rien
+d'une session ne survive jusqu'à la suivante.
 
 `fuzevpnd.service` tourne en root dans un bac à sable systemd, qui vaut aussi
 pour OpenVPN, `nft` et `modprobe` qu'il lance : capacités limitées à
-l'administration réseau, au chargement de modules et à la gestion de ses
-fichiers (ni `CAP_SYS_ADMIN` ni `CAP_SYS_PTRACE`), système de fichiers en
-lecture seule sauf `/etc` (remplacement de `resolv.conf`), `/var/lib/fuzevpn`
+l'administration réseau, au chargement de modules, à la gestion de ses
+fichiers et au lancement d'OpenVPN sous son compte (`CAP_SETUID`,
+`CAP_SETGID`, `CAP_KILL` ; ni `CAP_SYS_ADMIN` ni `CAP_SYS_PTRACE`), système
+de fichiers en lecture seule sauf `/etc` (remplacement de `resolv.conf` ;
+dans `/etc`, ce qui donne root à qui l'écrit est en lecture seule :
+`sudoers`, `pam.d`, `polkit-1`, `systemd`, `cron.*`, `passwd`, `shadow`,
+`modprobe.d`, `ssh`, sources APT et DNF...), `/var/lib/fuzevpn`
 et `/run/fuzevpn`, seul périphérique `/dev/net/tun`, familles de sockets
 UNIX, IPv4, IPv6 et netlink, filtre d'appels système `@system-service
 @module` plus `adjtimex` (lecture de l'état de synchronisation de l'horloge ;
@@ -63,8 +94,34 @@ sans `CAP_SYS_TIME`, toute modification est refusée), `NoNewPrivileges`. Chaque
 (`packaging/systemd/fuzevpnd.service`) ; une fonction qui écrirait ailleurs
 ou demanderait une autre capacité doit l'y ajouter.
 
+Ce bac à sable limite les dégâts, il ne contient pas une compromission du
+service : celui-ci reste root, `/etc` reste en écriture (un chemin absent
+au démarrage, comme `/etc/ld.so.preload`, n'est pas protégé), il garde
+`CAP_SYS_MODULE`, et le bus système répond à l'uid 0. Une faille exploitable
+dans un composant du service qui analyse des données du réseau (Xray-core,
+AmneziaWG, client de l'API) donnerait donc root sur la machine à un serveur
+malveillant, et tout compte autorisé à piloter le VPN choisit ce serveur.
+OpenVPN, lui, n'est plus root, mais garde `CAP_NET_ADMIN` sur tout le
+réseau de la machine : pris par un serveur, il peut retirer ou contourner le
+kill switch et écouter le trafic tant qu'il vit, et root n'est qu'à une
+faille du noyau (détail dans `docs/architecture.md`).
+OpenVPN, le plus exposé, est sorti de ce risque par son compte ; ce qui
+reste à faire et pourquoi est dans
+[docs/architecture.md](architecture.md#risque-local-vers-root-qui-demeure).
+Sur une machine partagée, n'ajoutez au groupe `fuzevpn` que des comptes à
+qui vous confieriez l'administration du réseau.
+
+`tools/unit-sandbox-test.sh` relance sur une machine donnée les essais du
+confinement d'OpenVPN et de `/etc` dans des unités transitoires qui portent
+les directives de l'unité ; à faire sur chaque distribution visée avant une
+version (il n'est pas lancé par la CI).
+
 Ce qui reste après la désinstallation :
 
+- le groupe `fuzevpn` et le compte `fuzevpn-openvpn` (et son groupe), dans
+  tous les cas : un identifiant rendu au système puis redonné à un autre
+  compte hériterait de ce que l'ancien a laissé. Pour les retirer :
+  `sudo userdel fuzevpn-openvpn; sudo groupdel fuzevpn`.
 - `apt remove` garde la source APT et sa clé (`apt update` continue donc de
   fonctionner) ainsi que `/var/lib/fuzevpn` ; `apt purge` efface la source,
   la clé et tout `/var/lib/fuzevpn`.
@@ -138,7 +195,8 @@ Le paquet reprend ensuite ces deux fichiers à son compte.
 
 `tools/publish-repos.sh` publie `fuzevpn.repo` et la clé publique à la racine
 du dépôt : il copie le fichier du projet tel quel, après avoir vérifié que la
-clé de signature a les mêmes empreintes. La clé publiée doit rester celle de
+clé de signature est une des clés de ce fichier (il n'en contient qu'une hors
+[rotation](#rotation-de-la-clé)). La clé publiée doit rester celle de
 `packaging/repo/fuzevpn-archive-keyring.asc`, dont le paquet tire le
 trousseau APT qu'il installe : une clé de même empreinte mais exportée
 autrement (signatures différentes) donnerait un trousseau différent, et dpkg
@@ -203,12 +261,109 @@ gpg --armor --export-secret-keys <empreinte> > /chemin/hors/projet/fuzevpn-repo-
   l'environnement `release`, et en garder une copie de secours hors ligne.
 - Une perte de la clé privée oblige à diffuser une nouvelle clé par une
   version installée à la main. Avant l'expiration (5 ans ci-dessus),
-  prolonger la clé et republier la clé publique dans une version.
+  prolonger la clé et republier la clé publique dans une version : c'est la
+  copie livrée dans les paquets qui compte, et APT refuse un dépôt signé par
+  une clé qu'elle donne pour expirée. `tools/publish-repos.sh` avertit
+  60 jours avant l'expiration de la copie du projet, et refuse de publier
+  une arborescence signée par une clé que cette copie donne pour expirée ou
+  révoquée.
+
+### Rotation de la clé
+
+`packaging/repo/fuzevpn-archive-keyring.asc` peut contenir deux clés. Les
+paquets font confiance à toutes les clés du fichier, et
+`tools/publish-repos.sh` signe avec celle que désigne `GPG_KEY_ID` pourvu
+qu'elle y figure ; ses contrôles acceptent une signature de n'importe laquelle
+des clés du fichier. Une rotation prend donc trois versions :
+
+1. **Version N, signée par l'ancienne clé.** Créer la nouvelle clé (commandes
+   ci-dessus, sans écraser le fichier), puis écrire les deux dans le fichier
+   du projet :
+   `gpg --armor --export <ancienne> <nouvelle> > packaging/repo/fuzevpn-archive-keyring.asc`.
+   Les postes qui installent N reçoivent les deux clés : le trousseau APT
+   est un fichier de configuration que dpkg remplace tant qu'il n'a pas été
+   modifié à la main, et le paquet RPM remplace
+   `/etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn`. Sous DNF rien d'autre ne change
+   encore : dnf ne relit ce fichier que devant une signature qu'il ne sait
+   pas vérifier.
+2. **Version N+1, signée par la nouvelle clé.** Remplacer le secret
+   `REPO_SIGNING_KEY` par la nouvelle clé privée ; le fichier du projet garde
+   les deux clés. Sur un poste RPM, dnf importe alors la nouvelle clé deux
+   fois depuis le fichier : dans le trousseau propre au dépôt quand il relit
+   les index (`repo_gpgcheck`), puis dans la base de rpm à la première
+   transaction. Chaque import demande une confirmation, refusée par défaut
+   sans terminal ; `-y` accepte les deux. Sur un poste mis à jour sans
+   surveillance, lancer une fois `sudo dnf -y upgrade --refresh fuzevpn-core`.
+
+   Un poste resté sur une version antérieure à N ne peut plus vérifier le
+   dépôt. Sous RHEL, AlmaLinux et Rocky, où `skip_if_unavailable` vaut
+   `False` par défaut, toute commande dnf qui lit les index échoue alors,
+   mises à jour du système comprises, jusqu'à l'installation manuelle de la
+   clé (« Installation depuis le dépôt ») ; Fedora ignore le dépôt avec un
+   avertissement et ne reçoit plus les mises à jour de FuzeVPN. Laisser à N
+   le temps de se diffuser avant de publier N+1.
+3. **Version N+k, nouvelle clé seule.** Retirer l'ancienne clé du fichier
+   (`gpg --armor --export <nouvelle> > ...`). Les RPM signés par l'ancienne
+   clé ne sont alors plus vérifiables : les supprimer du bucket avant de
+   publier (`rclone delete r2:<bucket>/rpm/<arch>/<fichier>`), sinon la
+   publication s'arrête sur « bad or missing signature ». Le dépôt APT ne
+   garde que la dernière version et n'a rien à nettoyer.
+
+Sur les postes, l'ancienne clé disparaît du trousseau APT avec la mise à jour
+vers N+k. Côté RPM, elle reste dans la base de rpm, où elle vaut pour tous les
+paquets, et un script de paquet ne peut pas l'en retirer (la base est
+verrouillée pendant la transaction). La retirer à la main, selon la version
+de rpm (`rpm --version`) :
+
+- rpm 4.20 et suivants (Fedora 41 et suivantes) : `rpmkeys --list` affiche
+  l'identifiant de chaque clé (8 chiffres hexadécimaux avec rpm 4.20,
+  l'empreinte complète avec rpm 6). Retirer l'ancienne avec
+  `sudo rpmkeys --delete <cet identifiant>`, puis vérifier avec
+  `rpmkeys --list` ;
+- avant rpm 4.20 (RHEL, AlmaLinux et Rocky 9 et 10) :
+  `sudo rpm -e gpg-pubkey-<8 derniers chiffres hexadécimaux de l'empreinte, en minuscules>`,
+  puis vérifier avec `rpm -q gpg-pubkey`.
+
+Les deux commandes ne sont pas interchangeables. Avant rpm 4.20, `rpmkeys`
+n'a pas d'option `--delete` (« unknown option ») ; avec rpm 6,
+`rpm -e gpg-pubkey-<8 chiffres>` ne trouve pas la clé (« is not installed »),
+dont le nom porte l'empreinte complète. La clé reste alors en place. Avec
+rpm 4.20, les deux fonctionnent.
+
+### Clé compromise
+
+Une rotation par le canal de mise à jour ne suffit pas : tant qu'un poste fait
+confiance à l'ancienne clé, celui qui la détient peut signer pour lui.
+
+1. Couper les accès : retirer le secret `REPO_SIGNING_KEY`, remplacer le jeton
+   R2 (`REPO_R2_*`) et chercher dans le bucket et les releases GitHub ce qui
+   n'y a pas été mis par une publication. Les contrôles de
+   `tools/publish-repos.sh` ne valent rien contre le détenteur de la clé :
+   vider le bucket plutôt que de se fier à son contenu.
+2. Créer une nouvelle clé, ne laisser qu'elle dans le fichier du projet et
+   publier une version signée par elle dans le bucket vidé.
+3. Annoncer la nouvelle empreinte par un canal indépendant du dépôt (site,
+   page de la release ; si l'accès à GitHub a pu fuiter avec la clé, un canal
+   que ni le workflow ni le compte du mainteneur ne peuvent écrire) : aucun
+   poste ne peut vérifier le nouveau dépôt avec l'ancienne clé, chacun doit
+   installer la nouvelle clé à la main (« Installation depuis le dépôt »).
+   Avant de l'installer, comparer l'empreinte du fichier téléchargé
+   (`gpg --show-keys --with-fingerprint fuzevpn-archive-keyring.asc`) à
+   l'empreinte annoncée : les commandes d'installation ne la vérifient pas.
+4. Sur les postes RPM, retirer ensuite l'ancienne clé de rpm comme ci-dessus,
+   et du trousseau que dnf garde pour les index du dépôt dans son cache
+   (dnf 4, RHEL, AlmaLinux et Rocky :
+   `sudo rm -rf /var/cache/dnf/fuzevpn-*/pubring`, `dnf clean all` ne suffit
+   pas ; dnf 5, Fedora 41 et suivantes : supprimer tout le cache du dépôt,
+   `sudo rm -rf /var/cache/libdnf5/fuzevpn-*`).
 
 ## Publication
 
-Automatique sur une étiquette `vX.Y.Z` (workflow `Linux`, job `publish`,
-environnement `release`, sans approbation manuelle) :
+Sur une étiquette `vX.Y.Z` (workflow `Linux`) : les tests et les paquets
+partent seuls, puis le job `publish` attend l'approbation de l'environnement
+`release` avant de signer et de publier. Approuver, c'est confirmer que les
+[parcours manuels](developpement.md#ce-que-les-tests-ne-couvrent-pas) ont été
+faits sur la version étiquetée.
 
 | Réglage GitHub | Contenu |
 | --- | --- |
@@ -216,11 +371,109 @@ environnement `release`, sans approbation manuelle) :
 | Secrets `REPO_R2_ACCESS_KEY_ID`, `REPO_R2_SECRET_ACCESS_KEY`, `REPO_R2_ENDPOINT` | jeton R2 limité au bucket du dépôt |
 | Variable `REPO_BUCKET` | nom du bucket |
 
-Le job télécharge l'arborescence publiée, ajoute les paquets
+Une étiquette exécute le workflow du commit qu'elle désigne : rien dans le
+fichier du workflow ne peut donc protéger ces secrets. Trois réglages du dépôt
+GitHub le font, et doivent rester en place :
+
+| Protection | Réglage | Effet |
+| --- | --- | --- |
+| Relecteurs requis | environnement `release` | le job `publish` ne reçoit les secrets qu'après l'approbation d'un relecteur désigné |
+| Étiquettes de déploiement | environnement `release`, `v*.*.*` seulement | un workflow lancé depuis une branche ne peut pas demander les secrets |
+| Règle d'étiquettes `Release tags` | `refs/tags/v*` : création, déplacement et suppression réservés aux administrateurs | un droit d'écriture sur le dépôt ne suffit pas à lancer une publication |
+
+Les vérifier (un environnement sans `required_reviewers`, sans étiquette de
+déploiement, ou une liste de règles vide laissent la clé à quiconque peut
+pousser une étiquette) :
+
+```sh
+gh api repos/<propriétaire>/<dépôt>/environments/release --jq '.protection_rules[].type'
+gh api repos/<propriétaire>/<dépôt>/environments/release/deployment-branch-policies --jq '.branch_policies[] | "\(.type) \(.name)"'
+gh api repos/<propriétaire>/<dépôt>/rulesets --jq '.[] | "\(.target) \(.enforcement) \(.name)"'
+```
+
+Avec un seul mainteneur, le relecteur approuve ses propres étiquettes ; dès
+qu'une deuxième personne peut approuver, cocher « Prevent self-review » sur
+l'environnement.
+
+Le job télécharge l'arborescence publiée, la contrôle, ajoute les paquets
 (`tools/publish-repos.sh`), signe, vérifie les signatures, envoie les paquets
 puis les index, et crée la release GitHub avec les sommes SHA-256.
 
-Publication manuelle équivalente :
+L'arborescence téléchargée n'est pas tenue pour sûre : un droit d'écriture
+sur le bucket (jeton R2, compte Cloudflare) ne doit pas valoir une signature.
+Avant d'ajouter ou de signer quoi que ce soit, le script s'arrête si elle
+n'est pas celle qui a été signée :
+
+- APT : signature d'`InRelease` (seul le texte que couvre la signature est
+  lu), index comparés aux sommes qu'il signe, puis chaque fichier de `pool/`
+  comparé aux sommes de ces index. Un fichier en trop (sauf un paquet du
+  job identique octet pour octet, écarté avec un avertissement), manquant ou
+  modifié arrête la publication ;
+- DNF : chaque RPM est signé par la clé du dépôt et porte le nom que lui
+  donne son en-tête (nom, version, release, architecture), et `rpm/` ne
+  contient que ces paquets et `repodata/`, sous `x86_64` et `aarch64` ;
+- dans les deux dépôts, seuls `fuzevpn-core` et `fuzevpn` sont admis, sans
+  époque dans la version. La liste est `PUBLISHED_PACKAGES` dans le script :
+  y ajouter tout nouveau paquet avant sa première publication ; un nom n'en
+  sort qu'une fois le paquet retiré du bucket (`rclone purge r2:<bucket>/apt`
+  puis `rclone delete` de ses RPM dans `rpm/<arch>/`), sinon chaque
+  publication s'arrête.
+
+Rien d'autre n'est repris du bucket. La base reprepro est reconstruite à
+partir du pool vérifié et les index DNF à partir des paquets vérifiés ; un
+`apt/db`, un `apt/conf` ou un `repodata/` trouvés dans l'arborescence ne sont
+pas lus, et `apt/db` et `apt/conf`, que les publications précédentes
+laissaient dans le bucket, en sont retirés. À la fin, chaque paquet des index
+APT est soit un paquet déjà signé, soit un paquet du job, et chaque paquet du
+job est bien la version que l'index contient (le script s'arrête si l'index
+en contient déjà une plus récente).
+
+Un refus (« is not the one of the signed indexes », « are not the ones
+InRelease signs », « is not the text InRelease signs », « unexpected ... »,
+« is not named after its header ») signale un bucket qui n'est plus celui de
+la dernière publication : chercher d'où vient l'écart avant de le corriger.
+Deux causes ne sont pas une intrusion :
+
+- **un envoi interrompu.** Si seuls les paquets étaient partis, relancer le
+  job `publish` seul (« Re-run failed jobs », qui reprend les mêmes
+  artefacts) suffit, même pour une première publication : le script écarte
+  du pool les fichiers identiques, octet pour octet, aux paquets du job.
+  Sinon l'erreur liste (lignes `>`) les fichiers du pool que les index ne
+  nomment pas : ceux de la version précédente, à comparer aux `SHA256SUMS`
+  de sa release, ou ceux de la publication interrompue, qui n'a pas de
+  release (l'étape « GitHub release » suit l'envoi dans le même job) et se
+  comparent aux `SHA256SUMS-amd64` et `SHA256SUMS-arm64` des artefacts
+  `packages-*` de son exécution. Les supprimer
+  (`rclone delete r2:<bucket>/apt/<chemin>`), puis relancer. Si ce sont les
+  index que le script refuse (« are not the ones InRelease signs », « is not
+  the text InRelease signs », « bad signature », ou « InRelease is missing »
+  sur un bucket qui n'avait pas encore d'index APT), supprimer `apt/` du
+  bucket juste avant de relancer (`rclone purge r2:<bucket>/apt`) : le dépôt
+  APT ne garde que la dernière version et se reconstruit avec les paquets du
+  job, mais les clients APT voient des erreurs entre-temps. Une ligne `<`
+  (fichier signé manquant ou modifié) ou tout autre écart que ceux-ci n'est
+  pas un envoi interrompu ;
+- **une publication faite avec un `tools/publish-repos.sh` antérieur à ce
+  contrôle** : job `publish` d'une ancienne étiquette relancé, étiquette
+  posée sur un commit plus ancien, publication manuelle depuis une copie de
+  travail périmée. Elle remet `apt/db` dans le bucket, laisse des fichiers
+  orphelins dans le pool et peut remettre une ancienne version dans l'index.
+  Ne plus jamais en lancer.
+
+Limites. Une arborescence signée est acceptée telle quelle : ce contrôle
+n'empêche pas de remettre en place une ancienne arborescence publiée (les
+index n'ont pas de date de fin de validité). Et les publications antérieures
+à ce contrôle ont signé leur arborescence sans la vérifier : si un tiers a pu
+écrire dans le bucket avant lui, ce qu'elles ont signé ne se distingue pas
+d'un contenu légitime, et la marche à suivre est celle d'une
+[clé compromise](#clé-compromise). Avant la première publication avec ce
+script, comparer les fichiers de `apt/pool` et de `rpm/` du bucket aux
+`SHA256SUMS` signés des releases GitHub.
+
+Publication manuelle équivalente. `dist` ne doit contenir que les paquets de
+la version à publier : `tools/build-packages.sh` n'efface pas les
+constructions précédentes, et le script s'arrête sur un `.deb` plus ancien
+que la version de l'index (« did not enter the APT index ») :
 
 ```sh
 rclone sync r2:fuzevpn-repo ./repo
@@ -234,7 +487,7 @@ GPG_KEY_ID=<empreinte> UPLOAD=r2:fuzevpn-repo tools/publish-repos.sh dist ./repo
 2. Créer la clé de signature et versionner sa partie publique.
 3. Renseigner le mainteneur des paquets (`MAINTAINER`, adresse de contact
    publique).
-4. Créer le dépôt GitHub (par exemple `FuzeVPN/linux-app`), les secrets et
-   l'environnement `release`.
+4. Créer le dépôt GitHub (par exemple `FuzeVPN/linux-app`), les secrets,
+   l'environnement `release` et ses protections (« Publication »).
 5. Tester les paquets sur une machine réelle (voir
    [développement](developpement.md#ce-que-les-tests-ne-couvrent-pas)).

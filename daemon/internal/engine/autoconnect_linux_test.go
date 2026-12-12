@@ -409,7 +409,7 @@ func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
 	e := bootTestEngine(t)
 	bootTestRecords(t, e, bootTestAlice.UID)
-	if err := e.setAutoConnect(bootTestAlice, true); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestAlice, true); err != nil {
 		t.Fatalf("setAutoConnect: %+v", err)
 	}
 	s := e.loadSettings()
@@ -418,7 +418,7 @@ func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	}
 
 	run := bootTestFakeRun(e, bootAutoConnect, bootTestAlice.UID)
-	if err := e.setAutoConnect(bootTestAlice, false); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestAlice, false); err != nil {
 		t.Fatalf("disable: %+v", err)
 	}
 	if s := e.loadSettings(); s.AutoConnectUID != nil || s.AutoConnectName != "" || s.AutoConnectGroup {
@@ -429,11 +429,11 @@ func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	}
 
 	// Enabling it again for the same account keeps that account's run.
-	if err := e.setAutoConnect(bootTestAlice, true); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestAlice, true); err != nil {
 		t.Fatalf("enable: %+v", err)
 	}
 	run = bootTestFakeRun(e, bootAutoConnect, bootTestAlice.UID)
-	if err := e.setAutoConnect(bootTestAlice, true); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestAlice, true); err != nil {
 		t.Fatalf("enable again: %+v", err)
 	}
 	if run.ctx.Err() != nil {
@@ -442,7 +442,7 @@ func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	// Root enabling it for itself replaces Alice's setting: her run, which
 	// never reads the settings again, must not connect for her any more.
 	bootTestRecords(t, e, bootTestRoot.UID)
-	if err := e.setAutoConnect(bootTestRoot, true); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestRoot, true); err != nil {
 		t.Fatalf("enable for root: %+v", err)
 	}
 	if s := e.loadSettings(); s.AutoConnectUID == nil || *s.AutoConnectUID != bootTestRoot.UID {
@@ -451,14 +451,14 @@ func TestSetAutoConnectRecordsTheAccount(t *testing.T) {
 	if run.ctx.Err() == nil {
 		t.Fatal("root replacing the boot connection left Alice's run going")
 	}
-	if err := e.setAutoConnect(bootTestRoot, false); err != nil {
+	if err := e.setAutoConnect(context.Background(), bootTestRoot, false); err != nil {
 		t.Fatalf("disable for root: %+v", err)
 	}
 
 	// An account the service cannot find cannot enable it.
 	ghost := ipc.Caller{UID: 1002, GID: 1002}
 	bootTestRecords(t, e, ghost.UID)
-	if err := e.setAutoConnect(ghost, true); err == nil || err.Code != errAutoConnectAccount.Code {
+	if err := e.setAutoConnect(context.Background(), ghost, true); err == nil || err.Code != errAutoConnectAccount.Code {
 		t.Fatalf("setAutoConnect for a missing account = %+v, want %s", err, errAutoConnectAccount.Code)
 	}
 }

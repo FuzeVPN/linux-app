@@ -13,6 +13,17 @@
 // account it was created for (owner.json). A directory whose account no
 // longer matches is erased before anything reads it, and the service purges
 // the directories of removed accounts when it starts (PurgeRemovedAccounts).
+//
+// A removed account may also come back under the same name and the same uid
+// (userdel -r, then useradd): nothing in the account databases tells the two
+// apart. For an account of /etc/passwd, owner.json therefore also records
+// which home directory the account had (homeMark). A directory whose account
+// now has a home directory created since is erased like the one of another
+// account. This is a heuristic: it sees nothing when the home directory was
+// kept (userdel without -r), cannot be read, or lies on a file system
+// without creation times, and it takes a home directory created again for
+// its owner (restored from a backup, moved to another file system) for a new
+// account.
 package vault
 
 import (
@@ -58,17 +69,34 @@ const damagedSuffix = ".damaged-"
 // until their daemon runs). It is kept but not served; a local account that
 // gets the uid (useradd) has it erased, an account of a directory service
 // adopts it.
+//
+// Home and Since tell a local account from a later one of the same name and
+// uid: Home is the home directory the account had at Since (Unix
+// nanoseconds), when this record was written. Home is nil when the account
+// is not a local one or its home directory could not be read.
 type owner struct {
-	Name    string `json:"name"`
-	Local   bool   `json:"local,omitempty"`
-	Pending bool   `json:"pending,omitempty"`
+	Name    string    `json:"name"`
+	Local   bool      `json:"local,omitempty"`
+	Pending bool      `json:"pending,omitempty"`
+	Home    *homeMark `json:"home,omitempty"`
+	Since   int64     `json:"since,omitempty"`
+}
+
+// homeMark identifies one home directory: its inode and its creation time
+// (Unix nanoseconds). A directory removed and created again has another one,
+// even when the file system gives it the same inode.
+type homeMark struct {
+	Inode uint64 `json:"inode"`
+	Born  int64  `json:"born"`
 }
 
 // Vault is the root of the per-user directories.
 type Vault struct {
 	root   string
 	lookup AccountLookup
-	mu     sync.Mutex
+	// home returns the mark of a home directory, false when it cannot tell.
+	home func(path string) (homeMark, bool)
+	mu   sync.Mutex
 }
 
 // Option configures a Vault.
@@ -91,7 +119,7 @@ func New(root string, opts ...Option) (*Vault, error) {
 	if err := os.Chmod(root, 0o700); err != nil {
 		return nil, err
 	}
-	v := &Vault{root: root, lookup: newSystemAccounts().lookup}
+	v := &Vault{root: root, lookup: newSystemAccounts().lookup, home: (&homeProbe{stat: statHome}).mark}
 	for _, opt := range opts {
 		opt(v)
 	}
@@ -196,7 +224,24 @@ func (v *Vault) identify(uid uint32) (owner, error) {
 	if account.Name == "" {
 		return owner{}, fmt.Errorf("%w: account without a name", ErrAccountUnverified)
 	}
-	return owner{Name: account.Name, Local: account.Local}, nil
+	current := owner{Name: account.Name, Local: account.Local}
+	if account.Local && strings.HasPrefix(account.Home, "/") {
+		if mark, ok := v.home(account.Home); ok {
+			current.Home, current.Since = &mark, time.Now().UnixNano()
+		}
+	}
+	return current, nil
+}
+
+// recreated reports whether current, which has the name and the uid of
+// recorded, is a later account: its home directory is not the recorded one
+// and was created after the record was written. A home directory that only
+// looks different (a file system mounted over it at login, as for an
+// encrypted home) is older than the record and proves nothing.
+func recreated(recorded *owner, current owner) bool {
+	return recorded.Local && current.Local &&
+		recorded.Home != nil && current.Home != nil &&
+		*recorded.Home != *current.Home && current.Home.Born > recorded.Since
 }
 
 type verdict int
@@ -235,7 +280,12 @@ func judge(recorded *owner, damaged, filled bool, current owner) verdict {
 			return record
 		}
 	case recorded.Name == current.Name:
-		if recorded.Local != current.Local {
+		switch {
+		case recreated(recorded, current):
+			// userdel -r then useradd gave the name and the uid to a new
+			// account.
+			return erase
+		case recorded.Local != current.Local, recorded.Home == nil && current.Home != nil:
 			return record
 		}
 		return keep

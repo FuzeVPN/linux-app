@@ -22,10 +22,12 @@ ConnectivityState connectivityStateFromService(Object? value) =>
 
 /// Asks the Linux service (`system.connectivity`, read-only, no
 /// authorization) whether the computer is online. The service checks its
-/// links and default routes, then probes two check URLs with marked
-/// sockets, with or without an armed protection, and caches the answer for
-/// 10 s. Windows, an older service (`not_implemented`) and any failure are
-/// [ConnectivityState.unknown]: the existing messages then stay unchanged.
+/// links and default routes, then probes with marked sockets, with or
+/// without an armed protection: two check URLs and, unless a tunnel is up,
+/// a TLS handshake with the API. It caches the answer for 10 s. Its
+/// `noAnswer` (nothing answered), Windows, an older service
+/// (`not_implemented`) and any failure are [ConnectivityState.unknown]: the
+/// existing messages then stay unchanged.
 /// Injectable so that controller tests decide the answer.
 class ConnectivityProbe {
   const ConnectivityProbe();
