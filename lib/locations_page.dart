@@ -58,23 +58,27 @@ class _LocationsPageState extends State<_LocationsPage> {
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
-  Location? _candidate(List<Location> locations) => preferredLocationForGroup(
-    locations,
-    selectedLocationId: widget.controller.selectedLocation?.id,
-    protocolPreference: widget.controller.protocolPreference,
-    openVpnRuntimeAvailable: widget.controller.openVpnRuntimeAvailable,
-    stealthLocationIds: widget.controller.stealthLocationIds,
-    amneziaWgLocationIds: widget.controller.amneziaWgLocationIds,
-  );
+  Future<void> _toggleFavorite(Location location) async {
+    final controller = widget.controller;
+    await controller.toggleFavoriteLocation(location);
+    if (!mounted || controller.experienceSettingsError == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.tr(controller.experienceSettingsError!))),
+    );
+  }
 
   VoidCallback? _select(Location? location) =>
       location == null || widget.controller.isConnectionBusy
       ? null
       : () => _requestLocationChange(context, widget.controller, location);
 
-  Widget _server(Location location, {String? cityTitle, Key? key}) {
+  Widget _server(
+    Location location,
+    Location? candidate, {
+    String? cityTitle,
+    Key? key,
+  }) {
     final controller = widget.controller;
-    final candidate = _candidate([location]);
     return _LocationRow(
       key: key ?? ValueKey('location-server-${location.id}'),
       location: location,
@@ -86,7 +90,7 @@ class _LocationsPageState extends State<_LocationsPage> {
       favorite: controller.isFavoriteLocation(location),
       recent: controller.isRecentLocation(location),
       onTap: _select(candidate),
-      onToggleFavorite: () => controller.toggleFavoriteLocation(location),
+      onToggleFavorite: () => _toggleFavorite(location),
     );
   }
 
@@ -94,13 +98,12 @@ class _LocationsPageState extends State<_LocationsPage> {
     required String keySuffix,
     required String name,
     required String countryCode,
-    required List<Location> locations,
+    required Location? candidate,
     required String count,
     required String openLabel,
     required String openTooltip,
     required VoidCallback onOpen,
   }) {
-    final candidate = _candidate(locations);
     final selected =
         candidate != null &&
         candidate.id == widget.controller.selectedLocation?.id;
@@ -130,6 +133,25 @@ class _LocationsPageState extends State<_LocationsPage> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    // One compatibility snapshot for the whole list. Computing either set
+    // for every server would make a flat search quadratic.
+    final preference = controller.protocolPreference;
+    final stealthIds = preference == VpnProtocolPreference.stealth
+        ? controller.stealthLocationIds
+        : null;
+    final amneziaIds = preference == VpnProtocolPreference.amneziaWg
+        ? controller.amneziaWgLocationIds
+        : null;
+    Location? candidateFor(List<Location> group) => preferredLocationForGroup(
+      group,
+      selectedLocationId: controller.selectedLocation?.id,
+      protocolPreference: preference,
+      openVpnRuntimeAvailable: controller.openVpnRuntimeAvailable,
+      stealthLocationIds: stealthIds,
+      amneziaWgLocationIds: amneziaIds,
+    );
+    Widget serverRow(Location location) =>
+        _server(location, candidateFor([location]));
     final ordered = controller.orderedLocations;
     final countries = [...buildLocationDirectory(ordered)]
       ..sort(
@@ -170,54 +192,54 @@ class _LocationsPageState extends State<_LocationsPage> {
         : const <Location>[];
     final cities = [...?country?.cities]
       ..sort((a, b) => a.city.compareTo(b.city));
-    final rows = filtering
-        ? matches.map((location) => _server(location)).toList()
-        : city != null
-        ? city.locations.map((location) => _server(location)).toList()
-        : country != null
-        ? cities.map((group) {
-            final keySuffix = 'city-${country.countryCode}-${_cityKey(group)}';
-            if (group.locations.length == 1) {
-              return _server(
-                group.locations.single,
-                cityTitle: group.city,
-                key: ValueKey('location-select-$keySuffix'),
-              );
-            }
-            return _group(
-              keySuffix: keySuffix,
-              name: group.city,
-              countryCode: country.countryCode,
-              locations: group.locations,
-              count: AppLocalizations.of(
-                context,
-              ).strings.serverCount(group.locations.length),
-              openLabel: 'Serveurs',
-              openTooltip: context
-                  .tr('Serveurs à {name}')
-                  .replaceAll('{name}', group.city),
-              onOpen: () => _navigate(
-                countryCode: country.countryCode,
-                city: _cityKey(group),
-              ),
-            );
-          }).toList()
-        : countries.map((group) {
-            final name = _countryName(context, group.countryCode);
-            return _group(
-              keySuffix: 'country-${group.countryCode}',
-              name: name,
-              countryCode: group.countryCode,
-              locations: group.locations,
-              count:
-                  '${AppLocalizations.of(context).strings.cityCount(group.cities.length)} · ${AppLocalizations.of(context).strings.serverCount(group.locations.length)}',
-              openLabel: 'Villes',
-              openTooltip: context
-                  .tr('Villes de {name}')
-                  .replaceAll('{name}', name),
-              onOpen: () => _navigate(countryCode: group.countryCode),
-            );
-          }).toList();
+    final servers = filtering ? matches : city?.locations;
+    final rowCount =
+        servers?.length ?? (country == null ? countries.length : cities.length);
+    Widget rowAt(BuildContext context, int index) {
+      if (servers != null) return serverRow(servers[index]);
+      if (country != null) {
+        final group = cities[index];
+        final keySuffix = 'city-${country.countryCode}-${_cityKey(group)}';
+        if (group.locations.length == 1) {
+          return _server(
+            group.locations.single,
+            candidateFor(group.locations),
+            cityTitle: group.city,
+            key: ValueKey('location-select-$keySuffix'),
+          );
+        }
+        return _group(
+          keySuffix: keySuffix,
+          name: group.city,
+          countryCode: country.countryCode,
+          candidate: candidateFor(group.locations),
+          count: AppLocalizations.of(
+            context,
+          ).strings.serverCount(group.locations.length),
+          openLabel: 'Serveurs',
+          openTooltip: context
+              .tr('Serveurs à {name}')
+              .replaceAll('{name}', group.city),
+          onOpen: () => _navigate(
+            countryCode: country.countryCode,
+            city: _cityKey(group),
+          ),
+        );
+      }
+      final group = countries[index];
+      final name = _countryName(context, group.countryCode);
+      return _group(
+        keySuffix: 'country-${group.countryCode}',
+        name: name,
+        countryCode: group.countryCode,
+        candidate: candidateFor(group.locations),
+        count:
+            '${AppLocalizations.of(context).strings.cityCount(group.cities.length)} · ${AppLocalizations.of(context).strings.serverCount(group.locations.length)}',
+        openLabel: 'Villes',
+        openTooltip: context.tr('Villes de {name}').replaceAll('{name}', name),
+        onOpen: () => _navigate(countryCode: group.countryCode),
+      );
+    }
 
     final visibleLocations = filtering
         ? matches
@@ -239,11 +261,14 @@ class _LocationsPageState extends State<_LocationsPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return _PageLayout(
-      scrollController: _scrollController,
+    return _buildList(
+      rowCount: controller.isLoadingLocations || !controller.apiReachable
+          ? 0
+          : rowCount,
+      rowAt: rowAt,
       title: 'Emplacements',
       subtitle: controller.isLocationMigrationActive
-          ? (controller.locationMigrationMessage ??
+          ? (controller.locationMigrationNotice ??
                 'Changement de serveur en cours…')
           : controller.requiresExplicitDisconnect
           ? 'Changer d’emplacement interrompra le VPN pendant la reconnexion.'
@@ -390,12 +415,7 @@ class _LocationsPageState extends State<_LocationsPage> {
                       TextButton.icon(
                         key: const ValueKey('location-back-countries'),
                         onPressed: () => _navigate(),
-                        icon: Icon(
-                          Directionality.of(context) == TextDirection.rtl
-                              ? Icons.arrow_forward
-                              : Icons.arrow_back,
-                          size: 18,
-                        ),
+                        icon: const Icon(Icons.arrow_back, size: 18),
                         label: Text(context.tr('Tous les pays')),
                       ),
                       if (city != null)
@@ -443,7 +463,7 @@ class _LocationsPageState extends State<_LocationsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (rows.isEmpty)
+                if (rowCount == 0)
                   _NoticeCard(
                     icon: Icons.search_off_outlined,
                     title: 'Aucun emplacement trouvé',
@@ -456,25 +476,88 @@ class _LocationsPageState extends State<_LocationsPage> {
                             setState(() => _filter = _LocationFilter.all);
                             _scrollToTop();
                           },
-                  )
-                else
-                  Container(
+                  ),
+              ],
+            ),
+    );
+  }
+
+  // Keep the heading, filters and list in one viewport. A shrink-wrapped
+  // ListView inside a scroll view lays out even off-screen rows.
+  Widget _buildList({
+    required int rowCount,
+    required IndexedWidgetBuilder rowAt,
+    required String title,
+    required String subtitle,
+    required Widget action,
+    required Widget child,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final heading = _PageHeading(
+      title: title,
+      subtitle: subtitle,
+      action: action,
+    );
+    final showList = rowCount > 0;
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final gap = constraints.maxWidth >= 760 ? 24.0 : 16.0;
+          final inset = math.max(gap, (constraints.maxWidth - 1040) / 2);
+          return CustomScrollView(
+            controller: _scrollController,
+            key: const ValueKey('location-scroll'),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  gap,
+                  inset,
+                  showList ? 0 : gap,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [heading, const SizedBox(height: 20), child],
+                  ),
+                ),
+              ),
+              if (showList)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(inset, 0, inset, gap),
+                  sliver: DecoratedSliver(
                     decoration: BoxDecoration(
                       color: scheme.surface,
                       border: Border.all(color: scheme.outlineVariant),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, index) => rows[index],
+                    sliver: SliverPadding(
+                      padding: const EdgeInsets.all(1),
+                      sliver: SliverList.separated(
+                        itemCount: rowCount,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final row = rowAt(context, index);
+                          if (index != 0 && index != rowCount - 1) return row;
+                          const radius = Radius.circular(9);
+                          return ClipRRect(
+                            borderRadius: BorderRadius.vertical(
+                              top: index == 0 ? radius : Radius.zero,
+                              bottom: index == rowCount - 1
+                                  ? radius
+                                  : Radius.zero,
+                            ),
+                            child: row,
+                          );
+                        },
+                      ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -651,12 +734,7 @@ class _LocationGroupRow extends StatelessWidget {
                     key: expansionKey,
                     tooltip: openTooltip,
                     onPressed: onOpen,
-                    icon: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_left
-                          : Icons.chevron_right,
-                      size: 20,
-                    ),
+                    icon: const Icon(Icons.chevron_right, size: 20),
                   ),
                 )
               else
@@ -679,12 +757,7 @@ class _LocationGroupRow extends StatelessWidget {
                             child: Text(openLabel, textAlign: TextAlign.center),
                           ),
                           const SizedBox(width: 4),
-                          Icon(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? Icons.chevron_left
-                                : Icons.chevron_right,
-                            size: 20,
-                          ),
+                          const Icon(Icons.chevron_right, size: 20),
                         ],
                       ),
                     ),

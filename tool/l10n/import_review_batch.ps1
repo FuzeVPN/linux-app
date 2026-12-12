@@ -8,17 +8,23 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $batch = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 $code = $batch.locale
 $appPath = Join-Path $root "lib/l10n/catalogs/$code.json"
-$installerPath = Join-Path $root "installer/l10n/catalogs/$code.json"
 $app = Get-Content -LiteralPath $appPath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
-$installer = if(Test-Path -LiteralPath $installerPath){Get-Content -LiteralPath $installerPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable}else{[ordered]@{}}
 $appSource = Get-Content -LiteralPath (Join-Path $root 'lib/l10n/catalogs/source.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-$installerSource = Get-Content -LiteralPath (Join-Path $root 'installer/l10n/source.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+$hasInstaller = $batch.entries.Where({ $_.id.StartsWith('installer.') }, 'First').Count -gt 0
+if ($hasInstaller) {
+  $installerPath = Join-Path $root "installer/l10n/catalogs/$code.json"
+  $installerSource = Get-Content -LiteralPath (Join-Path $root 'installer/l10n/source.json') -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+  $installer = if (Test-Path -LiteralPath $installerPath) {
+    Get-Content -LiteralPath $installerPath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+  } else { [ordered]@{} }
+}
 function Tokens([string]$value) { (([regex]::Matches($value,'\{[A-Za-z_][A-Za-z0-9_]*\}|\[[A-Za-z0-9_]+\]')|ForEach-Object Value|Sort-Object -CaseSensitive)-join '|') }
 $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($entry in $batch.entries) {
   if(-not $seen.Add($entry.id)){throw "Duplicate ID $($entry.id)"}
   if([string]::IsNullOrWhiteSpace($entry.target)){throw "Missing $code / $($entry.id)"}
   $isApp=$entry.id.StartsWith('app.')
+  if (-not $isApp -and -not $entry.id.StartsWith('installer.')) { throw "Unknown ID $($entry.id)" }
   $key=$entry.id.Substring($(if($isApp){4}else{10}))
   $expected=if($isApp){$appSource[$key]}else{$installerSource[$key]}
   if(-not $expected -or $expected -cne $entry.source){throw "Invalid source $code / $($entry.id)"}
@@ -42,8 +48,12 @@ $countryTargets=@($app.Keys|Where-Object {$_.StartsWith('@country:')}|ForEach-Ob
 foreach($key in $app.Keys) {
   if(-not $key.StartsWith('@country:') -and $app[$key] -cin $countryTargets){throw "Translation alignment error: country name used for UI text $code / $key"}
 }
-[IO.File]::WriteAllText($appPath,($app|ConvertTo-Json -Depth 10),$utf8)
-[IO.File]::WriteAllText($installerPath,($installer|ConvertTo-Json -Depth 10),$utf8)
+if ($batch.entries.Where({ $_.id.StartsWith('app.') }, 'First').Count) {
+  [IO.File]::WriteAllText($appPath,($app|ConvertTo-Json -Depth 10),$utf8)
+}
+if ($hasInstaller) {
+  [IO.File]::WriteAllText($installerPath,($installer|ConvertTo-Json -Depth 10),$utf8)
+}
 $reviewDir=Join-Path $root 'build/l10n/reviewed'
 New-Item -ItemType Directory -Force -Path $reviewDir|Out-Null
 $record=[ordered]@{batch=[IO.Path]::GetFileName($Path);locale=$code;entries=$batch.entries.Count;sha256=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash;checked='source, placeholders, product names, markup, untranslated fragments, generic replacements'}

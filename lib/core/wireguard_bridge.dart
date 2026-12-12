@@ -251,9 +251,12 @@ class WireGuardBridge {
   }
 
   // system.hello, asked once for both engines: a request in flight is
-  // shared, a successful answer kept (the interface reads each engine once),
+  // shared, a successful answer kept for this service instance,
   // and a failure asked again next time.
   Future<Map<Object?, Object?>?>? _hello;
+
+  /// A restarted service may now advertise different engines and versions.
+  void invalidateServiceHello() => _hello = null;
 
   Future<Map<Object?, Object?>?> _serviceHello() {
     final running = _hello;

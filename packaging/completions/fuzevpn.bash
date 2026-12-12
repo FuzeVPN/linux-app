@@ -27,7 +27,7 @@ _fuzevpn() {
                 COMPREPLY=($(compgen -W "killswitch dns-protection webrtc-protection auto-reconnect protocol autoconnect lan split-tunnel split-mode" -- "$cur"))
             elif [[ $cword -eq 3 ]]; then
                 case "$prev" in
-                    protocol) COMPREPLY=($(compgen -W "auto wireguard openvpn" -- "$cur")) ;;
+                    protocol) COMPREPLY=($(compgen -W "auto wireguard openvpn stealth amneziawg" -- "$cur")) ;;
                     split-mode) COMPREPLY=($(compgen -W "exclude include" -- "$cur")) ;;
                     *) COMPREPLY=($(compgen -W "on off" -- "$cur")) ;;
                 esac

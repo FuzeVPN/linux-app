@@ -40,6 +40,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  // Keep the active page and its form state when the sidebar becomes a drawer.
+  final _contentKey = GlobalKey();
   _SignInRequest? get _signInRequest => _activeSignInRequests[controller];
   bool _authenticationGateScheduled = false;
   bool _resumeConnectionAfterSignIn = false;
@@ -84,7 +86,7 @@ class _AppShellState extends State<AppShell> {
 
   void _scheduleAuthenticationGate() {
     if (!_needsAuthenticationGate) return;
-    _resumeConnectionAfterSignIn |= controller.takeSignInPrompt();
+    _resumeConnectionAfterSignIn |= controller.takeSignInConnectionRequest();
     if (_signInRequest case final request?) {
       request.merge(
         resumeConnection: _resumeConnectionAfterSignIn,
@@ -177,7 +179,11 @@ class _AppShellState extends State<AppShell> {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
             controller.selectSection(AppSection.locations),
       },
-      child: FocusTraversalGroup(child: shell),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: FocusTraversalGroup(child: shell),
+      ),
     );
 
     if (!MediaQuery.highContrastOf(context)) return shell;
@@ -215,7 +221,7 @@ class _AppShellState extends State<AppShell> {
           // scroll away instead of shrinking that viewport or overflowing.
           SizedBox(
             height: constraints.maxHeight,
-            child: _Content(controller: controller),
+            child: _Content(key: _contentKey, controller: controller),
           ),
         ],
       ),
@@ -239,13 +245,9 @@ class _AppShellState extends State<AppShell> {
             context.tr(message),
         ].join('\n'),
         actionLabel: 'Réessayer',
-        onAction:
-            controller.isVerifyingSavedSession ||
-                controller.runtimeVerificationPending ||
-                controller.requiresExplicitDisconnect ||
-                controller.isConnectionBusy
-            ? null
-            : controller.retrySavedSessionVerification,
+        onAction: controller.canRetrySavedSessionVerification
+            ? controller.retrySavedSessionVerification
+            : null,
       ),
     );
   }
@@ -683,7 +685,7 @@ class _AccountBlockState extends State<_AccountBlock> {
 }
 
 class _Content extends StatelessWidget {
-  const _Content({required this.controller});
+  const _Content({super.key, required this.controller});
 
   final AppController controller;
 
@@ -725,7 +727,6 @@ class _PageLayout extends StatelessWidget {
     required this.subtitle,
     required this.child,
     this.action,
-    this.scrollController,
     this.maxWidth = 1040,
     this.centerContent = false,
   });
@@ -734,7 +735,6 @@ class _PageLayout extends StatelessWidget {
   final String? subtitle;
   final Widget child;
   final Widget? action;
-  final ScrollController? scrollController;
   final double maxWidth;
   final bool centerContent;
 
@@ -742,7 +742,6 @@ class _PageLayout extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
     child: LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        controller: scrollController,
         padding: EdgeInsets.all(constraints.maxWidth >= 760 ? 24 : 16),
         child: Center(
           child: ConstrainedBox(
@@ -1053,6 +1052,15 @@ Future<void> _requestLocationChange(
   switch (preparation) {
     case LocationChangePreparation.selectedLocally:
     case LocationChangePreparation.alreadyOnTarget:
+      return;
+    case LocationChangePreparation.saveFailed:
+    case LocationChangePreparation.noLongerPublished:
+      final message = preparation == LocationChangePreparation.saveFailed
+          ? 'Le serveur choisi n’a pas pu être enregistré sur cet ordinateur.'
+          : 'Le serveur choisi n’est plus disponible. Sélectionnez un autre emplacement.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.tr(message))));
       return;
     case LocationChangePreparation.unavailable:
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1547,26 +1555,29 @@ String _countryName(BuildContext context, String code) =>
 Future<void> _requestConnection(
   BuildContext context,
   AppController controller,
+  _ConnectionAction intent,
 ) async {
-  if (controller.runtimeVerificationPending) {
-    await controller.retryRuntimeVerification();
-    return;
+  // The service can change the state after pointer-down, even before Flutter
+  // paints another frame. Never turn that gesture into a different command.
+  if (_connectionAction(controller) != intent) return;
+  if (controller.isConnectionBusy && !controller.canCancelConnection) return;
+  switch (intent) {
+    case _ConnectionAction.retryRuntime:
+      await controller.retryRuntimeVerification();
+    case _ConnectionAction.cancel:
+    case _ConnectionAction.disconnect:
+      await controller.disconnectVpn();
+    case _ConnectionAction.account:
+      await _openAccountDestination(context, controller);
+    case _ConnectionAction.retryAccount:
+      await controller.retrySavedSessionVerification();
+    case _ConnectionAction.connect:
+      if (controller.profile == null) {
+        await _showSignInDialog(context, controller, resumeConnection: true);
+      } else {
+        await controller.quickConnect();
+      }
   }
-  if (controller.requiresExplicitDisconnect || controller.runtimeOwnerAway) {
-    // The button says Disconnect: send that intent, never a toggle that a
-    // state change in between could turn into a connection.
-    await controller.disconnectVpn();
-    return;
-  }
-  if (controller.savedSessionVerificationPending) {
-    await controller.retrySavedSessionVerification();
-    return;
-  }
-  if (controller.profile == null) {
-    await _showSignInDialog(context, controller, resumeConnection: true);
-    return;
-  }
-  await controller.quickConnect();
 }
 
 Future<void> _openAccountDestination(
@@ -1575,13 +1586,16 @@ Future<void> _openAccountDestination(
 ) async {
   final profile = controller.profile;
   if (controller.savedSessionVerificationPending) {
-    await controller.retrySavedSessionVerification();
+    if (controller.canRetrySavedSessionVerification) {
+      await controller.retrySavedSessionVerification();
+    }
     return;
   }
   if (profile == null) {
     await _showSignInDialog(context, controller);
     return;
   }
+  final navigator = Navigator.of(context, rootNavigator: true);
   final action = await showDialog<String>(
     context: context,
     builder: (dialogContext) => _AccountDialog(
@@ -1590,43 +1604,43 @@ Future<void> _openAccountDestination(
       email: profile.email,
     ),
   );
-  if (!context.mounted) return;
+  if (!navigator.mounted) return;
   if (action == 'quit') {
-    await requestAppExit(context, controller);
+    await requestAppExit(navigator.context, controller);
   } else if (action == 'signOut') {
     if (controller.profile?.userId != profile.userId) return;
     if (controller.requiresExplicitDisconnect || controller.isConnectionBusy) {
       final confirmed = await showDialog<bool>(
-        context: context,
+        context: navigator.context,
         builder: (dialogContext) => AlertDialog(
           scrollable: true,
-          title: Text(context.tr('Se déconnecter du compte ?')),
+          title: Text(dialogContext.tr('Se déconnecter du compte ?')),
           content: Text(
-            context.tr(
+            dialogContext.tr(
               'Cette action ferme votre session et demande l’arrêt du VPN.',
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(context.tr('Annuler')),
+              child: Text(dialogContext.tr('Annuler')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(context.tr('Se déconnecter du compte')),
+              child: Text(dialogContext.tr('Se déconnecter du compte')),
             ),
           ],
         ),
       );
-      if (confirmed != true) return;
+      if (confirmed != true || !navigator.mounted) return;
     }
     if (controller.profile?.userId != profile.userId) return;
     await controller.signOut();
-    if (context.mounted &&
+    if (navigator.mounted &&
         controller.profile != null &&
         controller.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr(controller.errorMessage!))),
+      ScaffoldMessenger.of(navigator.context).showSnackBar(
+        SnackBar(content: Text(navigator.context.tr(controller.errorMessage!))),
       );
     }
   }
@@ -1891,7 +1905,14 @@ Future<void> _presentSignInDialog(
           content: Text(navigator.context.tr('Vous êtes connecté à FuzeVPN.')),
         ),
       );
-      if (request.resumeConnection) await controller.quickConnect();
+      if (request.resumeConnection &&
+          controller.profile != null &&
+          !controller.isConnectionBusy &&
+          !controller.requiresExplicitDisconnect &&
+          !controller.runtimeVerificationPending &&
+          !controller.runtimeOwnedByAnotherUser) {
+        await controller.quickConnect();
+      }
     }
   } finally {
     if (identical(_activeSignInRequests[controller], request)) {
@@ -1939,11 +1960,23 @@ class _SignInRoute extends DialogRoute<bool> {
          ),
        ) {
     request.addListener(changedInternalState);
-    appController.addListener(changedInternalState);
+    appController.addListener(_onControllerChanged);
   }
 
   final _SignInRequest request;
   final AppController appController;
+
+  void _onControllerChanged() {
+    // A tunnel established and then stopped while this dialog was open
+    // supersedes the earlier connection request, even if it is idle again.
+    if (appController.requiresExplicitDisconnect ||
+        appController.runtimeOwnedByAnotherUser ||
+        appController.runtimeVerificationPending ||
+        appController.isStoppingVpn) {
+      request.resumeConnection = false;
+    }
+    changedInternalState();
+  }
 
   @override
   bool get barrierDismissible =>
@@ -1952,7 +1985,7 @@ class _SignInRoute extends DialogRoute<bool> {
   @override
   void dispose() {
     request.removeListener(changedInternalState);
-    appController.removeListener(changedInternalState);
+    appController.removeListener(_onControllerChanged);
     request.dispose();
     super.dispose();
   }
@@ -1998,6 +2031,19 @@ class _SignInDialogState extends State<_SignInDialog> {
     super.dispose();
   }
 
+  void _completeSignIn() {
+    // A native close request may have pushed Quit above this form. Complete
+    // only the sign-in route, even when both routes return a boolean.
+    final route = ModalRoute.of<bool>(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop(true);
+    } else {
+      navigator.removeRoute(route, true);
+    }
+  }
+
   Future<void> _submit() async {
     if (_isSubmitting || _browserActive) return;
     setState(() {
@@ -2010,7 +2056,7 @@ class _SignInDialogState extends State<_SignInDialog> {
     );
     if (!mounted) return;
     if (success) {
-      Navigator.of(context).pop(true);
+      _completeSignIn();
     } else {
       setState(() {
         _isSubmitting = false;
@@ -2050,7 +2096,7 @@ class _SignInDialogState extends State<_SignInDialog> {
     if (!mounted || attempt != _browserAttempt) return;
     if (success) {
       _isBrowserSubmitting = false;
-      Navigator.of(context).pop(true);
+      _completeSignIn();
     } else {
       setState(() {
         _isBrowserSubmitting = false;
@@ -2152,6 +2198,18 @@ class _SignInDialogState extends State<_SignInDialog> {
                       ),
                     ),
                   ),
+                  if (PlatformFeatures.isLinux &&
+                      widget.controller.vpnStatus == VpnStatus.connected) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      context.tr(
+                        'Changer de compte interrompt la connexion VPN en cours.',
+                      ),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                   SizedBox(height: compact ? 12 : 20),
                   if (_browserActive)
                     _browserWaitingCard(context)

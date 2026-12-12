@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} වෙත ප්‍රවේශය ඉවත් කරමින්…",
   "Activation sur {location}…": "{location} හි සක්‍රීය කරමින්…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "සේවාදායකය වෙනස් කිරීමට අවධානය අවශ්‍යයි. පසුව නැවත උත්සාහ කරන්න හෝ සහාය අමතන්න.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "සේවාදායකය වෙනස් කිරීම දිගටම සිදු වේ. එය නැවත ආරම්භ කිරීමට පසුව යෙදුම විවෘත කරන්න.",
+  "Le suivi du changement de serveur est en pause.": "සේවාදායකය මාරු කිරීමේ ප්‍රගතිය නිරීක්ෂණය කිරීම තාවකාලිකව නවත්වා ඇත.",
   "La destination ne peut pas être confirmée.": "ගමනාන්තය තහවුරු කළ නොහැක.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "සේවාදායකය වෙනස් විය. දැන් සම්බන්ධ විය හැක.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "මෙම උපාංගය සඳහා සේවාදායක වෙනස් කිරීමක් දැනටමත් සිදු වේ. එහි හඳුනාගැනීමේ අංකය ලැබුණු විගස එය මෙහි නැවත ආරම්භ වේ.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG සේවාදායකය සම්බන්ධතාවය තහවුරු කළේ නැත. මෙම ජාලය UDP අවහිර කරනවා විය හැක: වෙනත් ස්ථානයක් හෝ වෙනත් ප්‍රොටෝකෝලයක් තෝරන්න.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG භාවිත කිරීමට FuzeVPN යාවත්කාලීන කිරීම අවශ්‍යයි.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG දැනට ලබාගත නොහැක.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN අවහිර කිරීම්වලට ඔරොත්තු දීමට පැකට් වෙස්වලාගත් WireGuard. සේවාදායකයට සෘජු UDP සම්බන්ධතාවයක්."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN අවහිර කිරීම්වලට ඔරොත්තු දීමට පැකට් වෙස්වලාගත් WireGuard. සේවාදායකයට සෘජු UDP සම්බන්ධතාවයක්.",
+  "Changer de compte interrompt la connexion VPN en cours.": "ගිණුම මාරු කිරීමෙන් දැනට පවතින VPN සම්බන්ධතාව විසන්ධි වේ."
 }

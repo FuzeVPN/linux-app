@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Zugriff auf {location} wird entfernt…",
   "Activation sur {location}…": "Aktivierung auf {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Der Serverwechsel erfordert Aufmerksamkeit. Versuchen Sie es später erneut oder wenden Sie sich an den Support.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Der Serverwechsel wird fortgesetzt. Öffnen Sie die Anwendung später, um ihn fortzusetzen.",
+  "Le suivi du changement de serveur est en pause.": "Die Fortschrittsanzeige für den Serverwechsel ist pausiert.",
   "La destination ne peut pas être confirmée.": "Das Ziel kann nicht bestätigt werden.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server geändert. Sie können sich jetzt verbinden.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Für dieses Gerät läuft bereits ein Serverwechsel. Er wird hier fortgesetzt, sobald seine Kennung verfügbar ist.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Der AmneziaWG-Server hat die Verbindung nicht bestätigt. Möglicherweise blockiert dieses Netzwerk UDP: Wählen Sie einen anderen Standort oder ein anderes Protokoll.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Für AmneziaWG ist ein Update von FuzeVPN erforderlich.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ist derzeit nicht verfügbar.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard mit getarnten Paketen, die VPN-Sperren standhalten. Direkte UDP-Verbindung zum Server."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard mit getarnten Paketen, die VPN-Sperren standhalten. Direkte UDP-Verbindung zum Server.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Ein Kontowechsel unterbricht die aktuelle VPN-Verbindung."
 }

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -11,6 +10,7 @@ import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:tray_manager/tray_manager.dart' as tray;
 
 import 'support/audit_fixtures.dart' as fixtures;
+import 'support/desktop_platforms.dart';
 
 class _Window extends WindowBridge {
   final calls = <String>[];
@@ -24,11 +24,13 @@ class _Window extends WindowBridge {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  desktopPlatforms(_testTray);
+}
 
+void _testTray() {
   testWidgets(
-    'system tray keeps Chinese script and updates with Windows locale',
+    'system tray keeps Chinese script and updates with the desktop locale',
     (tester) async {
-      if (!Platform.isWindows) return;
       final menus = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('tray_manager'),

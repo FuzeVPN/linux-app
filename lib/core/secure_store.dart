@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'amneziawg_models.dart';
 import 'daemon_channel.dart';
+import 'diagnostic_log.dart';
 
 import 'models.dart';
 import 'split_tunnel.dart';
@@ -92,6 +93,9 @@ class SecureStore {
   static const _securitySettings = 'security_settings';
   static const _splitTunnelSettings = 'split_tunnel_settings';
   static const _currentDeviceId = 'current_device_id';
+  // An opaque hint for the retained AmneziaWG identity. The authenticated
+  // device list has to confirm ownership and the active profile before use.
+  static const _amneziaWgDeviceId = 'amneziawg_device_id';
   static const _migrationId = 'location_migration_id';
   static const _migrationDeviceId = 'location_migration_device_id';
   static const _migrationTargetLocationId =
@@ -250,6 +254,11 @@ class SecureStore {
       _write(_currentDeviceId, value);
   Future<void> clearCurrentDeviceId() => _delete(_currentDeviceId);
 
+  Future<String?> amneziaWgDeviceId() => _read(_amneziaWgDeviceId);
+  Future<void> saveAmneziaWgDeviceId(String value) =>
+      _write(_amneziaWgDeviceId, value);
+  Future<void> clearAmneziaWgDeviceId() => _delete(_amneziaWgDeviceId);
+
   /// The raw stealth cache record, or null. See [stealthCache].
   Future<String?> readStealthCache() => _read(_stealthCache);
 
@@ -300,7 +309,13 @@ class SecureStore {
     final String? value;
     try {
       value = await _read(_amneziaWgProfile);
-    } catch (_) {
+    } catch (error) {
+      await DiagnosticLog.recordFailure(
+        area: 'storage',
+        event: 'failed',
+        error: error,
+        stage: 'amneziawg_cache',
+      );
       return null;
     }
     return AmneziaWgProfileRecord.decode(

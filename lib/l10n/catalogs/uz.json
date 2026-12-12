@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} joylashuviga kirish olib tashlanmoqda…",
   "Activation sur {location}…": "{location} joylashuvida faollashtirilmoqda…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Serverni o‘zgartirish e’tibor talab qiladi. Keyinroq qayta urinib ko‘ring yoki yordam xizmatiga murojaat qiling.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Serverni o‘zgartirish davom etmoqda. Uni davom ettirish uchun ilovani keyinroq oching.",
+  "Le suivi du changement de serveur est en pause.": "Server almashishini kuzatish vaqtincha to‘xtatildi.",
   "La destination ne peut pas être confirmée.": "Manzilni tasdiqlab bo‘lmaydi.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server o‘zgartirildi. Endi ulanishingiz mumkin.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Bu qurilma uchun serverni o‘zgartirish allaqachon davom etmoqda. Uning identifikatori mavjud bo‘lishi bilan shu yerda davom etadi.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveri ulanishni tasdiqlamadi. Bu tarmoq UDP’ni bloklayotgan bo‘lishi mumkin: boshqa joylashuv yoki boshqa protokolni tanlang.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG’dan foydalanish uchun FuzeVPN’ni yangilash kerak.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG hozircha mavjud emas.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "Paketlari VPN bloklanishiga qarshi turish uchun niqoblangan WireGuard. Serverga to‘g‘ridan-to‘g‘ri UDP ulanishi."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "Paketlari VPN bloklanishiga qarshi turish uchun niqoblangan WireGuard. Serverga to‘g‘ridan-to‘g‘ri UDP ulanishi.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Hisobni almashtirish joriy VPN ulanishini uzadi."
 }

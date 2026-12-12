@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Tiek noņemta piekļuve: {location}…",
   "Activation sur {location}…": "Notiek aktivizēšana: {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Servera maiņai nepieciešama uzmanība. Mēģiniet vēlāk vai sazinieties ar atbalsta dienestu.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Servera maiņa turpinās. Vēlāk atveriet lietotni, lai to atsāktu.",
+  "Le suivi du changement de serveur est en pause.": "Servera maiņas gaitas uzraudzība ir apturēta uz laiku.",
   "La destination ne peut pas être confirmée.": "Galamērķi nevar apstiprināt.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serveris ir nomainīts. Tagad varat izveidot savienojumu.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Šai ierīcei servera maiņa jau notiek. Tā šeit atsāksies, tiklīdz būs pieejams identifikators.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveris neapstiprināja savienojumu. Iespējams, šis tīkls bloķē UDP: izvēlieties citu atrašanās vietu vai citu protokolu.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Lai izmantotu AmneziaWG, nepieciešams FuzeVPN atjauninājums.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG pašlaik nav pieejams.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ar maskētām paketēm, lai pretotos VPN bloķēšanai. Tiešs UDP savienojums ar serveri."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ar maskētām paketēm, lai pretotos VPN bloķēšanai. Tiešs UDP savienojums ar serveri.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Mainot kontu, tiks pārtraukts pašreizējais VPN savienojums."
 }

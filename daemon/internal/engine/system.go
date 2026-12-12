@@ -66,7 +66,7 @@ func (e *Engine) handleStore(caller ipc.Caller, req ipc.Request) (any, *ipc.Erro
 }
 
 type autoConnectArgs struct {
-	Enabled bool `json:"enabled"`
+	Enabled *bool `json:"enabled"`
 }
 
 func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
@@ -74,7 +74,18 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 	case "hello":
 		return e.hello(), nil
 	case "status":
-		return e.status(ctx, caller), nil
+		var args struct {
+			TrackStop bool `json:"trackStop"`
+		}
+		// A client that does not arm a protection can still follow stops
+		// during enrollment. Capture the generation before reading status.
+		if !decode(req.Args, &args) || !args.TrackStop {
+			return e.status(ctx, caller), nil
+		}
+		generation := e.stopGeneration()
+		result := e.status(ctx, caller)
+		result["stopGeneration"] = generation
+		return result, nil
 	case "waitEvent":
 		// The arguments are optional: without them, or when they do not
 		// decode, the call waits for the next event as before.
@@ -82,13 +93,13 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		if !decode(req.Args, &args) {
 			args = waitEventArgs{}
 		}
-		return e.events.waitEvent(ctx, args, 55*time.Second), nil
+		return e.events.waitEvent(ctx, caller, args, 55*time.Second), nil
 	case "setAutoConnect":
 		var args autoConnectArgs
-		if !decode(req.Args, &args) {
-			return nil, ipc.Errorf("invalid_argument", "missing value")
+		if !decode(req.Args, &args) || args.Enabled == nil {
+			return nil, ipc.Errorf("invalid_argument", "enabled must be a boolean")
 		}
-		return nil, e.setAutoConnect(ctx, caller, args.Enabled)
+		return nil, e.setAutoConnect(ctx, caller, *args.Enabled)
 	case "forgetAccount":
 		return nil, e.forgetAccount(caller)
 	case "localDiagnostics":

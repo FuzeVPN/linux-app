@@ -161,10 +161,8 @@ class AmneziaWgEngineInfo {
 
 enum AmneziaWgProfileState { activating, ready }
 
-/// A profile of the dedicated routes
-/// (`POST|GET /v1/devices/{id}/profiles/amneziawg`): it is attached to the
-/// device of the WireGuard registration, never to one of its own.
-/// [configuration] and
+/// A profile returned when creating a VPN device with AmneziaWG or reading
+/// or attaching the profile of an existing device. [configuration] and
 /// [parameters] are only set when [state] is ready.
 class AmneziaWgProfile {
   const AmneziaWgProfile._({
@@ -194,12 +192,13 @@ class AmneziaWgProfile {
 
   bool get ready => state == AmneziaWgProfileState.ready;
 
-  /// Refuses, with a [FormatException] that never repeats a value, a
-  /// profile of another device, of a version outside [protocolVersions], or
-  /// whose fields or parameters this version does not understand.
+  /// Creation binds the profile to [expectedLocationId] before the new device
+  /// ID is known. Subsequent requests and cached profiles bind it to
+  /// [expectedDeviceId]. Validation errors never repeat a received value.
   factory AmneziaWgProfile.fromJson(
     Map<String, dynamic> json, {
-    required String expectedDeviceId,
+    String? expectedDeviceId,
+    String? expectedLocationId,
     required List<String> protocolVersions,
   }) {
     Never invalid() =>
@@ -212,15 +211,17 @@ class AmneziaWgProfile {
       'ready' => AmneziaWgProfileState.ready,
       _ => null,
     };
-    if (json['schema_version'] != amneziaWgSchemaVersion ||
+    if ((expectedDeviceId == null && expectedLocationId == null) ||
+        json['schema_version'] != amneziaWgSchemaVersion ||
         json['protocol'] != 'amneziawg' ||
         version is! String ||
         !protocolVersions.contains(version) ||
         deviceId is! String ||
         !_identifierPattern.hasMatch(deviceId) ||
-        deviceId != expectedDeviceId ||
+        (expectedDeviceId != null && deviceId != expectedDeviceId) ||
         locationId is! String ||
         !_identifierPattern.hasMatch(locationId) ||
+        (expectedLocationId != null && locationId != expectedLocationId) ||
         state == null) {
       invalid();
     }

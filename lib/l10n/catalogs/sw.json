@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Inaondoa ufikiaji wa {location}…",
   "Activation sur {location}…": "Inawasha kwenye {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Mabadiliko ya seva yanahitaji uangalizi. Jaribu tena baadaye au wasiliana na msaada.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Mabadiliko ya seva yanaendelea. Fungua programu baadaye ili kuyaendeleza.",
+  "Le suivi du changement de serveur est en pause.": "Ufuatiliaji wa mabadiliko ya seva umesitishwa kwa muda.",
   "La destination ne peut pas être confirmée.": "Eneo lengwa haliwezi kuthibitishwa.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Seva imebadilishwa. Sasa unaweza kuunganisha.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Mabadiliko ya seva tayari yanaendelea kwa kifaa hiki. Yataendelea hapa mara tu kitambulisho chake kitakapopatikana.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Seva ya AmneziaWG haikuthibitisha muunganisho. Huenda mtandao huu unazuia UDP: chagua eneo lingine au itifaki nyingine.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Sasisho la FuzeVPN linahitajika ili kutumia AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG haipatikani kwa sasa.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ambayo pakiti zake zimefichwa ili kustahimili uzuiaji wa VPN. Muunganisho wa moja kwa moja wa UDP kwenye seva."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ambayo pakiti zake zimefichwa ili kustahimili uzuiaji wa VPN. Muunganisho wa moja kwa moja wa UDP kwenye seva.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Kubadilisha akaunti kutakatisha muunganisho wa sasa wa VPN."
 }

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} की पहुँच हटाई जा रही है…",
   "Activation sur {location}…": "{location} पर सक्रिय किया जा रहा है…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "सर्वर बदलाव में हस्तक्षेप आवश्यक है। बाद में फिर प्रयास करें या सहायता से संपर्क करें।",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "सर्वर बदलाव जारी है। इसे फिर शुरू करने के लिए बाद में ऐप खोलें।",
+  "Le suivi du changement de serveur est en pause.": "सर्वर बदलने की प्रगति की निगरानी फ़िलहाल रुकी हुई है।",
   "La destination ne peut pas être confirmée.": "गंतव्य की पुष्टि नहीं की जा सकती।",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "सर्वर बदल दिया गया। अब आप कनेक्ट कर सकते हैं।",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "इस डिवाइस के लिए सर्वर बदलाव पहले से जारी है। पहचानकर्ता उपलब्ध होते ही इसे यहाँ फिर शुरू किया जाएगा।",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG सर्वर ने कनेक्शन की पुष्टि नहीं की। हो सकता है यह नेटवर्क UDP को अवरुद्ध कर रहा हो: कोई दूसरा स्थान या कोई दूसरा प्रोटोकॉल चुनें।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG का उपयोग करने के लिए FuzeVPN अपडेट आवश्यक है।",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG अभी उपलब्ध नहीं है।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, जिसके पैकेट VPN ब्लॉकिंग का सामना करने के लिए छिपाए जाते हैं। सर्वर से सीधा UDP कनेक्शन।"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, जिसके पैकेट VPN ब्लॉकिंग का सामना करने के लिए छिपाए जाते हैं। सर्वर से सीधा UDP कनेक्शन।",
+  "Changer de compte interrompt la connexion VPN en cours.": "खाता बदलने से मौजूदा VPN कनेक्शन टूट जाएगा।"
 }

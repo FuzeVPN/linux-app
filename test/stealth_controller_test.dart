@@ -280,6 +280,8 @@ class _WireGuard extends f.ProbeWireGuard {
   final stealthCalls =
       <({DeviceConfiguration configuration, StealthEntries entries})>[];
   bool reconnectResult = true;
+  String? reconnectError;
+  bool statusUnavailable = false;
   bool viaStealth = false;
   bool armsProtection = true;
 
@@ -294,8 +296,15 @@ class _WireGuard extends f.ProbeWireGuard {
   @override
   Future<bool> reconnect() async {
     reconnectCalls++;
+    if (reconnectError case final code?) throw PlatformException(code: code);
     if (reconnectResult) connected = true;
     return reconnectResult;
+  }
+
+  @override
+  Future<bool> isConnected() async {
+    if (statusUnavailable) throw PlatformException(code: 'broker_unavailable');
+    return super.isConnected();
   }
 
   @override
@@ -1069,6 +1078,78 @@ void main() {
     expect(app.vpnStatus, VpnStatus.connected);
     expect(app.stealthActive, isTrue);
   });
+
+  for (final failure in [
+    null,
+    'stealth_entries_expired',
+    'stealth_entries_failed',
+  ]) {
+    testWidgets(
+      'reprise Stealth sous protection, cache indisponible ($failure)',
+      (tester) async {
+        PlatformFeatures.debugLinuxOverride = true;
+        final harness = _Harness();
+        final app = harness.controller();
+        await app.quickConnect();
+        expect(app.stealthActive, isTrue);
+        harness.wireGuard
+          ..connected = false
+          ..reconnectResult = false
+          ..reconnectError = failure;
+        await app.checkTunnelHealthNow();
+        await app.checkTunnelHealthNow();
+        expect(app.vpnStatus, VpnStatus.blocked);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(minutes: 2));
+        expect(harness.wireGuard.reconnectCalls, 1);
+        expect(harness.wireGuard.stealthCalls, hasLength(2));
+        expect(harness.wireGuard.connectCalls, 0);
+        expect(harness.wireGuard.disconnectCalls, 0);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.stealthActive, isTrue);
+      },
+    );
+  }
+
+  for (final unknown in [false, true]) {
+    testWidgets('reprise sans cache, état du tunnel inconnu = $unknown', (
+      tester,
+    ) async {
+      PlatformFeatures.debugLinuxOverride = true;
+      final harness = _Harness();
+      final app = AppController(
+        api: harness.api,
+        store: harness.store,
+        wireguard: harness.wireGuard,
+        openVpn: harness.openVpn,
+        window: harness.window,
+        updates: _NoUpdates(),
+        connectivity: harness.probe,
+        now: () => harness.clock,
+      );
+      await app.initialize();
+      await app.quickConnect();
+      expect(app.stealthActive, isTrue);
+      final since = app.connectedAt;
+      harness.wireGuard
+        ..reconnectResult = false
+        ..statusUnavailable = unknown;
+      await harness.window.listener!(WindowsConnectivityEvent.systemResumed);
+      await tester.pump(const Duration(seconds: 3));
+      expect(harness.wireGuard.reconnectCalls, 1);
+      expect(harness.wireGuard.stealthCalls, hasLength(1));
+      if (!unknown) {
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.connectedAt, since);
+        expect(app.stealthActive, isTrue);
+      } else {
+        expect(app.vpnStatus, VpnStatus.error);
+        expect(app.requiresExplicitDisconnect, isTrue);
+        expect(app.errorMessage, contains('ne peut pas être confirmé'));
+      }
+      app.dispose();
+    });
+  }
 
   group('cache effacé', () {
     test('à la déconnexion du compte', () async {

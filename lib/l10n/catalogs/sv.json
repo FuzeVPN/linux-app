@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Tar bort åtkomst till {location}…",
   "Activation sur {location}…": "Aktiverar på {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Serverbytet kräver åtgärd. Försök igen senare eller kontakta supporten.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Serverbytet fortsätter. Öppna programmet senare för att återuppta det.",
+  "Le suivi du changement de serveur est en pause.": "Uppföljningen av serverbytet är pausad.",
   "La destination ne peut pas être confirmée.": "Målet kan inte bekräftas.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Servern har bytts. Du kan nu ansluta.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Ett serverbyte pågår redan för den här enheten. Det återupptas här så snart dess identifierare är tillgänglig.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG-servern bekräftade inte anslutningen. Det här nätverket kanske blockerar UDP: välj en annan plats eller ett annat protokoll.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "En uppdatering av FuzeVPN krävs för att använda AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG är inte tillgängligt just nu.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard med paket som är förklädda för att stå emot VPN-blockering. Direkt UDP-anslutning till servern."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard med paket som är förklädda för att stå emot VPN-blockering. Direkt UDP-anslutning till servern.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Om du byter konto bryts den aktuella VPN-anslutningen."
 }

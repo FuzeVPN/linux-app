@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Đang gỡ quyền truy cập vào {location}…",
   "Activation sur {location}…": "Đang kích hoạt tại {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Việc đổi máy chủ cần được xử lý. Hãy thử lại sau hoặc liên hệ bộ phận hỗ trợ.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Việc đổi máy chủ vẫn tiếp tục. Hãy mở ứng dụng sau để tiếp tục.",
+  "Le suivi du changement de serveur est en pause.": "Việc theo dõi quá trình đổi máy chủ đang tạm dừng.",
   "La destination ne peut pas être confirmée.": "Không thể xác nhận đích đến.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Đã đổi máy chủ. Bạn có thể kết nối ngay.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Đang có một lần đổi máy chủ cho thiết bị này. Quá trình sẽ tiếp tục tại đây khi có mã định danh.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Máy chủ AmneziaWG không xác nhận kết nối. Mạng này có thể đang chặn UDP: hãy chọn vị trí khác hoặc giao thức khác.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Cần cập nhật FuzeVPN để sử dụng AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Hiện AmneziaWG không khả dụng.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard với các gói tin được ngụy trang để chống lại việc chặn VPN. Kết nối UDP trực tiếp đến máy chủ."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard với các gói tin được ngụy trang để chống lại việc chặn VPN. Kết nối UDP trực tiếp đến máy chủ.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Việc chuyển tài khoản sẽ ngắt kết nối VPN hiện tại."
 }

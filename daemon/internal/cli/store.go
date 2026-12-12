@@ -201,18 +201,21 @@ func protectionArgs(sec security, split splitTunnel) map[string]any {
 	return args
 }
 
-// protocolPreference returns "auto", "wireguard", "openvpn", "stealth" or
-// "amneziawg". Like the interface, anything else means WireGuard.
-// "stealth" and "amneziawg" are kept, so a choice made in the interface is
-// never turned into a plain WireGuard connection here (the command line
-// refuses them, see errStealthUnsupported and errAmneziaWGUnsupported).
-func (a *App) protocolPreference(ctx context.Context) string {
-	raw, _, _ := a.readKey(ctx, "vpn_protocol")
-	switch raw {
-	case "openvpn", "auto", "stealth", "amneziawg":
-		return raw
+// Only a missing preference selects the default. With an unavailable store
+// or an unrecognized preference, the user's choice is unknown.
+func (a *App) protocolPreference(ctx context.Context) (string, error) {
+	raw, found, err := a.readKey(ctx, "vpn_protocol")
+	if err != nil {
+		return "", err
 	}
-	return "wireguard"
+	if !found {
+		return "wireguard", nil
+	}
+	switch raw {
+	case "wireguard", "openvpn", "auto", "stealth", "amneziawg":
+		return raw, nil
+	}
+	return "", fmt.Errorf("unknown saved protocol. Choose one with fuzevpn set protocol")
 }
 
 var errNotLoggedIn = &ipc.Error{Code: "not_logged_in", Message: "Not signed in. Run: fuzevpn login"}

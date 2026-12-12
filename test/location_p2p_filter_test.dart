@@ -12,6 +12,7 @@ import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
 import 'connection_ux_test.dart' show ConnectionUxController;
+import 'support/location_scroll.dart';
 import 'support/material_fonts.dart';
 
 const _frankfurt = Location(
@@ -284,6 +285,7 @@ void main() {
           await tester.pumpAndSettle();
           await _tap(tester, 'location-filter-p2p');
           await _tap(tester, 'location-filter-favorites');
+          await revealLocation(tester, _key('location-server-fr-paris'));
           expect(_visibleServers(tester), ['fr-paris']);
           expect(tester.takeException(), isNull, reason: '$language/$theme');
           await tester.pumpWidget(const SizedBox.shrink());
@@ -301,8 +303,7 @@ void main() {
         'Archivo': 'assets/fonts/Archivo-Variable.ttf',
         'Segoe UI': 'C:/Windows/Fonts/segoeui.ttf',
         'Roboto': 'C:/Windows/Fonts/segoeui.ttf',
-        'MaterialIcons':
-            materialIconsFont().path,
+        'MaterialIcons': materialIconsFont().path,
       };
       for (final entry in fontFiles.entries) {
         final file = File(entry.value);

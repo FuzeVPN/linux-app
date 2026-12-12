@@ -270,9 +270,8 @@ final _amneziaWgVersionPattern = RegExp(r'^[0-9]{1,3}(\.[0-9]{1,3}){1,2}$');
 
 /// `protocol_capabilities.amneziawg` of a location of `GET /v1/locations`
 /// (contract `amneziawg-api.md`): the protocol versions the location's node
-/// runs and the IP families its profiles carry. A location offers AmneziaWG
-/// only when `supported_protocols` names it and this object is understood,
-/// with IPv4 (every profile has it).
+/// runs and the IP families its profiles carry. AmneziaWG is advertised
+/// independently of WireGuard. Every supported profile includes IPv4.
 class AmneziaWgCapability {
   const AmneziaWgCapability({
     required this.protocolVersions,
@@ -348,10 +347,17 @@ class Location {
   /// What the location offers of AmneziaWG; null when it offers none.
   final AmneziaWgCapability? amneziaWg;
 
+  /// A refreshed catalogue may be newer than this location. Until the
+  /// engine's compatible locations are known, require the advertised
+  /// capability and let connection setup check the protocol version.
+  bool offersAmneziaWg(Set<String>? compatibleIds) =>
+      compatibleIds?.contains(id) ?? amneziaWg != null;
+
   bool get supportsIpv6 => supportedIpFamilies.contains(IpFamily.ipv6);
 
   factory Location.fromJson(Map<String, dynamic> json) {
-    final protocols = (json['supported_protocols'] as List? ?? const [])
+    final advertised = json['supported_protocols'] as List? ?? const [];
+    final protocols = advertised
         .whereType<String>()
         .map(vpnProtocolFromApi)
         .whereType<VpnProtocol>()
@@ -366,7 +372,9 @@ class Location {
       city: json['city'] as String,
       countryCode: json['country_code'] as String,
       displayName: json['display_name'] as String,
-      supportedProtocols: protocols.isEmpty
+      // Only a missing or empty list means the old WireGuard-only API.
+      // A newer API may list protocols this client cannot use.
+      supportedProtocols: advertised.isEmpty
           ? const {VpnProtocol.wireGuard}
           : protocols,
       supportedIpFamilies: families.isEmpty ? const {IpFamily.ipv4} : families,
@@ -544,6 +552,9 @@ class VpnDevice {
     required this.name,
     required this.location,
     required this.createdAt,
+    this.hasWireGuardProfile,
+    this.hasOpenVpnProfile,
+    this.hasAmneziaWgProfile,
   });
 
   final String deviceId;
@@ -554,9 +565,18 @@ class VpnDevice {
   final Location? location;
   final DateTime? createdAt;
 
+  /// Older lists omit profile metadata. Only an explicit list can confirm
+  /// that the device lacks a profile.
+  final bool? hasWireGuardProfile;
+  final bool? hasOpenVpnProfile;
+  final bool? hasAmneziaWgProfile;
+
   factory VpnDevice.fromJson(Map<String, dynamic> json) {
     final createdAtValue = json['created_at'];
     final locationValue = json['location'];
+    final profiles = json['profiles'] is List
+        ? DeviceProfiles.fromJson(json)
+        : null;
     return VpnDevice(
       deviceId: json['device_id'] as String,
       name: json['name'] as String? ?? 'Appareil sans nom',
@@ -566,6 +586,9 @@ class VpnDevice {
       createdAt: createdAtValue is String
           ? DateTime.tryParse(createdAtValue)?.toLocal()
           : null,
+      hasWireGuardProfile: profiles?.hasWireGuardProfile,
+      hasOpenVpnProfile: profiles?.hasOpenVpnProfile,
+      hasAmneziaWgProfile: profiles?.hasAmneziaWgProfile,
     );
   }
 }
@@ -600,23 +623,30 @@ class DeviceList {
   }
 }
 
+/// Profile identities are distinct even when they share a tunnel type.
+enum DeviceProfileProtocol { wireGuard, openVpn, amneziaWg }
+
 class VpnProfile {
   const VpnProfile({required this.protocol, required this.status});
 
-  final VpnProtocol protocol;
+  final DeviceProfileProtocol protocol;
   final String status;
 
-  factory VpnProfile.fromJson(Map<String, dynamic> json) {
-    final protocol = json['protocol'];
-    final parsedProtocol = protocol is String
-        ? vpnProtocolFromApi(protocol)
-        : null;
-    if (parsedProtocol == null) {
-      throw const FormatException('Profil VPN invalide.');
-    }
+  factory VpnProfile.fromJson(Map<String, dynamic> json) =>
+      tryFromJson(json) ??
+      (throw const FormatException('Profil VPN invalide.'));
+
+  static VpnProfile? tryFromJson(Map<String, dynamic> json) {
+    final protocol = switch (json['protocol']) {
+      'wireguard' => DeviceProfileProtocol.wireGuard,
+      'openvpn' => DeviceProfileProtocol.openVpn,
+      'amneziawg' => DeviceProfileProtocol.amneziaWg,
+      _ => null,
+    };
+    if (protocol == null) return null;
     final status = json['status'];
     return VpnProfile(
-      protocol: parsedProtocol,
+      protocol: protocol,
       status: status is String && RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(status)
           ? status
           : 'unknown',
@@ -629,10 +659,19 @@ class DeviceProfiles {
 
   final List<VpnProfile> profiles;
 
+  bool _active(DeviceProfileProtocol protocol) => profiles.any(
+    (profile) => profile.protocol == protocol && profile.status == 'active',
+  );
+
+  bool get hasWireGuardProfile => _active(DeviceProfileProtocol.wireGuard);
+  bool get hasOpenVpnProfile => _active(DeviceProfileProtocol.openVpn);
+  bool get hasAmneziaWgProfile => _active(DeviceProfileProtocol.amneziaWg);
+
   factory DeviceProfiles.fromJson(Map<String, dynamic> json) => DeviceProfiles(
     profiles: (json['profiles'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map(VpnProfile.fromJson)
+        .map(VpnProfile.tryFromJson)
+        .whereType<VpnProfile>()
         .toList(growable: false),
   );
 }

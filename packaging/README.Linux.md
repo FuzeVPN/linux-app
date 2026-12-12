@@ -77,6 +77,15 @@ The package installed the signed FuzeVPN repository
 with /etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn). Updates arrive with
 `apt upgrade` or `dnf upgrade`.
 
+Upgrades restart a running service and interrupt the tunnel. A kill switch
+that was on stays on. WireGuard, AmneziaWG and Stealth can resume without
+the app if the configuration is still valid and the service restarts within
+ten minutes on the same boot. To reconnect OpenVPN automatically, the app
+must be running with automatic reconnection enabled and the API reachable.
+When using the CLI alone or with automatic reconnection off,
+check `fuzevpn status` and run
+`fuzevpn connect --protocol openvpn` again if needed.
+
 If 1.0.0 was installed in a chroot or while building an image, its units
 were never enabled (1.0.0 enabled them only under a running systemd), and
 upgrades keep them disabled, as they keep any unit an administrator

@@ -616,6 +616,34 @@ void main() {
   );
 
   test(
+    'un verrou ne permet pas de retirer le dernier profil OpenVPN',
+    () async {
+      final api = FakeApiClient()
+        ..registerResults = const [
+          ApiException(statusCode: 409, errorCode: 'device_location_locked'),
+        ];
+      final openVpn = FakeOpenVpnBridge();
+      final controller =
+          controllerFor(api, FakeSecureStore(), FakeWireGuardBridge(), openVpn)
+            ..currentDeviceId = 'device-existing'
+            ..devices = [
+              VpnDevice.fromJson({
+                'device_id': 'device-existing',
+                'profiles': [
+                  {'protocol': 'openvpn', 'status': 'active'},
+                ],
+              }),
+            ];
+      await controller.toggleConnection();
+      expect(api.revokeOpenVpnProfileCalls, 0);
+      expect(openVpn.deleteProfileCalls, 0);
+      expect(api.registerCalls, 1);
+      expect(controller.currentDeviceId, 'device-existing');
+      expect(controller.activeProtocol, isNull);
+    },
+  );
+
+  test(
     'libère uniquement le profil OpenVPN puis déplace WireGuard sans migration',
     () async {
       final api = FakeApiClient()
@@ -1103,52 +1131,55 @@ void main() {
       controller.dispose();
     });
 
-    testWidgets('respecte Retry-After et le plafonne à dix secondes', (
-      tester,
-    ) async {
-      final api = FakeApiClient()
-        ..openVpnResults = [
-          const ApiException(
-            statusCode: 409,
-            errorCode: 'openvpn_operation_pending',
-            retryAfterSeconds: 7,
-          ),
-          const ApiException(
-            statusCode: 409,
-            errorCode: 'openvpn_operation_pending',
-            retryAfterSeconds: 60,
-          ),
-          fakeOpenVpnActivation,
-        ];
-      final openVpn = FakeOpenVpnBridge();
-      final controller = openVpnControllerFor(
-        api,
-        openVpn,
-        now: () => tester.binding.clock.now(),
-      );
-      final start = markTrace();
+    testWidgets(
+      'respecte Retry-After puis rend la main si le délai est trop long',
+      (tester) async {
+        final api = FakeApiClient()
+          ..openVpnResults = [
+            const ApiException(
+              statusCode: 409,
+              errorCode: 'openvpn_operation_pending',
+              retryAfterSeconds: 7,
+            ),
+            const ApiException(
+              statusCode: 409,
+              errorCode: 'openvpn_operation_pending',
+              retryAfterSeconds: 90,
+            ),
+            fakeOpenVpnActivation,
+          ];
+        final openVpn = FakeOpenVpnBridge();
+        final controller = openVpnControllerFor(
+          api,
+          openVpn,
+          now: () => tester.binding.clock.now(),
+        );
+        final start = markTrace();
 
-      final connecting = controller.toggleConnection();
-      await tester.pump();
-      expect(api.createOpenVpnCalls, 1);
-      await tester.pump(const Duration(seconds: 6));
-      expect(api.createOpenVpnCalls, 1);
-      await tester.pump(const Duration(seconds: 1));
-      expect(api.createOpenVpnCalls, 2);
-      await tester.pump(const Duration(seconds: 9));
-      expect(api.createOpenVpnCalls, 2);
-      await tester.pump(const Duration(seconds: 1));
-      expect(api.createOpenVpnCalls, 3);
-      await connecting;
-
-      expect(controller.vpnStatus, VpnStatus.connected);
-      // The trace keeps the server's hints, not the applied (capped) delays.
-      final waits = traceSince(start, 'profile_pending_wait');
-      expect(waits, hasLength(2));
-      expect(waits.first, contains('count=7'));
-      expect(waits.last, contains('count=60'));
-      controller.dispose();
-    });
+        final connecting = controller.toggleConnection();
+        await tester.pump();
+        expect(api.createOpenVpnCalls, 1);
+        await tester.pump(const Duration(seconds: 6));
+        expect(api.createOpenVpnCalls, 1);
+        await tester.pump(const Duration(seconds: 1));
+        expect(api.createOpenVpnCalls, 2);
+        await tester.pump(const Duration(seconds: 9));
+        expect(api.createOpenVpnCalls, 2);
+        await tester.pump(const Duration(seconds: 1));
+        expect(api.createOpenVpnCalls, 2);
+        await connecting;
+        expect(openVpn.importCalls, 0);
+        expect(
+          controller.deviceEnrollmentIssue?.kind,
+          DeviceEnrollmentIssueKind.openVpnOperationPending,
+        );
+        final waits = traceSince(start, 'profile_pending_wait');
+        expect(waits, hasLength(1));
+        expect(waits.first, contains('count=7'));
+        expect(traceSince(start, 'profile_pending_exhausted'), hasLength(1));
+        controller.dispose();
+      },
+    );
 
     for (final killSwitch in [true, false]) {
       testWidgets('annonce l’attente sous kill switch puis l’efface '

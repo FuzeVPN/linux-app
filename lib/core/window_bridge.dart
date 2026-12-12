@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
@@ -12,7 +13,17 @@ enum WindowsConnectivityEvent { networkAvailable, systemResumed }
 
 /// A tunnel change the Linux service announced. Another client (the
 /// `fuzevpn` command, root) acts on the same tunnel as this window.
-enum ServiceTunnelEvent { connected, disconnected }
+enum ServiceTunnelEvent {
+  // A service predating origin tracking cannot distinguish the sender.
+  connected,
+  disconnected,
+  connectedElsewhere,
+  disconnectedElsewhere,
+  subscribed,
+  reconcile,
+  historyLost,
+  restarted,
+}
 
 /// Follows a tunnel change the Linux service announced. [receivedAt] holds
 /// when each announcement handed over in this call arrived, on the clock
@@ -31,6 +42,9 @@ typedef ServiceTunnelEventHandler =
 class ServiceEventCursor {
   int? _seq;
   String? _epoch;
+  bool needsSnapshot = false;
+  bool restarted = false;
+  bool historyLost = false;
 
   /// The arguments of the next `waitEvent`, or null before any numbered
   /// response.
@@ -44,22 +58,34 @@ class ServiceEventCursor {
   /// Records a response and returns the event it carries, or null when it
   /// carries none or one already received.
   String? accept(Map<Object?, Object?>? response) {
+    needsSnapshot = false;
+    restarted = false;
+    historyLost = false;
     if (response == null) return null;
     final event = response['event'];
     final seq = response['seq'];
     final epoch = response['epoch'];
     if (seq is! int || epoch is! String || epoch.isEmpty) {
+      needsSnapshot = restarted = _epoch != null;
       _seq = null;
       _epoch = null;
     } else if (epoch != _epoch) {
+      needsSnapshot = true;
+      restarted = _epoch != null;
       _seq = seq;
       _epoch = epoch;
     } else {
       final last = _seq;
       if (last != null && seq <= last) {
+        if (seq < last && event == 'none' && response['own'] is bool) {
+          _seq = seq;
+          needsSnapshot = historyLost = true;
+        }
         // Nothing newer: a timeout carries the current number.
         return null;
       }
+      needsSnapshot = historyLost =
+          last != null && (seq > last + 1 || event == 'none');
       _seq = seq;
     }
     return event is String && event != 'none' ? event : null;
@@ -77,7 +103,8 @@ class CoalescingEventQueue<T extends Object> {
   final _pending = <T>{};
   bool _running = false;
 
-  void add(T event) {
+  void add(T event, {bool moveToEnd = false}) {
+    if (moveToEnd) _pending.remove(event);
     _pending.add(event);
     if (!_running) unawaited(_drain());
   }
@@ -184,7 +211,17 @@ class WindowBridge {
       final file = _linuxAutostartFile();
       if (file == null) return false;
       try {
-        return linuxAutostartEntryEnabled(await file.readAsString());
+        final contents = await file.readAsString();
+        final environment = debugEnvironment ?? Platform.environment;
+        // A custom TryExec may search directories on network filesystems.
+        // Never block the UI while resolving it.
+        if (contents.contains('TryExec')) {
+          return await Isolate.run(
+            () =>
+                linuxAutostartEntryEnabled(contents, environment: environment),
+          );
+        }
+        return linuxAutostartEntryEnabled(contents, environment: environment);
       } on FileSystemException {
         // Absent or unreadable: nothing starts FuzeVPN at login.
         return false;
@@ -237,7 +274,15 @@ class WindowBridge {
   /// `Hidden=true` (XDG Autostart: the entry is then ignored, Xfce) or
   /// `X-GNOME-Autostart-enabled=false` (GNOME, MATE, Cinnamon); an entry
   /// edited to launch something else is not FuzeVPN's either.
-  static bool linuxAutostartEntryEnabled(String contents) {
+  static bool linuxAutostartEntryEnabled(
+    String contents, {
+    Map<String, String>? environment,
+  }) {
+    final env = environment ?? debugEnvironment ?? Platform.environment;
+    final desktops = (env['XDG_CURRENT_DESKTOP'] ?? '')
+        .split(':')
+        .where((name) => name.isNotEmpty)
+        .toSet();
     var inMainGroup = false;
     var launchesInterface = false;
     for (final rawLine in contents.split('\n')) {
@@ -253,10 +298,18 @@ class WindowBridge {
       final key = line.substring(0, separator).trim();
       final value = line.substring(separator + 1).trim();
       switch (key) {
+        case 'Type':
+          if (value != 'Application') return false;
         case 'Hidden':
           if (value == 'true') return false;
         case 'X-GNOME-Autostart-enabled':
           if (value == 'false') return false;
+        case 'OnlyShowIn':
+          if (!value.split(';').any(desktops.contains)) return false;
+        case 'NotShowIn':
+          if (value.split(';').any(desktops.contains)) return false;
+        case 'TryExec':
+          if (!_hasExecutable(value, env['PATH'])) return false;
         case 'Exec':
           launchesInterface = _launchesInterface(value);
       }
@@ -264,17 +317,66 @@ class WindowBridge {
     return launchesInterface;
   }
 
-  static bool _launchesInterface(String exec) {
-    final parts = exec.split(RegExp(r'\s+'));
-    var program = parts.isEmpty ? '' : parts.first;
-    // `env VAR=value program` is a common wrapper.
-    if (program == 'env' || program.endsWith('/env')) {
-      program =
-          parts.skip(1).where((part) => !part.contains('=')).firstOrNull ?? '';
+  // TryExec is an executable name, not a command line. Check access as
+  // the current user, without running anything named by the desktop file.
+  static bool _hasExecutable(String name, String? path) {
+    if (name.isEmpty || name.contains('\x00')) return false;
+    if (name.contains('/') && !name.startsWith('/')) return false;
+    final candidates = name.startsWith('/')
+        ? [name]
+        : (path ?? '/usr/bin:/bin')
+              .split(':')
+              .map((dir) => dir.isEmpty ? name : '$dir/$name');
+    for (final candidate in candidates) {
+      if (!File(candidate).existsSync()) continue;
+      try {
+        if (Process.runSync('/usr/bin/test', ['-x', candidate]).exitCode == 0) {
+          return true;
+        }
+      } on ProcessException {
+        return false;
+      }
     }
-    if (program.length >= 2 &&
-        (program.startsWith('"') || program.startsWith("'"))) {
-      program = program.substring(1, program.length - 1);
+    return false;
+  }
+
+  static bool _launchesInterface(String exec) {
+    // Keep a quoted executable or an env assignment with spaces together.
+    // This parser recognises arguments only. It never interprets a shell.
+    final parts = <String>[];
+    final word = StringBuffer();
+    String? quote;
+    var started = false;
+    for (var i = 0; i < exec.length; i++) {
+      final char = exec[i];
+      if (char == r'\') {
+        if (++i == exec.length) return false;
+        word.write(exec[i] == 's' ? ' ' : exec[i]);
+      } else if (quote != null) {
+        if (char == quote) {
+          quote = null;
+        } else {
+          word.write(char);
+        }
+      } else if (char == '"' || char == "'") {
+        quote = char;
+      } else if (char == ' ' || char == '\t') {
+        if (started) parts.add(word.toString());
+        word.clear();
+        started = false;
+        continue;
+      } else {
+        word.write(char);
+      }
+      started = true;
+    }
+    if (quote != null) return false;
+    if (started) parts.add(word.toString());
+    if (parts.isEmpty) return false;
+    var program = parts.first;
+    if (program == 'env' || program.endsWith('/env')) {
+      final assignments = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*=');
+      program = parts.skip(1).skipWhile(assignments.hasMatch).firstOrNull ?? '';
     }
     return program.split('/').last == 'fuzevpn-gui';
   }
@@ -391,23 +493,44 @@ class WindowBridge {
       try {
         final value = await _daemon.invokeMapMethod<Object?, Object?>(
           'waitEvent',
-          cursor.request,
+          {'sync': true, ...?cursor.request},
         );
         failures = 0;
         if (generation != _linuxListenerGeneration) return;
-        final event = switch (cursor.accept(value)) {
+        final name = cursor.accept(value);
+        final own = value?['own'];
+        // A new subscription, a restart and an overflow all require a
+        // snapshot, even if the reply itself was just a timeout.
+        if (cursor.needsSnapshot) {
+          _queueTunnelEvent(
+            cursor.restarted
+                ? ServiceTunnelEvent.restarted
+                : cursor.historyLost
+                ? ServiceTunnelEvent.historyLost
+                : ServiceTunnelEvent.subscribed,
+          );
+        }
+        final event = switch (name) {
           'networkAvailable' => WindowsConnectivityEvent.networkAvailable,
           'systemResumed' => WindowsConnectivityEvent.systemResumed,
+          // Commands initiated by this process already commit their result.
+          'tunnelConnected' ||
+          'tunnelDisconnected' ||
+          'statusChanged' when own == true => null,
+          'statusChanged' => ServiceTunnelEvent.reconcile,
+          'tunnelConnected' when own == false =>
+            ServiceTunnelEvent.connectedElsewhere,
+          'tunnelDisconnected' when own == false =>
+            ServiceTunnelEvent.disconnectedElsewhere,
           'tunnelConnected' => ServiceTunnelEvent.connected,
           'tunnelDisconnected' => ServiceTunnelEvent.disconnected,
           _ => null,
         };
         if (event is ServiceTunnelEvent) {
-          (_tunnelEventReceipts[event] ??= <DateTime>[]).add(
-            _tunnelEventClock(),
-          );
+          _queueTunnelEvent(event);
+        } else if (event != null) {
+          _serviceEvents.add(event);
         }
-        if (event != null) _serviceEvents.add(event);
       } catch (_) {
         // Service restarting or unavailable: retry with a bounded delay.
         failures++;
@@ -416,6 +539,15 @@ class WindowBridge {
         );
       }
     }
+  }
+
+  static void _queueTunnelEvent(ServiceTunnelEvent event) {
+    final arrivals = _tunnelEventReceipts[event] ??= <DateTime>[];
+    if (arrivals.length == 32) arrivals.removeAt(0);
+    arrivals.add(_tunnelEventClock());
+    // A stop/start/stop burst ends in a stop, regardless of how long the
+    // preceding handler took. Keep the most recent order of tunnel changes.
+    _serviceEvents.add(event, moveToEnd: true);
   }
 
   void startConnectivityListener(

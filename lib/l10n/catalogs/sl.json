@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Odstranjevanje dostopa do {location}…",
   "Activation sur {location}…": "Aktiviranje na {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Menjava strežnika zahteva ukrepanje. Poskusite znova pozneje ali se obrnite na podporo.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Menjava strežnika se nadaljuje. Pozneje odprite aplikacijo za nadaljevanje.",
+  "Le suivi du changement de serveur est en pause.": "Spremljanje menjave strežnika je začasno ustavljeno.",
   "La destination ne peut pas être confirmée.": "Cilja ni mogoče potrditi.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Strežnik je zamenjan. Zdaj se lahko povežete.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Menjava strežnika za to napravo že poteka. Tukaj se bo nadaljevala, ko bo na voljo njen identifikator.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Strežnik AmneziaWG ni potrdil povezave. To omrežje morda blokira UDP: izberite drugo lokacijo ali drug protokol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Za uporabo protokola AmneziaWG je potrebna posodobitev FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG trenutno ni na voljo.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s prikritimi paketi, ki se upirajo blokiranju VPN. Neposredna povezava UDP s strežnikom."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s prikritimi paketi, ki se upirajo blokiranju VPN. Neposredna povezava UDP s strežnikom.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Zamenjava računa prekine trenutno povezavo VPN."
 }

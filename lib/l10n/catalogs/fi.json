@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Poistetaan käyttöoikeutta kohteeseen {location}…",
   "Activation sur {location}…": "Aktivoidaan kohteessa {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Palvelinmuutos vaatii huomiota. Yritä myöhemmin uudelleen tai ota yhteyttä tukeen.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Palvelimen vaihto jatkuu. Avaa sovellus myöhemmin jatkaaksesi vaihtoa.",
+  "Le suivi du changement de serveur est en pause.": "Palvelimen vaihdon seuranta on keskeytetty tilapäisesti.",
   "La destination ne peut pas être confirmée.": "Määränpäätä ei voida vahvistaa.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Palvelin vaihdettu. Voit nyt muodostaa yhteyden.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Palvelimen muutos on jo käynnissä tälle laitteelle. Se jatkuu täällä heti, kun sen tunniste on saatavilla.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG-palvelin ei vahvistanut yhteyttä. Tämä verkko saattaa estää UDP:n: valitse toinen sijainti tai toinen protokolla.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG:n käyttö edellyttää FuzeVPN-päivitystä.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ei ole käytettävissä juuri nyt.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, jonka paketit on naamioitu kestämään VPN-estoja. Suora UDP-yhteys palvelimeen."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, jonka paketit on naamioitu kestämään VPN-estoja. Suora UDP-yhteys palvelimeen.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Tilin vaihtaminen katkaisee nykyisen VPN-yhteyden."
 }

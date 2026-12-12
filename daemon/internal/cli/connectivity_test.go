@@ -245,8 +245,8 @@ func TestStealthPreferenceIsKeptAndRefused(t *testing.T) {
 	d, app := startFakeDaemon(t)
 	d.set("access_token", "classic-session")
 	d.set("vpn_protocol", "stealth")
-	if got := app.protocolPreference(context.Background()); got != "stealth" {
-		t.Fatalf("preference = %q", got)
+	if got, err := app.protocolPreference(context.Background()); err != nil || got != "stealth" {
+		t.Fatalf("preference = %q, error = %v", got, err)
 	}
 	if status := app.Run([]string{"connect", "paris"}); status != 1 || !strings.Contains(errOut(app), refusal) {
 		t.Errorf("stored stealth: exit %d, %q", status, errOut(app))
@@ -272,6 +272,7 @@ func TestStealthPreferenceIsKeptAndRefused(t *testing.T) {
 	if got := d.get("vpn_protocol"); got != "stealth" {
 		t.Fatalf("vpn_protocol = %q", got)
 	}
+	d.handle("system.status", statusWith(nil, nil))
 	if err := app.settings(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -297,8 +298,8 @@ func TestAmneziaWGPreferenceIsKeptAndRefused(t *testing.T) {
 	d, app := startFakeDaemon(t)
 	d.set("access_token", "classic-session")
 	d.set("vpn_protocol", "amneziawg")
-	if got := app.protocolPreference(context.Background()); got != "amneziawg" {
-		t.Fatalf("preference = %q", got)
+	if got, err := app.protocolPreference(context.Background()); err != nil || got != "amneziawg" {
+		t.Fatalf("preference = %q, error = %v", got, err)
 	}
 	if status := app.Run([]string{"connect", "paris"}); status != 1 || !strings.Contains(errOut(app), refusal) {
 		t.Errorf("stored amneziawg: exit %d, %q", status, errOut(app))

@@ -11,6 +11,9 @@ The original MIT license is retained in LICENSE. No new package is introduced.
 
 # Local Linux corrections
 
+- Keep the shared AppIndicator constructor on older distributions and
+  Ayatana 0.5.94. Suppress its deprecation warning only at the call site.
+
 - `setIcon` accepts a stable `id` (StatusNotifierItem Id, so that hosts keep
   the user's settings across launches) and a `title`, applied with
   `app_indicator_set_title` and as the icon's accessible description.

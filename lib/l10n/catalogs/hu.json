@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Hozzáférés eltávolítása a következőhöz: {location}…",
   "Activation sur {location}…": "Aktiválás itt: {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "A szerverváltás beavatkozást igényel. Próbálkozzon újra később, vagy forduljon az ügyfélszolgálathoz.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "A szerverváltás folytatódik. A folytatáshoz nyissa meg később az alkalmazást.",
+  "Le suivi du changement de serveur est en pause.": "A kiszolgálóváltás nyomon követése szünetel.",
   "La destination ne peut pas être confirmée.": "Az úti célt nem lehet megerősíteni.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "A szerver megváltozott. Most már csatlakozhat.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Ehhez az eszközhöz már folyamatban van egy szerverváltás. Itt folytatódik, amint az azonosítója elérhetővé válik.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Az AmneziaWG-kiszolgáló nem erősítette meg a kapcsolatot. Lehet, hogy ez a hálózat blokkolja az UDP-t: válasszon másik helyet vagy másik protokollt.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Az AmneziaWG használatához frissíteni kell a FuzeVPN-t.",
   "AmneziaWG n’est pas disponible pour le moment.": "Az AmneziaWG jelenleg nem érhető el.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, amelynek csomagjai álcázva vannak, hogy ellenálljanak a VPN-blokkolásnak. Közvetlen UDP-kapcsolat a kiszolgálóval."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, amelynek csomagjai álcázva vannak, hogy ellenálljanak a VPN-blokkolásnak. Közvetlen UDP-kapcsolat a kiszolgálóval.",
+  "Changer de compte interrompt la connexion VPN en cours.": "A fiókváltás megszakítja a jelenlegi VPN-kapcsolatot."
 }

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} को पहुँच हटाउँदैछ…",
   "Activation sur {location}…": "{location} मा सक्रिय गर्दैछ…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "सर्भर परिवर्तनमा ध्यान आवश्यक छ। पछि पुनः प्रयास गर्नुहोस् वा सहयोग केन्द्रलाई सम्पर्क गर्नुहोस्।",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "सर्भर परिवर्तन जारी छ। पुनः सुरु गर्न पछि अनुप्रयोग खोल्नुहोस्।",
+  "Le suivi du changement de serveur est en pause.": "सर्भर परिवर्तनको प्रगति अनुगमन अस्थायी रूपमा रोकिएको छ।",
   "La destination ne peut pas être confirmée.": "गन्तव्य पुष्टि गर्न सकिँदैन।",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "सर्भर परिवर्तन भयो। अब जडान गर्न सक्नुहुन्छ।",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "यस उपकरणका लागि सर्भर परिवर्तन पहिले नै भइरहेको छ। यसको पहिचानकर्ता उपलब्ध हुनेबित्तिकै यहाँ पुनः सुरु हुनेछ।",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG सर्भरले जडान पुष्टि गरेन। यो नेटवर्कले UDP अवरुद्ध गरिरहेको हुन सक्छ: अर्को स्थान वा अर्को प्रोटोकल छान्नुहोस्।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG प्रयोग गर्न FuzeVPN अद्यावधिक गर्नुपर्छ।",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG अहिले उपलब्ध छैन।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN अवरोधको प्रतिरोध गर्न प्याकेटहरूलाई भेष बदलिएको WireGuard। सर्भरमा सिधा UDP जडान।"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN अवरोधको प्रतिरोध गर्न प्याकेटहरूलाई भेष बदलिएको WireGuard। सर्भरमा सिधा UDP जडान।",
+  "Changer de compte interrompt la connexion VPN en cours.": "खाता परिवर्तन गर्दा हालको VPN जडान विच्छेद हुनेछ।"
 }

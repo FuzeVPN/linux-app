@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "در حال حذف دسترسی به {location}…",
   "Activation sur {location}…": "در حال فعال‌سازی در {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "تغییر سرور به مداخله نیاز دارد. بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "تغییر سرور ادامه دارد. بعداً برنامه را باز کنید تا ادامه یابد.",
+  "Le suivi du changement de serveur est en pause.": "پیگیری تغییر سرور موقتاً متوقف شده است.",
   "La destination ne peut pas être confirmée.": "مقصد قابل تأیید نیست.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "سرور تغییر کرد. اکنون می‌توانید متصل شوید.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "تغییر سرور برای این دستگاه از قبل در حال انجام است. به‌محض دردسترس‌بودن شناسه آن، در اینجا ادامه پیدا می‌کند.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "سرور AmneziaWG اتصال را تأیید نکرد. ممکن است این شبکه UDP را مسدود کرده باشد: مکان دیگری یا پروتکل دیگری را انتخاب کنید.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "برای استفاده از AmneziaWG باید FuzeVPN را به‌روزرسانی کنید.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG در حال حاضر در دسترس نیست.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard با بسته‌های استتارشده برای مقاومت در برابر مسدودسازی VPN. اتصال مستقیم UDP به سرور."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard با بسته‌های استتارشده برای مقاومت در برابر مسدودسازی VPN. اتصال مستقیم UDP به سرور.",
+  "Changer de compte interrompt la connexion VPN en cours.": "تغییر حساب، اتصال فعلی VPN را قطع می‌کند."
 }

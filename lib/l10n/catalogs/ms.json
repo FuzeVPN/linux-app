@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Mengalih keluar akses kepada {location}…",
   "Activation sur {location}…": "Mengaktifkan pada {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Penukaran pelayan memerlukan tindakan. Cuba lagi kemudian atau hubungi sokongan.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Penukaran pelayan diteruskan. Buka aplikasi kemudian untuk menyambungnya semula.",
+  "Le suivi du changement de serveur est en pause.": "Pemantauan pertukaran pelayan dijeda.",
   "La destination ne peut pas être confirmée.": "Destinasi tidak dapat disahkan.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Pelayan ditukar. Anda kini boleh menyambung.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Penukaran pelayan sudah berjalan untuk peranti ini. Ia akan disambung semula di sini apabila pengenalnya tersedia.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Pelayan AmneziaWG tidak mengesahkan sambungan. Rangkaian ini mungkin menyekat UDP: pilih lokasi lain atau protokol lain.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kemas kini FuzeVPN diperlukan untuk menggunakan AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG tidak tersedia buat masa ini.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dengan paket yang disamarkan untuk menahan sekatan VPN. Sambungan UDP terus ke pelayan."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dengan paket yang disamarkan untuk menahan sekatan VPN. Sambungan UDP terus ke pelayan.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Menukar akaun akan memutuskan sambungan VPN semasa."
 }

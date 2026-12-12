@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}-ზე წვდომის გაუქმება…",
   "Activation sur {location}…": "{location}-ზე გააქტიურება…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "სერვერის შეცვლა ჩარევას მოითხოვს. მოგვიანებით სცადეთ ხელახლა ან დაუკავშირდით მხარდაჭერას.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "სერვერის შეცვლა გრძელდება. მოგვიანებით გახსენით აპლიკაცია მის გასაგრძელებლად.",
+  "Le suivi du changement de serveur est en pause.": "სერვერის შეცვლის პროცესზე დაკვირვება დროებით შეჩერებულია.",
   "La destination ne peut pas être confirmée.": "დანიშნულების ადგილის დადასტურება ვერ ხერხდება.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "სერვერი შეიცვალა. ახლა შეგიძლიათ დაკავშირება.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ამ მოწყობილობისთვის სერვერის შეცვლა უკვე მიმდინარეობს. ის აქ განახლდება, როგორც კი მისი იდენტიფიკატორი ხელმისაწვდომი გახდება.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG სერვერმა კავშირი არ დაადასტურა. შესაძლოა, ეს ქსელი UDP-ს ბლოკავს: აირჩიეთ სხვა მდებარეობა ან სხვა პროტოკოლი.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG-ის გამოსაყენებლად საჭიროა FuzeVPN-ის განახლება.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ამჟამად მიუწვდომელია.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard შენიღბული პაკეტებით, რომლებიც VPN-ის დაბლოკვას უძლებს. პირდაპირი UDP კავშირი სერვერთან."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard შენიღბული პაკეტებით, რომლებიც VPN-ის დაბლოკვას უძლებს. პირდაპირი UDP კავშირი სერვერთან.",
+  "Changer de compte interrompt la connexion VPN en cours.": "ანგარიშის შეცვლა მიმდინარე VPN კავშირს გაწყვეტს."
 }

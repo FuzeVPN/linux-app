@@ -455,15 +455,7 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 	case "resetIdentity":
 		return nil, e.resetWireGuardIdentity(ctx, caller)
 	case "prepareConnection":
-		opts, err := parseOptions(req.Args)
-		if err != nil {
-			return nil, errInvalidConfig
-		}
-		if err := e.lockFor(ctx, caller); err != nil {
-			return nil, err
-		}
-		defer e.mu.Unlock()
-		return nil, e.prepareLocked(ctx, caller, WireGuard, opts)
+		return e.prepareConnection(ctx, caller, WireGuard, req.Args)
 	case "connect":
 		// The plain method never uses the Stealth transport nor the
 		// AmneziaWG engine: their fields are left undecoded, as by the
@@ -1081,7 +1073,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	if result != nil {
 		slog.Info("WireGuard goes through the Stealth engine", "entry", result.EntryID, "transport", result.Transport)
 	}
-	e.events.publish("tunnelConnected")
+	e.events.publishFor("tunnelConnected", caller)
 	return result, nil
 }
 
@@ -1316,6 +1308,7 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 			e.lowerToPreparedLocked(ctx)
 		}
 		if running || routed {
+			e.stops.Add(1)
 			slog.Info("tunnel stopped, protection kept for the other protocol", "protocol", string(protocol), "owner", string(owner))
 		}
 		return nil
@@ -1323,8 +1316,14 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 	if owner == "" && otherUp {
 		// Nothing to release: the other tunnel is left alone.
 		stop()
+		if running {
+			e.stops.Add(1)
+		}
 		return nil
 	}
+	// A stop during enrollment is effective even without a live tunnel,
+	// including when removing the released protection still needs a retry.
+	e.stops.Add(1)
 	if ipcErr := e.releaseLocked(ctx); ipcErr != nil {
 		// The tunnels are stopped and the protection is gone even so: only
 		// the removal of the table or of the routing failed (a table left
@@ -1333,11 +1332,11 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 		// explicit stop for an interruption and arm the protection again to
 		// reconnect.
 		slog.Info("disconnected, release incomplete", "protocol", string(protocol))
-		e.events.publish("tunnelDisconnected")
+		e.events.publishFor("tunnelDisconnected", caller)
 		return ipcErr
 	}
 	slog.Info("disconnected", "protocol", string(protocol))
-	e.events.publish("tunnelDisconnected")
+	e.events.publishFor("tunnelDisconnected", caller)
 	return nil
 }
 

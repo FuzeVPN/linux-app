@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "正在移除对 {location} 的访问…",
   "Activation sur {location}…": "正在启用 {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "服务器更换需要干预。请稍后重试或联系支持。",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "服务器更换仍在继续。请稍后打开应用以恢复。",
+  "Le suivi du changement de serveur est en pause.": "已暂停跟踪服务器切换进度。",
   "La destination ne peut pas être confirmée.": "无法确认目标位置。",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "服务器已更换。现在可以连接。",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "此设备已有服务器更换正在进行。标识符可用后将在此处恢复。",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG 服务器未确认连接。此网络可能正在阻止 UDP：请选择其他位置或其他协议。",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "需要更新 FuzeVPN 才能使用 AmneziaWG。",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG 暂时不可用。",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "经过数据包伪装、可抵御 VPN 封锁的 WireGuard。通过 UDP 直接连接服务器。"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "经过数据包伪装、可抵御 VPN 封锁的 WireGuard。通过 UDP 直接连接服务器。",
+  "Changer de compte interrompt la connexion VPN en cours.": "切换账户会中断当前的 VPN 连接。"
 }

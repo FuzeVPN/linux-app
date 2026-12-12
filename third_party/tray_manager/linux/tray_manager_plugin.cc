@@ -128,8 +128,12 @@ static FlMethodResponse* set_icon(TrayManagerPlugin* self, FlValue* args) {
     menu = gtk_menu_new();
 
   if (!indicator) {
+    // Keep the constructor shared with older AppIndicator releases. Newer
+    // Ayatana versions deprecate it, but still provide the same ABI.
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     indicator = app_indicator_new(id, icon_path,
                                   APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+    G_GNUC_END_IGNORE_DEPRECATIONS
 
     app_indicator_set_menu(indicator, GTK_MENU(menu));
     gtk_widget_show_all(menu);

@@ -14,6 +14,7 @@ import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
 import 'support/audit_fixtures.dart' as fixtures;
+import 'support/location_scroll.dart';
 import 'support/material_fonts.dart';
 
 const _sessionError =
@@ -87,8 +88,7 @@ Future<void> _loadFonts(WidgetTester tester) async {
     for (final entry in {
       'Archivo': archivo.path,
       'Segoe UI': 'C:/Windows/Fonts/segoeui.ttf',
-      'MaterialIcons':
-          materialIconsFont().path,
+      'MaterialIcons': materialIconsFont().path,
     }.entries) {
       final file = File(entry.value);
       if (!await file.exists()) continue;
@@ -205,7 +205,7 @@ void main() {
     await tester.enterText(search, 'Target');
     await tester.pumpAndSettle();
     final row = find.byKey(const ValueKey('location-server-target'));
-    await tester.ensureVisible(row);
+    await revealLocation(tester, row);
     await tester.tap(row);
     await tester.pumpAndSettle();
     final message = find.text(_migrationWarning);

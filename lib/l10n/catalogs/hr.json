@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Uklanjanje pristupa lokaciji {location}…",
   "Activation sur {location}…": "Aktivacija na lokaciji {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Promjena poslužitelja zahtijeva pozornost. Pokušajte ponovno kasnije ili se obratite podršci.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Promjena poslužitelja se nastavlja. Kasnije otvorite aplikaciju da biste je nastavili.",
+  "Le suivi du changement de serveur est en pause.": "Praćenje promjene poslužitelja je pauzirano.",
   "La destination ne peut pas être confirmée.": "Odredište nije moguće potvrditi.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Poslužitelj je promijenjen. Sada se možete povezati.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Promjena poslužitelja za ovaj uređaj već je u tijeku. Nastavit će se ovdje čim njegov identifikator bude dostupan.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG poslužitelj nije potvrdio vezu. Ova mreža možda blokira UDP: odaberite drugu lokaciju ili drugi protokol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Za upotrebu protokola AmneziaWG potrebno je ažuriranje aplikacije FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG trenutačno nije dostupan.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s paketima prerušenima kako bi se oduprli blokiranju VPN-a. Izravna UDP veza s poslužiteljem."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s paketima prerušenima kako bi se oduprli blokiranju VPN-a. Izravna UDP veza s poslužiteljem.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Promjena računa prekida trenutačnu VPN vezu."
 }

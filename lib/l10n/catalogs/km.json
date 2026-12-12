@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "កំពុងដកសិទ្ធិចូលប្រើ {location}…",
   "Activation sur {location}…": "កំពុងបើកដំណើរការនៅ {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "ការប្ដូរម៉ាស៊ីនមេត្រូវការការយកចិត្តទុកដាក់។ ព្យាយាមម្ដងទៀតពេលក្រោយ ឬទាក់ទងជំនួយ។",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ការប្ដូរម៉ាស៊ីនមេកំពុងបន្ត។ បើកកម្មវិធីនៅពេលក្រោយដើម្បីបន្ត។",
+  "Le suivi du changement de serveur est en pause.": "ការតាមដានការផ្លាស់ប្ដូរម៉ាស៊ីនមេត្រូវបានផ្អាកបណ្ដោះអាសន្ន។",
   "La destination ne peut pas être confirmée.": "មិនអាចបញ្ជាក់គោលដៅបានទេ។",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "បានប្ដូរម៉ាស៊ីនមេ។ ឥឡូវអ្នកអាចភ្ជាប់បាន។",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ការប្ដូរម៉ាស៊ីនមេកំពុងដំណើរការសម្រាប់ឧបករណ៍នេះរួចហើយ។ វានឹងបន្តនៅទីនេះនៅពេលមានលេខសម្គាល់របស់វា។",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "ម៉ាស៊ីនមេ AmneziaWG មិនបានបញ្ជាក់ការតភ្ជាប់ទេ។ បណ្ដាញនេះប្រហែលជាកំពុងរារាំង UDP៖ ជ្រើសរើសទីតាំងផ្សេង ឬពិធីការផ្សេង។",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ត្រូវធ្វើបច្ចុប្បន្នភាព FuzeVPN ដើម្បីប្រើ AmneziaWG។",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG មិនមាននៅពេលនេះទេ។",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ដែលកញ្ចប់ទិន្នន័យត្រូវបានក្លែងបន្លំ ដើម្បីទប់ទល់នឹងការរារាំង VPN។ ការតភ្ជាប់ UDP ផ្ទាល់ទៅម៉ាស៊ីនមេ។"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ដែលកញ្ចប់ទិន្នន័យត្រូវបានក្លែងបន្លំ ដើម្បីទប់ទល់នឹងការរារាំង VPN។ ការតភ្ជាប់ UDP ផ្ទាល់ទៅម៉ាស៊ីនមេ។",
+  "Changer de compte interrompt la connexion VPN en cours.": "ការប្ដូរគណនីនឹងផ្ដាច់ការតភ្ជាប់ VPN បច្ចុប្បន្ន។"
 }

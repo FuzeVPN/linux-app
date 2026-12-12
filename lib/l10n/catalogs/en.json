@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Removing access to {location}…",
   "Activation sur {location}…": "Activating on {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "The server change requires attention. Try again later or contact support.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "The server change is continuing. Open the application later to resume it.",
+  "Le suivi du changement de serveur est en pause.": "Tracking of the server change is paused.",
   "La destination ne peut pas être confirmée.": "The destination cannot be confirmed.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server changed. You can now connect.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "A server change is already in progress for this device. It will resume here as soon as its identifier is available.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "The AmneziaWG server did not confirm the connection. This network may be blocking UDP: choose another location or another protocol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "A FuzeVPN update is required to use AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG is not available right now.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard with packets disguised to resist VPN blocking. Direct UDP connection to the server."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard with packets disguised to resist VPN blocking. Direct UDP connection to the server.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Switching accounts interrupts the current VPN connection."
 }

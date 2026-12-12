@@ -107,9 +107,39 @@ class DaemonChannel {
   MethodChannel get _testChannel =>
       MethodChannel(_testChannelNames[channel] ?? 'com.fuzevpn/$channel');
 
+  /// One command can prepare several protocols, with enrollment between
+  /// calls. Keep its service generation across both bridges and all awaits.
+  static Future<void> runConnectionCommand(
+    Future<void> Function() action, {
+    required void Function() onCancelled,
+  }) async {
+    final command = _ConnectionCommand(onCancelled);
+    try {
+      await runZoned(action, zoneValues: {_ConnectionCommand: command});
+    } finally {
+      // Timers and other callbacks may outlive the command's zone.
+      command.close();
+    }
+  }
+
+  /// Follow stops during enrollment even if this command does not prepare
+  /// network protection. A status read never activates a tunnel.
+  static Future<void> trackStopWithoutPreparation() async {
+    final command = Zone.current[_ConnectionCommand] as _ConnectionCommand?;
+    if (command == null ||
+        command.onCancelled == null ||
+        command._generation != null) {
+      return;
+    }
+    await command.invoke(const DaemonChannel('system')._call, 'status', null);
+  }
+
   Future<T?> invokeMethod<T>(String method, [Object? arguments]) async {
-    if (debugRouteThroughMethodChannels) {
-      return _testChannel.invokeMethod<T>(method, arguments);
+    final command = Zone.current[_ConnectionCommand] as _ConnectionCommand?;
+    if (command != null &&
+        command.onCancelled != null &&
+        (channel == 'wireguard' || channel == 'openvpn')) {
+      return await command.invoke(_call, method, arguments) as T?;
     }
     return await _call(method, arguments) as T?;
   }
@@ -118,10 +148,7 @@ class DaemonChannel {
     String method, [
     Object? arguments,
   ]) async {
-    if (debugRouteThroughMethodChannels) {
-      return _testChannel.invokeMapMethod<K, V>(method, arguments);
-    }
-    final value = await _call(method, arguments);
+    final value = await invokeMethod<Object?>(method, arguments);
     if (value == null) return null;
     if (value is! Map) {
       throw PlatformException(code: 'broker_protocol_error');
@@ -145,6 +172,9 @@ class DaemonChannel {
   }
 
   Future<Object?> _call(String method, Object? arguments) async {
+    if (debugRouteThroughMethodChannels) {
+      return _testChannel.invokeMethod<Object?>(method, arguments);
+    }
     final Socket socket;
     try {
       socket = await Socket.connect(
@@ -234,5 +264,68 @@ class DaemonChannel {
       }
     }
     throw PlatformException(code: 'broker_protocol_error');
+  }
+}
+
+class _ConnectionCommand {
+  _ConnectionCommand(this.onCancelled);
+
+  void Function()? onCancelled;
+  String? _generation;
+  bool _cancelled = false;
+
+  void close() {
+    onCancelled = null;
+    _generation = null;
+  }
+
+  Future<Object?> invoke(
+    Future<Object?> Function(String, Object?) call,
+    String method,
+    Object? arguments,
+  ) async {
+    const activations = {
+      'connect',
+      'reconnect',
+      'connectStealth',
+      'connectAmneziaWG',
+      'importAndConnect',
+    };
+    final prepare = method == 'prepareConnection' || method == 'status';
+    final disconnect = method == 'disconnect';
+    if (!prepare && !disconnect && !activations.contains(method)) {
+      return call(method, arguments);
+    }
+    if (_cancelled) throw PlatformException(code: 'operation_cancelled');
+    final generation = _generation;
+    if (prepare || (!disconnect && generation != null)) {
+      arguments = {
+        if (arguments is Map) ...arguments,
+        if (prepare) 'trackStop': true,
+        'stopGeneration': ?generation,
+      };
+    }
+    try {
+      final result = await call(method, arguments);
+      if (disconnect) {
+        // A protocol switch can deliberately stop the previous tunnel.
+        _generation = null;
+      } else if (prepare) {
+        // Older services return null. Once a generation has been issued,
+        // even a downgrade must not silently start a new attempt.
+        final next = result is Map ? result['stopGeneration'] : null;
+        if (generation != null && generation != next) {
+          throw PlatformException(code: 'operation_cancelled');
+        }
+        if (next is String && next.isNotEmpty) _generation = next;
+      }
+      return result;
+    } on PlatformException catch (error) {
+      if (error.code == 'operation_cancelled' && !_cancelled) {
+        _cancelled = true;
+        onCancelled?.call();
+      }
+      rethrow;
+    }
   }
 }

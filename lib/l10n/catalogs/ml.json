@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}-ലേക്കുള്ള ആക്സസ് നീക്കം ചെയ്യുന്നു…",
   "Activation sur {location}…": "{location}-ൽ സജീവമാക്കുന്നു…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "സെർവർ മാറ്റത്തിന് ശ്രദ്ധ ആവശ്യമാണ്. പിന്നീട് വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ പിന്തുണയുമായി ബന്ധപ്പെടുക.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "സെർവർ മാറ്റം തുടരുന്നു. അത് പുനരാരംഭിക്കാൻ ആപ്പ് പിന്നീട് തുറക്കുക.",
+  "Le suivi du changement de serveur est en pause.": "സെർവർ മാറ്റത്തിന്റെ പുരോഗതി നിരീക്ഷിക്കുന്നത് താൽക്കാലികമായി നിർത്തിയിരിക്കുന്നു.",
   "La destination ne peut pas être confirmée.": "ലക്ഷ്യസ്ഥാനം സ്ഥിരീകരിക്കാനാവില്ല.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "സെർവർ മാറ്റി. നിങ്ങൾക്ക് ഇപ്പോൾ കണക്റ്റ് ചെയ്യാം.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ഈ ഉപകരണത്തിന് ഒരു സെർവർ മാറ്റം ഇതിനകം പുരോഗമിക്കുന്നു. അതിന്റെ ഐഡന്റിഫയർ ലഭ്യമാകുന്ന ഉടൻ ഇവിടെ തുടരും.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG സെർവർ കണക്ഷൻ സ്ഥിരീകരിച്ചില്ല. ഈ നെറ്റ്‌വർക്ക് UDP തടയുന്നുണ്ടാകാം: മറ്റൊരു സ്ഥലമോ മറ്റൊരു പ്രോട്ടോക്കോളോ തിരഞ്ഞെടുക്കുക.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ഉപയോഗിക്കാൻ FuzeVPN അപ്‌ഡേറ്റ് ആവശ്യമാണ്.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ഇപ്പോൾ ലഭ്യമല്ല.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN തടയലിനെ ചെറുക്കാൻ പാക്കറ്റുകൾ മറച്ചുവെക്കുന്ന WireGuard. സെർവറിലേക്ക് നേരിട്ടുള്ള UDP കണക്ഷൻ."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN തടയലിനെ ചെറുക്കാൻ പാക്കറ്റുകൾ മറച്ചുവെക്കുന്ന WireGuard. സെർവറിലേക്ക് നേരിട്ടുള്ള UDP കണക്ഷൻ.",
+  "Changer de compte interrompt la connexion VPN en cours.": "അക്കൗണ്ട് മാറ്റുന്നത് നിലവിലെ VPN കണക്ഷൻ വിച്ഛേദിക്കും."
 }

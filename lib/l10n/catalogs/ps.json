@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} ته لاسرسی لیرې کېږي…",
   "Activation sur {location}…": "په {location} کې فعالېږي…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "د سرور بدلون پاملرنې ته اړتیا لري. وروسته بیا هڅه وکړئ یا له ملاتړ سره اړیکه ونیسئ.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "د سرور بدلون دوام لري. د بیا پیل لپاره وروسته اپ پرانیزئ.",
+  "Le suivi du changement de serveur est en pause.": "د سرور د بدلون څارنه په لنډمهاله توګه درول شوې ده.",
   "La destination ne peut pas être confirmée.": "مقصد نه شي تاییدېدای.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "سرور بدل شو. اوس نښلېدلی شئ.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "د دې وسیلې لپاره د سرور بدلون لا دمخه روان دی. کله چې پېژندونکی یې موجود شي، دلته به بیا پیل شي.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "د AmneziaWG سرور اړیکه تایید نه کړه. کېدای شي دا شبکه UDP بندوي: بل ځای یا بل پروتوکول وټاکئ.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "د AmneziaWG کارولو لپاره د FuzeVPN تازه کول اړین دي.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG اوس مهال شتون نه لري.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard چې کڅوړې یې پټې شوې دي ترڅو د VPN بندیز پر وړاندې مقاومت وکړي. سرور ته مستقیمه UDP اړیکه."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard چې کڅوړې یې پټې شوې دي ترڅو د VPN بندیز پر وړاندې مقاومت وکړي. سرور ته مستقیمه UDP اړیکه.",
+  "Changer de compte interrompt la connexion VPN en cours.": "د حساب بدلول د VPN اوسنۍ اړیکه پرې کوي."
 }

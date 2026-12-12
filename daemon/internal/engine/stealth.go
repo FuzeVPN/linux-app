@@ -45,17 +45,12 @@ var (
 
 // Limits of the stealth connections, variables for the tests.
 var (
-	// stealthAttemptBudget is the time one (entry, transport) attempt has to
-	// carry a handshake. WireGuard retries its handshake every 5 s, so an
-	// attempt sees at least one after the engine changed.
+	// Each (entry, transport, address family) waits up to this long for a
+	// handshake. WireGuard retries every 5 s.
 	stealthAttemptBudget = 8 * time.Second
-	// stealthOperationBudget bounds all the attempts of one connection:
-	// 96 s, every attempt of the most entries the API gives, each with both
-	// transports on IPv4 and IPv6 (3 × 2 × 2 attempts of 8 s), so that the
-	// last attempts of the last relay still run when every attempt before
-	// them waits its whole budget. The interface waits 150 s for the answer
-	// of a call that may run or wait for a connection through Stealth
-	// (DaemonChannel.longOperationTimeout).
+	// The shared 96 s deadline takes precedence. Switching engines consumes
+	// part of it, so the last attempts may be shortened or skipped. The
+	// interface waits 150 s including setup and failure checks.
 	stealthOperationBudget = maxStealthEntries * 2 * 2 * stealthAttemptBudget
 	// stealthProbeInterval is how often an attempt looks for a handshake
 	// and sends traffic into the tunnel, as waitHandshake does.
@@ -443,8 +438,7 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 	// failed is the attempt that ran last and saw no handshake.
 	var failed *stealthTry
 	for i, attempt := range plan.attempts {
-		left := time.Until(deadline)
-		if ctx.Err() != nil || left <= 0 {
+		if ctx.Err() != nil || time.Until(deadline) <= 0 {
 			break
 		}
 		try := first
@@ -454,7 +448,8 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 			// never one of this attempt.
 			e.closeStealthEngineLocked()
 			if failed != nil {
-				if !sleepContext(ctx, stealthSwitchSettle) {
+				settle := min(stealthSwitchSettle, time.Until(deadline))
+				if !sleepContext(ctx, settle) || time.Until(deadline) <= 0 {
 					break
 				}
 				if failed.handshake(w) {
@@ -473,6 +468,9 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 				}
 			}
 			failed = nil
+			if ctx.Err() != nil || time.Until(deadline) <= 0 {
+				break
+			}
 			var err error
 			if try, err = e.startStealthLocked(ctx, base, attempt, w.last()); err != nil {
 				if stealthPortLost(err) {
@@ -482,6 +480,11 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 				slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(attempt), "error", err)...)
 				continue
 			}
+		}
+		// Closing, settling and starting the engine cost time as well.
+		left := time.Until(deadline)
+		if ctx.Err() != nil || left <= 0 {
+			break
 		}
 		if waitStealthHandshake(ctx, try, min(stealthAttemptBudget, left), w) {
 			return attempt, nil

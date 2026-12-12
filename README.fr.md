@@ -25,6 +25,21 @@ abonnement éligible.
 | Multi-utilisateur | le VPN est commun à toute la machine : quand un compte est connecté, le trafic et le DNS de tous les comptes de l'ordinateur passent par ce tunnel, avec son emplacement et ses réglages de tunnel fractionné ; chaque compte Unix garde sa session FuzeVPN et ses clés VPN, que les autres comptes ne peuvent pas lire ; les autres comptes voient l'état du VPN (protocole, phase, kill switch, mode de tunnel fractionné) mais ne peuvent pas utiliser la session du propriétaire (voir l'[architecture](docs/architecture.md#droits) pour savoir qui peut le couper) |
 | Mises à jour | paquets `.deb` et `.rpm` signés, dépôts APT et DNF ajoutés automatiquement à l'installation |
 
+## Un appareil, plusieurs protocoles
+
+Vous pouvez choisir [AmneziaWG](docs/architecture.md#amneziawg) dès la
+première connexion dans l'application graphique. Au même emplacement,
+WireGuard et OpenVPN réutilisent cet appareil, dans l'application comme
+en ligne de commande. **Les profils occupent ensemble une seule place**
+dans le quota du compte. La commande `fuzevpn devices` affiche les
+appareils et la limite du compte.
+
+La ligne de commande peut afficher l'état d'un tunnel AmneziaWG. Pour
+le démarrer, utilisez l'application graphique. Le serveur refuse
+actuellement de déplacer un appareil qui possède un profil AmneziaWG.
+En cas de refus, reconnectez-vous à l'emplacement d'origine. Le client
+conserve vos profils et leurs clés.
+
 ## Installation
 
 Debian 12+, Ubuntu 22.04+ et dérivées (Linux Mint, Pop!_OS,
@@ -39,7 +54,7 @@ d'abord EPEL, par exemple `sudo dnf install epel-release` : la bibliothèque
 de l'icône et OpenVPN en viennent) :
 
 ```sh
-sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-*.x86_64.rpm
+sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-[0-9]*.x86_64.rpm
 ```
 
 Debian 11 et openSUSE ne sont pas pris en charge (voir
@@ -61,6 +76,7 @@ Installer le dépôt sans paquet téléchargé : voir
 fuzevpn login                 # connexion par le navigateur
 fuzevpn login --email moi@exemple.fr
 fuzevpn locations             # emplacements disponibles
+fuzevpn devices               # appareils du compte et quota
 fuzevpn connect paris         # identifiant, ville ou code pays
 fuzevpn connect --protocol openvpn de
 fuzevpn status

@@ -41,6 +41,25 @@ func TestStoreIsolatesAccounts(t *testing.T) {
 	}
 }
 
+func TestAmneziaWGDeviceHintSurvivesSignOutWithinOneLocalAccount(t *testing.T) {
+	s := newTestStore(t, t.TempDir(), 1000, 1001)
+	const key = "amneziawg_device_id"
+	for _, k := range []string{"current_device_id", key} {
+		if err := s.Write(1000, k, "dev-example"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Delete(1000, "current_device_id"); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok, err := s.Read(1000, key); err != nil || !ok || id != "dev-example" {
+		t.Fatalf("device hint missing after sign-out, ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := s.Read(1001, key); err != nil || ok {
+		t.Fatalf("unexpected device hint for another user, ok=%v err=%v", ok, err)
+	}
+}
+
 func TestStoreRefusesUnknownKeysAndLargeValues(t *testing.T) {
 	s := newTestStore(t, t.TempDir(), 1000)
 	if err := s.Write(1000, "../../etc/passwd", "x"); !errors.Is(err, ErrKeyNotAllowed) {

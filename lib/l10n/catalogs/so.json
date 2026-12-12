@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Gelitaanka {location} ayaa la saarayaa…",
   "Activation sur {location}…": "Waxaa laga hawlgelinayaa {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Beddelka server-ku wuxuu u baahan yahay tallaabo. Mar kale isku day goor dambe ama la xiriir taageerada.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Beddelka server-ku wuu socdaa. App-ka mar dambe fur si aad u sii waddo.",
+  "Le suivi du changement de serveur est en pause.": "La socodka beddelka adeegaha si ku meel gaar ah ayaa loo hakiyey.",
   "La destination ne peut pas être confirmée.": "Goobta loo socdo lama xaqiijin karo.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server-ka waa la beddelay. Hadda waad xirmi kartaa.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Beddel server ayaa durba u socda qalabkan. Halkan ayuu ka sii socon doonaa marka aqoonsigiisa la helo.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server-ka AmneziaWG ma xaqiijin xiriirka. Shabakaddani waxay xannibi kartaa UDP: dooro goob kale ama borotokool kale.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Si loo isticmaalo AmneziaWG, waxaa loo baahan yahay cusboonaysiin FuzeVPN ah.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG hadda lama heli karo.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard leh xirmooyin la qariyay si ay ugu adkaystaan xannibaadda VPN. Xiriir UDP oo toos ah oo server-ka lala sameeyo."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard leh xirmooyin la qariyay si ay ugu adkaystaan xannibaadda VPN. Xiriir UDP oo toos ah oo server-ka lala sameeyo.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Beddelidda koontadu waxay jaraysaa isku xirka VPN ee hadda."
 }

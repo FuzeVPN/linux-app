@@ -617,11 +617,30 @@ class _Api extends fixture.MigrationApi {
   final registerStarted = Completer<void>();
   final List<String> registerLocations = [];
   ApiException? pollError;
+  bool _migrationReady = false;
   @override
   Future<List<Location>> locations() async => catalog;
   @override
-  Future<DeviceList> devices(String token) async =>
-      invalidDevices ? DeviceList.fromJson({}) : super.devices(token);
+  Future<DeviceList> devices(String token) async {
+    if (invalidDevices) return DeviceList.fromJson({});
+    // The F10/F11 fixtures model a completed move. Its confirmation must
+    // describe the destination, including after a delayed registration.
+    if (_migrationReady) {
+      return const DeviceList(
+        limit: 2,
+        devices: [
+          VpnDevice(
+            deviceId: 'device-1',
+            name: 'Test Windows',
+            location: fixture.frankfurt2,
+            createdAt: null,
+          ),
+        ],
+      );
+    }
+    return super.devices(token);
+  }
+
   @override
   Future<void> revokeDevice({
     required String token,
@@ -664,11 +683,13 @@ class _Api extends fixture.MigrationApi {
       pollCalls++;
       throw failure;
     }
-    return super.getLocationMigration(
+    final update = await super.getLocationMigration(
       token: token,
       deviceId: deviceId,
       migrationId: migrationId,
     );
+    _migrationReady = update.status == LocationMigrationStatus.ready;
+    return update;
   }
 }
 

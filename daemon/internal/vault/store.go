@@ -36,6 +36,7 @@ var AllowedKeys = map[string]bool{
 	"favorite_locations":                    true,
 	"recent_locations":                      true,
 	"current_device_id":                     true,
+	"amneziawg_device_id":                   true,
 	"location_migration_id":                 true,
 	"location_migration_device_id":          true,
 	"location_migration_target_location_id": true,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Without a notification-area icon the window cannot hide: Windows keeps it
+// Without a notification-area icon the window cannot hide: the runner keeps it
 // open and reports the close request, which must open the Quit dialog.
 import 'dart:async';
 import 'dart:io';
@@ -8,8 +8,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 
+import 'support/desktop_platforms.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  desktopPlatforms(_testCloseRequests);
+}
+
+void _testCloseRequests() {
   const channel = MethodChannel('fuzevpn/window');
   const codec = StandardMethodCodec();
   const bridge = WindowBridge();
@@ -35,7 +41,6 @@ void main() {
   test(
     'a close request reaches its handler, and only while registered',
     () async {
-      if (!Platform.isWindows) return;
       var requests = 0;
       await native('closeRequested');
       expect(requests, 0);
@@ -57,7 +62,6 @@ void main() {
 
   test('the close handler and the connectivity listener share the channel '
       'without replacing each other', () async {
-    if (!Platform.isWindows) return;
     var requests = 0;
     final events = <WindowsConnectivityEvent>[];
     // The order main() and the controller register in, then the reverse.
@@ -94,7 +98,6 @@ void main() {
 
   test('the native call never waits for the confirmation, nor fails with '
       'it', () async {
-    if (!Platform.isWindows) return;
     final dialogOpen = Completer<void>();
     var opened = 0;
     bridge.setCloseRequestHandler(() {
