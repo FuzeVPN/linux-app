@@ -53,6 +53,15 @@ mixin NoStealthStore on SecureStore {
 
   @override
   Future<void> clearAmneziaWgProfile() async {}
+
+  @override
+  Future<String?> amneziaWgDeviceId() async => null;
+
+  @override
+  Future<void> saveAmneziaWgDeviceId(String value) async {}
+
+  @override
+  Future<void> clearAmneziaWgDeviceId() async {}
 }
 
 mixin NoStealthWireGuard on WireGuardBridge {

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Na-ewepụ ikike na {location}…",
   "Activation sur {location}…": "Na-arụ ọrụ na {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Mgbanwe ihe nkesa chọrọ nlebara anya. Gbalịa ọzọ ma emechaa ma ọ bụ kpọtụrụ ndị enyemaka.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Mgbanwe ihe nkesa na-aga n'ihu. Mepee ngwa ahụ ma emechaa iji gaa n'ihu.",
+  "Le suivi du changement de serveur est en pause.": "Akwụsịtụrụ nlekota mgbanwe sava ahụ nwa oge.",
   "La destination ne peut pas être confirmée.": "Enweghị ike ikwenye ebe a na-aga.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Agbanweela ihe nkesa. Ị nwere ike ijikọ ugbu a.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Mgbanwe ihe nkesa na-aga n'ihu ugbua maka ngwaọrụ a. Ọ ga-aga n'ihu ebe a ozugbo njirimara ya dị.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Ihe nkesa AmneziaWG akwadoghị njikọ ahụ. Netwọkụ a nwere ike na-egbochi UDP: họrọ ebe ọzọ ma ọ bụ usoro ọzọ.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Achọrọ mmelite FuzeVPN iji jiri AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG adịghị ugbu a.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard nke e kpuchiri ngwugwu ya iji guzogide mgbochi VPN. Njikọ UDP ozugbo na ihe nkesa."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard nke e kpuchiri ngwugwu ya iji guzogide mgbochi VPN. Njikọ UDP ozugbo na ihe nkesa.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Ịgbanwe akaụntụ ga-akwụsị njikọ VPN dị ugbu a."
 }

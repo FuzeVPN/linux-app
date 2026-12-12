@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "A ń yọ ìwọlé sí {location} kúrò…",
   "Activation sur {location}…": "A ń mú un ṣiṣẹ́ ní {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Yíyí olupèsè padà nílò àfiyèsí. Gbìyànjú lẹ́ẹ̀kan sí i nígbà mìíràn tàbí kan sí ìtìlẹ́yìn.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Yíyí olupèsè padà ń tẹ̀síwájú. Ṣí ohun èlò náà nígbà mìíràn láti tẹ̀síwájú.",
+  "Le suivi du changement de serveur est en pause.": "A ti dá ìtọ́pinpin ìyípadà ẹ̀rọ ìpèsè dúró fún ìgbà díẹ̀.",
   "La destination ne peut pas être confirmée.": "A kò lè fìdí ibi tí a ń lọ múlẹ̀.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "A ti yí olupèsè padà. O lè sopọ̀ báyìí.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Yíyí olupèsè padà ń lọ lọ́wọ́ fún ẹ̀rọ yìí tẹ́lẹ̀. Yóò tẹ̀síwájú níbí nígbà tí àmì ìdánimọ̀ rẹ̀ bá wà.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Olupèsè AmneziaWG kò fìdí ìsopọ̀ náà múlẹ̀. Ó ṣeé ṣe kí nẹ́tíwọ́ọ̀kì yìí máa dí UDP: yan ibòmíràn tàbí ìlànà mìíràn.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ó nílò ìmúdójúìwọ̀n FuzeVPN láti lo AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG kò sí ní báyìí.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard tí a para àwọn àpò dátà rẹ̀ dà láti kojú ìdínà VPN. Ìsopọ̀ UDP tààrà sí olupèsè."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard tí a para àwọn àpò dátà rẹ̀ dà láti kojú ìdínà VPN. Ìsopọ̀ UDP tààrà sí olupèsè.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Yíyí àkọọ́lẹ̀ padà yóò gé ìsopọ̀ VPN tó ń ṣiṣẹ́ lọ́wọ́."
 }

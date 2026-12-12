@@ -58,31 +58,42 @@ class _ConnectionPage extends StatelessWidget {
                     controller.runtimeOwnerAway),
           ),
           if (controller.isLocationMigrationActive ||
+              controller.isLocationMigrationPaused ||
               controller.locationMigrationError != null) ...[
             const SizedBox(height: 12),
             _NoticeCard(
-              icon: controller.isLocationMigrationActive
+              icon: controller.isLocationMigrationPaused
+                  ? Icons.pause_circle_outline
+                  : controller.isLocationMigrationActive
                   ? Icons.sync_outlined
                   : Icons.info_outline,
               title: controller.isLocationMigrationActive
                   ? 'Changement de serveur…'
                   : 'Changement de serveur',
               message:
-                  controller.locationMigrationMessage ??
-                  controller.locationMigrationError ??
+                  controller.locationMigrationNotice ??
                   'Le changement de serveur est en cours.',
-              actionLabel:
-                  controller.locationMigration != null &&
-                      controller.locationMigrationError != null
+              detail: controller.migrationReconnectPending
+                  ? context.tr('Reconnexion automatique')
+                  : null,
+              actionLabel: controller.canRefreshMigration
                   ? 'Actualiser le suivi'
                   : null,
               onAction:
-                  controller.locationMigration != null &&
-                      controller.locationMigrationError != null &&
+                  controller.canRefreshMigration &&
+                      !controller.isPollingLocationMigration &&
                       !controller.isConnectionBusy
                   ? controller.pollLocationMigrationNow
                   : null,
             ),
+            if (controller.migrationReconnectPending &&
+                !controller.isConnectionBusy)
+              TextButton.icon(
+                key: const ValueKey('cancel-migration-reconnect'),
+                icon: const Icon(Icons.cancel_outlined),
+                onPressed: controller.cancelMigrationReconnect,
+                label: Text(context.tr('Annuler la connexion')),
+              ),
           ],
           if (controller.deviceEnrollmentIssue != null &&
               !subscriptionRequired) ...[
@@ -93,8 +104,7 @@ class _ConnectionPage extends StatelessWidget {
             ),
           ] else if (!subscriptionRequired &&
               controller.errorMessage != null &&
-              controller.errorMessage != controller.locationMigrationMessage &&
-              controller.errorMessage != controller.locationMigrationError) ...[
+              !controller.migrationShowsConnectionError) ...[
             const SizedBox(height: 12),
             _NoticeCard(
               icon: _isConnectionProgressMessage(controller)
@@ -149,6 +159,39 @@ bool _isConnectionProgressMessage(AppController controller) => const {
   'Le changement de serveur continue. Le kill switch bloque le trafic jusqu’à la reconnexion ou une déconnexion explicite.',
   'Changement de serveur en cours…',
 }.contains(controller.errorMessage);
+
+enum _ConnectionAction {
+  retryRuntime,
+  cancel,
+  disconnect,
+  account,
+  retryAccount,
+  connect,
+}
+
+_ConnectionAction _connectionAction(AppController controller) {
+  if (controller.runtimeVerificationPending) {
+    return _ConnectionAction.retryRuntime;
+  }
+  if (controller.canCancelConnection &&
+      !controller.requiresExplicitDisconnect &&
+      (controller.vpnStatus == VpnStatus.preparing ||
+          controller.vpnStatus == VpnStatus.connecting)) {
+    return _ConnectionAction.cancel;
+  }
+  if (_showsSubscriptionRequiredHero(controller)) {
+    return _ConnectionAction.account;
+  }
+  if (controller.canCancelConnection ||
+      controller.requiresExplicitDisconnect ||
+      controller.runtimeOwnerAway) {
+    return _ConnectionAction.disconnect;
+  }
+  if (controller.savedSessionVerificationPending) {
+    return _ConnectionAction.retryAccount;
+  }
+  return _ConnectionAction.connect;
+}
 
 class _ConnectionHero extends StatelessWidget {
   const _ConnectionHero({
@@ -235,69 +278,51 @@ class _ConnectionHero extends StatelessWidget {
       // or connecting with nothing armed, that only cancels it; in any other
       // case (a location change that begins by disconnecting, a renewal of a
       // tunnel that is up, a retained protection) it disconnects.
-      final stopsOperation = controller.canCancelConnection;
-      final cancelsBeforeProtection =
-          stopsOperation &&
-          !controller.requiresExplicitDisconnect &&
-          (controller.vpnStatus == VpnStatus.preparing ||
-              controller.vpnStatus == VpnStatus.connecting);
-      // Another account's protection whose owner is away is only ever
-      // released from here.
-      final disconnects =
-          stopsOperation ||
-          controller.requiresExplicitDisconnect ||
-          controller.runtimeOwnerAway;
-      final action = FilledButton.icon(
-        key: const ValueKey('connection-primary-action'),
-        style: FilledButton.styleFrom(
-          backgroundColor: AppTheme.signal,
-          foregroundColor: AppTheme.brand,
-          disabledBackgroundColor: AppTheme.signal.withValues(alpha: 0.22),
-          disabledForegroundColor: AppTheme.ivory.withValues(alpha: 0.58),
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
-          textStyle: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w700,
+      final intent = _connectionAction(controller);
+      // Replacing the gesture recognizer cancels any pointer still down
+      // when the button changes meaning.
+      final action = KeyedSubtree(
+        key: ValueKey(intent),
+        child: FilledButton.icon(
+          key: const ValueKey('connection-primary-action'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.signal,
+            foregroundColor: AppTheme.brand,
+            disabledBackgroundColor: AppTheme.signal.withValues(alpha: 0.22),
+            disabledForegroundColor: AppTheme.ivory.withValues(alpha: 0.58),
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+            textStyle: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        // A running connection, reconnection or renewal can always be
-        // stopped, also before the controller is initialized. Any other busy
-        // cause (a disconnect in progress included) keeps the button off.
-        onPressed: stopsOperation
-            ? () => controller.disconnectVpn()
-            : !enabled || controller.isConnectionBusy
-            ? null
-            : subscriptionRequired
-            ? () => _openAccountDestination(context, controller)
-            : () => _requestConnection(context, controller),
-        icon: Icon(
-          controller.runtimeVerificationPending
-              ? Icons.refresh
-              : cancelsBeforeProtection
-              ? Icons.close
-              : subscriptionRequired
-              ? Icons.account_circle_outlined
-              : disconnects
-              ? Icons.lock_open_outlined
-              : controller.savedSessionVerificationPending
-              ? Icons.refresh
-              : Icons.power_settings_new,
-        ),
-        label: Text(
-          context.tr(
-            controller.runtimeVerificationPending
-                ? 'Réessayer'
-                : cancelsBeforeProtection
-                ? 'Annuler'
-                : subscriptionRequired
-                ? 'Mon compte'
-                : disconnects
-                ? 'Déconnecter'
-                : controller.savedSessionVerificationPending
-                ? 'Réessayer'
-                : 'Connexion rapide',
+          // A running connection, reconnection or renewal can always be
+          // stopped, also before the controller is initialized. Any other busy
+          // cause (a disconnect in progress included) keeps the button off.
+          onPressed:
+              controller.canCancelConnection ||
+                  (enabled && !controller.isConnectionBusy)
+              ? () => _requestConnection(context, controller, intent)
+              : null,
+          icon: Icon(switch (intent) {
+            _ConnectionAction.retryRuntime ||
+            _ConnectionAction.retryAccount => Icons.refresh,
+            _ConnectionAction.cancel => Icons.close,
+            _ConnectionAction.account => Icons.account_circle_outlined,
+            _ConnectionAction.disconnect => Icons.lock_open_outlined,
+            _ConnectionAction.connect => Icons.power_settings_new,
+          }),
+          label: Text(
+            context.tr(switch (intent) {
+              _ConnectionAction.retryRuntime ||
+              _ConnectionAction.retryAccount => 'Réessayer',
+              _ConnectionAction.cancel => 'Annuler',
+              _ConnectionAction.account => 'Mon compte',
+              _ConnectionAction.disconnect => 'Déconnecter',
+              _ConnectionAction.connect => 'Connexion rapide',
+            }),
+            textAlign: TextAlign.center,
           ),
-          textAlign: TextAlign.center,
         ),
       );
       // The runtime state is unknown: retrying stays passive, and this is
@@ -557,8 +582,21 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
         ? controller.tunnelLocation
         : controller.selectedLocation;
     final protocol = connected
-        ? controller.activeProtocol ?? controller.vpnProtocol
-        : controller.vpnProtocol;
+        ? controller.stealthActive
+              ? 'Stealth'
+              : controller.amneziaWgActive
+              ? 'AmneziaWG'
+              : (controller.activeProtocol ?? controller.vpnProtocol) ==
+                    VpnProtocol.openVpn
+              ? 'OpenVPN'
+              : 'WireGuard'
+        : switch (controller.protocolPreference) {
+            VpnProtocolPreference.automatic => context.tr('Automatique'),
+            VpnProtocolPreference.openVpn => 'OpenVPN',
+            VpnProtocolPreference.wireGuard => 'WireGuard',
+            VpnProtocolPreference.stealth => 'Stealth',
+            VpnProtocolPreference.amneziaWg => 'AmneziaWG',
+          };
     final traffic =
         connected && _trafficRead && _trafficSession == controller.connectedAt
         ? _traffic
@@ -667,15 +705,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
               _ConnectionDetail(
                 icon: Icons.vpn_key_outlined,
                 label: context.tr('Protocole VPN'),
-                // Stealth is a WireGuard transport, named after the mode;
-                // AmneziaWG a WireGuard tunnel run by its own engine.
-                value: controller.stealthActive
-                    ? 'Stealth'
-                    : controller.amneziaWgActive
-                    ? 'AmneziaWG'
-                    : protocol == VpnProtocol.openVpn
-                    ? 'OpenVPN'
-                    : 'WireGuard',
+                value: protocol,
               ),
               if (connected && controller.connectedAt != null)
                 _ConnectionDetail(

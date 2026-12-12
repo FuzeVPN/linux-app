@@ -5,8 +5,29 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
+import 'package:fuzevpn_linux/core/models.dart';
 
 void main() {
+  test('discovery and the CLI agree about supported protocols', () async {
+    final data = await File(
+      'daemon/internal/api/testdata/location_protocols.json',
+    ).readAsString();
+    final cases = (jsonDecode(data) as List).cast<Map<String, dynamic>>();
+    expect(cases, isNotEmpty);
+    for (final item in cases) {
+      final location = Location.fromJson({
+        'city': 'Paris',
+        'country_code': 'FR',
+        'display_name': 'Paris',
+        ...item,
+      });
+      expect(location.supportedProtocols, {
+        if (item['wireguard'] == true) VpnProtocol.wireGuard,
+        if (item['openvpn'] == true) VpnProtocol.openVpn,
+      }, reason: location.id);
+    }
+  });
+
   test(
     'discovery uses only the public filtered catalogue without a full field',
     () async {

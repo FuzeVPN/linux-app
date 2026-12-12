@@ -72,9 +72,9 @@ List<CountryLocationGroup> buildLocationDirectory(
 ///
 /// The Stealth preference keeps the WireGuard locations listed in
 /// [stealthLocationIds] (`GET /v1/me/stealth`, never `supported_protocols`),
-/// or every WireGuard location while that list is not known (null). The
-/// AmneziaWG preference does the same with [amneziaWgLocationIds]
-/// (`protocol_capabilities.amneziawg` of `GET /v1/locations`).
+/// or every WireGuard location while that list is not known (null).
+/// [amneziaWgLocationIds] comes from the AmneziaWG capabilities of
+/// `GET /v1/locations` and the engine's supported versions.
 Location? preferredLocationForGroup(
   List<Location> orderedCandidates, {
   String? selectedLocationId,
@@ -97,9 +97,9 @@ Location? preferredLocationForGroup(
     VpnProtocolPreference.stealth =>
       location.supportedProtocols.contains(VpnProtocol.wireGuard) &&
           (stealthLocationIds?.contains(location.id) ?? true),
-    VpnProtocolPreference.amneziaWg =>
-      location.supportedProtocols.contains(VpnProtocol.wireGuard) &&
-          (amneziaWgLocationIds?.contains(location.id) ?? true),
+    VpnProtocolPreference.amneziaWg => location.offersAmneziaWg(
+      amneziaWgLocationIds,
+    ),
   };
 
   if (selectedLocationId != null) {

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Juurdepääsu eemaldamine asukohale {location}…",
   "Activation sur {location}…": "Aktiveerimine asukohas {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Serverivahetus vajab tähelepanu. Proovige hiljem uuesti või võtke ühendust kasutajatoega.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Serverivahetus jätkub. Avage rakendus hiljem selle jätkamiseks.",
+  "Le suivi du changement de serveur est en pause.": "Serverivahetuse jälgimine on peatatud.",
   "La destination ne peut pas être confirmée.": "Sihtkohta ei saa kinnitada.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server vahetati. Saate nüüd ühenduse luua.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Selle seadme serverivahetus juba käib. See jätkub siin kohe, kui selle identifikaator on saadaval.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG-server ei kinnitanud ühendust. See võrk võib UDP-d blokeerida: valige muu asukoht või muu protokoll.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG kasutamiseks on vaja FuzeVPN-i värskendust.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG pole praegu saadaval.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, mille paketid on maskeeritud, et VPN-i blokeerimisele vastu panna. Otsene UDP-ühendus serveriga."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, mille paketid on maskeeritud, et VPN-i blokeerimisele vastu panna. Otsene UDP-ühendus serveriga.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Konto vahetamine katkestab praeguse VPN-ühenduse."
 }

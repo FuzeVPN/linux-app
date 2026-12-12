@@ -508,11 +508,11 @@ void main() {
     ];
     await tester.pumpWidget(FuzeVpnApp(controller: controller));
     await tester.pump();
-    final context = tester.element(find.byType(Scaffold).first);
-    final date = MaterialLocalizations.of(
-      context,
-    ).formatMediumDate(DateTime(2026, 9, 11));
-    expect(find.text('Added on $date'), findsOneWidget);
+    final location = controller.selectedLocation!.displayName;
+    expect(
+      find.text('Added on September 11, 2026 00:00 · $location'),
+      findsOneWidget,
+    );
     expect(find.textContaining('septembre'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();

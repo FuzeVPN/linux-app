@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Odstraňuje sa prístup k {location}…",
   "Activation sur {location}…": "Aktivuje sa na {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Zmena servera vyžaduje pozornosť. Skúste to znova neskôr alebo kontaktujte podporu.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Zmena servera pokračuje. Ak v nej chcete pokračovať, otvorte aplikáciu neskôr.",
+  "Le suivi du changement de serveur est en pause.": "Sledovanie zmeny servera je pozastavené.",
   "La destination ne peut pas être confirmée.": "Cieľ nemožno potvrdiť.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server bol zmenený. Teraz sa môžete pripojiť.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Pre toto zariadenie už prebieha zmena servera. Bude tu pokračovať hneď, ako bude dostupný jeho identifikátor.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server AmneziaWG nepotvrdil pripojenie. Táto sieť možno blokuje UDP: vyberte iné umiestnenie alebo iný protokol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Na používanie AmneziaWG je potrebná aktualizácia FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG momentálne nie je dostupný.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s paketmi maskovanými tak, aby odolali blokovaniu VPN. Priame pripojenie UDP k serveru."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard s paketmi maskovanými tak, aby odolali blokovaniu VPN. Priame pripojenie UDP k serveru.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Zmena účtu preruší aktuálne pripojenie VPN."
 }

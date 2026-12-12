@@ -136,11 +136,14 @@ class _SettingsPageState extends State<_SettingsPage> {
               SwitchListTile(
                 secondary: const Icon(Icons.power_settings_new_outlined),
                 title: Text(context.tr('Lancer avec Windows')),
-                subtitle: Text(
-                  context.tr(
-                    'Démarre discrètement près de l’horloge, sans ouvrir la fenêtre.',
-                  ),
-                ),
+                // Linux shows the window if the desktop has no tray host.
+                subtitle: PlatformFeatures.isLinux
+                    ? null
+                    : Text(
+                        context.tr(
+                          'Démarre discrètement près de l’horloge, sans ouvrir la fenêtre.',
+                        ),
+                      ),
                 value: controller.launchWithWindows,
                 onChanged: controller.setLaunchWithWindows,
               ),

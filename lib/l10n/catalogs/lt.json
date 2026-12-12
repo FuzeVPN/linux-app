@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Šalinama prieiga prie {location}…",
   "Activation sur {location}…": "Aktyvinama vietovėje {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Serverio keitimui reikia dėmesio. Bandykite vėliau arba kreipkitės į pagalbos tarnybą.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Serverio keitimas tęsiamas. Vėliau atidarykite programą, kad jis būtų pratęstas.",
+  "Le suivi du changement de serveur est en pause.": "Serverio keitimo eigos stebėjimas pristabdytas.",
   "La destination ne peut pas être confirmée.": "Nepavyksta patvirtinti paskirties vietos.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serveris pakeistas. Dabar galite prisijungti.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Šiam įrenginiui jau keičiamas serveris. Keitimas čia bus pratęstas, kai tik bus prieinamas jo identifikatorius.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveris nepatvirtino ryšio. Šis tinklas gali blokuoti UDP: pasirinkite kitą vietą arba kitą protokolą.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Norint naudoti AmneziaWG, reikia atnaujinti FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG šiuo metu nepasiekiamas.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard su užmaskuotais paketais, kad atsilaikytų prieš VPN blokavimą. Tiesioginis UDP ryšys su serveriu."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard su užmaskuotais paketais, kad atsilaikytų prieš VPN blokavimą. Tiesioginis UDP ryšys su serveriu.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Pakeitus paskyrą dabartinis VPN ryšys nutrūks."
 }

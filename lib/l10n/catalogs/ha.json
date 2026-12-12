@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Ana cire izinin {location}…",
   "Activation sur {location}…": "Ana kunnawa a {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Canza sabar yana buƙatar kulawa. Sake gwadawa daga baya ko tuntuɓi tallafi.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Ana ci gaba da canza sabar. Buɗe manhajar daga baya don ci gaba.",
+  "Le suivi du changement de serveur est en pause.": "An ɗan dakatar da bin diddigin sauya sabar.",
   "La destination ne peut pas être confirmée.": "Ba a iya tabbatar da wurin da aka nufa ba.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "An canza sabar. Za ka iya haɗawa yanzu.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "An riga an fara canza sabar wannan na'urar. Za a ci gaba a nan da zarar an sami mai gano ta.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Sabar AmneziaWG ba ta tabbatar da haɗin ba. Wataƙila wannan hanyar sadarwa tana toshe UDP: zaɓi wani wuri ko wata ƙa'ida.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ana buƙatar sabunta FuzeVPN don amfani da AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ba ya samuwa a yanzu.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard wanda aka ɓad da kamannin fakitinsa don jure toshewar VPN. Haɗin UDP kai tsaye zuwa sabar."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard wanda aka ɓad da kamannin fakitinsa don jure toshewar VPN. Haɗin UDP kai tsaye zuwa sabar.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Sauya asusu zai katse haɗin VPN na yanzu."
 }

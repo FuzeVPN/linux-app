@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} տեղադրության մուտքի հեռացում…",
   "Activation sur {location}…": "Ակտիվացում՝ {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Սերվերի փոփոխությունն ուշադրություն է պահանջում։ Փորձեք ավելի ուշ կամ դիմեք աջակցությանը։",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Սերվերի փոփոխությունը շարունակվում է։ Ավելի ուշ բացեք հավելվածը՝ այն վերսկսելու համար։",
+  "Le suivi du changement de serveur est en pause.": "Սերվերի փոփոխության ընթացքին հետևելը ժամանակավորապես դադարեցվել է։",
   "La destination ne peut pas être confirmée.": "Նպատակակետը հնարավոր չէ հաստատել։",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Սերվերը փոխված է։ Այժմ կարող եք միանալ։",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Այս սարքի համար սերվերի փոփոխությունն արդեն ընթացքի մեջ է։ Այն կվերսկսվի այստեղ, հենց որ դրա նույնացուցիչը հասանելի լինի։",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG սերվերը չհաստատեց կապը։ Հնարավոր է, որ այս ցանցն արգելափակում է UDP-ն. ընտրեք այլ վայր կամ այլ արձանագրություն։",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG-ն օգտագործելու համար անհրաժեշտ է թարմացնել FuzeVPN-ը։",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG-ն այս պահին հասանելի չէ։",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, որի փաթեթները քողարկված են՝ VPN-ի արգելափակմանը դիմակայելու համար։ Ուղիղ UDP կապ սերվերի հետ։"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, որի փաթեթները քողարկված են՝ VPN-ի արգելափակմանը դիմակայելու համար։ Ուղիղ UDP կապ սերվերի հետ։",
+  "Changer de compte interrompt la connexion VPN en cours.": "Հաշիվը փոխելիս ընթացիկ VPN կապը կընդհատվի։"
 }

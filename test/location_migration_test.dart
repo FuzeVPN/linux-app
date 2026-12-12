@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
@@ -12,8 +13,12 @@ import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/connectivity_probe.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'package:fuzevpn_linux/l10n/app_localizations.dart';
+import 'package:fuzevpn_linux/main.dart';
+import 'support/audit_fixtures.dart' show ProbeWindow, ProbeWireGuard;
 import 'support/stealth_fakes.dart';
 
 const frankfurt1 = Location(
@@ -37,7 +42,20 @@ const testProfile = UserProfile(
   emailVerified: true,
 );
 
+class _LoopbackHttpOverrides extends HttpOverrides {}
+
+ApiClient _loopbackClient(HttpServer server) {
+  final client = ApiClient(
+    baseUri: Uri.parse('http://${server.address.address}:${server.port}/'),
+    client: _LoopbackHttpOverrides().createHttpClient(null),
+  );
+  addTearDown(client.close);
+  return client;
+}
+
 void main() {
+  group('Suivi de la migration OpenVPN sous Linux', _migrationRegressions);
+
   test('parse strictement les quatre états de migration', () {
     for (final value in ['draining', 'activating', 'ready', 'blocked']) {
       final migration = LocationMigration.fromJson(
@@ -75,9 +93,7 @@ void main() {
         received.complete();
       }),
     );
-    final api = ApiClient(
-      baseUri: Uri.parse('http://${server.address.address}:${server.port}/'),
-    );
+    final api = _loopbackClient(server);
 
     final result = await api.startLocationMigration(
       token: 'session-not-logged',
@@ -98,9 +114,7 @@ void main() {
         await request.response.close();
       }),
     );
-    final api = ApiClient(
-      baseUri: Uri.parse('http://${server.address.address}:${server.port}/'),
-    );
+    final api = _loopbackClient(server);
     await expectLater(
       api.startLocationMigration(
         token: 'session-not-logged',
@@ -822,6 +836,450 @@ void main() {
   });
 }
 
+const _paris = Location(
+  id: 'paris-01',
+  city: 'Paris',
+  countryCode: 'FR',
+  displayName: 'Paris 1',
+  supportedProtocols: {VpnProtocol.openVpn},
+);
+
+const _marker = StoredLocationMigration(
+  migrationId: 'migration-1',
+  deviceId: 'device-1',
+  targetLocationId: 'frankfurt-02',
+  userId: 'user-1',
+);
+
+class _TrackingStore extends MigrationStore {
+  String? saved;
+  bool unavailable = false;
+
+  @override
+  Future<String?> token() {
+    if (unavailable) return Future.error(StateError('temporarily unavailable'));
+    return super.token();
+  }
+
+  @override
+  Future<void> saveSelectedLocation(String value) async => saved = value;
+
+  @override
+  Future<void> saveVpnProtocol(String value) async {}
+}
+
+class _TrackingApp extends AppController {
+  _TrackingApp({
+    required super.api,
+    required super.store,
+    required super.openVpn,
+    super.elapsed,
+  }) : super(wireguard: ProbeWireGuard(), window: ProbeWindow()) {
+    profile = testProfile;
+    language = AppLanguage.french;
+    locations = const [frankfurt1, frankfurt2, _paris];
+    selectedLocation = frankfurt1;
+    currentDeviceId = 'device-1';
+    devices = [_device(frankfurt1)];
+    realDeviceLocation = frankfurt1;
+    isLoadingLocations = false;
+    isInitialized = true;
+    openVpnRuntimeAvailable = true;
+    vpnProtocol = VpnProtocol.openVpn;
+    protocolPreference = VpnProtocolPreference.openVpn;
+  }
+
+  @override
+  Future<void> initialize() async {}
+
+  Future<void> startMove() async {
+    await prepareLocationChange(frankfurt2);
+    await quickConnect();
+  }
+}
+
+void _migrationRegressions() {
+  late MigrationApi api;
+  late _TrackingStore store;
+  late MigrationOpenVpn openVpn;
+  late _TrackingApp app;
+  late Duration elapsed;
+  // Create the controller and its async queues in the test's own clock zone.
+  void initialize() {
+    PlatformFeatures.debugLinuxOverride = true;
+    elapsed = Duration.zero;
+    api = MigrationApi(device: _device(frankfurt1))
+      ..startResult = _migration('draining')
+      ..pollResults = [_migration('ready')];
+    store = _TrackingStore();
+    openVpn = MigrationOpenVpn();
+    app = _TrackingApp(
+      api: api,
+      store: store,
+      openVpn: openVpn,
+      elapsed: () => elapsed,
+    );
+  }
+
+  Future<void> showConnection(WidgetTester tester) async {
+    await tester.pumpWidget(FuzeVpnApp(controller: app));
+    await tester.pump();
+  }
+
+  tearDown(() {
+    app.dispose();
+    PlatformFeatures.debugLinuxOverride = false;
+  });
+
+  const unavailable = ApiException(
+    statusCode: 503,
+    errorCode: 'capacity_unavailable',
+    retryAfterSeconds: 60,
+  );
+  for (final next in ['suivi', 'reprise', 'connexion']) {
+    test('A33 la nouvelle sélection survit au marqueur précédent, '
+        'puis $next', () async {
+      initialize();
+      store.marker = _marker;
+      api
+        ..device = _device(frankfurt2)
+        ..migrationPollFailure = unavailable;
+      await app.resumeLocationMigration();
+      expect(app.locationMigrationError, isNotNull);
+      api.migrationPollFailure = null;
+      await app.prepareLocationChange(_paris);
+      expect(app.selectedLocation, _paris);
+      await switch (next) {
+        'connexion' => app.quickConnect(),
+        'reprise' => app.resumeLocationMigration(),
+        _ => app.pollLocationMigrationNow(),
+      };
+      expect(app.realDeviceLocation, frankfurt2);
+      expect(app.selectedLocation, _paris);
+      expect(store.saved, _paris.id);
+      expect(store.marker, isNull);
+      expect(openVpn.importCalls, 0);
+      expect(api.startCalls, 0);
+      expect(api.pollCalls, 2);
+    });
+  }
+
+  test('A34 un nouveau choix de protocole annule la reconnexion', () async {
+    initialize();
+    app.killSwitchEnabled = false;
+    await app.startMove();
+    expect(app.migrationReconnectPending, isTrue);
+    await app.setProtocolPreference(VpnProtocolPreference.wireGuard);
+    expect(app.protocolPreference, VpnProtocolPreference.wireGuard);
+    expect(app.migrationReconnectPending, isFalse);
+    api.device = _device(frankfurt2);
+    await app.pollLocationMigrationNow();
+    expect(openVpn.importCalls, 0);
+    expect(app.selectedLocation, frankfurt2);
+    expect(app.vpnStatus, VpnStatus.disconnected);
+  });
+
+  for (final enabled in [false, true]) {
+    testWidgets('A34 la reconnexion peut être annulée sans arrêter le suivi, '
+        'kill switch = $enabled', (tester) async {
+      initialize();
+      app.killSwitchEnabled = enabled;
+      await app.startMove();
+      await showConnection(tester);
+      final cancel = find.byKey(const ValueKey('cancel-migration-reconnect'));
+      expect(cancel, findsOneWidget);
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
+      await tester.pump();
+      expect(app.migrationReconnectPending, isFalse);
+      expect(app.isLocationMigrationActive, isTrue);
+      api.device = _device(frankfurt2);
+      await app.pollLocationMigrationNow();
+      expect(openVpn.importCalls, 0);
+      expect(app.selectedLocation, frankfurt2);
+      expect(openVpn.protectionActive, enabled);
+    });
+  }
+
+  for (final stopEarly in [false, true]) {
+    test('A35 arrêt avant la réponse de création = $stopEarly', () async {
+      initialize();
+      final gate = Completer<void>();
+      api.startGate = gate;
+      final move = app.startMove();
+      await api.startReceived.future;
+      final stop = stopEarly ? app.disconnectVpn() : null;
+      gate.complete();
+      await move;
+      await (stop ?? app.disconnectVpn());
+      expect(app.vpnStatus, VpnStatus.disconnected);
+      expect(store.marker?.migrationId, 'migration-1');
+      expect(app.isLocationMigrationActive, isTrue);
+      expect(app.migrationReconnectPending, isFalse);
+      api.device = _device(frankfurt2);
+      await app.pollLocationMigrationNow();
+      expect(store.marker, isNull);
+      expect(openVpn.importCalls, 0);
+    });
+  }
+
+  testWidgets('A35 un accusé ready après arrêt finit sans reconnexion', (
+    tester,
+  ) async {
+    initialize();
+    final gate = Completer<void>();
+    api
+      ..startGate = gate
+      ..startResult = _migration('ready')
+      ..deviceAfterStart = _device(frankfurt2);
+    final move = app.startMove();
+    await api.startReceived.future;
+    final stop = app.disconnectVpn();
+    gate.complete();
+    await move;
+    await stop;
+    expect(store.marker, isNotNull);
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.marker, isNull);
+    expect(api.startCalls, 1);
+    expect(api.pollCalls, 0);
+    expect(app.realDeviceLocation, frankfurt2);
+    expect(app.vpnStatus, VpnStatus.disconnected);
+    expect(openVpn.importCalls, 0);
+  });
+
+  test(
+    'A35 un changement de compte avant acceptation ignore le retour',
+    () async {
+      initialize();
+      final gate = Completer<void>();
+      api.startGate = gate;
+      final move = app.startMove();
+      await api.startReceived.future;
+      app.profile = null;
+      gate.complete();
+      await move;
+      expect(store.marker, isNull);
+      expect(app.isLocationMigrationActive, isFalse);
+      expect(openVpn.importCalls, 0);
+    },
+  );
+
+  testWidgets('A36 un incident de lecture local réarme le suivi', (
+    tester,
+  ) async {
+    initialize();
+    await app.startMove();
+    store.unavailable = true;
+    api.device = _device(frankfurt2);
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.pollCalls, 0);
+    expect(app.canRefreshMigration, isTrue);
+    store.unavailable = false;
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.pollCalls, 1);
+    expect(app.isLocationMigrationActive, isFalse);
+    expect(openVpn.importCalls, 1);
+  });
+
+  testWidgets('A36 aucun suivi pour un nouveau compte', (tester) async {
+    initialize();
+    await app.startMove();
+    app.profile = null;
+    await tester.pump(const Duration(seconds: 3));
+    expect(api.pollCalls, 0);
+    expect(openVpn.importCalls, 0);
+  });
+
+  for (final saved in [true, false]) {
+    testWidgets('A37 reprise après deux minutes, marqueur = $saved', (
+      tester,
+    ) async {
+      initialize();
+      store.failMigrationSave = !saved;
+      api.pollResults.insert(0, _migration('activating'));
+      await app.startMove();
+      elapsed = const Duration(minutes: 2);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 10));
+      expect(api.pollCalls, 1);
+      expect(app.canRefreshMigration, isTrue);
+      api.device = _device(frankfurt2);
+      await showConnection(tester);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(find.byIcon(Icons.pause_circle_outline), findsOneWidget);
+      expect(
+        find.textContaining('Le suivi du changement de serveur est en pause.'),
+        findsOneWidget,
+      );
+      expect(
+        AppStrings.forLanguage(
+          AppLanguage.english,
+        ).text(app.locationMigrationMessage!),
+        'Tracking of the server change is paused.',
+      );
+      final refresh = find.text('Actualiser le suivi');
+      await tester.ensureVisible(refresh);
+      await tester.tap(refresh);
+      await tester.pump();
+      expect(api.startCalls, 1);
+      expect(api.pollCalls, 2);
+      expect(app.isLocationMigrationActive, isFalse);
+      expect(openVpn.importCalls, 1);
+    });
+  }
+
+  testWidgets('A38 la progression et les avertissements restent visibles', (
+    tester,
+  ) async {
+    initialize();
+    store.failMigrationSave = true;
+    api.pollResults.insert(0, _migration('activating'));
+    await app.startMove();
+    await showConnection(tester);
+    final warning = find.textContaining('Laissez l’application ouverte');
+    expect(warning, findsOneWidget);
+    expect(find.textContaining('Retrait de l’accès'), findsOneWidget);
+    await app.pollLocationMigrationNow();
+    await tester.pump();
+    expect(warning, findsOneWidget);
+    expect(find.textContaining('Activation sur'), findsOneWidget);
+    api.migrationPollFailure = unavailable;
+    await app.pollLocationMigrationNow();
+    await tester.pump();
+    expect(warning, findsOneWidget);
+    expect(find.textContaining('momentanément indisponible'), findsOneWidget);
+    api
+      ..migrationPollFailure = null
+      ..device = _device(frankfurt2);
+    await app.pollLocationMigrationNow();
+    await tester.pump();
+    expect(warning, findsNothing);
+  });
+
+  for (final persistent in [false, true]) {
+    test('A39 confirmation contradictoire persistante = $persistent', () async {
+      initialize();
+      await app.startMove();
+      api.device = _device(_paris);
+      await app.pollLocationMigrationNow();
+      expect(store.marker, isNotNull);
+      expect(app.realDeviceLocation, _paris);
+      expect(openVpn.importCalls, 0);
+      if (!persistent) api.device = _device(frankfurt2);
+      await app.pollLocationMigrationNow();
+      expect(app.selectedLocation, persistent ? _paris : frankfurt2);
+      expect(app.realDeviceLocation, persistent ? _paris : frankfurt2);
+      expect(store.marker, isNull);
+      expect(openVpn.importCalls, persistent ? 0 : 1);
+    });
+  }
+
+  test('A39 le catalogue ne remplace jamais le lieu absent', () async {
+    initialize();
+    await app.startMove();
+    api.device = const VpnDevice(
+      deviceId: 'device-1',
+      name: 'Test',
+      location: null,
+      createdAt: null,
+    );
+    await app.pollLocationMigrationNow();
+    expect(store.marker, isNotNull);
+    expect(openVpn.importCalls, 0);
+    api.device = _device(frankfurt2);
+    await app.pollLocationMigrationNow();
+    expect(store.marker, isNull);
+    expect(openVpn.importCalls, 1);
+  });
+
+  test(
+    'A39 un relevé indisponible ne confirme pas une ancienne réponse',
+    () async {
+      initialize();
+      await app.startMove();
+      api
+        ..device = _device(frankfurt2)
+        ..deviceFailure = unavailable;
+      await app.pollLocationMigrationNow();
+      expect(store.marker, isNotNull);
+      expect(openVpn.importCalls, 0);
+      expect(app.canRefreshMigration, isTrue);
+      api.deviceFailure = null;
+      await app.pollLocationMigrationNow();
+      expect(store.marker, isNull);
+      expect(openVpn.importCalls, 1);
+      expect(api.startCalls, 1);
+      expect(api.pollCalls, 1);
+    },
+  );
+
+  test('A39 le suivi refuse une cible différente du marqueur', () async {
+    initialize();
+    await app.startMove();
+    api.pollResults = [
+      LocationMigration.fromJson(
+        _migrationJson('ready')..['target_location_id'] = _paris.id,
+        expectedDeviceId: 'device-1',
+      ),
+    ];
+    api.device = _device(_paris);
+    await app.pollLocationMigrationNow();
+    expect(app.locationMigration?.status, LocationMigrationStatus.draining);
+    expect(store.marker?.targetLocationId, frankfurt2.id);
+    expect(openVpn.importCalls, 0);
+  });
+
+  test('A39 chaque réponse doit correspondre à la requête', () async {
+    initialize();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    unawaited(
+      server.forEach((request) async {
+        await request.drain<void>();
+        request.response.headers.set(
+          HttpHeaders.cacheControlHeader,
+          'no-store',
+        );
+        request.response.write(jsonEncode(_migrationJson('ready')));
+        await request.response.close();
+      }),
+    );
+    final client = _loopbackClient(server);
+    final invalid = throwsA(
+      isA<ApiException>().having(
+        (e) => e.errorCode,
+        'errorCode',
+        'invalid_migration_response',
+      ),
+    );
+    await expectLater(
+      client.startLocationMigration(
+        token: 'test',
+        deviceId: 'device-1',
+        locationId: _paris.id,
+      ),
+      invalid,
+    );
+    await expectLater(
+      client.getLocationMigration(
+        token: 'test',
+        deviceId: 'device-1',
+        migrationId: 'migration-2',
+      ),
+      invalid,
+    );
+  });
+}
+
 Map<String, dynamic> _migrationJson(String status) => {
   'migration_id': 'migration-1',
   'device_id': 'device-1',
@@ -882,14 +1340,19 @@ class MigrationApi extends ApiClient with NoStealthApi {
   LocationMigration? startResult;
   ApiException? startError;
   ApiException? migrationPollFailure;
+  ApiException? deviceFailure;
   List<LocationMigration> pollResults = [];
   int startCalls = 0;
+  Completer<void>? startGate;
+  final startReceived = Completer<void>();
   int pollCalls = 0;
   int renewCalls = 0;
 
   @override
-  Future<DeviceList> devices(String token) async =>
-      DeviceList(limit: 2, devices: device == null ? const [] : [device!]);
+  Future<DeviceList> devices(String token) async {
+    if (deviceFailure != null) throw deviceFailure!;
+    return DeviceList(limit: 2, devices: device == null ? const [] : [device!]);
+  }
 
   @override
   Future<LocationMigration> startLocationMigration({
@@ -898,6 +1361,8 @@ class MigrationApi extends ApiClient with NoStealthApi {
     required String locationId,
   }) async {
     startCalls++;
+    if (!startReceived.isCompleted) startReceived.complete();
+    if (startGate != null) await startGate!.future;
     if (startError != null) throw startError!;
     if (deviceAfterStart != null) device = deviceAfterStart;
     return startResult!;

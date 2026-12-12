@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Fjerner tilgang til {location}…",
   "Activation sur {location}…": "Aktiverer på {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Serverbyttet krever handling. Prøv igjen senere eller kontakt kundestøtte.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Serverbyttet fortsetter. Åpne appen senere for å gjenoppta det.",
+  "Le suivi du changement de serveur est en pause.": "Oppfølgingen av serverbyttet er satt på pause.",
   "La destination ne peut pas être confirmée.": "Destinasjonen kan ikke bekreftes.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serveren er endret. Du kan koble til nå.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Et serverbytte pågår allerede for denne enheten. Det gjenopptas her så snart identifikatoren er tilgjengelig.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG-serveren bekreftet ikke tilkoblingen. Dette nettverket blokkerer kanskje UDP: Velg et annet sted eller en annen protokoll.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "En oppdatering av FuzeVPN kreves for å bruke AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG er ikke tilgjengelig akkurat nå.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard med pakker som er kamuflert for å motstå VPN-blokkering. Direkte UDP-tilkobling til serveren."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard med pakker som er kamuflert for å motstå VPN-blokkering. Direkte UDP-tilkobling til serveren.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Hvis du bytter konto, brytes den gjeldende VPN-tilkoblingen."
 }

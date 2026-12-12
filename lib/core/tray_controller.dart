@@ -10,6 +10,7 @@ import '../app_controller.dart';
 import '../brand_config.dart';
 import '../l10n/app_localizations.dart';
 import 'models.dart';
+import 'platform_features.dart';
 import 'vpn_notification_policy.dart';
 import 'window_bridge.dart';
 
@@ -232,7 +233,10 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
               'VPN : déconnexion en cours',
             ),
             VpnStatus.blocked => strings.text('VPN : trafic bloqué'),
-            VpnStatus.error => strings.text('VPN : connexion impossible'),
+            VpnStatus.error => strings.text(
+              _controller.incompleteProtectionNotice ??
+                  'VPN : connexion impossible',
+            ),
             VpnStatus.disconnected => strings.text('VPN : non protégé'),
           };
 
@@ -332,7 +336,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   /// AppIndicator (Linux) has no tooltip: the status stays readable as the
   /// first, disabled, menu item.
   Future<void> _setToolTip(String text) async {
-    if (Platform.isLinux) return;
+    if (PlatformFeatures.isLinux) return;
     await tray.trayManager.setToolTip(text);
   }
 

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Po hiqet qasja në {location}…",
   "Activation sur {location}…": "Po aktivizohet në {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Ndryshimi i serverit kërkon vëmendje. Provoni më vonë ose kontaktoni mbështetjen.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Ndryshimi i serverit vazhdon. Hapni aplikacionin më vonë për ta rifilluar.",
+  "Le suivi du changement de serveur est en pause.": "Ndjekja e ecurisë së ndërrimit të serverit është pezulluar përkohësisht.",
   "La destination ne peut pas être confirmée.": "Destinacioni nuk mund të konfirmohet.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serveri u ndryshua. Tani mund të lidheni.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Një ndryshim serveri është tashmë në proces për këtë pajisje. Do të rifillojë këtu sapo identifikuesi të jetë i disponueshëm.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Serveri AmneziaWG nuk e konfirmoi lidhjen. Ky rrjet mund të jetë duke bllokuar UDP: zgjidhni një vendndodhje tjetër ose një protokoll tjetër.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Për të përdorur AmneziaWG nevojitet një përditësim i FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG nuk është i disponueshëm për momentin.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard me pakete të maskuara për të rezistuar ndaj bllokimit të VPN-ve. Lidhje e drejtpërdrejtë UDP me serverin."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard me pakete të maskuara për të rezistuar ndaj bllokimit të VPN-ve. Lidhje e drejtpërdrejtë UDP me serverin.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Ndërrimi i llogarisë ndërpret lidhjen aktuale VPN."
 }

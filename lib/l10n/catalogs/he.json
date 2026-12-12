@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "מסיר את הגישה אל {location}…",
   "Activation sur {location}…": "מפעיל ב-{location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "החלפת השרת דורשת תשומת לב. יש לנסות שוב מאוחר יותר או לפנות לתמיכה.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "החלפת השרת נמשכת. יש לפתוח את היישום מאוחר יותר כדי לחדש אותה.",
+  "Le suivi du changement de serveur est en pause.": "המעקב אחר החלפת השרת מושהה.",
   "La destination ne peut pas être confirmée.": "לא ניתן לאמת את היעד.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "השרת הוחלף. כעת אפשר להתחבר.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "כבר מתבצעת החלפת שרת למכשיר זה. היא תתחדש כאן ברגע שהמזהה שלו יהיה זמין.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "שרת ה-AmneziaWG לא אישר את החיבור. ייתכן שרשת זו חוסמת UDP: יש לבחור מיקום אחר או פרוטוקול אחר.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "נדרש עדכון של FuzeVPN כדי להשתמש ב-AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG אינו זמין כרגע.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard עם מנות מוסוות כדי לעמוד בפני חסימת VPN. חיבור UDP ישיר לשרת."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard עם מנות מוסוות כדי לעמוד בפני חסימת VPN. חיבור UDP ישיר לשרת.",
+  "Changer de compte interrompt la connexion VPN en cours.": "החלפת החשבון תנתק את חיבור ה־VPN הנוכחי."
 }

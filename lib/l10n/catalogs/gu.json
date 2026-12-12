@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} ની ઍક્સેસ દૂર થઈ રહી છે…",
   "Activation sur {location}…": "{location} પર સક્રિય થઈ રહ્યું છે…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "સર્વર બદલવા ધ્યાન આપવાની જરૂર છે. પછી ફરી પ્રયાસ કરો અથવા સપોર્ટનો સંપર્ક કરો.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "સર્વર બદલવાનું ચાલુ છે. તેને ફરી શરૂ કરવા પછીથી એપ્લિકેશન ખોલો.",
+  "Le suivi du changement de serveur est en pause.": "સર્વર બદલવાની પ્રગતિનું નિરીક્ષણ હાલ પૂરતું અટકાવ્યું છે.",
   "La destination ne peut pas être confirmée.": "ગંતવ્યની પુષ્ટિ કરી શકાતી નથી.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "સર્વર બદલાયું. હવે તમે કનેક્ટ કરી શકો છો.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "આ ઉપકરણ માટે સર્વર બદલવાનું પહેલેથી ચાલુ છે. તેનો ઓળખકર્તા ઉપલબ્ધ થતાં જ તે અહીં ફરી શરૂ થશે.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG સર્વરે કનેક્શનની પુષ્ટિ કરી નથી. આ નેટવર્ક કદાચ UDP ને અવરોધિત કરી રહ્યું છે: બીજું સ્થાન અથવા બીજો પ્રોટોકોલ પસંદ કરો.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG નો ઉપયોગ કરવા માટે FuzeVPN અપડેટ જરૂરી છે.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG હમણાં ઉપલબ્ધ નથી.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN અવરોધનો સામનો કરવા માટે પેકેટ્સને છદ્મવેશમાં મોકલતું WireGuard. સર્વર સાથે સીધું UDP કનેક્શન."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN અવરોધનો સામનો કરવા માટે પેકેટ્સને છદ્મવેશમાં મોકલતું WireGuard. સર્વર સાથે સીધું UDP કનેક્શન.",
+  "Changer de compte interrompt la connexion VPN en cours.": "એકાઉન્ટ બદલવાથી હાલનું VPN કનેક્શન તૂટી જશે."
 }

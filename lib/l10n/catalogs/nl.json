@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Toegang tot {location} verwijderen…",
   "Activation sur {location}…": "Activeren op {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "De serverwijziging vereist aandacht. Probeer het later opnieuw of neem contact op met ondersteuning.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "De serverwijziging gaat door. Open de toepassing later om deze te hervatten.",
+  "Le suivi du changement de serveur est en pause.": "Het volgen van de serverwissel is gepauzeerd.",
   "La destination ne peut pas être confirmée.": "De bestemming kan niet worden bevestigd.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server gewijzigd. Je kunt nu verbinding maken.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Er is al een serverwijziging bezig voor dit apparaat. Deze wordt hier hervat zodra de identificatie beschikbaar is.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "De AmneziaWG-server heeft de verbinding niet bevestigd. Dit netwerk blokkeert mogelijk UDP: kies een andere locatie of een ander protocol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Er is een update van FuzeVPN nodig om AmneziaWG te gebruiken.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG is momenteel niet beschikbaar.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard met vermomde pakketten om VPN-blokkades te weerstaan. Directe UDP-verbinding met de server."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard met vermomde pakketten om VPN-blokkades te weerstaan. Directe UDP-verbinding met de server.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Als u van account wisselt, wordt de huidige VPN-verbinding verbroken."
 }

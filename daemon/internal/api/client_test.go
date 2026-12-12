@@ -175,6 +175,12 @@ func TestDeviceIdentifierCheckedBeforeAnyRequest(t *testing.T) {
 		if err := c.RevokeOpenVPNProfile(ctx, bad); !errors.Is(err, ErrInvalidDeviceID) {
 			t.Errorf("%q: got %v", bad, err)
 		}
+		if _, err := c.AttachWireGuardProfile(ctx, bad, "wg-key", nil); !errors.Is(err, ErrInvalidDeviceID) {
+			t.Errorf("%q: got %v", bad, err)
+		}
+		if err := c.MigrateDevice(ctx, bad, "source", "target"); !errors.Is(err, ErrInvalidDeviceID) {
+			t.Errorf("%q: got %v", bad, err)
+		}
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("%d requests sent for invalid identifiers", requests.Load())

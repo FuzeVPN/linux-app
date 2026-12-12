@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "ກຳລັງລຶບສິດເຂົ້າເຖິງ {location}…",
   "Activation sur {location}…": "ກຳລັງເປີດໃຊ້ທີ່ {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "ການປ່ຽນເຊີບເວີຕ້ອງການການດຳເນີນການ. ລອງໃໝ່ພາຍຫຼັງ ຫຼື ຕິດຕໍ່ຝ່າຍຊ່ວຍເຫຼືອ.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ກຳລັງປ່ຽນເຊີບເວີຕໍ່. ເປີດແອັບພາຍຫຼັງເພື່ອສືບຕໍ່.",
+  "Le suivi du changement de serveur est en pause.": "ຢຸດຕິດຕາມຄວາມຄືບໜ້າການປ່ຽນເຊີບເວີຊົ່ວຄາວ.",
   "La destination ne peut pas être confirmée.": "ບໍ່ສາມາດຢືນຢັນປາຍທາງ.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "ປ່ຽນເຊີບເວີແລ້ວ. ທ່ານສາມາດເຊື່ອມຕໍ່ໄດ້ແລ້ວ.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ກຳລັງປ່ຽນເຊີບເວີສຳລັບອຸປະກອນນີ້ຢູ່ແລ້ວ. ຈະສືບຕໍ່ທີ່ນີ້ເມື່ອມີຕົວລະບຸ.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "ເຊີບເວີ AmneziaWG ບໍ່ໄດ້ຢືນຢັນການເຊື່ອມຕໍ່. ເຄືອຂ່າຍນີ້ອາດກຳລັງບລັອກ UDP: ເລືອກສະຖານທີ່ອື່ນ ຫຼື ໂປຣໂຕຄໍອື່ນ.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ຕ້ອງອັບເດດ FuzeVPN ເພື່ອໃຊ້ AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ບໍ່ພ້ອມໃຊ້ໃນຂະນະນີ້.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ທີ່ອຳພາງແພັກເກັດເພື່ອຕ້ານການບລັອກ VPN. ການເຊື່ອມຕໍ່ UDP ໂດຍກົງກັບເຊີບເວີ."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ທີ່ອຳພາງແພັກເກັດເພື່ອຕ້ານການບລັອກ VPN. ການເຊື່ອມຕໍ່ UDP ໂດຍກົງກັບເຊີບເວີ.",
+  "Changer de compte interrompt la connexion VPN en cours.": "ການປ່ຽນບັນຊີຈະຕັດການເຊື່ອມຕໍ່ VPN ປັດຈຸບັນ."
 }

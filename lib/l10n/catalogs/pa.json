@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} ਦੀ ਪਹੁੰਚ ਹਟਾਈ ਜਾ ਰਹੀ ਹੈ…",
   "Activation sur {location}…": "{location} 'ਤੇ ਸਰਗਰਮ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "ਸਰਵਰ ਬਦਲਣ ਦੀ ਕਾਰਵਾਈ ਵੱਲ ਧਿਆਨ ਲੋੜੀਂਦਾ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਸਹਾਇਤਾ ਨਾਲ ਸੰਪਰਕ ਕਰੋ।",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ਸਰਵਰ ਬਦਲਣ ਦੀ ਕਾਰਵਾਈ ਜਾਰੀ ਹੈ। ਇਸਨੂੰ ਮੁੜ ਸ਼ੁਰੂ ਕਰਨ ਲਈ ਐਪ ਬਾਅਦ ਵਿੱਚ ਖੋਲ੍ਹੋ।",
+  "Le suivi du changement de serveur est en pause.": "ਸਰਵਰ ਬਦਲਣ ਦੀ ਪ੍ਰਗਤੀ ਦੀ ਨਿਗਰਾਨੀ ਅਸਥਾਈ ਤੌਰ ’ਤੇ ਰੋਕ ਦਿੱਤੀ ਗਈ ਹੈ।",
   "La destination ne peut pas être confirmée.": "ਮੰਜ਼ਿਲ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ।",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "ਸਰਵਰ ਬਦਲ ਗਿਆ। ਤੁਸੀਂ ਹੁਣ ਕਨੈਕਟ ਕਰ ਸਕਦੇ ਹੋ।",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ਇਸ ਡਿਵਾਈਸ ਲਈ ਸਰਵਰ ਬਦਲਣ ਦੀ ਕਾਰਵਾਈ ਪਹਿਲਾਂ ਹੀ ਚੱਲ ਰਹੀ ਹੈ। ਇਸ ਦਾ ਪਛਾਣਕਰਤਾ ਉਪਲਬਧ ਹੁੰਦੇ ਹੀ ਇਹ ਇੱਥੇ ਮੁੜ ਸ਼ੁਰੂ ਹੋਵੇਗੀ।",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG ਸਰਵਰ ਨੇ ਕਨੈਕਸ਼ਨ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕੀਤੀ। ਹੋ ਸਕਦਾ ਹੈ ਇਹ ਨੈੱਟਵਰਕ UDP ਨੂੰ ਬਲੌਕ ਕਰ ਰਿਹਾ ਹੋਵੇ: ਕੋਈ ਹੋਰ ਟਿਕਾਣਾ ਜਾਂ ਕੋਈ ਹੋਰ ਪ੍ਰੋਟੋਕੋਲ ਚੁਣੋ।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ਵਰਤਣ ਲਈ FuzeVPN ਦਾ ਅੱਪਡੇਟ ਲੋੜੀਂਦਾ ਹੈ।",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ਇਸ ਸਮੇਂ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, ਜਿਸ ਦੇ ਪੈਕੇਟ VPN ਬਲੌਕਿੰਗ ਦਾ ਵਿਰੋਧ ਕਰਨ ਲਈ ਭੇਸ ਬਦਲ ਕੇ ਭੇਜੇ ਜਾਂਦੇ ਹਨ। ਸਰਵਰ ਨਾਲ ਸਿੱਧਾ UDP ਕਨੈਕਸ਼ਨ।"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, ਜਿਸ ਦੇ ਪੈਕੇਟ VPN ਬਲੌਕਿੰਗ ਦਾ ਵਿਰੋਧ ਕਰਨ ਲਈ ਭੇਸ ਬਦਲ ਕੇ ਭੇਜੇ ਜਾਂਦੇ ਹਨ। ਸਰਵਰ ਨਾਲ ਸਿੱਧਾ UDP ਕਨੈਕਸ਼ਨ।",
+  "Changer de compte interrompt la connexion VPN en cours.": "ਖਾਤਾ ਬਦਲਣ ਨਾਲ ਮੌਜੂਦਾ VPN ਕਨੈਕਸ਼ਨ ਟੁੱਟ ਜਾਵੇਗਾ।"
 }

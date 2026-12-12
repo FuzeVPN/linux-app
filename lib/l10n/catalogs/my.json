@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} သို့ အသုံးပြုခွင့်ကို ဖယ်ရှားနေသည်…",
   "Activation sur {location}…": "{location} တွင် အသက်သွင်းနေသည်…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "ဆာဗာပြောင်းလဲမှုအတွက် လုပ်ဆောင်ရန် လိုအပ်သည်။ နောက်မှ ထပ်ကြိုးစားပါ သို့မဟုတ် အကူအညီဌာနကို ဆက်သွယ်ပါ။",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ဆာဗာပြောင်းလဲမှု ဆက်လုပ်နေသည်။ ပြန်ဆက်လုပ်ရန် နောက်မှ အက်ပ်ကို ဖွင့်ပါ။",
+  "Le suivi du changement de serveur est en pause.": "ဆာဗာပြောင်းလဲမှု အခြေအနေကို စောင့်ကြည့်ခြင်းအား ခေတ္တရပ်ထားသည်။",
   "La destination ne peut pas être confirmée.": "ဦးတည်ရာကို အတည်မပြုနိုင်ပါ။",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "ဆာဗာ ပြောင်းပြီးပါပြီ။ ယခု ချိတ်ဆက်နိုင်ပါပြီ။",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ဤစက်အတွက် ဆာဗာပြောင်းလဲမှု လုပ်ဆောင်နေပြီဖြစ်သည်။ ၎င်း၏ အမှတ်အသား ရရှိသည်နှင့် ဤနေရာတွင် ပြန်ဆက်လုပ်မည်။",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG ဆာဗာက ချိတ်ဆက်မှုကို အတည်မပြုပါ။ ဤကွန်ရက်က UDP ကို ပိတ်ဆို့နေနိုင်သည်- အခြားတည်နေရာ သို့မဟုတ် အခြားပရိုတိုကောကို ရွေးပါ။",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ကို အသုံးပြုရန် FuzeVPN ကို အပ်ဒိတ်လုပ်ရန် လိုအပ်သည်။",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ကို ယခု မရရှိနိုင်ပါ။",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN ပိတ်ဆို့မှုကို ခံနိုင်ရန် ပက်ကတ်များကို ဟန်ဆောင်ထားသော WireGuard။ ဆာဗာသို့ တိုက်ရိုက် UDP ချိတ်ဆက်မှု။"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN ပိတ်ဆို့မှုကို ခံနိုင်ရန် ပက်ကတ်များကို ဟန်ဆောင်ထားသော WireGuard။ ဆာဗာသို့ တိုက်ရိုက် UDP ချိတ်ဆက်မှု။",
+  "Changer de compte interrompt la connexion VPN en cours.": "အကောင့်ပြောင်းလျှင် လက်ရှိ VPN ချိတ်ဆက်မှု ပြတ်တောက်ပါမည်။"
 }

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} орнына қолжетімділік жойылуда…",
   "Activation sur {location}…": "{location} орнында белсендірілуде…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Серверді ауыстыруға назар аудару қажет. Кейінірек қайталап көріңіз немесе қолдау қызметіне хабарласыңыз.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Серверді ауыстыру жалғасуда. Оны жалғастыру үшін қолданбаны кейінірек ашыңыз.",
+  "Le suivi du changement de serveur est en pause.": "Серверді ауыстыру барысын бақылау уақытша тоқтатылды.",
   "La destination ne peut pas être confirmée.": "Мақсатты орынды растау мүмкін емес.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Сервер ауыстырылды. Енді қосыла аласыз.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Бұл құрылғыда серверді ауыстыру жүріп жатыр. Оның идентификаторы қолжетімді болғанда процесс осы жерде жалғасады.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG сервері қосылымды растамады. Бұл желі UDP-ны бұғаттап тұруы мүмкін: басқа орынды немесе басқа протоколды таңдаңыз.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG протоколын пайдалану үшін FuzeVPN жаңартуы қажет.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG қазір қолжетімсіз.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN бұғаттауына төтеп беру үшін пакеттері бүркемеленген WireGuard. Серверге тікелей UDP қосылымы."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN бұғаттауына төтеп беру үшін пакеттері бүркемеленген WireGuard. Серверге тікелей UDP қосылымы.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Тіркелгіні ауыстырсаңыз, ағымдағы VPN қосылымы үзіледі."
 }

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/tray_controller.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 
 import 'support/audit_fixtures.dart' as fixture;
+import 'support/desktop_platforms.dart';
 
 class _Window extends WindowBridge {
   @override
@@ -17,22 +18,29 @@ class _Window extends WindowBridge {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  desktopPlatforms(_testRefresh);
+}
+
+void _testRefresh() {
+  // AppIndicator has no tooltip. On Linux the first in-flight operation
+  // is the menu itself, so only later, queued menus can still be cancelled.
+  String firstMethod() =>
+      PlatformFeatures.isLinux ? 'setContextMenu' : 'setToolTip';
 
   testWidgets('newer tray language cannot be replaced by a slower refresh', (
     tester,
   ) async {
-    if (!Platform.isWindows) return;
-    final tooltipStarted = Completer<void>();
-    final tooltipGate = Completer<void>();
+    final refreshStarted = Completer<void>();
+    final refreshGate = Completer<void>();
     final menus = <String>[];
-    var delayNextTooltip = false;
+    var delayNextRefresh = false;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('tray_manager'),
       (call) async {
-        if (call.method == 'setToolTip' && delayNextTooltip) {
-          delayNextTooltip = false;
-          tooltipStarted.complete();
-          await tooltipGate.future;
+        if (call.method == firstMethod() && delayNextRefresh) {
+          delayNextRefresh = false;
+          refreshStarted.complete();
+          await refreshGate.future;
         }
         if (call.method == 'setContextMenu') {
           menus.add(call.arguments.toString());
@@ -53,15 +61,15 @@ void main() {
     addTearDown(app.dispose);
     addTearDown(controller.dispose);
     await controller.initialize();
-    delayNextTooltip = true;
+    delayNextRefresh = true;
     app.language = AppLanguage.arabic;
     app.notifyListeners();
     await tester.pump();
-    expect(tooltipStarted.isCompleted, isTrue);
+    expect(refreshStarted.isCompleted, isTrue);
     app.language = AppLanguage.english;
     app.notifyListeners();
     await tester.pump();
-    tooltipGate.complete();
+    refreshGate.complete();
     await tester.pump();
     expect(
       menus.last,
@@ -69,21 +77,18 @@ void main() {
     );
   });
 
-  testWidgets('disposing tray cancels a menu update waiting for its tooltip', (
-    tester,
-  ) async {
-    if (!Platform.isWindows) return;
-    final tooltipStarted = Completer<void>();
-    final tooltipGate = Completer<void>();
+  testWidgets('disposing tray cancels queued menu updates', (tester) async {
+    final refreshStarted = Completer<void>();
+    final refreshGate = Completer<void>();
     var menuCalls = 0;
-    var delayNextTooltip = false;
+    var delayNextRefresh = false;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('tray_manager'),
       (call) async {
-        if (call.method == 'setToolTip' && delayNextTooltip) {
-          delayNextTooltip = false;
-          tooltipStarted.complete();
-          await tooltipGate.future;
+        if (call.method == firstMethod() && delayNextRefresh) {
+          delayNextRefresh = false;
+          refreshStarted.complete();
+          await refreshGate.future;
         }
         if (call.method == 'setContextMenu') menuCalls++;
         return null;
@@ -103,14 +108,17 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize();
     final previousMenuCalls = menuCalls;
-    delayNextTooltip = true;
+    delayNextRefresh = true;
     app.language = AppLanguage.english;
     app.notifyListeners();
     await tester.pump();
-    expect(tooltipStarted.isCompleted, isTrue);
-    controller.dispose();
-    tooltipGate.complete();
+    expect(refreshStarted.isCompleted, isTrue);
+    app.language = AppLanguage.english;
+    app.notifyListeners();
     await tester.pump();
-    expect(menuCalls, previousMenuCalls);
+    controller.dispose();
+    refreshGate.complete();
+    await tester.pump();
+    expect(menuCalls, previousMenuCalls + (PlatformFeatures.isLinux ? 1 : 0));
   });
 }

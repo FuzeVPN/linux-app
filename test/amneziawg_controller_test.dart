@@ -4,6 +4,7 @@
 // have neither): the refusals that must come before any protection, the
 // nominal connection, a location change and the sign-out. Synthetic values
 // only; no request leaves the test.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,8 @@ import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/amneziawg_models.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/connectivity_probe.dart';
+import 'package:fuzevpn_linux/core/diagnostic_log.dart';
+import 'package:fuzevpn_linux/core/local_diagnostic_trace.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
@@ -28,6 +31,8 @@ const _alpha = Location(
   city: 'Alpha',
   countryCode: 'DE',
   displayName: 'Alpha 1',
+  supportedProtocols: {VpnProtocol.wireGuard, VpnProtocol.openVpn},
+  supportedIpFamilies: {IpFamily.ipv4, IpFamily.ipv6},
   amneziaWg: _capability,
 );
 const _beta = Location(
@@ -36,6 +41,16 @@ const _beta = Location(
   countryCode: 'PL',
   displayName: 'Beta 1',
   amneziaWg: _capability,
+);
+const _dual = Location(
+  id: 'dual-01',
+  city: 'Dual',
+  countryCode: 'NL',
+  displayName: 'Dual 1',
+  amneziaWg: AmneziaWgCapability(
+    protocolVersions: ['3.1'],
+    ipFamilies: {IpFamily.ipv4, IpFamily.ipv6},
+  ),
 );
 const _user = UserProfile(
   userId: 'user-awg',
@@ -49,7 +64,8 @@ const _update =
     'Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.';
 const _apiUnreachable =
     'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.';
-const _unavailable = 'Ce protocole n’est pas disponible sur cet emplacement.';
+const _unavailable =
+    'Cet emplacement n’est pas compatible avec le protocole choisi. Sélectionnez un autre emplacement.';
 const _blocked =
     'Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.';
 
@@ -60,94 +76,163 @@ final _amneziaWgKey = base64.encode(List.filled(32, 9));
 final _otherAmneziaWgKey = base64.encode(List.filled(32, 11));
 
 /// The ready profile of [_deviceId] on [locationId].
-AmneziaWgProfile _profile(String locationId) => AmneziaWgProfile.fromJson(
-  {
-    'schema_version': 1,
-    'protocol': 'amneziawg',
-    'protocol_version': '3.1',
-    'device_id': _deviceId,
-    'location_id': locationId,
-    'state': 'ready',
-    'endpoint': locationId == _alpha.id
-        ? '192.0.2.10:51821'
-        : '192.0.2.20:51821',
-    'server_public_key': _serverKey,
-    'ip_families': ['ipv4'],
-    'addresses': ['10.240.0.2/32'],
-    'allowed_ips': ['0.0.0.0/0'],
-    'dns': ['10.240.0.1'],
-    'mtu': 1280,
-    'persistent_keepalive_seconds': 25,
-    'parameters': {
-      'S1': 16,
-      'S2': 16,
-      'S3': 16,
-      'S4': 16,
-      'H1': '1',
-      'H2': '2',
-      'H3': '3',
-      'H4': '4',
-      'HeaderProtectionKey': _headerKey,
-      'RandomTrailers': true,
-      'DisableCookies': false,
-    },
-  },
-  expectedDeviceId: _deviceId,
-  protocolVersions: const ['3.1'],
-);
+AmneziaWgProfile _profile(String locationId, {bool dualStack = false}) =>
+    AmneziaWgProfile.fromJson(
+      {
+        'schema_version': 1,
+        'protocol': 'amneziawg',
+        'protocol_version': '3.1',
+        'device_id': _deviceId,
+        'location_id': locationId,
+        'state': 'ready',
+        'endpoint': locationId == _alpha.id
+            ? '192.0.2.10:51821'
+            : '192.0.2.20:51821',
+        'server_public_key': _serverKey,
+        'ip_families': ['ipv4', if (dualStack) 'ipv6'],
+        'addresses': [
+          '10.240.0.2/32',
+          if (dualStack) 'fd0d:295d:995b:1234::2/128',
+        ],
+        'allowed_ips': ['0.0.0.0/0', if (dualStack) '::/0'],
+        'dns': ['10.240.0.1'],
+        'mtu': 1280,
+        'persistent_keepalive_seconds': 25,
+        'parameters': {
+          'S1': 16,
+          'S2': 16,
+          'S3': 16,
+          'S4': 16,
+          'H1': '1',
+          'H2': '2',
+          'H3': '3',
+          'H4': '4',
+          'HeaderProtectionKey': _headerKey,
+          'RandomTrailers': true,
+          'DisableCookies': false,
+        },
+      },
+      expectedDeviceId: _deviceId,
+      protocolVersions: const ['3.1'],
+    );
 
-String _record(String locationId, {String? publicKey}) =>
-    AmneziaWgProfileRecord(
-      userId: _user.userId,
-      publicKey: publicKey ?? _amneziaWgKey,
-      profile: _profile(locationId),
-    ).encode();
+String _record(
+  String locationId, {
+  String? publicKey,
+  bool dualStack = false,
+}) => AmneziaWgProfileRecord(
+  userId: _user.userId,
+  publicKey: publicKey ?? _amneziaWgKey,
+  profile: _profile(locationId, dualStack: dualStack),
+).encode();
 
-/// The API of the contract, as far as the controller uses it: a device
-/// registered on one location, which a profile holds there until it is
-/// removed. [events] is the order of what the application asked.
+ApiException _error(String code, {int status = 409, int? retryAfterSeconds}) =>
+    ApiException(
+      statusCode: status,
+      observedHttpStatus: status,
+      errorCode: code,
+      retryAfterSeconds: retryAfterSeconds,
+    );
+
+/// The server has one slot. Every registration, attachment, read, move or
+/// removal is observable, including attempts that fail.
 class _Api extends f.ProbeApi {
   _Api(this.events);
 
   final List<String> events;
-  // Throws on the public catalog and on the device's registration.
   bool unreachable = false;
-  // Throws on the device's registration only: the catalog was read before
-  // the API went out of reach.
   bool registrationUnreachable = false;
-  String? deviceLocation;
-  String? profileLocation;
-  final attachments =
+  List<Location> catalog = const [_alpha, _beta];
+  Completer<List<Location>>? nextCatalog;
+  final catalogStarted = Completer<void>();
+  int catalogReads = 0;
+  Location? deviceLocation;
+  bool hasWireGuard = false;
+  bool hasAmneziaWg = false;
+  bool dualStackProfile = false;
+  int? activatingSeconds;
+  String? responseLocation;
+  String? deviceName;
+  ApiException? amneziaWgError;
+  ApiException? wireGuardError;
+  final requests =
       <
         ({
-          String deviceId,
+          String? deviceId,
           String publicKey,
           String protocolVersion,
           bool dualStack,
         })
       >[];
+  final wireGuardAttachments =
+      <({String deviceId, String publicKey, List<IpFamily>? ipFamilies})>[];
 
   @override
   Future<UserProfile> me(String token) async => _user;
 
   @override
   Future<List<Location>> locations() async {
+    catalogReads++;
     if (unreachable) throw const SocketException('synthetic');
-    return const [_alpha, _beta];
+    final pending = nextCatalog;
+    if (pending == null) return catalog;
+    nextCatalog = null;
+    catalogStarted.complete();
+    return pending.future;
   }
 
+  List<VpnDevice> get inventory => [
+    if (deviceLocation != null)
+      VpnDevice(
+        deviceId: _deviceId,
+        name: 'AmneziaWG',
+        location: deviceLocation,
+        createdAt: null,
+        hasWireGuardProfile: hasWireGuard,
+        hasAmneziaWgProfile: hasAmneziaWg,
+      ),
+  ];
+
   @override
-  Future<DeviceList> devices(String token) async => DeviceList(
-    limit: 2,
-    devices: [
-      if (deviceLocation != null)
-        const VpnDevice(
-          deviceId: _deviceId,
-          name: 'AmneziaWG',
-          location: _alpha,
-          createdAt: null,
+  Future<DeviceList> devices(String token) async =>
+      DeviceList(limit: 5, devices: inventory);
+
+  @override
+  Future<DeviceProfiles> deviceProfiles({
+    required String token,
+    required String deviceId,
+  }) async => DeviceProfiles(
+    profiles: [
+      if (hasWireGuard)
+        const VpnProfile(
+          protocol: DeviceProfileProtocol.wireGuard,
+          status: 'active',
+        ),
+      if (hasAmneziaWg)
+        const VpnProfile(
+          protocol: DeviceProfileProtocol.amneziaWg,
+          status: 'active',
         ),
     ],
+  );
+
+  @override
+  Future<LocationMigration> startLocationMigration({
+    required String token,
+    required String deviceId,
+    required String locationId,
+  }) async {
+    events.add('migrate $deviceId $locationId');
+    throw _error('device_location_locked');
+  }
+
+  static const _wireGuardConfiguration = DeviceConfiguration(
+    deviceId: _deviceId,
+    address: '10.8.0.2/32',
+    dns: ['10.8.0.1'],
+    serverPublicKey: 'server-public-key',
+    endpoint: '203.0.113.10:51820',
+    allowedIps: ['0.0.0.0/0'],
   );
 
   @override
@@ -159,24 +244,76 @@ class _Api extends f.ProbeApi {
     List<IpFamily>? ipFamilies,
   }) async {
     events.add('register $locationId');
-    if (unreachable || registrationUnreachable) {
-      throw const SocketException('synthetic');
+    if (hasAmneziaWg && deviceLocation?.id != locationId) {
+      throw _error('device_location_locked');
     }
-    if (profileLocation != null && profileLocation != locationId) {
-      throw const ApiException(
-        statusCode: HttpStatus.conflict,
-        errorCode: 'device_location_locked',
-        observedHttpStatus: HttpStatus.conflict,
-      );
+    hasWireGuard = true;
+    deviceLocation = catalog.firstWhere((l) => l.id == locationId);
+    return _wireGuardConfiguration;
+  }
+
+  @override
+  Future<DeviceConfiguration> attachWireGuardProfile({
+    required String token,
+    required String deviceId,
+    required String publicKey,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    events.add('attach wg $deviceId');
+    wireGuardAttachments.add((
+      deviceId: deviceId,
+      publicKey: publicKey,
+      ipFamilies: ipFamilies,
+    ));
+    if (wireGuardError case final error?) {
+      wireGuardError = null;
+      throw error;
     }
-    deviceLocation = locationId;
-    return const DeviceConfiguration(
-      deviceId: _deviceId,
+    hasWireGuard = true;
+    return _wireGuardConfiguration;
+  }
+
+  @override
+  Future<OpenVpnActivation> createOpenVpnProfile({
+    required String token,
+    required String deviceId,
+    required String csrPem,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    events.add('attach openvpn $deviceId');
+    return OpenVpnActivation(
+      deviceId: deviceId,
+      protocol: 'openvpn',
+      certificatePem: 'synthetic',
+      caCertificatePem: 'synthetic',
+      tlsCryptV2ClientKey: 'synthetic',
+      endpoint: '192.0.2.10',
+      dns: const ['10.8.0.1'],
       address: '10.8.0.2/32',
-      dns: ['10.8.0.1'],
-      serverPublicKey: 'server-public-key',
-      endpoint: '203.0.113.10:51820',
-      allowedIps: ['0.0.0.0/0'],
+      serverName: 'alpha-01.openvpn.invalid',
+      remoteCertTlsServer: true,
+      ciphers: const ['AES-256-GCM'],
+      notAfter: DateTime.utc(2099),
+    );
+  }
+
+  @override
+  Future<AmneziaWgProfileAnswer> createAmneziaWgDevice({
+    required String token,
+    required String name,
+    required String locationId,
+    required String publicKey,
+    required String protocolVersion,
+    bool dualStack = false,
+  }) async {
+    events.add('create $locationId');
+    deviceName = name;
+    return _enroll(
+      catalog.firstWhere((l) => l.id == locationId),
+      null,
+      publicKey,
+      protocolVersion,
+      dualStack,
     );
   }
 
@@ -188,15 +325,76 @@ class _Api extends f.ProbeApi {
     required String protocolVersion,
     bool dualStack = false,
   }) async {
-    events.add('attach $deviceLocation');
-    attachments.add((
+    events.add('attach ${deviceLocation?.id}');
+    return _enroll(
+      deviceLocation!,
+      deviceId,
+      publicKey,
+      protocolVersion,
+      dualStack,
+    );
+  }
+
+  AmneziaWgProfileAnswer _enroll(
+    Location location,
+    String? deviceId,
+    String publicKey,
+    String protocolVersion,
+    bool dualStack,
+  ) {
+    requests.add((
       deviceId: deviceId,
       publicKey: publicKey,
       protocolVersion: protocolVersion,
       dualStack: dualStack,
     ));
-    profileLocation = deviceLocation;
-    return (profile: _profile(deviceLocation!), retryAfterSeconds: null);
+    if (unreachable || registrationUnreachable) {
+      throw const SocketException('synthetic');
+    }
+    if (amneziaWgError case final error?) {
+      amneziaWgError = null;
+      throw error;
+    }
+    deviceLocation = location;
+    hasAmneziaWg = true;
+    dualStackProfile = dualStack;
+    if (activatingSeconds case final delay?) {
+      activatingSeconds = null;
+      return (
+        profile: AmneziaWgProfile.fromJson(
+          {
+            'schema_version': 1,
+            'protocol': 'amneziawg',
+            'protocol_version': protocolVersion,
+            'device_id': _deviceId,
+            'location_id': location.id,
+            'state': 'activating',
+          },
+          expectedDeviceId: _deviceId,
+          protocolVersions: ['3.1'],
+        ),
+        retryAfterSeconds: delay,
+      );
+    }
+    return _ready();
+  }
+
+  AmneziaWgProfileAnswer _ready() => (
+    profile: _profile(
+      responseLocation ?? deviceLocation!.id,
+      dualStack: dualStackProfile,
+    ),
+    retryAfterSeconds: null,
+  );
+
+  @override
+  Future<AmneziaWgProfileAnswer> amneziaWgProfile({
+    required String token,
+    required String deviceId,
+    required List<String> protocolVersions,
+  }) async {
+    events.add('read $deviceId');
+    return _ready();
   }
 
   @override
@@ -204,8 +402,17 @@ class _Api extends f.ProbeApi {
     required String token,
     required String deviceId,
   }) async {
-    events.add('revoke $profileLocation');
-    profileLocation = null;
+    events.add('revoke amneziawg');
+    hasAmneziaWg = false;
+    if (!hasWireGuard) deviceLocation = null;
+  }
+
+  @override
+  Future<void> revokeOpenVpnProfile({
+    required String token,
+    required String deviceId,
+  }) async {
+    events.add('revoke openvpn');
   }
 }
 
@@ -215,16 +422,59 @@ class _Store extends f.ProbeStore {
 
   final List<String> events;
   String? record;
+  bool failSave = false;
+  String? binding;
+  String? amneziaWgBinding;
+  bool failBinding = false;
   int clears = 0;
 
   @override
-  Future<String?> vpnProtocol() async => 'amneziawg';
+  Future<String?> vpnProtocol() async {
+    if (failProtocolRead) throw StateError('protocol read');
+    return 'amneziawg';
+  }
+
+  bool failProtocolRead = false;
+  bool failLocationRead = false;
+  String? savedLocation = _alpha.id;
   @override
-  Future<String?> currentDeviceId() async => _deviceId;
+  Future<String?> currentDeviceId() async => binding;
   @override
-  Future<String?> selectedLocation() async => _alpha.id;
+  Future<void> saveCurrentDeviceId(String value) async {
+    if (failBinding) throw PlatformException(code: 'storage_error');
+    if (binding != value) events.add('bind $value');
+    binding = value;
+  }
+
   @override
-  Future<void> saveSelectedLocation(String value) async {}
+  Future<void> clearCurrentDeviceId() async {
+    binding = null;
+  }
+
+  @override
+  Future<String?> amneziaWgDeviceId() async => amneziaWgBinding;
+
+  @override
+  Future<void> saveAmneziaWgDeviceId(String value) async {
+    amneziaWgBinding = value;
+  }
+
+  @override
+  Future<void> clearAmneziaWgDeviceId() async {
+    amneziaWgBinding = null;
+  }
+
+  @override
+  Future<String?> selectedLocation() async {
+    if (failLocationRead) throw StateError('location read');
+    return savedLocation;
+  }
+
+  @override
+  Future<void> saveSelectedLocation(String value) async {
+    await super.saveSelectedLocation(value);
+    savedLocation = value;
+  }
 
   @override
   Future<AmneziaWgProfileRecord?> amneziaWgProfile({
@@ -241,6 +491,7 @@ class _Store extends f.ProbeStore {
   @override
   Future<void> saveAmneziaWgProfile(String value) async {
     events.add('keep');
+    if (failSave) throw StateError('synthetic store unavailable');
     record = value;
   }
 
@@ -272,6 +523,9 @@ class _WireGuard extends f.ProbeWireGuard {
   // The service does not answer system.hello.
   bool helloFails = false;
   bool viaAmneziaWg = false;
+  int wireGuardKeyRequests = 0;
+  int wireGuardResets = 0;
+  int amneziaWgResets = 0;
   final profiles = <AmneziaWgProfile>[];
 
   @override
@@ -283,7 +537,24 @@ class _WireGuard extends f.ProbeWireGuard {
   @override
   Future<String> getOrCreateAmneziaWgPublicKey({
     required String accountId,
-  }) async => _amneziaWgKey;
+  }) async => amneziaWgResets == 0 ? _amneziaWgKey : _otherAmneziaWgKey;
+
+  @override
+  Future<String> recreateAmneziaWgIdentity({required String accountId}) async {
+    amneziaWgResets++;
+    return _otherAmneziaWgKey;
+  }
+
+  @override
+  Future<String> getOrCreatePublicKey({required String accountId}) async {
+    wireGuardKeyRequests++;
+    return 'synthetic-wg-$wireGuardResets';
+  }
+
+  @override
+  Future<void> recreateIdentityForAccount(String accountId) async {
+    wireGuardResets++;
+  }
 
   @override
   Future<StealthTunnelState> tunnelTransport() async =>
@@ -325,10 +596,19 @@ class _NoUpdates extends WindowsUpdateController {
 }
 
 class _Harness {
-  _Harness({String? record}) {
+  _Harness({
+    String? record,
+    Location? existing,
+    bool wireGuard = false,
+    bool amneziaWg = false,
+  }) {
     api = _Api(events);
     store = _Store(events, record: record);
-    wireGuard = _WireGuard(events);
+    this.wireGuard = _WireGuard(events);
+    api.deviceLocation = existing ?? (record == null ? null : _alpha);
+    api.hasWireGuard = wireGuard;
+    api.hasAmneziaWg = amneziaWg || record != null;
+    if (api.deviceLocation != null) store.binding = _deviceId;
   }
 
   final events = <String>[];
@@ -336,24 +616,32 @@ class _Harness {
   late final _Store store;
   late final _WireGuard wireGuard;
 
-  AppController controller({Location selected = _alpha}) {
-    final app =
-        AppController(
-            api: api,
-            store: store,
-            wireguard: wireGuard,
-            openVpn: f.ProbeOpenVpn(),
-            window: f.ProbeWindow(),
-            updates: _NoUpdates(),
-            connectivity: _Probe(),
-          )
-          ..profile = _user
-          ..locations = const [_alpha, _beta]
-          ..selectedLocation = selected
-          ..killSwitchEnabled = true
-          ..protocolPreference = VpnProtocolPreference.amneziaWg
-          ..currentDeviceId = _deviceId;
-    addTearDown(app.dispose);
+  AppController startupController({bool disposeOnTearDown = true}) {
+    final app = AppController(
+      api: api,
+      store: store,
+      wireguard: wireGuard,
+      openVpn: f.ProbeOpenVpn(),
+      window: f.ProbeWindow(),
+      updates: _NoUpdates(),
+      connectivity: _Probe(),
+    );
+    if (disposeOnTearDown) addTearDown(app.dispose);
+    return app;
+  }
+
+  AppController controller({
+    Location selected = _alpha,
+    bool disposeOnTearDown = true,
+  }) {
+    final app = startupController(disposeOnTearDown: disposeOnTearDown)
+      ..profile = _user
+      ..locations = const [_alpha, _beta]
+      ..selectedLocation = selected
+      ..killSwitchEnabled = true
+      ..protocolPreference = VpnProtocolPreference.amneziaWg
+      ..devices = api.inventory
+      ..currentDeviceId = store.binding;
     return app;
   }
 
@@ -363,6 +651,8 @@ class _Harness {
         event == 'protect' ||
         event == 'plain wireguard' ||
         event.startsWith('connect ') ||
+        event.startsWith('create ') ||
+        event.startsWith('register ') ||
         event.startsWith('attach '),
   );
 }
@@ -380,6 +670,140 @@ void main() {
   tearDown(() {
     PlatformFeatures.debugLinuxOverride = false;
     messenger.setMockMethodCallHandler(system, null);
+  });
+
+  group('catalogue et préférences au démarrage', () {
+    const other = Location(
+      id: 'other-01',
+      city: 'Other',
+      countryCode: 'DE',
+      displayName: 'Other',
+    );
+
+    for (final protocol in [true, false]) {
+      testWidgets(
+        'attend la relecture du ${protocol ? "protocole" : "serveur"}',
+        (tester) async {
+          final h = _Harness();
+          h.store
+            ..autoConnect = true
+            ..savedLocation = _beta.id
+            ..failProtocolRead = protocol
+            ..failLocationRead = !protocol;
+          final app = h.startupController(disposeOnTearDown: false);
+          try {
+            await app.initialize();
+            expect(h.tunnelEvents, isEmpty);
+            await tester.pump(const Duration(milliseconds: 250));
+            expect(h.tunnelEvents, isEmpty);
+            h.store
+              ..failProtocolRead = false
+              ..failLocationRead = false;
+            await tester.pump(const Duration(seconds: 1));
+            expect(app.protocolPreference, VpnProtocolPreference.amneziaWg);
+            expect(app.tunnelLocationId, _beta.id);
+            expect(h.events, isNot(contains('plain wireguard')));
+            expect(h.wireGuard.profiles.single.locationId, _beta.id);
+          } finally {
+            app.dispose();
+          }
+        },
+      );
+    }
+
+    for (final available in [true, false]) {
+      test(
+        'réessayer conserve le lieu enregistré, publié = $available',
+        () async {
+          final h = _Harness()
+            ..api.unreachable = true
+            ..store.savedLocation = _beta.id;
+          final app = h.startupController();
+          await app.initialize();
+          expect(app.apiReachable, isFalse);
+          h.api
+            ..unreachable = false
+            ..catalog = [_alpha, if (available) _beta];
+          await app.refreshLocations();
+          await app.quickConnect();
+          expect(app.selectedLocation, available ? _beta : null);
+          expect(app.tunnelLocationId, available ? _beta.id : null);
+          if (!available) expect(h.tunnelEvents, isEmpty);
+        },
+      );
+    }
+
+    for (final first in [other, _alpha]) {
+      test(
+        'premier lieu compatible, catalogue commençant par ${first.id}',
+        () async {
+          final h = _Harness()
+            ..store.savedLocation = null
+            ..api.catalog = [first, first == other ? _alpha : other];
+          final app = h.startupController();
+          await app.initialize();
+          expect(app.selectedLocation, _alpha);
+          expect(app.amneziaWgLocationIds, same(app.amneziaWgLocationIds));
+          await app.quickConnect();
+          expect(app.tunnelLocationId, _alpha.id);
+        },
+      );
+    }
+
+    for (final settingsFirst in [true, false]) {
+      test(
+        'priorité au catalogue récent, réglages d’abord = $settingsFirst',
+        () async {
+          final h = _Harness();
+          final pending = Completer<List<Location>>();
+          h.api.nextCatalog = pending;
+          final app = h.controller();
+          final old = settingsFirst
+              ? app.refreshAmneziaWg()
+              : app.refreshLocations();
+          await h.api.catalogStarted.future;
+          if (settingsFirst) {
+            await app.refreshLocations();
+          } else {
+            await app.refreshAmneziaWg();
+          }
+          pending.complete([other]);
+          await old;
+          expect(app.amneziaWgLocationIds, contains(_alpha.id));
+          expect(app.isLoadingLocations, isFalse);
+        },
+      );
+    }
+
+    for (final refreshFirst in [true, false]) {
+      test(
+        'choix retiré pendant la sauvegarde, liste d’abord = $refreshFirst',
+        () async {
+          final h = _Harness()..api.catalog = [_alpha];
+          h.store.selectionGate = Completer<void>();
+          final app = h.controller();
+          final selecting = app.prepareLocationChange(_beta);
+          await Future<void>.delayed(Duration.zero);
+          expect(h.store.selectionWriteStarted, isTrue);
+          if (refreshFirst) await app.refreshLocations();
+          h.store.selectionGate!.complete();
+          expect(
+            await selecting,
+            refreshFirst
+                ? LocationChangePreparation.noLongerPublished
+                : LocationChangePreparation.selectedLocally,
+          );
+          if (!refreshFirst) await app.refreshLocations();
+          expect(app.selectedLocation, isNull);
+          await app.quickConnect();
+          expect(h.events, isNot(contains('register beta-01')));
+          expect(h.tunnelEvents, isEmpty);
+          h.api.catalog = [_alpha, _beta];
+          await app.refreshLocations();
+          expect(app.selectedLocation, _beta);
+        },
+      );
+    }
   });
 
   group('refus avant toute protection', () {
@@ -467,11 +891,7 @@ void main() {
 
       expect(app.vpnStatus, VpnStatus.connected);
       expect(app.amneziaWgActive, isTrue);
-      expect(harness.events, [
-        'protect',
-        'register alpha-01',
-        'connect alpha-01',
-      ]);
+      expect(harness.events, ['protect', 'connect alpha-01']);
       expect(
         harness.wireGuard.profiles.single.configuration?.endpoint,
         '192.0.2.10:51821',
@@ -490,12 +910,12 @@ void main() {
       expect(app.vpnStatus, VpnStatus.blocked);
       expect(app.errorMessage, _blocked);
       expect(app.amneziaWgActive, isFalse);
-      expect(harness.events, ['protect', 'register alpha-01']);
+      expect(harness.events, ['protect']);
     });
 
     test('catalogue lu puis API injoignable : le profil d’un autre '
         'emplacement n’est pas utilisé', () async {
-      final harness = _Harness(record: _record(_alpha.id))
+      final harness = _Harness(record: _record(_alpha.id), existing: _beta)
         ..api.registrationUnreachable = true;
       final app = harness.controller(selected: _beta);
 
@@ -504,80 +924,547 @@ void main() {
       expect(app.vpnStatus, VpnStatus.blocked);
       expect(app.errorMessage, _blocked);
       expect(app.amneziaWgActive, isFalse);
-      expect(harness.events, ['protect', 'register beta-01']);
+      expect(harness.events, ['protect', 'attach beta-01']);
       expect(harness.store.kept?.locationId, _alpha.id);
     });
   });
 
-  group('connexion', () {
-    test('enrôle l’appareil, attache le profil et appelle '
-        'connectAmneziaWG', () async {
-      final harness = _Harness();
-      final app = harness.controller();
+  test('les erreurs moteur et cache portent le nom AmneziaWG', () async {
+    final harness = _Harness()..wireGuard.helloFails = true;
+    final app = harness.controller();
+    await app.quickConnect();
+    harness.wireGuard.helloFails = false;
+    harness.store.failSave = true;
+    await app.quickConnect();
+    expect(app.vpnStatus, VpnStatus.connected);
+    final lines = DiagnosticLog.recentLines.where(
+      (line) => line.contains('stage=amneziawg_'),
+    );
+    final trace = await LocalDiagnosticTrace.collect(
+      path: 'absent-amneziawg-test.log',
+      currentLines: lines,
+    );
+    expect(
+      (trace['events'] as List).map((event) => event['stage']),
+      containsAll(['amneziawg_engine', 'amneziawg_cache']),
+    );
+  });
+
+  group('enrôlement AmneziaWG', () {
+    test(
+      'crée le premier appareil sans inscription ni clé WireGuard',
+      () async {
+        final harness = _Harness();
+        final app = harness.controller();
+
+        await app.quickConnect();
+
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.activeProtocol, VpnProtocol.wireGuard);
+        expect(app.amneziaWgActive, isTrue);
+        expect(app.currentDeviceId, _deviceId);
+        expect(harness.events, [
+          'protect',
+          'create alpha-01',
+          'bind $_deviceId',
+          'connect alpha-01',
+          'keep',
+        ]);
+        expect(harness.api.deviceName, isNotEmpty);
+        final request = harness.api.requests.single;
+        expect(request.deviceId, isNull);
+        expect(request.publicKey, _amneziaWgKey);
+        expect(request.protocolVersion, '3.1');
+        expect(request.dualStack, isFalse);
+        expect(harness.wireGuard.profiles.single.locationId, _alpha.id);
+        expect(harness.wireGuard.wireGuardKeyRequests, 0);
+        expect(harness.wireGuard.connectCalls, 0);
+        final kept = harness.store.kept;
+        expect(kept?.locationId, _alpha.id);
+        expect(kept?.publicKey, _amneziaWgKey);
+      },
+    );
+
+    test('un emplacement peut proposer uniquement AmneziaWG', () async {
+      const only = Location(
+        id: 'only-01',
+        city: 'Only',
+        countryCode: 'NL',
+        displayName: 'Only',
+        supportedProtocols: {},
+        amneziaWg: _capability,
+      );
+      final h = _Harness()..api.catalog = [only];
+      final app = h.controller(selected: only)..locations = [only];
 
       await app.quickConnect();
 
-      expect(app.vpnStatus, VpnStatus.connected);
-      expect(app.activeProtocol, VpnProtocol.wireGuard);
       expect(app.amneziaWgActive, isTrue);
-      // The protection first, the engine of the service last, and the
-      // profile kept only once the tunnel is up.
-      expect(harness.events, [
+      expect(h.wireGuard.profiles.single.locationId, only.id);
+      expect(h.wireGuard.wireGuardKeyRequests, 0);
+      expect(h.api.requests.single.deviceId, isNull);
+    });
+
+    test('rattache le profil au même appareil WireGuard', () async {
+      final h = _Harness(existing: _alpha, wireGuard: true);
+      final app = h.controller();
+      await app.quickConnect();
+      expect(app.amneziaWgActive, isTrue);
+      expect(h.events, [
         'protect',
-        'register alpha-01',
         'attach alpha-01',
         'connect alpha-01',
         'keep',
       ]);
-      final attachment = harness.api.attachments.single;
-      expect(attachment.deviceId, _deviceId);
-      expect(attachment.publicKey, _amneziaWgKey);
-      expect(attachment.protocolVersion, '3.1');
-      expect(attachment.dualStack, isFalse);
-      expect(harness.wireGuard.profiles.single.locationId, _alpha.id);
-      // Never the plain WireGuard connection.
-      expect(harness.wireGuard.connectCalls, 0);
-      final kept = harness.store.kept;
-      expect(kept?.locationId, _alpha.id);
-      expect(kept?.publicKey, _amneziaWgKey);
+      expect(h.wireGuard.wireGuardKeyRequests, 0);
+      expect(h.api.requests.single.deviceId, _deviceId);
+      expect(h.api.requests.single.publicKey, _amneziaWgKey);
+      expect(h.store.binding, _deviceId);
+      expect(h.store.amneziaWgBinding, _deviceId);
     });
 
-    test('changement d’emplacement : le profil est libéré puis '
-        'rattaché', () async {
-      final harness = _Harness();
-      final app = harness.controller();
+    test('la configuration doit encore viser le serveur choisi', () async {
+      final h = _Harness(existing: _alpha, wireGuard: true)
+        ..api.responseLocation = _beta.id;
+      final app = h.controller();
       await app.quickConnect();
-      expect(app.vpnStatus, VpnStatus.connected);
-      await app.disconnectVpn();
-      expect(app.vpnStatus, VpnStatus.disconnected);
-      harness.events.clear();
+      expect(h.api.requests.single.deviceId, _deviceId);
+      expect(h.wireGuard.profiles, isEmpty);
+      expect(h.store.kept, isNull);
+      expect(app.activeProtocol, isNull);
+    });
 
-      await app.selectLocation(_beta);
-      await app.quickConnect();
+    test(
+      'l’échec de la sauvegarde de l’identifiant empêche le démarrage et le doublon',
+      () async {
+        final h = _Harness()..store.failBinding = true;
+        final app = h.controller();
+        await app.quickConnect();
+        expect(app.currentDeviceId, _deviceId);
+        expect(h.wireGuard.profiles, isEmpty);
+        expect(h.store.binding, isNull);
+        expect(h.store.kept, isNull);
 
-      expect(app.vpnStatus, VpnStatus.connected);
-      expect(app.amneziaWgActive, isTrue);
-      // The API refuses to move the device while the profile holds its
-      // location: removed there and locally, then attached on the new one.
-      expect(harness.events, [
+        h.store.failBinding = false;
+        await app.retryConnection();
+        expect(h.store.binding, _deviceId);
+        expect(h.api.requests.map((r) => r.deviceId), [null, _deviceId]);
+        expect(app.amneziaWgActive, isTrue);
+      },
+    );
+
+    testWidgets('202 lie l’appareil avant le GET et respecte Retry-After', (
+      tester,
+    ) async {
+      final h = _Harness()..api.activatingSeconds = 12;
+      final app = h.controller(disposeOnTearDown: false);
+      final pending = app.quickConnect();
+      await tester.pump();
+      expect(h.store.binding, _deviceId);
+      expect(app.currentDeviceId, _deviceId);
+      expect(h.store.kept, isNull);
+      await tester.pump(const Duration(seconds: 11));
+      expect(h.events, ['protect', 'create alpha-01', 'bind $_deviceId']);
+      await tester.pump(const Duration(seconds: 1));
+      await pending;
+      expect(h.events, [
         'protect',
-        'register beta-01',
-        'revoke alpha-01',
-        'erase',
-        'register beta-01',
-        'attach beta-01',
-        'connect beta-01',
+        'create alpha-01',
+        'bind $_deviceId',
+        'read $_deviceId',
+        'connect alpha-01',
         'keep',
       ]);
-      expect(harness.wireGuard.profiles.last.locationId, _beta.id);
-      expect(
-        harness.wireGuard.profiles.last.configuration?.endpoint,
-        '192.0.2.20:51821',
-      );
-      expect(harness.wireGuard.connectCalls, 0);
-      expect(harness.store.kept?.locationId, _beta.id);
-      expect(harness.api.profileLocation, _beta.id);
+      expect(app.amneziaWgActive, isTrue);
+      app.dispose();
     });
+
+    testWidgets('arrêt après 202 et reprise sur le même appareil sans cache', (
+      tester,
+    ) async {
+      final h = _Harness()..api.activatingSeconds = 2;
+      final app = h.controller(disposeOnTearDown: false);
+      final pending = app.quickConnect();
+      await tester.pump();
+      expect(h.store.binding, _deviceId);
+      final stop = app.disconnectVpn();
+      await tester.pump(const Duration(seconds: 2));
+      await Future.wait([pending, stop]);
+      expect(h.events, isNot(contains('read $_deviceId')));
+      expect(h.store.kept, isNull);
+      expect(h.wireGuard.profiles, isEmpty);
+      app.dispose();
+
+      final resumed = h.startupController(disposeOnTearDown: false);
+      try {
+        await resumed.initialize();
+        await resumed.quickConnect();
+        expect(resumed.amneziaWgActive, isTrue);
+        expect(h.api.requests.map((r) => r.deviceId), [null, _deviceId]);
+        expect(h.wireGuard.wireGuardKeyRequests, 0);
+      } finally {
+        resumed.dispose();
+      }
+    });
+  });
+
+  group('familles IP AmneziaWG', () {
+    test('la capacité du protocole prévaut sur les familles du lieu', () async {
+      final h = _Harness()..api.catalog = [_dual];
+      final app = h.controller(selected: _dual)..locations = [_dual];
+      await app.quickConnect();
+      expect(h.api.requests.single.dualStack, isTrue);
+      expect(
+        h.wireGuard.profiles.single.configuration?.allowedIps,
+        contains('::/0'),
+      );
+    });
+
+    test(
+      '503 ipv6_unavailable permet le repli IPv4 au premier enrôlement',
+      () async {
+        final h = _Harness();
+        h.api
+          ..catalog = [_dual]
+          ..amneziaWgError = _error('ipv6_unavailable', status: 503);
+        final app = h.controller(selected: _dual)..locations = [_dual];
+        await app.quickConnect();
+        expect(h.api.catalogReads, greaterThanOrEqualTo(2));
+        expect(h.api.requests.map((r) => r.dualStack), [true, false]);
+        expect(h.api.requests.map((r) => r.publicKey).toSet(), {_amneziaWgKey});
+        expect(app.amneziaWgActive, isTrue);
+      },
+    );
+
+    test('503 avec Retry-After interdit un repli IPv4 immédiat', () async {
+      final h = _Harness();
+      h.api
+        ..catalog = [_dual]
+        ..amneziaWgError = _error(
+          'ipv6_unavailable',
+          status: 503,
+          retryAfterSeconds: 30,
+        );
+      final app = h.controller(selected: _dual)..locations = [_dual];
+      await app.quickConnect();
+      expect(h.api.requests.single.dualStack, isTrue);
+      expect(h.wireGuard.profiles, isEmpty);
+      expect(h.wireGuard.amneziaWgResets, 0);
+    });
+
+    test(
+      '409 amneziawg_ipv6_profile_locked conserve les deux familles',
+      () async {
+        final h = _Harness(existing: _alpha, amneziaWg: true);
+        h.api
+          ..dualStackProfile = true
+          ..amneziaWgError = _error('amneziawg_ipv6_profile_locked');
+        final app = h.controller();
+        await app.quickConnect();
+        expect(h.api.requests.single.deviceId, _deviceId);
+        expect(h.events, contains('read $_deviceId'));
+        expect(
+          h.wireGuard.profiles.single.configuration?.allowedIps,
+          contains('::/0'),
+        );
+        expect(app.amneziaWgActive, isTrue);
+      },
+    );
+
+    test('503 ne réduit pas un profil double pile déjà connu', () async {
+      final h = _Harness(
+        existing: _dual,
+        record: _record(_dual.id, dualStack: true),
+      );
+      h.api
+        ..catalog = [_dual]
+        ..dualStackProfile = true
+        ..amneziaWgError = _error('ipv6_unavailable', status: 503);
+      final app = h.controller(selected: _dual)..locations = [_dual];
+      await app.quickConnect();
+      expect(h.api.requests.single.dualStack, isTrue);
+      expect(h.store.kept?.profile.configuration?.allowedIps, contains('::/0'));
+      for (final profile in h.wireGuard.profiles) {
+        expect(profile.configuration?.allowedIps, contains('::/0'));
+      }
+    });
+  });
+
+  group('identités et quota', () {
+    for (final code in [
+      'amneziawg_profile_exists',
+      'device_exists',
+      'device_location_locked',
+      'not_found',
+    ]) {
+      test('un refus $code ne retire ni ne recrée l’appareil', () async {
+        final h = _Harness(record: _record(_alpha.id))
+          ..api.amneziaWgError = _error(
+            code,
+            status: code == 'not_found' ? 404 : 409,
+          );
+        final app = h.controller();
+        await app.quickConnect();
+        expect(h.events, ['protect', 'attach alpha-01']);
+        expect(app.currentDeviceId, _deviceId);
+        expect(h.store.kept?.locationId, _alpha.id);
+        expect(h.wireGuard.amneziaWgResets, 0);
+        expect(h.api.revoked, isFalse);
+        expect(app.activeProtocol, isNull);
+      });
+    }
+
+    test(
+      'la confirmation de révocation renouvelle seulement la clé AmneziaWG',
+      () async {
+        final h = _Harness(existing: _alpha, wireGuard: true)
+          ..api.amneziaWgError = _error('device_identity_revoked');
+        final app = h.controller();
+        await app.quickConnect();
+        expect(
+          app.deviceEnrollmentIssue?.kind,
+          DeviceEnrollmentIssueKind.deviceIdentityRevoked,
+        );
+        expect(h.wireGuard.amneziaWgResets, 0);
+        expect(h.api.requests.single.publicKey, _amneziaWgKey);
+
+        await app.retryAfterIdentityReset();
+
+        expect(h.wireGuard.amneziaWgResets, 1);
+        expect(h.wireGuard.wireGuardResets, 0);
+        expect(h.api.requests.map((r) => r.deviceId), [_deviceId, _deviceId]);
+        expect(h.api.requests.last.publicKey, _otherAmneziaWgKey);
+        expect(h.store.binding, _deviceId);
+        expect(app.amneziaWgActive, isTrue);
+      },
+    );
+
+    test('premier passage à WireGuard immédiatement après AmneziaWG', () async {
+      final h = _Harness();
+      final app = h.controller();
+      await app.quickConnect();
+      await app.disconnectVpn();
+      h.events.clear();
+      app.protocolPreference = VpnProtocolPreference.wireGuard;
+      await app.quickConnect();
+      expect(h.events, ['protect', 'attach wg $_deviceId', 'plain wireguard']);
+      expect(h.api.wireGuardAttachments.single.publicKey, 'synthetic-wg-0');
+      expect(h.api.wireGuardAttachments.single.ipFamilies, dualStackIpFamilies);
+      expect(h.store.kept?.locationId, _alpha.id);
+      expect(h.api.hasAmneziaWg, isTrue);
+      expect(app.currentDeviceId, _deviceId);
+      expect(app.vpnStatus, VpnStatus.connected);
+    });
+
+    test('OpenVPN réutilise directement l’identifiant AmneziaWG', () async {
+      final h = _Harness(existing: _alpha, amneziaWg: true);
+      final app = h.controller()
+        ..openVpnRuntimeAvailable = true
+        ..protocolPreference = VpnProtocolPreference.openVpn;
+      await app.quickConnect();
+      expect(h.events, ['attach openvpn $_deviceId']);
+      expect(h.wireGuard.wireGuardKeyRequests, 0);
+      expect(h.api.hasAmneziaWg, isTrue);
+      expect(h.api.hasWireGuard, isFalse);
+      expect(app.activeProtocol, VpnProtocol.openVpn);
+    });
+
+    test(
+      'WireGuard indisponible en double pile reste sur le même appareil',
+      () async {
+        final h = _Harness(existing: _alpha, amneziaWg: true)
+          ..api.wireGuardError = _error('ipv6_unavailable', status: 503);
+        final app = h.controller()
+          ..protocolPreference = VpnProtocolPreference.wireGuard;
+        await app.quickConnect();
+        expect(h.api.wireGuardAttachments.map((r) => r.ipFamilies), [
+          dualStackIpFamilies,
+          null,
+        ]);
+        expect(h.api.wireGuardAttachments.map((r) => r.deviceId), [
+          _deviceId,
+          _deviceId,
+        ]);
+        expect(h.wireGuard.wireGuardResets, 0);
+        expect(h.api.hasAmneziaWg, isTrue);
+        expect(app.vpnStatus, VpnStatus.connected);
+      },
+    );
+
+    for (final hasWireGuard in [false, true]) {
+      test(
+        'rattachement WireGuard par ID, déjà présent = $hasWireGuard',
+        () async {
+          final h = _Harness(
+            existing: _alpha,
+            wireGuard: hasWireGuard,
+            amneziaWg: true,
+          );
+          final app = h.controller()
+            ..protocolPreference = VpnProtocolPreference.wireGuard;
+          await app.quickConnect();
+          expect(h.events, [
+            'protect',
+            'attach wg $_deviceId',
+            'plain wireguard',
+          ]);
+          expect(h.api.wireGuardAttachments.single.deviceId, _deviceId);
+          expect(h.api.hasAmneziaWg, isTrue);
+          expect(app.vpnStatus, VpnStatus.connected);
+        },
+      );
+    }
+
+    for (final code in [
+      'wireguard_profile_exists',
+      'device_exists',
+      'device_location_locked',
+      'not_found',
+    ]) {
+      test(
+        'refus WireGuard $code sans suppression ni seconde inscription',
+        () async {
+          final h = _Harness(existing: _alpha, amneziaWg: true)
+            ..api.wireGuardError = _error(
+              code,
+              status: code == 'not_found' ? 404 : 409,
+            );
+          final app = h.controller()
+            ..protocolPreference = VpnProtocolPreference.wireGuard;
+          await app.quickConnect();
+          expect(h.events, ['protect', 'attach wg $_deviceId']);
+          expect(h.wireGuard.wireGuardResets, 0);
+          expect(h.store.binding, _deviceId);
+          expect(h.api.hasAmneziaWg, isTrue);
+          expect(h.api.revoked, isFalse);
+          expect(app.activeProtocol, isNull);
+        },
+      );
+    }
+
+    test(
+      'une clé WireGuard révoquée est remplacée sur le même appareil',
+      () async {
+        final h = _Harness(existing: _alpha, amneziaWg: true)
+          ..api.wireGuardError = _error('device_identity_revoked');
+        final app = h.controller()
+          ..protocolPreference = VpnProtocolPreference.wireGuard;
+        await app.quickConnect();
+        expect(h.api.wireGuardAttachments.map((r) => r.deviceId), [
+          _deviceId,
+          _deviceId,
+        ]);
+        expect(h.api.wireGuardAttachments.map((r) => r.publicKey), [
+          'synthetic-wg-0',
+          'synthetic-wg-1',
+        ]);
+        expect(h.wireGuard.amneziaWgResets, 0);
+        expect(h.store.binding, _deviceId);
+        expect(h.api.hasAmneziaWg, isTrue);
+        expect(app.vpnStatus, VpnStatus.connected);
+      },
+    );
+  });
+
+  group('déplacement verrouillé', () {
+    for (final preference in [
+      VpnProtocolPreference.wireGuard,
+      VpnProtocolPreference.amneziaWg,
+    ]) {
+      for (final hasWireGuard in [false, true]) {
+        test('$preference et WireGuard présent = $hasWireGuard', () async {
+          final h = _Harness(
+            record: _record(_alpha.id),
+            wireGuard: hasWireGuard,
+          );
+          final app = h.controller(selected: _beta)
+            ..protocolPreference = preference;
+          await app.quickConnect();
+          expect(h.events.where((e) => e != 'protect'), [
+            'migrate $_deviceId beta-01',
+          ]);
+          expect(h.api.hasAmneziaWg, isTrue);
+          expect(h.api.revoked, isFalse);
+          expect(h.store.kept?.locationId, _alpha.id);
+          expect(h.store.binding, _deviceId);
+          expect(app.activeProtocol, isNull);
+        });
+      }
+    }
+
+    test(
+      'changement de serveur après une première connexion AmneziaWG',
+      () async {
+        final h = _Harness();
+        final app = h.controller();
+        await app.quickConnect();
+        await app.disconnectVpn();
+        h.events.clear();
+        await app.selectLocation(_beta);
+        await app.quickConnect();
+        expect(h.events.where((e) => e != 'protect'), [
+          'migrate $_deviceId beta-01',
+        ]);
+        expect(h.api.hasAmneziaWg, isTrue);
+        expect(h.wireGuard.profiles.single.locationId, _alpha.id);
+        expect(h.store.kept?.locationId, _alpha.id);
+        expect(app.activeProtocol, isNull);
+      },
+    );
+  });
+
+  group('reprise de l’appareil après changement de session', () {
+    test(
+      'seul l’identifiant est gardé et le compte le confirme avant WireGuard',
+      () async {
+        final h = _Harness();
+        final app = h.controller()..isInitialized = true;
+        await app.quickConnect();
+        await app.signOut();
+        expect(h.store.binding, isNull);
+        expect(h.store.kept, isNull);
+        expect(h.store.amneziaWgBinding, _deviceId);
+
+        final resumed = h.startupController();
+        await resumed.initialize();
+        await resumed.refreshDevices();
+        expect(resumed.currentDeviceId, _deviceId);
+        expect(h.store.binding, _deviceId);
+        h.events.clear();
+        resumed.protocolPreference = VpnProtocolPreference.wireGuard;
+        await resumed.quickConnect();
+        expect(h.api.wireGuardAttachments.single.deviceId, _deviceId);
+        expect(h.events, isNot(contains('register alpha-01')));
+        expect(resumed.activeProtocol, VpnProtocol.wireGuard);
+      },
+    );
+
+    for (final (id, hasProfile) in [
+      (null, true),
+      ('dev-other-account', true),
+      (_deviceId, false),
+    ]) {
+      test(
+        'aucune reprise pour l’identifiant $id et profil actif = $hasProfile',
+        () async {
+          final h = _Harness(
+            existing: _alpha,
+            wireGuard: true,
+            amneziaWg: hasProfile,
+          );
+          h.store
+            ..binding = null
+            ..amneziaWgBinding = id;
+          final app = h.startupController();
+          await app.initialize();
+          await app.refreshDevices();
+          expect(app.devices.single.deviceId, _deviceId);
+          expect(app.currentDeviceId, isNull);
+          expect(h.store.binding, isNull);
+          expect(h.events, isNot(contains('bind $_deviceId')));
+        },
+      );
+    }
   });
 
   group('profil gardé effacé', () {

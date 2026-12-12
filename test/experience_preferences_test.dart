@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-import 'native_protection_status_fixture.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
@@ -10,6 +11,10 @@ import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'package:fuzevpn_linux/l10n/app_localizations.dart';
+import 'package:fuzevpn_linux/main.dart';
+
+import 'native_protection_status_fixture.dart';
 import 'support/stealth_fakes.dart';
 
 const _location1 = Location(
@@ -34,6 +39,182 @@ const _profile = UserProfile(
 );
 
 void main() {
+  for (final setting in ['startup', 'autoConnect', 'notifications']) {
+    test('deux écritures rapides de $setting restent ordonnées', () async {
+      final gate = _WriteGate();
+      final store = _ExperienceStore()..writeGate = gate;
+      final window = _ExperienceWindow()..writeGate = gate;
+      final app = _controller(store: store, window: window);
+      addTearDown(app.dispose);
+      final save = switch (setting) {
+        'startup' => app.setLaunchWithWindows,
+        'autoConnect' => app.setAutoConnectOnLaunch,
+        _ => app.setWindowsNotifications,
+      };
+      final first = save(true);
+      final second = save(false);
+      await gate.started.future;
+      expect(gate.calls, 1);
+      gate.release.complete();
+      await Future.wait([first, second]);
+      expect(gate.calls, 2);
+      final reloaded = _controller(store: store, window: window);
+      addTearDown(reloaded.dispose);
+      await reloaded.initialize();
+      for (final controller in [app, reloaded]) {
+        expect(switch (setting) {
+          'startup' => controller.launchWithWindows,
+          'autoConnect' => controller.autoConnectOnLaunch,
+          _ => controller.windowsNotificationsEnabled,
+        }, isFalse);
+      }
+    });
+  }
+
+  test('un favori refusé ne supprime pas le suivant', () async {
+    final gate = _WriteGate();
+    final store = _ExperienceStore()..writeGate = gate;
+    final app = _controller(store: store);
+    addTearDown(app.dispose);
+    final first = app.toggleFavoriteLocation(_location1);
+    final second = app.toggleFavoriteLocation(_location2);
+    await gate.started.future;
+    expect(gate.calls, 1);
+    gate.release.completeError(StateError('first write failed'));
+    await Future.wait([first, second]);
+    expect(app.favoriteLocationIds, {_location2.id});
+    expect(store.savedFavorites, [_location2.id]);
+  });
+
+  testWidgets(
+    'la recherche ne construit que les lignes proches de la fenêtre',
+    (tester) async {
+      final app = _LocationPageController(_ExperienceApi(), _ExperienceStore())
+        ..protocolPreference = VpnProtocolPreference.amneziaWg
+        ..locations = [
+          for (var i = 0; i < 200; i++)
+            Location(
+              id: 'frankfurt-$i',
+              city: 'Frankfurt',
+              countryCode: 'DE',
+              displayName: 'Frankfurt ${i.toString().padLeft(3, '0')}',
+            ),
+        ];
+      addTearDown(app.dispose);
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('location-search')),
+        'Frankfurt',
+      );
+      app.capacityReads = 0;
+      await tester.pump();
+      expect(app.capacityReads, 1);
+      final first = find.byKey(
+        const ValueKey('location-server-frankfurt-0'),
+        skipOffstage: false,
+      );
+      final last = find.byKey(
+        const ValueKey('location-server-frankfurt-199'),
+        skipOffstage: false,
+      );
+      expect(first, findsOneWidget);
+      expect(last, findsNothing);
+      final scroll = Scrollable.of(tester.element(first));
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(last, findsOneWidget);
+      expect(first, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final preference in [
+    VpnProtocolPreference.amneziaWg,
+    VpnProtocolPreference.wireGuard,
+  ]) {
+    testWidgets('serveur exclusivement AmneziaWG avec $preference', (
+      tester,
+    ) async {
+      const only = Location(
+        id: 'frankfurt-awg',
+        city: 'Frankfurt',
+        countryCode: 'DE',
+        displayName: 'Frankfurt AWG',
+        supportedProtocols: {},
+        amneziaWg: AmneziaWgCapability(
+          protocolVersions: ['3.1'],
+          ipFamilies: {IpFamily.ipv4},
+        ),
+      );
+      final app = _LocationPageController(_ExperienceApi(), _ExperienceStore())
+        ..protocolPreference = preference
+        ..locations = const [_location1, only];
+      addTearDown(app.dispose);
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('location-search')),
+        only.displayName,
+      );
+      await tester.pumpAndSettle();
+      final allowed = preference == VpnProtocolPreference.amneziaWg;
+      expect(
+        find.text('Aucun serveur compatible avec le protocole choisi.'),
+        allowed ? findsNothing : findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('location-server-frankfurt-awg')),
+      );
+      await tester.pumpAndSettle();
+      expect(app.selectedLocation, allowed ? only : _location1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final favorite in [false, true]) {
+    testWidgets('erreur locale sur la page Emplacements, favori = $favorite', (
+      tester,
+    ) async {
+      final api = _ExperienceApi();
+      final app = _LocationPageController(api, _FailingStore());
+      addTearDown(app.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('location-search')),
+        _location2.displayName,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        favorite
+            ? find.byTooltip('Ajouter aux favoris')
+            : find.byKey(const ValueKey('location-server-frankfurt-02')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          favorite
+              ? 'Ce favori n’a pas pu être enregistré sur cet ordinateur.'
+              : 'Le serveur choisi n’a pas pu être enregistré sur cet ordinateur.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Impossible de vérifier cet appareil pour le moment.'),
+        findsNothing,
+      );
+      expect(app.selectedLocation, _location1);
+      expect(app.favoriteLocationIds, isEmpty);
+      expect(api.deviceReads, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   test('restaure et ordonne favoris puis emplacements récents', () async {
     final store = _ExperienceStore(
       favorites: const ['frankfurt-02'],
@@ -112,7 +293,58 @@ AppController _controller({
   window: window ?? _ExperienceWindow(),
 );
 
+class _WriteGate {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  int calls = 0;
+  Future<void> wait() async {
+    if (++calls != 1) return;
+    started.complete();
+    await release.future;
+  }
+}
+
+class _LocationPageController extends AppController {
+  _LocationPageController(_ExperienceApi api, _ExperienceStore store)
+    : super(
+        api: api,
+        store: store,
+        window: _ExperienceWindow(),
+        wireguard: _ExperienceWireGuard(),
+        openVpn: _ExperienceOpenVpn(),
+      ) {
+    language = AppLanguage.french;
+    section = AppSection.locations;
+    isInitialized = true;
+    isLoadingLocations = false;
+    locations = const [_location1, _location2];
+    selectedLocation = _location1;
+    profile = _profile;
+  }
+
+  @override
+  Future<void> initialize() async {}
+
+  int capacityReads = 0;
+
+  @override
+  Set<String> get amneziaWgLocationIds {
+    capacityReads++;
+    return {for (final item in locations) item.id};
+  }
+}
+
+class _FailingStore extends _ExperienceStore {
+  @override
+  Future<void> saveSelectedLocation(String value) async =>
+      throw StateError('write failed');
+  @override
+  Future<void> saveFavoriteLocationIds(Iterable<String> values) async =>
+      throw StateError('write failed');
+}
+
 class _ExperienceStore extends SecureStore with NoStealthStore {
+  _WriteGate? writeGate;
   // Like every store call the controller makes, the renewal marker stays
   // in this fake: an unmocked channel would never answer in a widget test.
   @override
@@ -161,9 +393,11 @@ class _ExperienceStore extends SecureStore with NoStealthStore {
   @override
   Future<StoredLocationMigration?> locationMigration() async => null;
   @override
-  Future<String?> autoConnectOnLaunch() async => autoConnect ? 'true' : 'false';
+  Future<String?> autoConnectOnLaunch() async =>
+      (savedAutoConnect ?? autoConnect).toString();
   @override
-  Future<String?> windowsNotifications() async => 'true';
+  Future<String?> windowsNotifications() async =>
+      (savedNotifications ?? true).toString();
   @override
   Future<List<String>> favoriteLocationIds() async => favorites;
   @override
@@ -173,21 +407,30 @@ class _ExperienceStore extends SecureStore with NoStealthStore {
   @override
   Future<void> saveCurrentDeviceId(String value) async {}
   @override
-  Future<void> saveFavoriteLocationIds(Iterable<String> values) async =>
-      savedFavorites = values.toList(growable: false);
+  Future<void> saveFavoriteLocationIds(Iterable<String> values) async {
+    await writeGate?.wait();
+    savedFavorites = values.toList(growable: false);
+  }
+
   @override
   Future<void> saveRecentLocationIds(Iterable<String> values) async =>
       savedRecents = values.toList(growable: false);
   @override
-  Future<void> saveAutoConnectOnLaunch(bool value) async =>
-      savedAutoConnect = value;
+  Future<void> saveAutoConnectOnLaunch(bool value) async {
+    await writeGate?.wait();
+    savedAutoConnect = value;
+  }
+
   @override
-  Future<void> saveWindowsNotifications(bool value) async =>
-      savedNotifications = value;
+  Future<void> saveWindowsNotifications(bool value) async {
+    await writeGate?.wait();
+    savedNotifications = value;
+  }
 }
 
 class _ExperienceWindow extends WindowBridge {
   bool launchAtStartup = false;
+  _WriteGate? writeGate;
 
   @override
   Future<String> deviceName() async => 'FuzeVPN 0.1.0 -- Windows';
@@ -195,8 +438,11 @@ class _ExperienceWindow extends WindowBridge {
   @override
   Future<bool> isLaunchAtStartupEnabled() async => launchAtStartup;
   @override
-  Future<void> setLaunchAtStartup(bool enabled) async =>
-      launchAtStartup = enabled;
+  Future<void> setLaunchAtStartup(bool enabled) async {
+    await writeGate?.wait();
+    launchAtStartup = enabled;
+  }
+
   @override
   void startConnectivityListener(
     Future<void> Function(WindowsConnectivityEvent event) handler,
@@ -206,6 +452,7 @@ class _ExperienceWindow extends WindowBridge {
 }
 
 class _ExperienceApi extends ApiClient with NoStealthApi {
+  int deviceReads = 0;
   @override
   Future<Subscription> subscription(String token) async => const Subscription(
     status: SubscriptionStatus.active,
@@ -219,8 +466,11 @@ class _ExperienceApi extends ApiClient with NoStealthApi {
   @override
   Future<UserProfile> me(String token) async => _profile;
   @override
-  Future<DeviceList> devices(String token) async =>
-      const DeviceList(limit: 2, devices: []);
+  Future<DeviceList> devices(String token) async {
+    deviceReads++;
+    return const DeviceList(limit: 2, devices: []);
+  }
+
   @override
   Future<DeviceConfiguration> registerDevice({
     required String token,

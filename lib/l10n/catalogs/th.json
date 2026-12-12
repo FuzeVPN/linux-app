@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "กำลังนำสิทธิ์เข้าถึง {location} ออก…",
   "Activation sur {location}…": "กำลังเปิดใช้งานที่ {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "การเปลี่ยนเซิร์ฟเวอร์ต้องดำเนินการเพิ่มเติม ลองอีกครั้งภายหลังหรือติดต่อฝ่ายสนับสนุน",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "การเปลี่ยนเซิร์ฟเวอร์ยังดำเนินต่อไป เปิดแอปภายหลังเพื่อดำเนินการต่อ",
+  "Le suivi du changement de serveur est en pause.": "หยุดติดตามความคืบหน้าการเปลี่ยนเซิร์ฟเวอร์ชั่วคราว",
   "La destination ne peut pas être confirmée.": "ไม่สามารถยืนยันปลายทางได้",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "เปลี่ยนเซิร์ฟเวอร์แล้ว คุณสามารถเชื่อมต่อได้แล้ว",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "กำลังเปลี่ยนเซิร์ฟเวอร์สำหรับอุปกรณ์นี้อยู่แล้ว ระบบจะดำเนินการต่อที่นี่เมื่อมีตัวระบุ",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "เซิร์ฟเวอร์ AmneziaWG ไม่ได้ยืนยันการเชื่อมต่อ เครือข่ายนี้อาจบล็อก UDP อยู่ เลือกตำแหน่งอื่นหรือโปรโตคอลอื่น",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ต้องอัปเดต FuzeVPN เพื่อใช้ AmneziaWG",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ไม่พร้อมใช้งานในขณะนี้",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ที่อำพรางแพ็กเก็ตเพื่อต้านทานการบล็อก VPN เชื่อมต่อ UDP กับเซิร์ฟเวอร์โดยตรง"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ที่อำพรางแพ็กเก็ตเพื่อต้านทานการบล็อก VPN เชื่อมต่อ UDP กับเซิร์ฟเวอร์โดยตรง",
+  "Changer de compte interrompt la connexion VPN en cours.": "การสลับบัญชีจะตัดการเชื่อมต่อ VPN ปัจจุบัน"
 }

@@ -81,6 +81,9 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   # FuzeVPN: hardening (above); read-only relocations, bound at start.
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:${FUZEVPN_HARDENING_OPTIONS}>")
   target_link_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Wl,-z,relro,-z,now>")
+  # GTK's pkg-config metadata may list its own indirect dependencies.
+  # Keep the bundle's direct dependencies limited to the symbols it uses.
+  target_link_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Wl,--as-needed>")
 endfunction()
 
 # Flutter library and tool build rules.

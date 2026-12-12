@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} تک رسائی ہٹائی جا رہی ہے…",
   "Activation sur {location}…": "{location} پر فعال کیا جا رہا ہے…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "سرور کی تبدیلی کے لیے کارروائی درکار ہے۔ بعد میں دوبارہ کوشش کریں یا معاونت سے رابطہ کریں۔",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "سرور کی تبدیلی جاری ہے۔ اسے دوبارہ شروع کرنے کے لیے ایپ بعد میں کھولیں۔",
+  "Le suivi du changement de serveur est en pause.": "سرور کی تبدیلی کی پیش رفت کی نگرانی عارضی طور پر روک دی گئی ہے۔",
   "La destination ne peut pas être confirmée.": "منزل کی تصدیق نہیں ہو سکتی۔",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "سرور تبدیل ہو گیا۔ اب آپ کنیکٹ کر سکتے ہیں۔",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "اس آلے کے لیے سرور کی تبدیلی پہلے ہی جاری ہے۔ شناخت کار دستیاب ہوتے ہی اسے یہاں دوبارہ شروع کیا جائے گا۔",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG سرور نے کنکشن کی تصدیق نہیں کی۔ ممکن ہے یہ نیٹ ورک UDP کو بلاک کر رہا ہو: کوئی دوسرا مقام یا کوئی دوسرا پروٹوکول منتخب کریں۔",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG استعمال کرنے کے لیے FuzeVPN کو اپ ڈیٹ کرنا ضروری ہے۔",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG اس وقت دستیاب نہیں۔",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "ایسا WireGuard جس کے پیکٹ VPN بلاکنگ کا مقابلہ کرنے کے لیے چھپائے جاتے ہیں۔ سرور سے براہ راست UDP کنکشن۔"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "ایسا WireGuard جس کے پیکٹ VPN بلاکنگ کا مقابلہ کرنے کے لیے چھپائے جاتے ہیں۔ سرور سے براہ راست UDP کنکشن۔",
+  "Changer de compte interrompt la connexion VPN en cours.": "اکاؤنٹ تبدیل کرنے سے موجودہ VPN کنکشن منقطع ہو جائے گا۔"
 }

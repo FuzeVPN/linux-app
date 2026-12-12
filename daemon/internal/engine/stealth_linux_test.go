@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
@@ -1081,10 +1082,8 @@ func TestBootAbandonsExpiredStealthEntries(t *testing.T) {
 	}
 }
 
-// Every attempt of the most entries the API gives, each with both transports
-// on IPv4 and IPv6, fits in one connection, which the interface waits 150 s
-// for (DaemonChannel.longOperationTimeout), setup and failure checks
-// included.
+// The nominal budget covers twelve waits before switching costs. The
+// interface allows 150 s including setup and failure checks.
 func TestStealthBudgetsFitEveryAttempt(t *testing.T) {
 	const attempts = maxStealthEntries * 2 * 2 // entries × transports × address families
 	if stealthOperationBudget < attempts*stealthAttemptBudget {
@@ -1092,5 +1091,42 @@ func TestStealthBudgetsFitEveryAttempt(t *testing.T) {
 	}
 	if stealthOperationBudget > 100*time.Second {
 		t.Fatalf("operation budget %v leaves too little of the 150 s the interface waits", stealthOperationBudget)
+	}
+}
+
+// Each engine takes 10 ms to start and 5 ms to stop, and each switch
+// settles for 10 ms. Those costs also come out of the overall budget.
+func TestStealthAttemptsShareOneDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		budget time.Duration
+		starts int
+	}{
+		{"first start", 35 * time.Millisecond, 1},
+		{"during switch", 120 * time.Millisecond, 1},
+		{"last wait", 200 * time.Millisecond, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := wgTestEngine(t)
+			synctest.Test(t, func(t *testing.T) {
+				stealthTestBudgets(t, 100*time.Millisecond, tc.budget)
+				stealthSwitchSettle = 10 * time.Millisecond
+				f := &stealthFake{
+					fail: func(stealth.Attempt) bool {
+						time.Sleep(10 * time.Millisecond)
+						return false
+					},
+					onClose: func(stealth.Attempt) { time.Sleep(5 * time.Millisecond) },
+				}
+				stubStealth(t, f)
+				start := time.Now()
+				if _, ok, _ := stealthTestRun(t, e, context.Background(), f, func(stealth.Attempt) bool { return false }); ok {
+					t.Fatal("attempt succeeded without a handshake")
+				}
+				if elapsed := time.Since(start); elapsed != tc.budget || len(f.steps()) != tc.starts {
+					t.Fatalf("%d engines in %v, want %d in %v", len(f.steps()), elapsed, tc.starts, tc.budget)
+				}
+			})
+		})
 	}
 }

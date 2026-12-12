@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}-এর অ্যাক্সেস সরানো হচ্ছে…",
   "Activation sur {location}…": "{location}-এ সক্রিয় করা হচ্ছে…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "সার্ভার পরিবর্তনে মনোযোগ প্রয়োজন। পরে আবার চেষ্টা করুন বা সহায়তা দলের সঙ্গে যোগাযোগ করুন।",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "সার্ভার পরিবর্তন চলছে। আবার শুরু করতে পরে অ্যাপ্লিকেশন খুলুন।",
+  "Le suivi du changement de serveur est en pause.": "সার্ভার পরিবর্তনের অগ্রগতি পর্যবেক্ষণ সাময়িকভাবে বন্ধ আছে।",
   "La destination ne peut pas être confirmée.": "গন্তব্য নিশ্চিত করা যাচ্ছে না।",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "সার্ভার পরিবর্তিত হয়েছে। এখন সংযুক্ত হতে পারেন।",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "এই ডিভাইসে ইতিমধ্যে সার্ভার পরিবর্তন চলছে। শনাক্তকারী উপলব্ধ হলেই এখানে আবার শুরু হবে।",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG সার্ভার সংযোগ নিশ্চিত করেনি। এই নেটওয়ার্ক হয়তো UDP অবরুদ্ধ করছে: অন্য একটি অবস্থান বা অন্য একটি প্রোটোকল বেছে নিন।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ব্যবহার করতে FuzeVPN আপডেট করা প্রয়োজন।",
   "AmneziaWG n’est pas disponible pour le moment.": "এই মুহূর্তে AmneziaWG উপলব্ধ নয়।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN অবরোধ এড়াতে প্যাকেটগুলো ছদ্মবেশে পাঠানো WireGuard। সার্ভারের সঙ্গে সরাসরি UDP সংযোগ।"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN অবরোধ এড়াতে প্যাকেটগুলো ছদ্মবেশে পাঠানো WireGuard। সার্ভারের সঙ্গে সরাসরি UDP সংযোগ।",
+  "Changer de compte interrompt la connexion VPN en cours.": "অ্যাকাউন্ট পরিবর্তন করলে বর্তমান VPN সংযোগ বিচ্ছিন্ন হয়ে যাবে।"
 }

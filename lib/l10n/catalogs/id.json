@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Menghapus akses ke {location}…",
   "Activation sur {location}…": "Mengaktifkan di {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Pergantian server memerlukan tindakan. Coba lagi nanti atau hubungi dukungan.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Pergantian server berlanjut. Buka aplikasi nanti untuk melanjutkannya.",
+  "Le suivi du changement de serveur est en pause.": "Pemantauan pergantian server dijeda.",
   "La destination ne peut pas être confirmée.": "Tujuan tidak dapat dikonfirmasi.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server diubah. Anda sekarang dapat terhubung.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Pergantian server sudah berlangsung untuk perangkat ini. Pergantian akan dilanjutkan di sini setelah pengenalnya tersedia.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server AmneziaWG tidak mengonfirmasi koneksi. Jaringan ini mungkin memblokir UDP: pilih lokasi lain atau protokol lain.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Pembaruan FuzeVPN diperlukan untuk menggunakan AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG tidak tersedia saat ini.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dengan paket yang disamarkan agar tahan terhadap pemblokiran VPN. Koneksi UDP langsung ke server."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dengan paket yang disamarkan agar tahan terhadap pemblokiran VPN. Koneksi UDP langsung ke server.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Beralih akun akan memutus koneksi VPN saat ini."
 }

@@ -34,8 +34,14 @@ for name in systemctl deb-systemd-invoke groupadd addgroup useradd adduser; do
     cat >"$work/bin/$name" <<EOF
 #!/bin/sh
 echo "$name \$*" >>"$work/calls"
-# Fails when the test listed the command in $work/failing.
-! grep -qx "$name" "$work/failing" 2>/dev/null
+if [ "$name" = deb-systemd-invoke ] && [ -f "$work/policy" ]; then
+    echo "policy-rc.d denied this operation" >&2
+    exit 101
+fi
+if grep -qx "$name" "$work/failing" 2>/dev/null; then
+    echo "$name: simulated failure" >&2
+    exit 1
+fi
 EOF
     chmod +x "$work/bin/$name"
 done
@@ -145,6 +151,40 @@ deb-systemd-invoke try-restart fuzevpnd.service"
 root=$(new_root upgrade-rpm offline)
 run_script core-postinstall.sh "$root" 0 2
 expect_calls "rpm %post 2, no running systemd" ""
+
+# A63. An unexpected systemd error is non-fatal but gives the operator the
+# failed command, its output and the service to inspect. Test both launchers
+# separately, without treating a policy refusal as a failed restart.
+for deb in 0 1; do
+    if [[ "$deb" == 1 ]]; then
+        launcher=deb-systemd-invoke
+        install_args=(configure "")
+        upgrade_args=(configure 1.0.0)
+    else
+        launcher=systemctl
+        install_args=(1)
+        upgrade_args=(2)
+    fi
+    printf 'systemctl\ndeb-systemd-invoke\n' >"$work/failing"
+    root=$(new_root "unit-fail-$deb" running)
+    run_script core-postinstall.sh "$root" "$deb" "${install_args[@]}" 2>"$work/err"
+    for action in "systemctl daemon-reload" "systemctl enable fuzevpnd-early-boot.service" \
+            "systemctl enable fuzevpnd.service" "$launcher start fuzevpnd.service"; do
+        check "postinst names failed $action" grep -Fq "$action failed" "$work/err"
+    done
+    check "postinst gives the reason from $launcher" grep -Fq "$launcher: simulated failure" "$work/err"
+    check "postinst gives the diagnostic command" grep -Fq 'journalctl -u fuzevpnd.service' "$work/err"
+    run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}" 2>"$work/err"
+    check "postinst names failed upgrade on $launcher" grep -Fq "$launcher try-restart fuzevpnd.service failed" "$work/err"
+    rm -f "$work/failing"
+done
+touch "$work/policy"
+root=$(new_root unit-policy running)
+run_script core-postinstall.sh "$root" 1 configure "" 2>"$work/err"
+check "first installation honours policy-rc.d" test ! -s "$work/err"
+run_script core-postinstall.sh "$root" 1 configure 1.0.0 2>"$work/err"
+check "upgrade honours policy-rc.d" test ! -s "$work/err"
+rm -f "$work/policy"
 
 # F-03: the account OpenVPN runs under is created where it is missing,
 # before the service is started or restarted, and only then.
@@ -406,6 +446,22 @@ check "the DNF key is installed by fuzevpn-core" grep -q "dst: $gpgkey\$" packag
 check "docs/distribution.md writes the DNF key before the first dnf command" \
     grep -q "curl -fsSLo $gpgkey " docs/distribution.md
 
+# A66. Expand the two documented filename patterns in a shell without ever
+# invoking dnf. Each file should be passed once even with both RPMs present.
+mkdir "$work/rpms"
+touch "$work/rpms"/fuzevpn{,-core}-1.0.1-1.x86_64.rpm
+for doc in README.md README.fr.md; do
+    read -r -a patterns <<<"$(sed -n 's/^sudo dnf install //p' "$doc")"
+    (
+        cd "$work/rpms"
+        # shellcheck disable=SC2206 # glob expansion is what is being tested
+        files=(${patterns[@]})
+        printf '%s\n' "${files[@]}" | sort
+    ) >"$work/rpm-args"
+    check "$doc: both RPMs selected exactly once" \
+        cmp -s "$work/rpm-args" <(printf '%s\n' ./fuzevpn{,-core}-1.0.1-1.x86_64.rpm | sort)
+done
+
 # --- nfpm definitions --------------------------------------------------------
 
 check "fuzevpn depends on the ayatana library it links, without alternative" \
@@ -417,6 +473,10 @@ check "the AppStream release is rendered, not written by hand" \
 check "the package installs the rendered AppStream file" \
     grep -q 'src: build/pkg/com.fuzevpn.FuzeVPN.metainfo.xml' packaging/nfpm-gui.yaml
 check "no zypper promise in nfpm-core.yaml" bash -c '! grep -q "DNF / YUM / zypper" packaging/nfpm-core.yaml'
+
+# Exercise the real date validation and manifest with fake build tools.
+bash packaging/tests/build-packages.sh
+bash packaging/completions/test-fuzevpn.sh
 
 # --- systemd unit ------------------------------------------------------------
 

@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} ର ପ୍ରବେଶ ହଟାଯାଉଛି…",
   "Activation sur {location}…": "{location} ରେ ସକ୍ରିୟ କରାଯାଉଛି…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "ସର୍ଭର ପରିବର୍ତ୍ତନ ପାଇଁ କାର୍ଯ୍ୟ ଆବଶ୍ୟକ। ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ସହାୟତା ସହ ଯୋଗାଯୋଗ କରନ୍ତୁ।",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "ସର୍ଭର ପରିବର୍ତ୍ତନ ଚାଲିଛି। ଏହା ପୁଣି ଆରମ୍ଭ କରିବା ପାଇଁ ପରେ ଆପ୍ ଖୋଲନ୍ତୁ।",
+  "Le suivi du changement de serveur est en pause.": "ସର୍ଭର ପରିବର୍ତ୍ତନର ଅଗ୍ରଗତି ନିରୀକ୍ଷଣ ସାମୟିକ ଭାବେ ବନ୍ଦ ଅଛି।",
   "La destination ne peut pas être confirmée.": "ଗନ୍ତବ୍ୟ ନିଶ୍ଚିତ କରିହେଉନାହିଁ।",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "ସର୍ଭର ବଦଳାଯାଇଛି। ଏବେ ସଂଯୋଗ କରିପାରିବେ।",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ଏହି ଡିଭାଇସ୍ ପାଇଁ ସର୍ଭର ପରିବର୍ତ୍ତନ ପୂର୍ବରୁ ଚାଲିଛି। ଏହାର ପରିଚାୟକ ଉପଲବ୍ଧ ହେଲେ ଏଠାରେ ପୁଣି ଆରମ୍ଭ ହେବ।",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG ସର୍ଭର ସଂଯୋଗକୁ ନିଶ୍ଚିତ କଲା ନାହିଁ। ଏହି ନେଟୱର୍କ ହୁଏତ UDP କୁ ଅବରୋଧ କରୁଛି: ଅନ୍ୟ ଏକ ଅବସ୍ଥାନ କିମ୍ବା ଅନ୍ୟ ଏକ ପ୍ରୋଟୋକଲ ବାଛନ୍ତୁ।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ବ୍ୟବହାର ପାଇଁ FuzeVPN ଅପଡେଟ୍ ଆବଶ୍ୟକ।",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ଏହି ମୁହୂର୍ତ୍ତରେ ଉପଲବ୍ଧ ନାହିଁ।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN ଅବରୋଧକୁ ପ୍ରତିରୋଧ କରିବା ପାଇଁ ପ୍ୟାକେଟଗୁଡ଼ିକୁ ଛଦ୍ମବେଶରେ ପଠାଉଥିବା WireGuard। ସର୍ଭର ସହ ସିଧାସଳଖ UDP ସଂଯୋଗ।"
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN ଅବରୋଧକୁ ପ୍ରତିରୋଧ କରିବା ପାଇଁ ପ୍ୟାକେଟଗୁଡ଼ିକୁ ଛଦ୍ମବେଶରେ ପଠାଉଥିବା WireGuard। ସର୍ଭର ସହ ସିଧାସଳଖ UDP ସଂଯୋଗ।",
+  "Changer de compte interrompt la connexion VPN en cours.": "ଆକାଉଣ୍ଟ ବଦଳାଇଲେ ବର୍ତ୍ତମାନର VPN ସଂଯୋଗ ବିଚ୍ଛିନ୍ନ ହେବ।"
 }

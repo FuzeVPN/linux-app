@@ -45,9 +45,16 @@ func randomToken() (string, error) {
 
 func (a *App) login(ctx context.Context, args []string) error {
 	fs := newFlags("login")
-	email := fs.String("email", "", "sign in with this e-mail address and a password")
+	var email string
+	fs.Func("email", "sign in with this e-mail address and a password", func(value string) error {
+		email = strings.TrimSpace(value)
+		if email == "" || strings.HasPrefix(email, "--") {
+			return errors.New("missing e-mail address")
+		}
+		return nil
+	})
 	noBrowser := fs.Bool("no-browser", false, "print the sign-in address instead of opening a browser")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return fmt.Errorf("usage: fuzevpn login [--email ADDRESS] [--no-browser]")
 	}
 	client, err := a.apiClient(ctx, false)
@@ -55,8 +62,8 @@ func (a *App) login(ctx context.Context, args []string) error {
 		return err
 	}
 	var session api.Session
-	if *email != "" {
-		session, err = a.passwordLogin(ctx, client, *email)
+	if email != "" {
+		session, err = a.passwordLogin(ctx, client, email)
 	} else {
 		session, err = a.browserLogin(ctx, client, *noBrowser)
 	}
@@ -312,8 +319,8 @@ func (a *App) logout(ctx context.Context) error {
 		return err
 	}
 	// Disconnect first: the kill switch of this account must not outlive it.
-	_ = a.daemon.Call(ctx, "wireguard", "disconnect", nil, nil)
-	_ = a.daemon.Call(ctx, "openvpn", "disconnect", nil, nil)
+	wgErr := a.daemon.Call(ctx, "wireguard", "disconnect", nil, nil)
+	ovpnErr := a.daemon.Call(ctx, "openvpn", "disconnect", nil, nil)
 	// The connection at startup of this account, its saved WireGuard
 	// configuration and its reconnection data go with the session; a service
 	// that predates system.forgetAccount answers not_implemented.
@@ -333,10 +340,48 @@ func (a *App) logout(ctx context.Context) error {
 	if ended && revokeErr != nil {
 		fmt.Fprintf(a.Err, "The session could not be ended on the server (%s); it is removed from this computer.\n", describe(revokeErr))
 	}
-	fmt.Fprintln(a.Out, "Signed out.")
+	disconnectErr := a.confirmSignOutDisconnect(ctx, wgErr, ovpnErr)
+	if disconnectErr != nil {
+		fmt.Fprintln(a.Out, "Signed out of FuzeVPN on this computer.")
+		fmt.Fprintln(a.Err, "VPN disconnection could not be confirmed. Check with `fuzevpn status` and retry `fuzevpn disconnect`.")
+	} else {
+		fmt.Fprintln(a.Out, "Signed out.")
+	}
 	if forgetErr != nil {
 		fmt.Fprintln(a.Err, "The connection at startup could not be turned off. Run: fuzevpn set autoconnect off")
 		return forgetErr
+	}
+	return disconnectErr
+}
+
+// The second stop can finish a release that initially failed. Conversely,
+// forgetting the account alone never stops a tunnel. Check the shared state
+// after removing the session, without treating another account's VPN as ours.
+func (a *App) confirmSignOutDisconnect(ctx context.Context, wgErr, ovpnErr error) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// Only explicit null fields confirm that the tunnel and protection
+	// are gone. Missing fields (including an empty reply) stay non-nil.
+	status := daemonState{Tunnel: &daemonTunnel{}, Protection: &protectionState{}}
+	err := a.readDaemonStatus(ctx, &status)
+	switch {
+	case err != nil:
+		return errors.Join(wgErr, ovpnErr, err)
+	case status.ReleasePending:
+		return errors.New("the service is still releasing network protection")
+	case status.Protection != nil && status.Protection.OwnedByAnotherUser:
+		fmt.Fprintln(a.Out, "The VPN of another account remains in place.")
+		return nil
+	case status.Tunnel != nil || status.Protection != nil:
+		if err := errors.Join(wgErr, ovpnErr); err != nil {
+			return err
+		}
+		return errors.New("the service did not confirm that the VPN and network protection stopped")
+	}
+	// releasePending only covers the firewall. The final stop can still
+	// report a routing cleanup failure after clearing the tunnel and intent.
+	if ovpnErr != nil && (wgErr != nil || hasServiceCode(ovpnErr, "network_protection_failed")) {
+		return errors.Join(wgErr, ovpnErr)
 	}
 	return nil
 }

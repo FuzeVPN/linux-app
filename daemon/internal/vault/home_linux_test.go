@@ -46,7 +46,24 @@ func TestStatHome(t *testing.T) {
 	}
 
 	since := time.Now().UnixNano()
-	time.Sleep(10 * time.Millisecond)
+	// Linux can stamp a new directory with the previous filesystem clock
+	// tick, even after a short sleep on a busy VM. Wait for a later tick
+	// on this filesystem before creating the replacement under test.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		probe, err := os.MkdirTemp(root, "tick-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mark, ok := statHome(probe)
+		if ok && mark.Born > since {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("filesystem timestamp did not advance beyond %d", since)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err := os.RemoveAll(home); err != nil {
 		t.Fatal(err)
 	}

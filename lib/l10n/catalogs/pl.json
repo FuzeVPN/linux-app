@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "Usuwanie dostępu do {location}…",
   "Activation sur {location}…": "Aktywacja w {location}…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Zmiana serwera wymaga działania. Spróbuj ponownie później lub skontaktuj się z pomocą techniczną.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Zmiana serwera trwa. Otwórz aplikację później, aby ją wznowić.",
+  "Le suivi du changement de serveur est en pause.": "Śledzenie zmiany serwera jest wstrzymane.",
   "La destination ne peut pas être confirmée.": "Nie można potwierdzić miejsca docelowego.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Serwer zmieniony. Możesz się teraz połączyć.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Zmiana serwera dla tego urządzenia już trwa. Zostanie wznowiona tutaj, gdy tylko jej identyfikator będzie dostępny.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Serwer AmneziaWG nie potwierdził połączenia. Ta sieć może blokować UDP: wybierz inną lokalizację lub inny protokół.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Do korzystania z AmneziaWG wymagana jest aktualizacja FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG jest obecnie niedostępny.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard z zamaskowanymi pakietami, odporny na blokowanie VPN. Bezpośrednie połączenie UDP z serwerem."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard z zamaskowanymi pakietami, odporny na blokowanie VPN. Bezpośrednie połączenie UDP z serwerem.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Zmiana konta przerywa bieżące połączenie VPN."
 }

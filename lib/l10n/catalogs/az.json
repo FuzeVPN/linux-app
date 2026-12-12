@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} məkanına giriş ləğv edilir…",
   "Activation sur {location}…": "{location} məkanında aktivləşdirilir…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "Server dəyişikliyi diqqət tələb edir. Daha sonra yenidən cəhd edin və ya dəstək xidməti ilə əlaqə saxlayın.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "Server dəyişikliyi davam edir. Davam etmək üçün tətbiqi sonra açın.",
+  "Le suivi du changement de serveur est en pause.": "Server dəyişikliyinin izlənməsi müvəqqəti dayandırılıb.",
   "La destination ne peut pas être confirmée.": "Təyinatı təsdiqləmək mümkün deyil.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "Server dəyişdirildi. İndi qoşula bilərsiniz.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "Bu cihaz üçün server dəyişikliyi artıq davam edir. Onun identifikatoru əlçatan olan kimi burada davam edəcək.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveri bağlantını təsdiqləmədi. Bu şəbəkə UDP-ni bloklaya bilər: başqa məkan və ya başqa protokol seçin.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG-dən istifadə etmək üçün FuzeVPN yenilənməlidir.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG hazırda əlçatan deyil.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN bloklanmasına qarşı durmaq üçün paketləri maskalanmış WireGuard. Serverə birbaşa UDP bağlantısı."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN bloklanmasına qarşı durmaq üçün paketləri maskalanmış WireGuard. Serverə birbaşa UDP bağlantısı.",
+  "Changer de compte interrompt la connexion VPN en cours.": "Hesabı dəyişmək cari VPN bağlantısını kəsir."
 }

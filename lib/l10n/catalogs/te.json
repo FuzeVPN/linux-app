@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location}కు ప్రాప్యతను తీసివేస్తోంది…",
   "Activation sur {location}…": "{location}లో సక్రియం చేస్తోంది…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "సర్వర్ మార్పుకు శ్రద్ధ అవసరం. తర్వాత మళ్లీ ప్రయత్నించండి లేదా సహాయ బృందాన్ని సంప్రదించండి.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "సర్వర్ మార్పు కొనసాగుతోంది. దాన్ని తిరిగి ప్రారంభించడానికి అనువర్తనాన్ని తర్వాత తెరవండి.",
+  "Le suivi du changement de serveur est en pause.": "సర్వర్ మార్పు పురోగతిని పర్యవేక్షించడం తాత్కాలికంగా ఆపివేయబడింది.",
   "La destination ne peut pas être confirmée.": "గమ్యస్థానాన్ని నిర్ధారించడం సాధ్యం కాదు.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "సర్వర్ మారింది. మీరు ఇప్పుడు కనెక్ట్ అవ్వవచ్చు.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "ఈ పరికరానికి సర్వర్ మార్పు ఇప్పటికే జరుగుతోంది. దాని గుర్తింపు అందుబాటులోకి వచ్చిన వెంటనే ఇక్కడ తిరిగి ప్రారంభమవుతుంది.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG సర్వర్ కనెక్షన్‌ను నిర్ధారించలేదు. ఈ నెట్‌వర్క్ UDP‌ను బ్లాక్ చేస్తుండవచ్చు: మరో స్థానాన్ని లేదా మరో ప్రోటోకాల్‌ను ఎంచుకోండి.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG‌ను ఉపయోగించడానికి FuzeVPN నవీకరణ అవసరం.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ప్రస్తుతం అందుబాటులో లేదు.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN బ్లాకింగ్‌ను తట్టుకునేలా ప్యాకెట్లను మారువేషంలో పంపే WireGuard. సర్వర్‌కు నేరుగా UDP కనెక్షన్."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN బ్లాకింగ్‌ను తట్టుకునేలా ప్యాకెట్లను మారువేషంలో పంపే WireGuard. సర్వర్‌కు నేరుగా UDP కనెక్షన్.",
+  "Changer de compte interrompt la connexion VPN en cours.": "ఖాతాను మార్చితే ప్రస్తుత VPN కనెక్షన్ తెగిపోతుంది."
 }

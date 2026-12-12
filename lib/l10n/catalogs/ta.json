@@ -645,7 +645,7 @@
   "Retrait de l’accès à {location}…": "{location} அணுகல் அகற்றப்படுகிறது…",
   "Activation sur {location}…": "{location} இல் செயல்படுத்தப்படுகிறது…",
   "Le changement de serveur nécessite une intervention. Réessayez plus tard ou contactez l’assistance.": "சேவையக மாற்றத்தில் கவனம் தேவை. பிறகு மீண்டும் முயற்சிக்கவும் அல்லது உதவியைத் தொடர்புகொள்ளவும்.",
-  "Le changement de serveur continue. Ouvrez l’application plus tard pour le reprendre.": "சேவையக மாற்றம் தொடர்கிறது. அதைத் தொடரப் பயன்பாட்டைப் பின்னர் திறக்கவும்.",
+  "Le suivi du changement de serveur est en pause.": "சேவையக மாற்றத்தின் முன்னேற்றத்தைக் கண்காணிப்பது தற்காலிகமாக நிறுத்தப்பட்டுள்ளது.",
   "La destination ne peut pas être confirmée.": "இலக்கை உறுதிப்படுத்த முடியவில்லை.",
   "Serveur modifié. Vous pouvez maintenant vous connecter.": "சேவையகம் மாற்றப்பட்டது. இப்போது இணைக்கலாம்.",
   "Un changement de serveur est déjà en cours pour cet appareil. Il sera repris ici dès que son identifiant est disponible.": "இந்தச் சாதனத்திற்கான சேவையக மாற்றம் ஏற்கனவே நடைபெறுகிறது. அதன் அடையாளங்காட்டி கிடைத்ததும் இங்கே தொடரும்.",
@@ -920,5 +920,6 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG சேவையகம் இணைப்பை உறுதிப்படுத்தவில்லை. இந்தப் பிணையம் UDP-ஐத் தடுக்கக்கூடும்: வேறு இருப்பிடம் அல்லது வேறு நெறிமுறையைத் தேர்ந்தெடுக்கவும்.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG-ஐப் பயன்படுத்த FuzeVPN புதுப்பிப்பு தேவை.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG தற்போது கிடைக்கவில்லை.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN தடுப்பை எதிர்க்கும் வகையில் பாக்கெட்டுகள் மாறுவேடமிடப்பட்ட WireGuard. சேவையகத்துடன் நேரடி UDP இணைப்பு."
+  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN தடுப்பை எதிர்க்கும் வகையில் பாக்கெட்டுகள் மாறுவேடமிடப்பட்ட WireGuard. சேவையகத்துடன் நேரடி UDP இணைப்பு.",
+  "Changer de compte interrompt la connexion VPN en cours.": "கணக்கை மாற்றினால் தற்போதைய VPN இணைப்பு துண்டிக்கப்படும்."
 }

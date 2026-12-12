@@ -90,7 +90,7 @@ func (f *fakeService) handle(req ipc.Request) (any, *ipc.Error) {
 	case "wireguard.disconnect", "openvpn.disconnect":
 		return nil, nil
 	case "system.status":
-		return map[string]any{}, nil
+		return map[string]any{"tunnel": nil, "protection": nil}, nil
 	case "wireguard.resolveApiAddresses":
 		return []string{}, nil
 	}
@@ -538,12 +538,13 @@ func TestSignInEndsTheReplacedRenewableSession(t *testing.T) {
 
 func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 	service, daemon := startService(t, map[string]string{
-		"renewable_session": renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil),
-		"access_token":      accessOld,
-		"current_device_id": "device-1",
-		"stealth_cache":     `{"version":1}`,
-		"amneziawg_profile": `{"version":1}`,
-		"selected_location": "paris-01",
+		"renewable_session":   renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil),
+		"access_token":        accessOld,
+		"current_device_id":   "device-1",
+		"amneziawg_device_id": "device-1",
+		"stealth_cache":       `{"version":1}`,
+		"amneziawg_profile":   `{"version":1}`,
+		"selected_location":   "paris-01",
 	})
 	fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
 		w.WriteHeader(http.StatusNoContent)
@@ -567,6 +568,9 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 	}
 	if _, ok := service.get("selected_location"); !ok {
 		t.Error("preferences removed")
+	}
+	if id, ok := service.get("amneziawg_device_id"); !ok || id != "device-1" {
+		t.Error("missing AmneziaWG device hint for a later sign-in")
 	}
 	if !strings.Contains(out.String(), "Signed out.") {
 		t.Errorf("output %q", out.String())
