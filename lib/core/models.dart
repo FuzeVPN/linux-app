@@ -559,9 +559,8 @@ class DeviceConfiguration {
 
 /// A device enrolled on the signed-in FuzeVPN account.
 ///
-/// This deliberately contains no WireGuard key, tunnel address, endpoint, or
-/// other connection secret. Those values are only used transiently by the
-/// native tunnel bridge when a connection is requested.
+/// The device list contains metadata only. Tunnel activations are stored
+/// separately in the protected cache for the account, device and node.
 class VpnDevice {
   const VpnDevice({
     required this.deviceId,

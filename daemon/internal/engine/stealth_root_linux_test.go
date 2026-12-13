@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,8 +36,8 @@ import (
 // connection but the one to the entry of its running engine, so no local
 // server pair can run beside it. Everything else is real: kernel WireGuard to
 // the loopback, the firewall with the guard of the port, the routing without
-// the endpoint rule, and the WireGuard server, a peer interface of the
-// namespace that the relay reaches as the entry would.
+// the endpoint rule, and the WireGuard server, a peer interface in a
+// second private namespace whose UDP transport stays on this loopback.
 
 // stealthRootServer is the address of the WireGuard server, a public
 // address given to the loopback of the namespace, so that it passes the
@@ -54,6 +55,8 @@ type stealthRelay struct {
 	conn     *net.UDPConn
 	upstream *net.UDPConn
 	closed   atomic.Bool
+	// The frozen relay forwards the handshake but drops incoming data.
+	frozen, handshake, data atomic.Bool
 	// payloads are the packets received from other sources than the first
 	// one, WireGuard.
 	mu       sync.Mutex
@@ -139,6 +142,15 @@ func startStealthRelay(cfg stealth.StartConfig, dead bool) (*stealthRelay, error
 				n, err := r.upstream.Read(buf)
 				if err != nil {
 					return
+				}
+				if n > 0 && buf[0] == 2 { // WireGuard handshake response
+					r.handshake.Store(true)
+				}
+				if n > 32 && buf[0] == 4 { // encrypted IP packet, not a keepalive
+					r.data.Store(true)
+					if r.frozen.Load() {
+						continue
+					}
 				}
 				if to := wireguard.Load(); to != nil {
 					_, _ = conn.WriteToUDP(buf[:n], to)
@@ -239,10 +251,68 @@ func stealthRootPeerUp(t *testing.T, e *Engine) wgtypes.Key {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	// A UDP reply from the same namespace as the client would take a local
+	// route instead of crossing the tunnel. Move only the server interface.
+	var dns *net.UDPConn
+	ready := make(chan struct{})
+	go func() {
+		defer close(ready)
+		dns, err = stealthRootDNS(link)
+	}()
+	<-ready
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = dns.Close() })
+	go func() {
+		var buf [512]byte
+		for {
+			n, from, err := dns.ReadFromUDP(buf[:])
+			if err != nil {
+				return
+			}
+			if n >= 12 {
+				buf[2], buf[3] = 0x81, 0x80 // response with no answers
+				_, _ = dns.WriteToUDP(buf[:n], from)
+			}
+		}
+	}()
 	return theirs.PublicKey()
+}
+
+// stealthRootDNS runs on its own thread, which exits with this goroutine.
+// The DNS socket keeps its namespace alive until the end of the test.
+func stealthRootDNS(link netlink.Link) (*net.UDPConn, error) {
+	runtime.LockOSThread()
+	client, err := netlink.NewHandle(unix.NETLINK_ROUTE)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
+		return nil, err
+	}
+	ns, err := os.Open("/proc/thread-self/ns/net")
+	if err != nil {
+		return nil, err
+	}
+	defer ns.Close()
+	if err := client.LinkSetNsFd(link, int(ns.Fd())); err != nil {
+		return nil, err
+	}
+	peer, err := netlink.LinkByName(stealthRootPeer)
+	if err != nil {
+		return nil, err
+	}
+	ip := net.ParseIP("10.66.0.1").To4()
+	addr := &netlink.Addr{IPNet: &net.IPNet{IP: ip, Mask: net.CIDRMask(24, 32)}}
+	if err := netlink.AddrAdd(peer, addr); err != nil {
+		return nil, err
+	}
+	if err := netlink.LinkSetUp(peer); err != nil {
+		return nil, err
+	}
+	return net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: 53})
 }
 
 func stealthRootArgs(t *testing.T, server wgtypes.Key) wgConnectArgs {
@@ -376,6 +446,54 @@ func TestRootStealthConnectsThroughTheLoopbackEngine(t *testing.T) {
 	if e.wgStealth != nil {
 		t.Fatal("stealth state kept after the disconnect")
 	}
+}
+
+// A handshake alone does not carry the DNS response. The next transport
+// must negotiate a new session with the same peer and carry the reply.
+func TestRootStealthRetriesFrozenHandshakeOnNextTransport(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	server := stealthRootPeerUp(t, e)
+	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return false })
+	relay := startStealth
+	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
+		engine, err := relay(ctx, cfg)
+		if err == nil && cfg.Attempt.Transport.Type == stealth.TransportRaw {
+			engine.(*stealthRelay).frozen.Store(true)
+		}
+		return engine, err
+	}
+	saved := initialTrafficTimeout
+	initialTrafficTimeout = 2 * time.Second
+	t.Cleanup(func() { initialTrafficTimeout = saved })
+
+	request := stealthRootArgs(t, server)
+	start := time.Now()
+	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, request))
+	if ipcErr != nil {
+		t.Fatalf("connectStealth: %+v", ipcErr)
+	}
+	if elapsed := time.Since(start); elapsed < initialTrafficTimeout {
+		t.Fatalf("frozen attempt ended after %s", elapsed)
+	}
+	started := relays()
+	if len(started) != 2 || !started[0].closed.Load() || started[1].closed.Load() {
+		t.Fatalf("want two attempts with only the second still running, got %d attempts", len(started))
+	}
+	for i, transport := range []string{stealth.TransportRaw, stealth.TransportXHTTP} {
+		r := started[i]
+		if r.attempt.Entry.ID != "ent_a" || r.attempt.Transport.Type != transport {
+			t.Fatalf("attempt %d = %s/%s, want ent_a/%s", i, r.attempt.Entry.ID, r.attempt.Transport.Type, transport)
+		}
+		if !r.handshake.Load() || !r.data.Load() {
+			t.Fatalf("attempt %d: handshake %v, incoming data %v", i, r.handshake.Load(), r.data.Load())
+		}
+	}
+	if !e.wireGuardConnected() {
+		t.Fatal("second transport failed to establish a working tunnel")
+	}
+	disconnectTestStop(t, e, WireGuard)
 }
 
 // When no entry carries a handshake, the connection fails with

@@ -449,7 +449,7 @@ void main() {
     for (final (mode, label) in [
       (VpnProtocolPreference.wireGuard, 'WireGuard'),
       (VpnProtocolPreference.openVpn, 'OpenVPN'),
-      (VpnProtocolPreference.stealth, 'Stealth'),
+      (VpnProtocolPreference.stealth, 'Furtif'),
       (VpnProtocolPreference.amneziaWg, 'AmneziaWG'),
       (VpnProtocolPreference.automatic, 'Automatique'),
     ]) {

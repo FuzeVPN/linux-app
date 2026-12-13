@@ -96,6 +96,9 @@ type Engine struct {
 	events  *eventHub
 	access  *accessControl
 
+	// Physical network of the current automatic protocol hints.
+	automatic automaticNetwork
+
 	// mu serializes every operation that changes tunnels or protection.
 	mu sync.Mutex
 	// stops advances under mu on an explicit stop. A client continuing a
@@ -229,6 +232,8 @@ func New(cfg Config) (*Engine, error) {
 		routing: netconf.Routing{Table: cfg.Table, Mark: cfg.Mark, PriorityBase: cfg.RulePriority},
 		events:  newEventHub(),
 		access:  newAccessControl(),
+
+		automatic: automaticNetwork{identify: physicalNetworkID, now: time.Now},
 	}
 	netconf.SetConnectivityAnchor(e.connectivityAnchor)
 	return e, nil
@@ -609,7 +614,7 @@ var userActionMethods = map[string]bool{
 
 // ownMethods concern only the data of the calling account.
 var ownMethods = map[string]map[string]bool{
-	"system": {"forgetAccount": true},
+	"system": {"forgetAccount": true, "automaticNetwork": true},
 }
 
 // ownScope reports whether req concerns only what already belongs to caller:
@@ -652,7 +657,7 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 		switch req.Method {
 		case "prepareConnection", "connect", "importAndConnect", "connectStealth", "connectAmneziaWG", "reconnect",
 			"disconnect", "disconnectAll", "suspendForMigration",
-			"prepareIdentityForAccount", "getOrCreatePublicKey", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile":
+			"prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile":
 			guarded, err := e.guardContinuation(ctx, req.Args)
 			if err != nil {
 				return nil, err
@@ -660,7 +665,7 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 			ctx = guarded
 		}
 		switch req.Method {
-		case "prepareIdentityForAccount", "getOrCreatePublicKey", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile", "connect", "importAndConnect":
+		case "prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile", "connect", "importAndConnect":
 			guarded, err := e.guardDevice(ctx, caller, req.Args)
 			if err != nil {
 				return nil, err

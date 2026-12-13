@@ -590,6 +590,11 @@ class AppStrings {
   String get _catalogCode =>
       language == AppLanguage.system ? 'fr' : language.storageValue;
 
+  // The Linux app calls the mode "Furtif" in French. Keep the shared
+  // catalog and the service protocol's protected Stealth name intact.
+  String get stealthModeName =>
+      PlatformFeatures.isLinux && _catalogCode == 'fr' ? 'Furtif' : 'Stealth';
+
   BrowserAuthPageTexts get browserAuthPageTexts => BrowserAuthPageTexts(
     languageTag: (language.locale ?? const Locale('fr')).toLanguageTag(),
     isRightToLeft: language.isRightToLeft,
@@ -621,7 +626,12 @@ class AppStrings {
   String text(String french) {
     final catalog = translationCatalogs[_catalogCode];
     final exact = catalog?[french];
-    if (exact != null) return PlatformFeatures.adaptWording(exact);
+    if (exact != null) {
+      final wording = PlatformFeatures.adaptWording(exact);
+      return wording.contains('Stealth')
+          ? wording.replaceAll('Stealth', stealthModeName)
+          : wording;
+    }
     final retry = _retryPattern.firstMatch(french);
     if (retry != null) return _retryDelay(retry.group(1)!);
     // Controllers retain their original messages for state comparisons. Translate

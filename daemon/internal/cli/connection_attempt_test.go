@@ -208,21 +208,32 @@ func TestDeviceBindingChangesDuringEnrollment(t *testing.T) {
 	}
 }
 
-func TestOpenVPNAvailabilityFailureOnAutomaticSelection(t *testing.T) {
+func TestOpenVPNAvailabilityOnlyCheckedForManualSelection(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		protocols   []string
-		unavailable bool
-		wantConnect bool
+		name     string
+		saved    string
+		override string
+		dual     bool
+		want     string
 	}{
-		{"busy", []string{"openvpn"}, false, false},
-		{"absent", []string{"openvpn"}, true, false},
-		{"WireGuard offered", []string{"wireguard", "openvpn"}, false, true},
+		{"manual busy", "", "openvpn", false, "busy"},
+		{"manual absent", "openvpn", "", false, "absent"},
+		{"saved manual", "openvpn", "", false, "OpenVPN"},
+		{"manual overrides auto", "auto", "openvpn", false, "OpenVPN"},
+		{"first run OpenVPN only", "", "", false, "manual required"},
+		{"auto overrides saved OpenVPN", "openvpn", "auto", false, "manual required"},
+		{"saved auto", "auto", "", false, "manual required"},
+		{"WireGuard offered", "", "auto", true, "WireGuard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, app := connectingDaemon(t, &portalProbe{})
+			d.handle("openvpn.getOrCreateCsr", func(json.RawMessage) (any, *ipc.Error) { return "csr", nil })
+			d.handle("openvpn.importAndConnect", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
 			d.handle("openvpn.isAvailable", func(json.RawMessage) (any, *ipc.Error) {
-				if tc.unavailable {
+				if tc.want == "OpenVPN" {
+					return true, nil
+				}
+				if tc.want == "absent" {
 					return false, nil
 				}
 				return nil, &ipc.Error{Code: "broker_busy"}
@@ -234,21 +245,42 @@ func TestOpenVPNAvailabilityFailureOnAutomaticSelection(t *testing.T) {
 					_ = json.NewEncoder(w).Encode(api.Profile{UserID: "u1"})
 				case "/v1/locations":
 					location := dualStackLocation
-					location.SupportedProtocols = tc.protocols
+					if !tc.dual {
+						location.SupportedProtocols = []string{"openvpn"}
+						location.SupportedIPFamilies = []string{"ipv4"}
+					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"locations": []api.Location{location}})
 				case "/v1/devices":
 					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1"})
+				case "/v1/devices/dev-1/profiles/openvpn":
+					if tc.want != "OpenVPN" {
+						t.Error("unexpected OpenVPN profile request")
+					}
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(issued("cert", longValidity).body)
 				default:
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
 				}
 			})
-			err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
-			if (err == nil) != tc.wantConnect || d.called("wireguard.connect") != tc.wantConnect ||
-				hasServiceCode(err, "broker_busy") != (!tc.unavailable && !tc.wantConnect) {
+			if tc.saved != "" {
+				d.set("vpn_protocol", tc.saved)
+			}
+			args := []string{"paris"}
+			if tc.override != "" {
+				args = append(args, "--protocol", tc.override)
+			}
+			err := app.connect(t.Context(), args)
+			wg, ovpn := tc.want == "WireGuard", tc.want == "OpenVPN"
+			if (err == nil) != (wg || ovpn) || d.called("wireguard.connect") != wg ||
+				d.called("openvpn.isAvailable") != (ovpn || tc.want == "busy" || tc.want == "absent") ||
+				d.called("openvpn.prepareConnection") != ovpn || d.called("openvpn.importAndConnect") != ovpn ||
+				d.called("store.write") != (wg || ovpn) || d.get("vpn_protocol") != tc.saved {
 				t.Fatalf("unexpected protocol choice: %v", err)
 			}
-			if err != nil && strings.Contains(describe(err), "install OpenVPN") != tc.unavailable {
-				t.Fatalf("unexpected installation advice: %v", err)
+			if hasServiceCode(err, "broker_busy") != (tc.want == "busy") ||
+				errors.Is(err, errOpenVPNMissing) != (tc.want == "absent") ||
+				(err != nil && strings.Contains(describe(err), "--protocol openvpn")) != (tc.want == "manual required") {
+				t.Fatalf("unexpected advice: %v", err)
 			}
 		})
 	}

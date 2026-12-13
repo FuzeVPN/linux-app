@@ -7,6 +7,9 @@ import 'diagnostic_log.dart';
 
 import 'models.dart';
 import 'split_tunnel.dart';
+import 'wireguard_profile.dart';
+
+export 'wireguard_profile.dart';
 
 class SecuritySettings {
   const SecuritySettings({
@@ -112,6 +115,8 @@ class SecureStore {
   // secrets, which the contract keeps with the WireGuard key.
   static const _stealthCache = 'stealth_cache';
   static const _maxStealthCacheBytes = 64 * 1024;
+  static const _wireGuardProfile = 'wireguard_profile';
+  static const _maxWireGuardProfileBytes = 16 * 1024;
   // One JSON record (AmneziaWgProfileRecord): the profile carries the
   // node's header protection key, which the contract keeps in protected
   // storage.
@@ -304,6 +309,41 @@ class SecureStore {
   Future<void> saveAmneziaWgDeviceId(String value) =>
       _write(_amneziaWgDeviceId, value);
   Future<void> clearAmneziaWgDeviceId() => _delete(_amneziaWgDeviceId);
+
+  Future<void> saveWireGuardProfile(String value) async {
+    if (utf8.encode(value).length > _maxWireGuardProfileBytes) {
+      throw const FormatException('Profil WireGuard trop volumineux.');
+    }
+    await _write(_wireGuardProfile, value);
+  }
+
+  Future<void> clearWireGuardProfile() => _delete(_wireGuardProfile);
+
+  Future<WireGuardProfileRecord?> wireGuardProfile({
+    required String userId,
+    required String deviceId,
+    required String locationId,
+    required String publicKey,
+  }) async {
+    try {
+      final value = await _read(_wireGuardProfile);
+      if (value == null ||
+          utf8.encode(value).length > _maxWireGuardProfileBytes) {
+        return null;
+      }
+      return WireGuardProfileRecord.decode(
+        value,
+        userId: userId,
+        deviceId: deviceId,
+        locationId: locationId,
+        publicKey: publicKey,
+      );
+    } catch (_) {
+      // Older services do not expose this key. Regular enrollment remains
+      // possible whenever the API answers.
+      return null;
+    }
+  }
 
   /// The raw stealth cache record, or null. See [stealthCache].
   Future<String?> readStealthCache() => _read(_stealthCache);

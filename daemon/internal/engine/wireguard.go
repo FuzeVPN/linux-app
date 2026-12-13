@@ -48,11 +48,16 @@ var (
 )
 
 const (
-	handshakeTimeout = 15 * time.Second
+	handshakeTimeout = 8 * time.Second
 	// A peer without a handshake for longer than WireGuard's reject time is
 	// no longer considered connected.
 	handshakeFreshness = 190 * time.Second
 )
+
+// A peer may answer the handshake but carry no data afterwards. Stop
+// checking as soon as IP traffic comes back, even on an otherwise idle
+// computer. Variable so the isolated local peer tests need not wait 15 s.
+var initialTrafficTimeout = 15 * time.Second
 
 // wgConnectArgs is the configuration sent by the clients.
 type wgConnectArgs struct {
@@ -438,6 +443,8 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		return e.statusFor(ctx, caller, WireGuard), nil
 	case "trafficStatistics":
 		return e.wireGuardTraffic(caller), nil
+	case "getPublicKeyForPreparation":
+		return e.publicKeyForPreparation(ctx, caller, req.Args)
 	case "getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity":
 		var args accountArgs
 		if !decode(req.Args, &args) || !identity.ValidAccountID(args.AccountID) {
@@ -1033,9 +1040,21 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		slog.Error("WireGuard DNS failed", "error", err)
 		return nil, fail(errTunnel)
 	}
+	confirm := func(ctx context.Context) (bool, error) {
+		return waitInitialTraffic(ctx, tunnel.Kernel, tunnelRX, plan.probeDNS)
+	}
 	var result *stealthResult
 	if stealthPlan == nil {
-		if !e.waitHandshake(ctx, tunnel, plan.handshakeProbe()) {
+		ready := e.waitHandshake(ctx, tunnel, plan.handshakeProbe())
+		if ready {
+			ready, err = confirm(ctx)
+			if err != nil {
+				return nil, fail(errTunnel)
+			}
+		} else if _, err := tunnel.Stats(); err != nil {
+			return nil, fail(errTunnel)
+		}
+		if !ready {
 			if ctx.Err() != nil {
 				return nil, fail(errTunnel)
 			}
@@ -1053,13 +1072,18 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 				}
 				return stats.LastHandshake
 			},
-			probe: func() { sendHandshakeProbe(probe) },
+			probe:   func() { sendHandshakeProbe(probe) },
+			confirm: confirm,
+			restart: func() error { return tunnel.RestartPeer(tunnelCfg) },
 		}
 		attempt, err := e.runStealthAttemptsLocked(ctx, *stealthPlan, stealthBase, firstTry, watch)
 		if err != nil {
 			// A lost local port stops the tunnel at once: its endpoint must
 			// not stay on a socket the service does not own.
-			if ctx.Err() != nil || errors.Is(err, errStealthPortLost) {
+			if ctx.Err() != nil || !errors.Is(err, errStealthNoHandshake) {
+				if err == errStealthExpired {
+					return nil, fail(errStealthExpired)
+				}
 				return nil, fail(errTunnel)
 			}
 			// Back in the prepared phase, as after a handshake timeout.
@@ -1084,27 +1108,101 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 // waitHandshake sends traffic into the tunnel until the first handshake.
 func (e *Engine) waitHandshake(ctx context.Context, tunnel *wg.Tunnel, probe netip.Addr) bool {
 	deadline := time.Now().Add(handshakeTimeout)
-	for time.Now().Before(deadline) {
+	for ctx.Err() == nil {
 		if stats, err := tunnel.Stats(); err == nil && !stats.LastHandshake.IsZero() {
 			return true
 		}
-		sendHandshakeProbe(probe)
-		select {
-		case <-ctx.Done():
+		if time.Until(deadline) <= 0 {
 			return false
-		case <-time.After(500 * time.Millisecond):
 		}
+		sendHandshakeProbe(probe)
+		sleepContext(ctx, min(500*time.Millisecond, time.Until(deadline)))
 	}
 	return false
 }
 
 // sendHandshakeProbe sends a packet to probe, a DNS server the tunnel
 // carries: any packet routed into the interface starts the handshake.
-func sendHandshakeProbe(probe netip.Addr) {
+func sendHandshakeProbe(probe netip.Addr) bool {
 	if conn, err := net.DialTimeout("udp", net.JoinHostPort(probe.String(), "53"), time.Second); err == nil {
-		_, _ = conn.Write([]byte{0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
-		conn.Close()
+		defer conn.Close()
+		_, err = conn.Write([]byte{0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
+		return err == nil
 	}
+	return false
+}
+
+// Probe every resolver carried by the tunnel. A single silent resolver
+// must not cause a working connection to switch protocols.
+func (p wgPlan) probeDNS() bool {
+	sent := false
+	for _, dns := range p.dns {
+		if dns.Is4() || p.tunnelIPv6 {
+			if sendHandshakeProbe(dns) {
+				sent = true
+			}
+		}
+	}
+	return sent
+}
+
+// Read the interface, not the peer's encrypted byte count. The latter
+// includes the handshake and empty keepalives. Linux may also account for
+// a 32-byte keepalive on a kernel WireGuard interface.
+type tunnelTraffic struct {
+	packets, bytes uint64
+}
+
+func tunnelRX() (tunnelTraffic, error) {
+	link, err := netlink.LinkByName(wg.InterfaceName)
+	if err != nil {
+		return tunnelTraffic{}, err
+	}
+	stats := link.Attrs().Statistics
+	if stats == nil {
+		return tunnelTraffic{}, errors.New("tunnel counters unavailable")
+	}
+	return tunnelTraffic{stats.RxPackets, stats.RxBytes}, nil
+}
+
+// waitInitialTraffic starts after the handshake. A received IP packet
+// suffices, including a reply to the DNS probes. Only silence after a
+// successful send is a network failure. A missing interface or inability
+// to send or read the counters is a local error, not a blocked transport.
+func waitInitialTraffic(ctx context.Context, kernel bool, read func() (tunnelTraffic, error), probe func() bool) (bool, error) {
+	before, err := read()
+	if err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(initialTrafficTimeout)
+	var next time.Time
+	sent := false
+	for ctx.Err() == nil {
+		if !time.Now().Before(next) {
+			sent = probe() || sent
+			next = time.Now().Add(time.Second)
+		}
+		if !sleepContext(ctx, min(200*time.Millisecond, time.Until(deadline))) {
+			break
+		}
+		now, err := read()
+		if err != nil {
+			return false, err
+		}
+		if now.packets < before.packets || now.bytes < before.bytes {
+			return false, errors.New("tunnel counters reset")
+		}
+		if now.packets > before.packets && (!kernel || now.bytes-before.bytes > 32*(now.packets-before.packets)) {
+			return true, nil
+		}
+		if !time.Now().Before(deadline) {
+			if !sent {
+				return false, errors.New("no tunnel probe could be sent")
+			}
+			return false, nil
+		}
+	}
+	return false, ctx.Err()
 }
 
 // reconnectWireGuard reconnects caller with its cached configuration and the

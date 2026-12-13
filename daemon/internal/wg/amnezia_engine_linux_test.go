@@ -358,6 +358,28 @@ func TestAmneziaTunnelMarksItsTransport(t *testing.T) {
 	if err != nil || !stats.HasHandshake || stats.Sent == 0 || stats.Received == 0 {
 		t.Fatalf("statistics of the tunnel: %+v, %v; want a handshake and bytes both ways", stats, err)
 	}
+	// The handshake moved peer bytes, but only decrypted IP traffic
+	// should advance the interface counter used by the stall check.
+	rx := func() uint64 {
+		t.Helper()
+		iface, err := netlink.LinkByName(InterfaceName)
+		if err != nil || iface.Attrs().Statistics == nil {
+			t.Fatalf("missing AmneziaWG interface counters: %v", err)
+		}
+		return iface.Attrs().Statistics.RxPackets
+	}
+	if count := rx(); count != 0 {
+		t.Fatalf("handshake alone accounted for %d received IP packets", count)
+	}
+	packet := tuntest.Ping(cfg.Addresses[0].Addr(), inside)
+	for rx() == 0 {
+		select {
+		case server.Outbound <- packet:
+			time.Sleep(50 * time.Millisecond)
+		case <-deadline:
+			t.Fatal("no incoming packet on the AmneziaWG interface after its handshake")
+		}
+	}
 	if err := tunnel.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

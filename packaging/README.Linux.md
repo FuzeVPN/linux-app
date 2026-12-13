@@ -55,6 +55,7 @@ account removed from the group (gpasswd -d) is refused within a minute.
     fuzevpn devices remove DEVICE_ID
     fuzevpn set killswitch on|off
     fuzevpn set autoconnect on|off
+    fuzevpn set protocol auto|wireguard|amneziawg|openvpn|stealth
     fuzevpn settings
     fuzevpn set split-mode exclude|include
     fuzevpn split add|remove RANGE
@@ -69,8 +70,24 @@ cannot confirm the tunnel and protection state or the startup setting.
 `Next selection` identifies the saved choice for a future connection.
 The current location may still be unknown.
 
-`autoconnect` controls connection at computer startup. Stealth and
-AmneziaWG connections require the graphical app.
+`autoconnect` controls connection at computer startup. The `protocol`
+setting is shared with the graphical app. With no saved choice, the
+default is `auto`. The CLI tries WireGuard only in this mode. To use
+OpenVPN, run `fuzevpn connect --protocol openvpn` for one connection
+or save the preference with `fuzevpn set protocol openvpn`. Use the
+graphical app to start AmneziaWG or Stealth.
+
+Automatic mode in the app tries WireGuard, AmneziaWG and Stealth in order,
+staying on the same server. It skips blocked steps on that network for
+up to 24 hours and starts over on a different network. Stealth always
+starts with the first entry supplied by the API, even after a successful
+connection through a relay. For each entry it tries REALITY over TCP,
+then XHTTP if available. Selecting Stealth directly skips both direct
+protocols.
+
+Each attempt allows up to 8 seconds for a WireGuard or AmneziaWG
+handshake. After a successful handshake, the service checks for incoming
+IP traffic. If nothing comes back within 15 seconds, the attempt fails.
 
 Each split-tunnel mode has its own list of up to 16 IP addresses or CIDR
 ranges. Edits apply to the next connection. If another client switches

@@ -40,10 +40,12 @@ void main() {
   group('service socket', () {
     test('calls that may wait for a Stealth connection wait longer', () {
       const regular = Duration(seconds: 90);
+      expect(DaemonChannel.longOperationTimeout, const Duration(minutes: 6));
       // A connection, and the calls that take the lock of the service a
       // connection through Stealth holds.
       for (final (channel, method) in [
         ('wireguard', 'connectStealth'),
+        ('wireguard', 'connectAmneziaWG'),
         ('wireguard', 'reconnect'),
         ('wireguard', 'connect'),
         ('wireguard', 'prepareConnection'),
@@ -75,7 +77,7 @@ void main() {
         );
       }
       // A longer wait chosen by the caller is kept.
-      const longer = Duration(minutes: 5);
+      const longer = Duration(minutes: 7);
       expect(
         DaemonChannel.responseTimeout('wireguard', 'connectStealth', longer),
         longer,

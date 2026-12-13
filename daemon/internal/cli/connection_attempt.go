@@ -35,12 +35,11 @@ func (a *App) stopGeneration(ctx context.Context) (string, error) {
 	return state.Generation, err
 }
 
-// Both protocol attempts use the binding the command started with. Change
+// Keep the device binding the command started with. Change
 // the expected value only after this command itself has committed an update.
 type connectionAttempt struct {
 	generation string
 	tracked    bool
-	prepared   bool
 
 	deviceID    string
 	deviceSet   bool // distinguish an absent key from a stored empty string

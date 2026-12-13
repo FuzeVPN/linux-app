@@ -1038,8 +1038,8 @@ void main() {
           'protect',
           'create alpha-01',
           'bind $_deviceId',
-          'connect alpha-01',
           'keep',
+          'connect alpha-01',
         ]);
         expect(harness.api.deviceName, isNotEmpty);
         final request = harness.api.requests.single;
@@ -1056,26 +1056,35 @@ void main() {
       },
     );
 
-    test('un emplacement peut proposer uniquement AmneziaWG', () async {
-      const only = Location(
-        id: 'only-01',
-        city: 'Only',
-        countryCode: 'NL',
-        displayName: 'Only',
-        supportedProtocols: {},
-        amneziaWg: _capability,
+    for (final preference in [
+      VpnProtocolPreference.amneziaWg,
+      VpnProtocolPreference.automatic,
+    ]) {
+      test(
+        'un emplacement peut proposer uniquement AmneziaWG ($preference)',
+        () async {
+          const only = Location(
+            id: 'only-01',
+            city: 'Only',
+            countryCode: 'NL',
+            displayName: 'Only',
+            supportedProtocols: {},
+            amneziaWg: _capability,
+          );
+          final h = _Harness()..api.catalog = [only];
+          final app = h.controller(selected: only)
+            ..locations = [only]
+            ..protocolPreference = preference;
+
+          await app.quickConnect();
+
+          expect(app.amneziaWgActive, isTrue);
+          expect(h.wireGuard.profiles.single.locationId, only.id);
+          expect(h.wireGuard.wireGuardKeyRequests, 0);
+          expect(h.api.requests.single.deviceId, isNull);
+        },
       );
-      final h = _Harness()..api.catalog = [only];
-      final app = h.controller(selected: only)..locations = [only];
-
-      await app.quickConnect();
-
-      expect(app.amneziaWgActive, isTrue);
-      expect(h.wireGuard.profiles.single.locationId, only.id);
-      expect(h.wireGuard.wireGuardKeyRequests, 0);
-      expect(h.api.requests.single.deviceId, isNull);
-    });
-
+    }
     test('rattache le profil au même appareil WireGuard', () async {
       final h = _Harness(existing: _alpha, wireGuard: true);
       final app = h.controller();
@@ -1084,8 +1093,8 @@ void main() {
       expect(h.events, [
         'protect',
         'attach alpha-01',
-        'connect alpha-01',
         'keep',
+        'connect alpha-01',
       ]);
       expect(h.wireGuard.wireGuardKeyRequests, 0);
       expect(h.api.requests.single.deviceId, _deviceId);
@@ -1143,8 +1152,8 @@ void main() {
         'create alpha-01',
         'bind $_deviceId',
         'read $_deviceId',
-        'connect alpha-01',
         'keep',
+        'connect alpha-01',
       ]);
       expect(app.amneziaWgActive, isTrue);
       app.dispose();

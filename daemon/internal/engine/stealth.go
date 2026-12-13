@@ -28,7 +28,8 @@ import (
 // only, at every connection. The entries are tried in order, each with its
 // raw transport, then its XHTTP one, each transport on the IPv4 address of
 // the entry, then on its IPv6 address when this network routes IPv6, all on
-// the same local port, until WireGuard completes a handshake. The sockets of the engine carry the
+// the same local port, until WireGuard completes a handshake and carries
+// return traffic. The sockets of the engine carry the
 // tunnel mark: the firewall (step 1) and routing rule 5260 send them out of
 // the tunnel. Only WireGuard, whose packets carry the mark too, may send to
 // the local port (firewall.Policy.StealthPort), and only the service may
@@ -39,7 +40,7 @@ var (
 	// errStealthExpired: validUntil of the entries is past. No tunnel is
 	// started; the clients ask the API for new entries.
 	errStealthExpired = &ipc.Error{Code: "stealth_entries_expired", Message: "The stealth entries have expired."}
-	// errStealthFailed: no entry carried a WireGuard handshake.
+	// errStealthFailed: no entry carried a working WireGuard tunnel.
 	errStealthFailed = &ipc.Error{Code: "stealth_entries_failed", Message: "No stealth entry could be reached."}
 )
 
@@ -47,11 +48,11 @@ var (
 var (
 	// Each (entry, transport, address family) waits up to this long for a
 	// handshake. WireGuard retries every 5 s.
-	stealthAttemptBudget = 8 * time.Second
-	// The shared 96 s deadline takes precedence. Switching engines consumes
-	// part of it, so the last attempts may be shortened or skipped. The
-	// interface waits 150 s including setup and failure checks.
-	stealthOperationBudget = maxStealthEntries * 2 * 2 * stealthAttemptBudget
+	stealthAttemptBudget = handshakeTimeout
+	// Up to three entries, two transports and two address families, with
+	// room for a handshake, a stalled data path and a switch on each. The
+	// interface waits six minutes including setup and failure checks.
+	stealthOperationBudget = maxStealthEntries * 2 * 2 * (handshakeTimeout + initialTrafficTimeout + 2*time.Second)
 	// stealthProbeInterval is how often an attempt looks for a handshake
 	// and sends traffic into the tunnel, as waitHandshake does.
 	stealthProbeInterval = 500 * time.Millisecond
@@ -147,7 +148,7 @@ func (a *stealthArgs) plan() (p stealthPlan, ok bool) {
 }
 
 // attempts validates one entry and returns its attempts: raw first, then
-// XHTTP, in the order the entry lists them within each type, each transport
+// XHTTP, one of each type per entry, each transport
 // on the IPv4 address of the entry, then on its IPv6 address if it has one.
 // An entry left without a known transport has none, which is not an error.
 func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
@@ -173,6 +174,7 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 		return nil, false
 	}
 	var known []stealth.Transport
+	seen := make(map[string]bool)
 	for _, raw := range a.Transports {
 		var kind struct {
 			Type string `json:"type"`
@@ -183,6 +185,10 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 		if !stealth.KnownTransport(kind.Type) {
 			continue
 		}
+		if seen[kind.Type] {
+			return nil, false
+		}
+		seen[kind.Type] = true
 		var transport stealth.Transport
 		if json.Unmarshal(raw, &transport) != nil {
 			return nil, false
@@ -333,10 +339,13 @@ type stealthResult struct {
 }
 
 // handshakeWatch is how the attempts see the tunnel: last returns the time of
-// its last handshake (zero without one), probe sends traffic into it.
+// its last handshake (zero without one), probe sends traffic into it,
+// confirm waits for IP traffic and restart discards a stalled session.
 type handshakeWatch struct {
-	last  func() time.Time
-	probe func()
+	last    func() time.Time
+	probe   func()
+	confirm func(context.Context) (bool, error)
+	restart func() error
 }
 
 // stealthTry is the engine of one attempt.
@@ -426,20 +435,29 @@ func (e *Engine) stopStealthLocked() {
 }
 
 // runStealthAttemptsLocked tries the attempts of plan in order until one
-// carries a WireGuard handshake, and returns it. first is the engine of the
+// carries a working WireGuard session, and returns it. first is the engine of the
 // first attempt when it already runs (nil otherwise). Each attempt has
 // stealthAttemptBudget, cut short when its connection to the entry fails
 // before any succeeded; all of them stealthOperationBudget. The error is
-// errStealthNoHandshake when no attempt carried one, errStealthPortLost
+// errStealthNoHandshake when no attempt carried return data, errStealthPortLost
 // when an engine could not listen on the local port: the caller then stops
 // the tunnel, whose engine of the last attempt may still run.
 func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan, base stealth.StartConfig, first *stealthTry, w handshakeWatch) (stealth.Attempt, error) {
 	deadline := time.Now().Add(stealthOperationBudget)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	// A handshake may be observed while the engine is stopping. Confirm
+	// the data path in both cases and never credit a stalled attempt's
+	// handshake to the next transport.
+	stalled := false
 	// failed is the attempt that ran last and saw no handshake.
 	var failed *stealthTry
 	for i, attempt := range plan.attempts {
 		if ctx.Err() != nil || time.Until(deadline) <= 0 {
 			break
+		}
+		if plan.expired(stealthNow()) {
+			return stealth.Attempt{}, errStealthExpired
 		}
 		try := first
 		if i > 0 || try == nil {
@@ -455,21 +473,32 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 				if failed.handshake(w) {
 					// Its response came while the engine stopped: that attempt
 					// reached the node, and runs again.
+					if plan.expired(stealthNow()) {
+						return stealth.Attempt{}, errStealthExpired
+					}
 					restarted, err := e.startStealthLocked(ctx, base, failed.attempt, failed.before)
 					if err == nil {
 						slog.Info("stealth attempt carried a handshake while it stopped", stealthAttemptAttrs(failed.attempt)...)
-						return restarted.attempt, nil
-					}
-					if stealthPortLost(err) {
+						if ok, err := w.confirm(ctx); err != nil {
+							return stealth.Attempt{}, err
+						} else if ok {
+							return restarted.attempt, nil
+						}
+					} else if stealthPortLost(err) {
 						slog.Error("stealth engine cannot listen on its local port", "error", err)
 						return stealth.Attempt{}, errStealthPortLost
+					} else {
+						slog.Warn("stealth attempt failed: engine not restarted", append(stealthAttemptAttrs(failed.attempt), "error", err)...)
 					}
-					slog.Warn("stealth attempt failed: engine not restarted", append(stealthAttemptAttrs(failed.attempt), "error", err)...)
+					stalled = true
 				}
 			}
 			failed = nil
 			if ctx.Err() != nil || time.Until(deadline) <= 0 {
 				break
+			}
+			if plan.expired(stealthNow()) {
+				return stealth.Attempt{}, errStealthExpired
 			}
 			var err error
 			if try, err = e.startStealthLocked(ctx, base, attempt, w.last()); err != nil {
@@ -480,6 +509,12 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 				slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(attempt), "error", err)...)
 				continue
 			}
+			if stalled {
+				if err := w.restart(); err != nil {
+					return stealth.Attempt{}, err
+				}
+				stalled = false
+			}
 		}
 		// Closing, settling and starting the engine cost time as well.
 		left := time.Until(deadline)
@@ -487,7 +522,14 @@ func (e *Engine) runStealthAttemptsLocked(ctx context.Context, plan stealthPlan,
 			break
 		}
 		if waitStealthHandshake(ctx, try, min(stealthAttemptBudget, left), w) {
-			return attempt, nil
+			if ok, err := w.confirm(ctx); err != nil {
+				return stealth.Attempt{}, err
+			} else if ok {
+				return attempt, nil
+			}
+			slog.Info("stealth attempt stalled after handshake", stealthAttemptAttrs(attempt)...)
+			stalled = true
+			continue
 		}
 		failed = try
 	}

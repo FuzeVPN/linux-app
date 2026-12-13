@@ -586,9 +586,10 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
     final location = connected
         ? controller.tunnelLocation
         : controller.selectedLocation;
+    final stealthName = AppLocalizations.of(context).strings.stealthModeName;
     final protocol = connected
         ? controller.stealthActive
-              ? 'Stealth'
+              ? stealthName
               : controller.amneziaWgActive
               ? 'AmneziaWG'
               : controller.tunnelTransportUnknown
@@ -601,7 +602,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
             VpnProtocolPreference.automatic => context.tr('Automatique'),
             VpnProtocolPreference.openVpn => 'OpenVPN',
             VpnProtocolPreference.wireGuard => 'WireGuard',
-            VpnProtocolPreference.stealth => 'Stealth',
+            VpnProtocolPreference.stealth => stealthName,
             VpnProtocolPreference.amneziaWg => 'AmneziaWG',
           };
     final traffic = connected ? _traffic : null;
