@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'brand_config.dart';
 import 'core/amneziawg_models.dart';
 import 'core/api_client.dart';
+import 'core/automatic_network.dart';
 import 'core/browser_auth.dart';
 import 'core/connection_state_machine.dart';
 import 'core/connectivity_probe.dart';
@@ -36,7 +37,9 @@ import 'core/windows_update_controller.dart';
 import 'core/windows_update_bridge.dart';
 import 'l10n/app_localizations.dart';
 
+part 'automatic_connection.dart';
 part 'diagnostic_integration.dart';
+part 'protocol_preparation.dart';
 
 enum AppSection { connection, locations, devices, settings, help }
 
@@ -144,11 +147,17 @@ class AppController extends ChangeNotifier {
     DateTime Function()? now,
     Duration Function()? elapsed,
     ConnectivityProbe? connectivity,
+    AutomaticNetwork? automaticNetwork,
   }) : _api = api ?? ApiClient(),
        _store = store ?? SecureStore(),
        _sharedTunnelService = wireguard == null && openVpn == null,
        _wireguard = wireguard ?? WireGuardBridge(),
        _connectivity = connectivity ?? const ConnectivityProbe(),
+       // A supplied tunnel backend need not use the system daemon. Only
+       // query its network when that backend supplies the corresponding API.
+       _automaticNetwork =
+           automaticNetwork ??
+           (wireguard == null ? const AutomaticNetwork() : null),
        _openVpn = openVpn ?? OpenVpnBridge(),
        _window = window ?? const WindowBridge(),
        _browserAuth = browserAuth ?? BrowserAuth(),
@@ -189,6 +198,13 @@ class AppController extends ChangeNotifier {
   // Tells an offline computer from an API that cannot be reached although
   // the Internet works (see [_classifyApiFailure]).
   final ConnectivityProbe _connectivity;
+  final AutomaticNetwork? _automaticNetwork;
+  final _protocolPreparation = _ProtocolPreparation();
+  void _notifyProtocolChange() {
+    if (!_disposed) notifyListeners();
+  }
+
+  WireGuardProfileRecord? _wireGuardProfileRecord;
   final OpenVpnBridge _openVpn;
   final WindowBridge _window;
   final BrowserAuth _browserAuth;
@@ -364,12 +380,15 @@ class AppController extends ChangeNotifier {
   AppLanguage language = AppLanguage.system;
   // A resumed tunnel may use a different protocol from the user's choice.
   // Before any preference is loaded, callers may supply a concrete protocol.
+  VpnProtocolPreference get _defaultProtocol => PlatformFeatures.isLinux
+      ? VpnProtocolPreference.automatic
+      : VpnProtocolPreference.wireGuard;
   VpnProtocolPreference? _protocolPreference;
   VpnProtocolPreference get protocolPreference =>
       _protocolPreference ??
       (vpnProtocol == VpnProtocol.openVpn
           ? VpnProtocolPreference.openVpn
-          : VpnProtocolPreference.wireGuard);
+          : _defaultProtocol);
   set protocolPreference(VpnProtocolPreference value) =>
       _protocolPreference = value;
 
@@ -714,7 +733,7 @@ class AppController extends ChangeNotifier {
   static const _offlineFailureCode = 'network_unavailable';
   static const _apiBlockedFailureCode = 'api_blocked';
   // Stealth failures whose text a retained kill switch keeps, and the end of
-  // the automatic chain (WireGuard, OpenVPN, then Stealth).
+  // the end of the automatic chain.
   static const _stealthUnavailableFailureCode = 'stealth_unavailable';
   static const _stealthUpdateFailureCode = 'stealth_engine_outdated';
   static const _stealthRateLimitedFailureCode = 'stealth_rate_limited';
@@ -810,6 +829,9 @@ class AppController extends ChangeNotifier {
       _clearSubscriptionState();
       _clearDnsFilterState();
       _clearStealthAccountState();
+      _protocolPreparation.reset();
+      _wireGuardProfileRecord = null;
+      _amneziaWgProfileRecord = null;
       _resetVerificationEmailNotice(value?.userId);
     }
     _profile = value;
@@ -845,7 +867,10 @@ class AppController extends ChangeNotifier {
   set currentDeviceId(String? value) {
     if (_currentDeviceId != value) {
       _deviceBindingEpoch++;
+      _protocolPreparation.deviceChanged(value);
       _amneziaWgBound = false;
+      _wireGuardProfileRecord = null;
+      _amneziaWgProfileRecord = null;
       if (value != null) {
         // A pre-registration GET can no longer populate the Devices page.
         _devicesRefreshEpoch++;
@@ -1141,6 +1166,10 @@ class AppController extends ChangeNotifier {
         userId == null ||
         record.userId != userId ||
         record.deviceId != currentDeviceId ||
+        (PlatformFeatures.isLinux &&
+            (_currentDevice?.hasWireGuardProfile == false ||
+                (_enrolledLocationId != null &&
+                    record.locationId != _enrolledLocationId))) ||
         (locationId != null && record.locationId != locationId) ||
         !record.usableAt(_now())) {
       return null;
@@ -1443,6 +1472,10 @@ class AppController extends ChangeNotifier {
         }
       }
     }
+    if (_connectionCommandCancellable &&
+        _acceptConnectionOperation(operationId)) {
+      await _awaitPendingProfileWrite();
+    }
     if (_acceptConnectionOperation(operationId)) await action(operationId);
   }
 
@@ -1516,6 +1549,9 @@ class AppController extends ChangeNotifier {
           if (!_disposed) _api.invalidateBootstrapCache();
         }
         _refreshMissingDevice();
+        if (vpnStatus == VpnStatus.connected && userConnect) {
+          _prepareProtocolsIfPossible();
+        }
       }
       if (!_disposed) notifyListeners();
     }
@@ -1705,7 +1741,8 @@ class AppController extends ChangeNotifier {
 
   void _applySavedProtocol(String? savedProtocol) {
     final preference = switch (savedProtocol) {
-      null || 'wireguard' => VpnProtocolPreference.wireGuard,
+      null => _defaultProtocol,
+      'wireguard' => VpnProtocolPreference.wireGuard,
       'auto' => VpnProtocolPreference.automatic,
       'openvpn' => VpnProtocolPreference.openVpn,
       'stealth' => VpnProtocolPreference.stealth,
@@ -2067,6 +2104,7 @@ class AppController extends ChangeNotifier {
     if (currentStartupSession() && !_connectionPreferencesPending) {
       await _connectOnLaunch();
     }
+    _prepareProtocolsIfPossible();
   }
 
   bool get _launchWasStopped =>
@@ -2177,7 +2215,8 @@ class AppController extends ChangeNotifier {
   bool get _shouldRetryOpenVpnAvailability =>
       _openVpnAvailabilityUnknown &&
       (protocolPreference == VpnProtocolPreference.openVpn ||
-          protocolPreference == VpnProtocolPreference.automatic);
+          (!PlatformFeatures.isLinux &&
+              protocolPreference == VpnProtocolPreference.automatic));
 
   String get _linuxOpenVpnUnavailableMessage => _openVpnAvailabilityUnknown
       ? _linuxServiceUnavailableMessage
@@ -2189,10 +2228,7 @@ class AppController extends ChangeNotifier {
     if (supported != null && !supported.contains(VpnProtocol.openVpn)) {
       return null;
     }
-    if (protocolPreference == VpnProtocolPreference.openVpn ||
-        (protocolPreference == VpnProtocolPreference.automatic &&
-            supported != null &&
-            !supported.contains(VpnProtocol.wireGuard))) {
+    if (protocolPreference == VpnProtocolPreference.openVpn) {
       return _linuxOpenVpnUnavailableMessage;
     }
     return null;
@@ -2768,6 +2804,7 @@ class AppController extends ChangeNotifier {
       if (!_disposed && request == _catalogBarrier) {
         isLoadingLocations = false;
         notifyListeners();
+        if (apiReachable) _prepareProtocolsIfPossible();
       }
     }
   }
@@ -2835,6 +2872,7 @@ class AppController extends ChangeNotifier {
     if (_disposed || _isSigningOut || _isRevokingCurrentDevice) return;
     final clock = Stopwatch()..start();
     _traceControllerPhase('devices', 'device_catalogue_refresh', 'begin');
+    var confirmed = false;
     var refreshEpoch = ++_devicesRefreshEpoch;
     var mutationEpoch = _devicesMutationEpoch;
     final sessionEpoch = _sessionEpoch;
@@ -3001,6 +3039,7 @@ class AppController extends ChangeNotifier {
       devicesReachable = true;
       devicesReachability = ApiReachability.reachable;
       deviceErrorMessage = null;
+      confirmed = true;
       if (devices.length < deviceLimit &&
           deviceEnrollmentIssue?.kind ==
               DeviceEnrollmentIssueKind.deviceLimit) {
@@ -3043,6 +3082,9 @@ class AppController extends ChangeNotifier {
           : _connectivityMessage(connectivity) ?? deviceErrorMessage;
     } finally {
       finishLoading();
+      if (current() && confirmed) {
+        _prepareProtocolsIfPossible(devicesConfirmed: true);
+      }
     }
   }
 
@@ -3121,7 +3163,10 @@ class AppController extends ChangeNotifier {
     required List<String> protocolVersions,
   }) async {
     final known = _amneziaWgProfileRecord;
-    if (known != null && known.userId == userId && known.deviceId == deviceId) {
+    if (known != null &&
+        known.userId == userId &&
+        known.deviceId == deviceId &&
+        protocolVersions.contains(known.profile.protocolVersion)) {
       return known;
     }
     if (!PlatformFeatures.isLinux) return null;
@@ -3138,6 +3183,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _keepAmneziaWgProfile(AmneziaWgProfileRecord record) async {
     _amneziaWgProfileRecord = record;
+    _rememberPrepared(record);
     try {
       await _store.saveAmneziaWgProfile(record.encode());
     } catch (error) {
@@ -3212,6 +3258,7 @@ class AppController extends ChangeNotifier {
       request.whenComplete(() {
         if (identical(_stealthAvailabilityRequest, request)) {
           _stealthAvailabilityRequest = null;
+          _prepareProtocolsIfPossible();
         }
       }),
     );
@@ -3309,6 +3356,8 @@ class AppController extends ChangeNotifier {
     // Only fuzevpnd stores one (Linux, with an engine); on Windows the key
     // does not exist.
     if (!PlatformFeatures.isLinux) return;
+    _wireGuardProfileRecord = null;
+    await _safe<void>(_store.clearWireGuardProfile());
     await _safe<void>(_store.clearStealthCache());
   }
 
@@ -4313,6 +4362,7 @@ class AppController extends ChangeNotifier {
     // As after an interactive sign-in, convert a classic session when possible.
     unawaited(_safe(_sessions.current(token, upgrade: true)));
     unawaited(refreshStealthAvailability());
+    _prepareProtocolsIfPossible();
   }
 
   /// The window is back in the foreground: renew the session now if its
@@ -4948,6 +4998,7 @@ class AppController extends ChangeNotifier {
       'Le serveur choisi n’a pas pu être enregistré sur cet ordinateur.',
     );
     if (!saved) return LocationChangePreparation.saveFailed;
+    if (operationId == null) _prepareProtocolsIfPossible();
     return selectedLocation?.id == value.id
         ? LocationChangePreparation.selectedLocally
         : LocationChangePreparation.noLongerPublished;
@@ -6220,7 +6271,11 @@ class AppController extends ChangeNotifier {
       await _startDeviceConnection(
         identityWasReset: false,
         skipLocationMigrationCheck: true,
-        forcedProtocol: reconnectProtocol,
+        forcedProtocol:
+            PlatformFeatures.isLinux &&
+                protocolPreference == VpnProtocolPreference.automatic
+            ? null
+            : reconnectProtocol,
         operationId: id,
       );
     }
@@ -6969,6 +7024,7 @@ class AppController extends ChangeNotifier {
         !(requiresExplicitDisconnect &&
             vpnStatus != VpnStatus.connected &&
             !_apiReachableUnderRetainedProtection);
+    if (mayReload && apiReachable) _prepareProtocolsIfPossible();
     if (mayReload && !apiReachable) {
       unawaited(() async {
         final epoch = _sessionEpoch;
@@ -7336,7 +7392,24 @@ class AppController extends ChangeNotifier {
         }
         return;
       }
-      if (protocol == VpnProtocol.openVpn && _openVpnRenewalDueForReconnect) {
+      // A network change or a new daily window may have made direct UDP
+      // usable again. Replaying only the cached transport would skip the
+      // new network's plan. Never infer a destination for an external tunnel.
+      final replayAutomatic =
+          PlatformFeatures.isLinux &&
+          protocol == VpnProtocol.wireGuard &&
+          protocolPreference == VpnProtocolPreference.automatic &&
+          _requestedLocation != null &&
+          _knownTunnelLocationIds[protocol] == _requestedLocation!.id &&
+          !isLocationMigrationActive &&
+          profile != null;
+      if (replayAutomatic) {
+        await _startDeviceConnection(
+          identityWasReset: false,
+          operationId: operationId,
+        );
+      } else if (protocol == VpnProtocol.openVpn &&
+          _openVpnRenewalDueForReconnect) {
         // The broker would replay its cached certificate without any date
         // check: one due for renewal is renewed through the control plane
         // first. Like [retryConnection], this never disconnects first: the
@@ -7896,6 +7969,7 @@ class AppController extends ChangeNotifier {
       // The completed sign-in converts its session into a renewable one.
       unawaited(_safe(_sessions.current(session.accessToken, upgrade: true)));
       unawaited(refreshStealthAvailability());
+      _prepareProtocolsIfPossible();
       return true;
     } on BrowserAuthException catch (error) {
       if (!current()) return false;
@@ -8432,9 +8506,7 @@ class AppController extends ChangeNotifier {
   bool _locationSupportsPreference(Location location) =>
       switch (protocolPreference) {
         VpnProtocolPreference.automatic =>
-          location.supportedProtocols.contains(VpnProtocol.wireGuard) ||
-              (openVpnRuntimeAvailable &&
-                  location.supportedProtocols.contains(VpnProtocol.openVpn)),
+          _automaticProtocolFor(location) != null,
         VpnProtocolPreference.wireGuard => location.supportedProtocols.contains(
           VpnProtocol.wireGuard,
         ),
@@ -8455,14 +8527,7 @@ class AppController extends ChangeNotifier {
       return _locationOffersAmneziaWg(location) ? VpnProtocol.wireGuard : null;
     }
     if (protocolPreference == VpnProtocolPreference.automatic) {
-      if (location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
-        return VpnProtocol.wireGuard;
-      }
-      if (openVpnRuntimeAvailable &&
-          location.supportedProtocols.contains(VpnProtocol.openVpn)) {
-        return VpnProtocol.openVpn;
-      }
-      return null;
+      return _automaticProtocolFor(location);
     }
     final chosen = _protocolForConnection();
     if (!location.supportedProtocols.contains(chosen) ||
@@ -8487,9 +8552,15 @@ class AppController extends ChangeNotifier {
       return VpnProtocol.wireGuard;
     }
     final location = _requestedLocation;
-    if (location == null) return null;
+    return location == null ? null : _automaticProtocolFor(location);
+  }
+
+  VpnProtocol? _automaticProtocolFor(Location location) {
     if (location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
       return VpnProtocol.wireGuard;
+    }
+    if (PlatformFeatures.isLinux) {
+      return _locationOffersAmneziaWg(location) ? VpnProtocol.wireGuard : null;
     }
     if (openVpnRuntimeAvailable &&
         location.supportedProtocols.contains(VpnProtocol.openVpn)) {
@@ -8882,12 +8953,21 @@ class AppController extends ChangeNotifier {
         await _wireguard.recreateIdentityForAccount(activeProfile.userId);
         if (!_acceptConnectionOperation(operationId)) return;
         if (!_hasAmneziaWgProfile) await _forgetCurrentDeviceBinding();
-        await _enrollAndConnect(
-          token,
-          identityWasReset: true,
-          operationId: operationId,
-          stealth: protocolPreference == VpnProtocolPreference.stealth,
-        );
+        if (PlatformFeatures.isLinux &&
+            protocolPreference == VpnProtocolPreference.automatic) {
+          await _connectAutomatic(
+            token,
+            identityWasReset: true,
+            operationId: operationId,
+          );
+        } else {
+          await _enrollAndConnect(
+            token,
+            identityWasReset: true,
+            operationId: operationId,
+            stealth: protocolPreference == VpnProtocolPreference.stealth,
+          );
+        }
       }
       if (_acceptConnectionOperation(operationId) &&
           vpnStatus != VpnStatus.connected) {
@@ -9019,6 +9099,7 @@ class AppController extends ChangeNotifier {
         (forcedAmneziaWg ||
             protocolPreference == VpnProtocolPreference.amneziaWg);
     if (!amneziaWg &&
+        !(PlatformFeatures.isLinux && automaticAttempt) &&
         !_requestedLocation!.supportedProtocols.contains(vpnProtocol)) {
       _transitionConnection(operationId, VpnStatus.error);
       errorMessage = vpnProtocol == VpnProtocol.openVpn
@@ -9124,7 +9205,21 @@ class AppController extends ChangeNotifier {
         }
         _automaticWireGuardFallbackAllowed = false;
         _automaticStealthFallback = null;
-        if (amneziaWg) {
+        final manualStep = amneziaWg
+            ? VpnProtocolPreference.amneziaWg
+            : VpnProtocolPreference.wireGuard;
+        final manualPlan =
+            PlatformFeatures.isLinux && !automaticAttempt && !stealth
+            ? await _automaticNetwork?.forLocation(_requestedLocation!.id)
+            : null;
+        if (!_acceptConnectionOperation(operationId)) return;
+        if (automaticAttempt && PlatformFeatures.isLinux) {
+          await _connectAutomatic(
+            token,
+            operationId: operationId,
+            identityWasReset: identityWasReset,
+          );
+        } else if (amneziaWg) {
           await _enrollAndConnectAmneziaWg(
             token,
             identityWasReset: identityWasReset,
@@ -9138,7 +9233,19 @@ class AppController extends ChangeNotifier {
             stealth: stealth,
           );
         }
-        if (automaticAttempt &&
+        if (manualPlan != null && _acceptConnectionOperation(operationId)) {
+          if (vpnStatus == VpnStatus.connected) {
+            await manualPlan.markWorking(manualStep);
+          } else if (_nativeConnectionFailure?.code ==
+              (amneziaWg
+                  ? _amneziaWgBlockedFailureCode
+                  : 'tunnel_handshake_timeout')) {
+            await manualPlan.markBlocked(manualStep);
+          }
+        }
+        // The shared Windows client still has its own legacy fallback policy.
+        if (!PlatformFeatures.isLinux &&
+            automaticAttempt &&
             _acceptConnectionOperation(operationId) &&
             vpnStatus != VpnStatus.connected &&
             _automaticWireGuardFallbackAllowed &&
@@ -9162,7 +9269,8 @@ class AppController extends ChangeNotifier {
         // while the API is blocked.
         final stealthFallback = _automaticStealthFallback;
         _automaticStealthFallback = null;
-        if (automaticAttempt &&
+        if (!PlatformFeatures.isLinux &&
+            automaticAttempt &&
             stealthFallback != null &&
             _acceptConnectionOperation(operationId) &&
             vpnStatus != VpnStatus.connected &&
@@ -9258,6 +9366,7 @@ class AppController extends ChangeNotifier {
     bool stealth = false,
     bool cachedStealthOnly = false,
     bool automaticChain = false,
+    WireGuardProfileRecord? reuseActivation,
   }) async {
     var nativeConnectAttempted = false;
     if (!_acceptConnectionOperation(operationId)) return;
@@ -9294,14 +9403,18 @@ class AppController extends ChangeNotifier {
           area: 'wireguard',
           event: 'local_identity_ready',
         );
-        ({DeviceConfiguration configuration, bool requestedDualStack})?
-        registration;
+        if (!_acceptConnectionOperation(operationId) ||
+            registrationBinding != _deviceBindingEpoch) {
+          return;
+        }
+        DeviceConfiguration? registration;
         try {
-          registration = await _registerDevice(
+          registration = await _wireGuardForConnection(
             token: token,
             publicKey: publicKey,
-            protocol: VpnProtocol.wireGuard,
             operationId: operationId,
+            identityWasReset: identityWasReset,
+            reuseActivation: reuseActivation,
           );
         } catch (error) {
           if (!stealth) rethrow;
@@ -9317,9 +9430,11 @@ class AppController extends ChangeNotifier {
           configuration = offlineRecord.configuration;
         } else {
           if (registration == null) return;
-          configuration = registration.configuration;
+          configuration = registration;
           if (!_acceptConnectionOperation(operationId)) return;
           if (stealth) {
+            await _awaitPendingProfileWrite(VpnProtocolPreference.stealth);
+            if (!_acceptConnectionOperation(operationId)) return;
             stealthEntries = await _stealthEntriesForConnection(
               token,
               configuration,
@@ -9344,6 +9459,10 @@ class AppController extends ChangeNotifier {
       // If a native attempt fails ambiguously, its cache may already contain
       // the new destination. Only a confirmed success can attest it again.
       if (!_acceptConnectionOperation(operationId)) return;
+      if (PlatformFeatures.isLinux &&
+          configuration.deviceId != currentDeviceId) {
+        return;
+      }
       _knownTunnelLocationIds.remove(VpnProtocol.wireGuard);
       StealthEntries? connectedEntries;
       if (stealthEntries != null && locationId != null) {
@@ -9490,7 +9609,9 @@ class AppController extends ChangeNotifier {
       _automaticWireGuardFallbackAllowed =
           nativeConnectAttempted &&
           !stealth &&
-          _wireGuardTransportFailures.contains(error.code);
+          (PlatformFeatures.isLinux
+              ? error.code == 'tunnel_handshake_timeout'
+              : _wireGuardTransportFailures.contains(error.code));
       _automaticStealthFallback = _automaticWireGuardFallbackAllowed
           ? _StealthFallback.entries
           : null;
@@ -9623,6 +9744,7 @@ class AppController extends ChangeNotifier {
     required String protocolVersion,
     required bool dualStack,
     required VoidCallback onResponse,
+    bool Function()? preparationCurrent,
     int? operationId,
   }) async {
     final session = _sessionEpoch;
@@ -9630,7 +9752,7 @@ class AppController extends ChangeNotifier {
     final binding = _deviceBindingEpoch;
     bool current() =>
         _isCurrentSession(session, userId) &&
-        _acceptConnectionOperation(operationId);
+        (preparationCurrent?.call() ?? _acceptConnectionOperation(operationId));
     final name = deviceId == null ? await _deviceName() : null;
     if (!current() || binding != _deviceBindingEpoch) return null;
     Future<AmneziaWgProfileAnswer> enroll(bool dual) => deviceId == null
@@ -9815,12 +9937,19 @@ class AppController extends ChangeNotifier {
   Future<void> _enrollAndConnectAmneziaWg(
     String token, {
     required bool identityWasReset,
+    bool cacheOnly = false,
     int? operationId,
   }) async {
     var nativeConnectAttempted = false;
     if (!_acceptConnectionOperation(operationId)) return;
     _invalidateDeviceSnapshots();
     _nativeConnectionFailure = null;
+    final binding = _deviceBindingEpoch;
+    await _awaitPendingProfileWrite(VpnProtocolPreference.amneziaWg);
+    if (!_acceptConnectionOperation(operationId) ||
+        binding != _deviceBindingEpoch) {
+      return;
+    }
     final engine = _amneziaWgEngine;
     final location = _requestedLocation;
     final userId = profile?.userId;
@@ -9843,57 +9972,115 @@ class AppController extends ChangeNotifier {
         area: 'wireguard',
         event: 'local_identity_ready',
       );
-      if (!_acceptConnectionOperation(operationId)) return;
-      final catalog = _amneziaWgCatalog;
+      if (!_acceptConnectionOperation(operationId) ||
+          binding != _deviceBindingEpoch) {
+        return;
+      }
+      final catalog =
+          _amneziaWgCatalog ??
+          (location.amneziaWg != null && _amneziaWgCatalogFailure == null
+              ? AmneziaWgCatalog.fromLocations([location])
+              : null);
       final protocolVersion = catalog?.protocolVersionFor(
         location.id,
         engine.protocolVersions,
       );
       AmneziaWgProfile? ready;
-      var fromCache = false;
-      var receivedProfile = false;
-      try {
-        if (protocolVersion == null) {
-          final failure = _amneziaWgCatalogFailure;
-          if (catalog == null && failure != null) throw failure;
+      final prepared = _amneziaWgProfileRecord;
+      if (!identityWasReset &&
+          prepared != null &&
+          _freshlyPrepared(prepared) &&
+          prepared.userId == userId &&
+          prepared.deviceId == currentDeviceId &&
+          prepared.locationId == location.id &&
+          prepared.publicKey == amneziaWgKey &&
+          prepared.profile.protocolVersion == protocolVersion) {
+        ready = prepared.profile;
+      }
+      if (cacheOnly && ready == null) {
+        final id = currentDeviceId;
+        final cached = id == null
+            ? null
+            : await _amneziaWgProfileFor(
+                userId: userId,
+                deviceId: id,
+                protocolVersions: engine.protocolVersions,
+              );
+        if (!_acceptConnectionOperation(operationId)) return;
+        if (cached == null ||
+            cached.locationId != location.id ||
+            cached.deviceId != currentDeviceId ||
+            cached.publicKey != amneziaWgKey ||
+            cached.profile.protocolVersion != protocolVersion) {
+          _recordNativeConnectionFailure(
+            operationId,
+            _apiUnreachableFailureCode,
+          );
           _transitionConnection(operationId, VpnStatus.error);
-          errorMessage = _amneziaWgUnavailableMessage;
+          errorMessage = _apiUnreachableMessage;
           return;
         }
-        ready = await _amneziaWgReadyProfile(
-          token,
-          deviceId: currentDeviceId,
-          location: location,
-          publicKey: amneziaWgKey,
-          protocolVersion: protocolVersion,
-          dualStack:
-              catalog!.ipFamiliesFor(location.id)?.contains(IpFamily.ipv6) ??
-              false,
-          onResponse: () => receivedProfile = true,
-          operationId: operationId,
-        );
-        if (ready == null) return;
-        await DiagnosticLog.record(
-          area: 'wireguard',
-          event: 'api_configuration_received',
-        );
-      } catch (error) {
-        // Never replay an older configuration over an activation in progress.
-        if (receivedProfile || !_acceptConnectionOperation(operationId)) {
-          rethrow;
-        }
-        final cached = await _amneziaWgProfileForBlockedApi(
-          error,
-          publicKey: amneziaWgKey,
-          locationId: location.id,
-          protocolVersions: engine.protocolVersions,
-          operationId: operationId,
-        );
-        if (cached == null) rethrow;
         ready = cached.profile;
-        fromCache = true;
       }
-      if (!_acceptConnectionOperation(operationId)) return;
+      var receivedProfile = false;
+      if (ready == null) {
+        try {
+          if (protocolVersion == null) {
+            final failure = _amneziaWgCatalogFailure;
+            if (catalog == null && failure != null) throw failure;
+            _transitionConnection(operationId, VpnStatus.error);
+            errorMessage = _amneziaWgUnavailableMessage;
+            return;
+          }
+          _checkPreparationRetry(VpnProtocolPreference.amneziaWg);
+          ready = await _amneziaWgReadyProfile(
+            token,
+            deviceId: currentDeviceId,
+            location: location,
+            publicKey: amneziaWgKey,
+            protocolVersion: protocolVersion,
+            dualStack:
+                catalog!.ipFamiliesFor(location.id)?.contains(IpFamily.ipv6) ??
+                false,
+            onResponse: () => receivedProfile = true,
+            operationId: operationId,
+          );
+          if (ready == null) return;
+          await DiagnosticLog.record(
+            area: 'wireguard',
+            event: 'api_configuration_received',
+          );
+        } catch (error) {
+          // Never replay an older configuration over an activation in progress.
+          if (receivedProfile || !_acceptConnectionOperation(operationId)) {
+            rethrow;
+          }
+          final cached = await _amneziaWgProfileForBlockedApi(
+            error,
+            publicKey: amneziaWgKey,
+            locationId: location.id,
+            protocolVersions: engine.protocolVersions,
+            operationId: operationId,
+          );
+          if (cached == null) rethrow;
+          ready = cached.profile;
+        }
+        if (receivedProfile && _acceptConnectionOperation(operationId)) {
+          // A ready activation remains useful even if this network rejects UDP.
+          await _keepAmneziaWgProfile(
+            AmneziaWgProfileRecord(
+              userId: userId,
+              publicKey: amneziaWgKey,
+              profile: ready,
+            ),
+          );
+        }
+      }
+      if (!_acceptConnectionOperation(operationId) ||
+          ready.deviceId != currentDeviceId ||
+          ready.locationId != location.id) {
+        return;
+      }
       realDeviceLocation = location;
       nativeConnectAttempted = true;
       if (!_transitionConnection(operationId, VpnStatus.connecting)) return;
@@ -9902,7 +10089,11 @@ class AppController extends ChangeNotifier {
         area: 'wireguard',
         event: 'native_connect_started',
       );
-      if (!_acceptConnectionOperation(operationId)) return;
+      if (!_acceptConnectionOperation(operationId) ||
+          ready.deviceId != currentDeviceId ||
+          ready.locationId != _requestedLocation?.id) {
+        return;
+      }
       _knownTunnelLocationIds.remove(VpnProtocol.wireGuard);
       await _wireguard.connectAmneziaWg(ready);
       if (!_acceptConnectionOperation(operationId)) return;
@@ -9915,15 +10106,6 @@ class AppController extends ChangeNotifier {
         area: 'wireguard',
         event: 'native_connect_acknowledged',
       );
-      if (!fromCache) {
-        await _keepAmneziaWgProfile(
-          AmneziaWgProfileRecord(
-            userId: userId,
-            publicKey: amneziaWgKey,
-            profile: ready,
-          ),
-        );
-      }
     } on ApiException catch (error) {
       if (!_acceptConnectionOperation(operationId)) return;
       await DiagnosticLog.recordFailure(
@@ -9941,6 +10123,7 @@ class AppController extends ChangeNotifier {
       };
       if (message != null) {
         if (error.errorCode != 'invalid_amneziawg_profile') {
+          _recordNativeConnectionFailure(operationId, 'amneziawg_unavailable');
           unawaited(refreshAmneziaWg());
         }
         _transitionConnection(operationId, VpnStatus.error);
@@ -9955,6 +10138,7 @@ class AppController extends ChangeNotifier {
     } on PlatformException catch (error) {
       if (nativeConnectAttempted &&
           error.code != 'runtime_owned_by_another_user' &&
+          error.code != _cancelledOperationCode &&
           await _recoverNativeConnection(
             VpnProtocol.wireGuard,
             operationId: operationId,
@@ -9969,7 +10153,8 @@ class AppController extends ChangeNotifier {
       if (!_acceptConnectionOperation(operationId)) return;
       // A handshake that never came: UDP towards the node is probably
       // blocked, which the other protocols may get through.
-      final blocked = error.code == 'tunnel_handshake_timeout';
+      final blocked =
+          nativeConnectAttempted && error.code == 'tunnel_handshake_timeout';
       _recordNativeConnectionFailure(
         operationId,
         blocked ? _amneziaWgBlockedFailureCode : error.code,
@@ -13064,6 +13249,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _protocolPreparation.dispose();
     for (final hold in _verificationEmailCooldowns.values) {
       hold.timer.cancel();
     }

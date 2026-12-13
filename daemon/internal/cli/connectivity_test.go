@@ -191,11 +191,8 @@ func TestDescribePrintsNothingAnInterceptingCertificateChose(t *testing.T) {
 	}
 }
 
-// Offline, the connection stops after WireGuard: OpenVPN needs the same
-// network. Online, OpenVPN is still tried once and the API is named as
-// blocked. When nothing answered on a network that has a link and a route
-// (F-27), nothing stops either: dropping the connectivity checks is in the
-// power of the network, and must not end the attempts.
+// Report the connectivity result without ever starting OpenVPN in auto.
+// A silent probe on a network with a link and route does not prove offline.
 func TestConnectStopsWhenOffline(t *testing.T) {
 	interceptingAPI(t)
 	for _, state := range []string{"offline", "online", "noAnswer"} {
@@ -206,20 +203,22 @@ func TestConnectStopsWhenOffline(t *testing.T) {
 			t.Fatalf("%s: exit %d", state, status)
 		}
 		got := errOut(app)
-		tried := d.called("openvpn.prepareConnection")
+		if d.called("openvpn.isAvailable") || d.called("openvpn.prepareConnection") || strings.Contains(got, "trying OpenVPN") {
+			t.Errorf("%s: automatic OpenVPN attempt: %q", state, got)
+		}
 		switch state {
 		case "offline":
-			if tried || strings.Contains(got, "trying OpenVPN") || !strings.Contains(got, "This computer is not connected to the Internet.") {
-				t.Errorf("offline: OpenVPN tried %v, %q", tried, got)
+			if !strings.Contains(got, "This computer is not connected to the Internet.") {
+				t.Errorf("offline: %q", got)
 			}
 		case "online":
-			if !tried || !strings.Contains(got, "trying OpenVPN once") || !strings.Contains(got, apiBlockedMessage) {
-				t.Errorf("online: OpenVPN tried %v, %q", tried, got)
+			if !strings.Contains(got, apiBlockedMessage) {
+				t.Errorf("online: %q", got)
 			}
 		case "noAnswer":
-			if !tried || !strings.Contains(got, "trying OpenVPN once") || !strings.Contains(got, apiSilentMessage) ||
+			if !strings.Contains(got, apiSilentMessage) ||
 				strings.Contains(got, "not connected to the Internet") {
-				t.Errorf("no answer: OpenVPN tried %v, %q", tried, got)
+				t.Errorf("no answer: %q", got)
 			}
 		}
 	}
@@ -228,9 +227,6 @@ func TestConnectStopsWhenOffline(t *testing.T) {
 	(&connectivityAnswer{state: "somethingNew"}).install(d)
 	if got := app.connectivity(context.Background()); got != "" {
 		t.Errorf("unknown state kept: %q", got)
-	}
-	if !otherProtocolCannotHelp(errNetworkUnavailable) {
-		t.Error("network_unavailable lets the other protocol be tried")
 	}
 }
 

@@ -95,10 +95,12 @@ unité désactivée par l'administrateur le reste. Le redémarrage interrompt
 le tunnel et conserve le kill switch s'il était armé. La reprise dépend du
 protocole et peut prendre plus de quelques secondes.
 
-- **WireGuard, AmneziaWG et Stealth** — Le service peut reprendre le tunnel
+- **WireGuard, AmneziaWG et Furtif** — Le service peut reprendre le tunnel
   sans interface, si son redémarrage a lieu dans les dix minutes, sans
   redémarrage de l'ordinateur, et si la configuration est toujours valable.
-- **OpenVPN** — Le service ne reprend pas ce tunnel seul. Pour qu'une
+  Le mode Furtif recommence à la première entrée de l'API.
+- **OpenVPN** — Le [choix du protocole](architecture.md#choix-du-protocole)
+  reste manuel. Le service ne reprend pas ce tunnel seul. Pour qu'une
   reconnexion automatique soit tentée, laisser l'interface en cours
   d'exécution avec « Reconnexion automatique » activée. La reconnexion
   nécessite un compte chargé et l'accès à l'API. Si le kill switch est
@@ -192,9 +194,11 @@ Ce qui reste après la désinstallation :
   fonctionner) ainsi que `/var/lib/fuzevpn` ; `apt purge` efface la source,
   la clé et tout `/var/lib/fuzevpn`.
 - `dnf remove` (ou `rpm -e`) retire la source et la clé, et efface les
-  secrets de tous les comptes (`/var/lib/fuzevpn/users` : sessions, clés
-  privées WireGuard et OpenVPN). Il garde les réglages de la machine
-  (`settings.json`). Pour tout effacer : `sudo rm -rf /var/lib/fuzevpn`.
+  données de tous les comptes sous `/var/lib/fuzevpn/users`, dont les
+  sessions, les clés privées WireGuard, AmneziaWG et OpenVPN, les profils
+  en cache, les entrées furtives et la mémoire du réseau. Il garde les
+  réglages de la machine (`settings.json`). Pour tout effacer, utiliser
+  `sudo rm -rf /var/lib/fuzevpn`.
 
 ## Dépôts
 

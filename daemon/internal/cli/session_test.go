@@ -542,6 +542,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 		"access_token":        accessOld,
 		"current_device_id":   "device-1",
 		"amneziawg_device_id": "device-1",
+		"wireguard_profile":   `{"version":1}`,
 		"stealth_cache":       `{"version":1}`,
 		"amneziawg_profile":   `{"version":1}`,
 		"selected_location":   "paris-01",
@@ -561,7 +562,7 @@ func TestLogoutEndsTheSessionAndForgetsTheAccount(t *testing.T) {
 			t.Errorf("%s not called", call)
 		}
 	}
-	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache", "amneziawg_profile"} {
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "wireguard_profile", "stealth_cache", "amneziawg_profile"} {
 		if _, ok := service.get(key); ok {
 			t.Errorf("%s kept", key)
 		}

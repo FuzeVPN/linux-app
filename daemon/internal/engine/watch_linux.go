@@ -161,6 +161,7 @@ func (e *Engine) watchNetlink(ctx context.Context) {
 	// What changed between Restore and the subscriptions above raised no
 	// event: read the bridges and local networks once more.
 	e.onLocalNetworksChanged(ctx)
+	e.observeAutomaticNetwork(ctx)
 	var debounce <-chan time.Time
 	for {
 		select {
@@ -188,6 +189,7 @@ func (e *Engine) watchNetlink(ctx context.Context) {
 			debounce = nil
 			// Container and VM bridges may have appeared or gone.
 			e.onLocalNetworksChanged(ctx)
+			e.observeAutomaticNetwork(ctx)
 			next := readNetworkState()
 			if known.gained(next) {
 				e.events.publish("networkAvailable")

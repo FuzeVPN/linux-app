@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'models.dart';
+import 'platform_features.dart';
 
 /// A country and its currently published locations, in catalogue order.
 class CountryLocationGroup {
@@ -68,7 +69,9 @@ List<CountryLocationGroup> buildLocationDirectory(
 /// Chooses a compatible published server without making a network request.
 ///
 /// An existing compatible selection wins. Otherwise automatic mode prefers
-/// WireGuard; ties preserve the supplied order, without inferring performance.
+/// WireGuard. On Linux, AmneziaWG is the only other automatic candidate.
+/// Stealth requires a WireGuard profile at the same location.
+/// Ties preserve the supplied order, without inferring performance.
 ///
 /// The Stealth preference keeps the WireGuard locations listed in
 /// [stealthLocationIds] (`GET /v1/me/stealth`, never `supported_protocols`),
@@ -84,6 +87,9 @@ Location? preferredLocationForGroup(
   Set<String>? amneziaWgLocationIds,
 }) {
   bool supportsPreference(Location location) => switch (protocolPreference) {
+    VpnProtocolPreference.automatic when PlatformFeatures.isLinux =>
+      location.supportedProtocols.contains(VpnProtocol.wireGuard) ||
+          location.offersAmneziaWg(amneziaWgLocationIds),
     VpnProtocolPreference.automatic =>
       location.supportedProtocols.contains(VpnProtocol.wireGuard) ||
           (openVpnRuntimeAvailable &&

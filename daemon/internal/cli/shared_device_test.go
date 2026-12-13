@@ -49,9 +49,6 @@ func TestSharedDeviceEnrollment(t *testing.T) {
 				if err := json.Unmarshal(args, &activation); err != nil || activation.DeviceID != "dev-1" || activation.Address != "10.1.1.2/32" {
 					t.Errorf("WireGuard args %s", args)
 				}
-				if protocol == "auto" {
-					return nil, &ipc.Error{Code: "tunnel_handshake_timeout"}
-				}
 				return nil, nil
 			})
 			d.handle("openvpn.getOrCreateCsr", func(args json.RawMessage) (any, *ipc.Error) {
@@ -81,7 +78,7 @@ func TestSharedDeviceEnrollment(t *testing.T) {
 			})
 			err := app.connect(t.Context(), []string{"paris", "--protocol", protocol})
 			if err != nil || d.get("current_device_id") != "dev-1" || d.called("wireguard.connect") != (protocol != "openvpn") ||
-				d.called("openvpn.importAndConnect") != (protocol != "wireguard") || (attaches.Load() == 1) != (protocol != "openvpn") ||
+				d.called("openvpn.importAndConnect") != (protocol == "openvpn") || (attaches.Load() == 1) != (protocol != "openvpn") ||
 				(protocol == "openvpn" && d.called("wireguard.getOrCreatePublicKey")) {
 				t.Fatalf("got %v, requests %v", err, fake.seen())
 			}

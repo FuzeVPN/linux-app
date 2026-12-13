@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
+)
+
+func automaticCall(t *testing.T, e *Engine, location, generation, step string, blocked bool) map[string]any {
+	t.Helper()
+	args := automaticNetworkArgs{Location: location, Generation: generation, Step: step}
+	if step != "" {
+		args.Blocked = &blocked
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, failure := e.Handle(t.Context(), ipc.Caller{}, ipc.Request{
+		Channel: "system", Method: "automaticNetwork", Args: raw,
+	})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	if result == nil {
+		return nil
+	}
+	return result.(map[string]any)
+}
+
+func TestAutomaticNetworkPersistsPerNodeUntilDailyRetry(t *testing.T) {
+	e := apiTestEngine(t)
+	now := time.Now().UTC()
+	network := networkDigest("profile", "wifi-test")
+	stub := func() {
+		e.automatic.identify = func(context.Context) string { return network }
+		e.automatic.now = func() time.Time { return now }
+	}
+	stub()
+	const city = "test-node-01"
+	read := func() map[string]any { return automaticCall(t, e, city, "", "", false) }
+	plan := read()
+	epoch := plan["generation"].(string)
+	if epoch == network || epoch == "" || len(plan) != 3 || plan["wireguard"] != false || plan["amneziawg"] != false {
+		t.Fatalf("unexpected first plan %v", plan)
+	}
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	if p := read(); p["wireguard"] != true || p["amneziawg"] != false {
+		t.Fatalf("one blocked transport %v", p)
+	}
+	if p := automaticCall(t, e, "another-node", "", "", false); p["wireguard"] != false || p["amneziawg"] != false {
+		t.Fatalf("hints crossed nodes %v", p)
+	}
+	var err error
+	e, err = New(e.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub()
+	now = now.Add(23 * time.Hour)
+	automaticCall(t, e, city, epoch, "amneziawg", true)
+	if p := read(); p["wireguard"] != true || p["amneziawg"] != true {
+		t.Fatalf("second block did not preserve the first %v", p)
+	}
+	var saved automaticHints
+	if err := e.vault.ReadJSON(0, automaticNetworkRecord, &saved); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal(saved)
+	if strings.Contains(string(record), city) || strings.Contains(string(record), "wifi-test") {
+		t.Fatal("the vault contains a clear-text network or location")
+	}
+	automaticCall(t, e, city, epoch, "wireguard", false)
+	if p := read(); p["wireguard"] != false || p["amneziawg"] != true {
+		t.Fatalf("success lost an independent hint %v", p)
+	}
+	now = now.Add(time.Hour)
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	if p := read(); p["generation"] == epoch || p["wireguard"] != false || p["amneziawg"] != false {
+		t.Fatalf("a repeated update postponed the daily retry %v", p)
+	}
+	epoch = read()["generation"].(string)
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	now = now.Add(-time.Hour)
+	if p := read(); p["generation"] == epoch || p["wireguard"] != false {
+		t.Fatal("a clock rollback extended a block")
+	}
+}
+
+func TestAutomaticNetworkSeparateUsers(t *testing.T) {
+	e := apiTestEngine(t)
+	e.automatic.identify = func(context.Context) string { return "mobile" }
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(func(uid uint32) (vault.Account, error) {
+		return vault.Account{Name: "test"}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.vault = v
+	epoch := automaticCall(t, e, "n", "", "", false)["generation"].(string)
+	automaticCall(t, e, "n", epoch, "wireguard", true)
+	other, failure := e.handleAutomaticNetwork(t.Context(), ipc.Caller{UID: 1002}, ipc.Request{
+		Args: json.RawMessage(`{"locationId":"n"}`),
+	})
+	if failure != nil || other == nil {
+		t.Fatal("other user cannot read its own hints")
+	}
+	if p := other.(map[string]any); p["generation"] == epoch || p["wireguard"] != false {
+		t.Fatal("hints crossed users")
+	}
+}
+
+func TestAutomaticNetworkChangesInvalidateLateResults(t *testing.T) {
+	e := apiTestEngine(t)
+	network := "wifi-A"
+	e.automatic.identify = func(context.Context) string { return network }
+	const city = "node"
+	read := func() map[string]any { return automaticCall(t, e, city, "", "", false) }
+	epoch := read()["generation"].(string)
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	network = ""
+	if p := read(); p != nil {
+		t.Fatalf("network unknown, got %v", p)
+	}
+	network = "wifi-A"
+	if p := read(); p["wireguard"] != true {
+		t.Fatalf("losing the route briefly lost the hint %v", p)
+	}
+	network = "mobile"
+	if p := automaticCall(t, e, city, epoch, "amneziawg", true); p != nil {
+		t.Fatalf("late result on another network accepted %v", p)
+	}
+	if p := read(); p["wireguard"] != false || p["amneziawg"] != false || p["generation"] == epoch {
+		t.Fatalf("carried hints onto mobile %v", p)
+	}
+	epoch = read()["generation"].(string)
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	// No connection was requested while on the intermediate network.
+	network = "wifi-B"
+	e.observeAutomaticNetwork(t.Context())
+	e.bg.Wait()
+	network = "mobile"
+	if p := read(); p["generation"] == epoch || p["wireguard"] != false {
+		t.Fatalf("round-trip to another network retained a stale hint %v", p)
+	}
+	automaticCall(t, e, city, epoch, "amneziawg", true)
+	if p := read(); p["amneziawg"] != false {
+		t.Fatal("accepted a result from the old network generation")
+	}
+}
+
+func TestAutomaticNetworkRejectsEntriesAndIncompleteResults(t *testing.T) {
+	e := apiTestEngine(t)
+	e.automatic.identify = func(context.Context) string { return "mobile" }
+	for _, raw := range []string{
+		`{}`,
+		`{"locationId":"n","generation":"g","step":"wireguard"}`,
+		`{"locationId":"n","step":"wireguard","blocked":true}`,
+		`{"locationId":"n","generation":"g","step":"stealth","blocked":true}`,
+		`{"locationId":"n","generation":"g","step":"openvpn","blocked":true}`,
+		`{"locationId":"n","generation":"g","step":"relay","blocked":true}`,
+	} {
+		_, err := e.Handle(t.Context(), ipc.Caller{}, ipc.Request{
+			Channel: "system", Method: "automaticNetwork", Args: json.RawMessage(raw),
+		})
+		if err == nil || err.Code != "invalid_argument" {
+			t.Errorf("args %s returned %v", raw, err)
+		}
+	}
+}

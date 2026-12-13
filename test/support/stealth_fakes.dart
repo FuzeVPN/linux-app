@@ -64,6 +64,18 @@ mixin NoStealthStore on SecureStore {
   @override
   Future<void> clearStealthCache() async {}
 
+  @override
+  Future<WireGuardProfileRecord?> wireGuardProfile({
+    required String userId,
+    required String deviceId,
+    required String locationId,
+    required String publicKey,
+  }) async => null;
+  @override
+  Future<void> saveWireGuardProfile(String value) async {}
+  @override
+  Future<void> clearWireGuardProfile() async {}
+
   // Nor an AmneziaWG profile, kept in the same service vault.
   @override
   Future<AmneziaWgProfileRecord?> amneziaWgProfile({
@@ -89,6 +101,13 @@ mixin NoStealthStore on SecureStore {
 }
 
 mixin NoStealthWireGuard on WireGuardBridge {
+  @override
+  Future<String> publicKeyForPreparation({
+    required String accountId,
+    required bool amneziaWg,
+    required String? deviceId,
+  }) async => throw PlatformException(code: 'not_implemented');
+
   @override
   Future<StealthEngineInfo?> stealthEngine() async => null;
 

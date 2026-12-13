@@ -30,7 +30,7 @@ var statusMethods = map[string]map[string]bool{
 
 // dispatchedMethods are the methods the handlers know, by channel.
 var dispatchedMethods = map[string][]string{
-	"system": {"hello", "status", "waitEvent", "setAutoConnect", "forgetAccount", "localDiagnostics", "connectivity"},
+	"system": {"hello", "status", "waitEvent", "setAutoConnect", "forgetAccount", "localDiagnostics", "connectivity", "automaticNetwork"},
 	"store":  {"read", "write", "delete", "compareAndSet"},
 	"wireguard": {
 		"resolveApiAddresses", "isConnected", "isNetworkProtectionActive", "networkProtectionStatus", "trafficStatistics",
@@ -98,6 +98,7 @@ func TestHandleRefusesWhoIsNotAuthorized(t *testing.T) {
 		"store.compareAndSet":            `{"key":"current_device_id","expected":null,"value":"dev-1"}`,
 		"store.delete":                   `{"key":"theme_mode"}`,
 		"system.setAutoConnect":          `{"enabled":true}`,
+		"system.automaticNetwork":        `{"locationId":"paris-01"}`,
 		"wireguard.disconnect":           `{}`,
 		"openvpn.disconnect":             `{}`,
 		"wireguard.resetIdentity":        `{}`,

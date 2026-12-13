@@ -183,7 +183,7 @@ class _OpenVpn extends f.ProbeOpenVpn {
 }
 
 class _Store extends f.ProbeStore {
-  String preference = 'wireguard';
+  String? preference = 'wireguard';
   String deviceId = f.device.deviceId;
   String? retainedProfile;
 
@@ -215,6 +215,17 @@ class _Harness {
 void main() {
   setUp(() => PlatformFeatures.debugLinuxOverride = true);
   tearDown(() => PlatformFeatures.debugLinuxOverride = false);
+
+  test('sans préférence enregistrée, le lancement garde Automatique', () async {
+    final h = _Harness();
+    addTearDown(h.app.dispose);
+    h.store.preference = null;
+    await h.app.initialize();
+    expect(h.app.protocolPreference, VpnProtocolPreference.automatic);
+    await h.app.quickConnect();
+    expect(h.app.protocolPreference, VpnProtocolPreference.automatic);
+    expect(h.app.activeProtocol, VpnProtocol.wireGuard);
+  });
 
   for (final scenario in [
     'unchanged',
@@ -424,7 +435,7 @@ void main() {
 
   for (final automatic in [false, true]) {
     test(
-      'repli après changement de serveur, automatique = $automatic',
+      'aucun repli OpenVPN après changement de serveur, automatique = $automatic',
       () async {
         final h = _Harness();
         addTearDown(h.app.dispose);
@@ -436,10 +447,11 @@ void main() {
         h.wg.failConnect = true;
         await h.app.confirmPreparedLocationChange();
         expect(h.api.deviceLocation, _target.id);
-        expect(h.ovpn.importCalls, automatic ? 1 : 0);
-        expect(h.api.profileLocation, automatic ? _target.id : null);
-        expect(h.app.tunnelLocationId, h.api.profileLocation);
-        expect(h.app.activeProtocol, automatic ? VpnProtocol.openVpn : null);
+        expect(h.app.selectedLocation?.id, _target.id);
+        expect(h.ovpn.importCalls, 0);
+        expect(h.api.profileLocation, isNull);
+        expect(h.app.tunnelLocationId, isNull);
+        expect(h.app.activeProtocol, isNull);
       },
     );
   }

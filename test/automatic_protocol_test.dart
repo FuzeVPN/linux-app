@@ -9,12 +9,14 @@ import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 import 'support/stealth_fakes.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const dualLocation = Location(
     id: 'frankfurt-01',
     city: 'Frankfurt',
@@ -55,6 +57,48 @@ void main() {
         ..openVpnRuntimeAvailable = true
         ..protocolPreference = VpnProtocolPreference.automatic;
 
+  group('Automatique sous Linux', () {
+    setUp(() => PlatformFeatures.debugLinuxOverride = true);
+    tearDown(() => PlatformFeatures.debugLinuxOverride = false);
+
+    test('le choix initial est Automatique', () {
+      final controller = AppController(
+        api: AutomaticApi(),
+        store: AutomaticStore(),
+        wireguard: AutomaticWireGuard(),
+        openVpn: AutomaticOpenVpn(),
+      );
+      addTearDown(controller.dispose);
+      expect(controller.protocolPreference, VpnProtocolPreference.automatic);
+    });
+
+    for (final selected in [null, openVpnOnlyLocation]) {
+      test('un nœud OpenVPN seul ne déclenche ni connexion ni changement de '
+          'serveur, sélection explicite = ${selected != null}', () async {
+        final wireGuard = AutomaticWireGuard();
+        final openVpn = AutomaticOpenVpn();
+        final controller = makeController(
+          api: AutomaticApi(),
+          wireGuard: wireGuard,
+          openVpn: openVpn,
+          selected: selected,
+          locations: [openVpnOnlyLocation, if (selected != null) dualLocation],
+        );
+        addTearDown(controller.dispose);
+        await controller.quickConnect();
+        expect(controller.selectedLocation, selected);
+        if (selected != null) {
+          expect(controller.section, AppSection.locations);
+        }
+        expect(controller.errorMessage, isNotEmpty);
+        expect(controller.vpnStatus, VpnStatus.error);
+        expect(controller.activeProtocol, isNull);
+        expect(wireGuard.connectCalls, 0);
+        expect(openVpn.importCalls, 0);
+      });
+    }
+  });
+
   test('le mode automatique garde WireGuard lorsqu’il démarre', () async {
     final api = AutomaticApi();
     final wireGuard = AutomaticWireGuard();
@@ -73,7 +117,7 @@ void main() {
   });
 
   test(
-    'essaie OpenVPN une seule fois après un échec natif WireGuard',
+    'Windows essaie OpenVPN une seule fois après un échec natif WireGuard',
     () async {
       final api = AutomaticApi();
       final wireGuard = AutomaticWireGuard()..failConnect = true;
@@ -94,23 +138,26 @@ void main() {
     },
   );
 
-  test('une opération annulée par le service ne déclenche aucun repli', () async {
-    final wireGuard = _CancelledWireGuard();
-    final openVpn = AutomaticOpenVpn();
-    final controller = makeController(
-      api: AutomaticApi(),
-      wireGuard: wireGuard,
-      openVpn: openVpn,
-    );
+  test(
+    'une opération annulée par le service ne déclenche aucun repli',
+    () async {
+      final wireGuard = _CancelledWireGuard();
+      final openVpn = AutomaticOpenVpn();
+      final controller = makeController(
+        api: AutomaticApi(),
+        wireGuard: wireGuard,
+        openVpn: openVpn,
+      );
 
-    await controller.quickConnect();
+      await controller.quickConnect();
 
-    expect(wireGuard.connectCalls, 1);
-    expect(openVpn.importCalls, 0);
-    expect(controller.vpnStatus, isNot(VpnStatus.connected));
-    expect(controller.activeProtocol, isNull);
-    expect(controller.isConnectionBusy, isFalse);
-  });
+      expect(wireGuard.connectCalls, 1);
+      expect(openVpn.importCalls, 0);
+      expect(controller.vpnStatus, isNot(VpnStatus.connected));
+      expect(controller.activeProtocol, isNull);
+      expect(controller.isConnectionBusy, isFalse);
+    },
+  );
 
   test('ne masque pas une erreur API WireGuard par un repli OpenVPN', () async {
     final api = AutomaticApi()

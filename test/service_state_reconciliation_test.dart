@@ -449,6 +449,9 @@ void main() {
           await app.initialize();
           await app.quickConnect();
           expect(app.vpnStatus, VpnStatus.connected);
+          // Let the prepared profile expire while still connected. The next
+          // command must enter enrollment for the CLI to interrupt it.
+          now = now.add(const Duration(minutes: 6));
           await app.disconnectVpn();
           await window.announce(ServiceTunnelEvent.disconnected);
           expect(app.vpnStatus, VpnStatus.disconnected);

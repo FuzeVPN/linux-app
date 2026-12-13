@@ -2,18 +2,15 @@
 
 [Français](README.fr.md) · [Website](https://fuzevpn.com)
 
-The FuzeVPN VPN client for Linux: a graphical interface (the same as the
-Windows application, translated into 70 languages), the `fuzevpn` command for
-terminals and the `fuzevpnd` system service. It supports **WireGuard** and
-**OpenVPN**, with **OpenVPN DCO** (data channel offload) when the kernel
-module is present, **AmneziaWG**, WireGuard disguised to resist VPN
-blocking, and **Stealth**, a fallback for networks that block VPNs. Connecting requires a FuzeVPN account and an eligible subscription.
+FuzeVPN for Linux includes a graphical app in 70 languages, the `fuzevpn`
+command and the `fuzevpnd` system service. Connecting requires a FuzeVPN
+account and an eligible subscription.
 
 ## Features
 
 | Feature | Details |
 | --- | --- |
-| Protocols | WireGuard (kernel, or the embedded implementation when the module is missing), OpenVPN 2.5+; DCO with OpenVPN 2.6+ and `ovpn-dco` (or the `ovpn` module of Linux 6.16+ with OpenVPN 2.7); Stealth: WireGuard wrapped by an Xray-core engine built into the service (VLESS + REALITY over TCP or XHTTP to a stealth entry on port 443), so that it looks like ordinary web traffic; limited throughput, for censored or blocking networks, in the app only for now, when the account and location offer it; AmneziaWG 3.1: WireGuard run by the amneziawg-go engine built into the service, with its own key pair, packets disguised to resist VPN detection, direct UDP to the server, IPv4 and IPv6 where the location offers both (native IPv6 blocked otherwise), in the app only for now, on the locations that offer it, chosen explicitly (never by the automatic mode); automatic mode: WireGuard, then OpenVPN, then Stealth if the connection is still blocked |
+| Protocols | WireGuard (kernel or embedded implementation), AmneziaWG 3.1, OpenVPN 2.5+ with [DCO where available](packaging/README.Linux.md#openvpn-data-channel-offload-dco), Stealth (WireGuard through the built-in Xray-core engine) |
 | Kill switch | nftables, also enforced while connecting, while reconnecting and from boot, containers and virtual machines included; only an explicit disconnect releases it; the services of the computer (SSH...) stay reachable |
 | Leak protection | DNS (53/853 outside the tunnel), WebRTC (UDP outside the tunnel), IPv6 blocked when the server does not provide it |
 | DNS | VPN DNS servers through systemd-resolved, or `/etc/resolv.conf` restored on disconnect (even after a crash) |
@@ -23,17 +20,48 @@ blocking, and **Stealth**, a fallback for networks that block VPNs. Connecting r
 | Multi-user | the VPN is machine-wide: while one account is connected, the traffic and DNS of every account on the computer go through that tunnel, with its location and split tunneling settings; each Unix account keeps its own FuzeVPN session and VPN keys, which other accounts cannot read; other accounts can see the VPN state (protocol, phase, kill switch, split tunneling mode) but cannot use the owner's session (see [architecture](docs/architecture.md#droits) for who may disconnect) |
 | Updates | signed `.deb` and `.rpm` packages; the APT and DNF repositories are added on installation |
 
+## Choosing a protocol
+
+The app offers **Automatic** (the default), **WireGuard**, **AmneziaWG**,
+**OpenVPN** and **Stealth**. It keeps any saved preference. **OpenVPN
+requires an explicit selection.**
+
+Automatic tries the available options in order, stopping at the first
+working connection to the selected server.
+
+1. Direct WireGuard.
+2. [AmneziaWG](docs/architecture.md#amneziawg).
+3. [Stealth](docs/architecture.md#mode-furtif-stealth). The app follows the
+   API's entry order, starting with the node and then trying the relay.
+   Each entry uses REALITY over TCP first, then XHTTP where available.
+
+Each attempt allows up to 8 seconds for the handshake. Once it succeeds,
+the service checks for incoming traffic through the tunnel. After 15
+seconds without a response, it considers the connection stalled.
+
+The app remembers blocked steps on the current network for that server.
+It starts over when the network changes or after 24 hours. Selecting
+Stealth directly runs only step 3. Every Stealth connection starts at the
+first entry, even if a relay worked last time.
+
 ## One device, multiple protocols
 
-You can select [AmneziaWG](docs/architecture.md#amneziawg) on your first
-connection in the graphical app. At the same location, WireGuard and OpenVPN
-reuse that device in both the app and the CLI. **All profiles share one
-device slot.** Run `fuzevpn devices` to see your devices and account limit.
+When the API is reachable, the app prepares and caches WireGuard and
+AmneziaWG profiles for the same device where supported. **All profiles
+share one device slot.** Use `fuzevpn devices` to check the account limit.
 
-The CLI can show the status of an AmneziaWG tunnel. Use the graphical app
-to start it. The server currently declines location changes for devices
-with an AmneziaWG profile. If this happens, reconnect at the original
-location. The client keeps your profiles and their keys.
+The app registers a new device in the background only if you have saved
+a location, a slot is available and the app can identify the device
+unambiguously. Otherwise it waits for you to start a connection.
+
+Once the WireGuard profile is active, the app can also download Stealth
+entries for that device and server. It refreshes them on the API's
+schedule, even when the VPN is disconnected. If the API becomes
+unreachable, cached entries remain usable until they expire.
+
+If the server declines a location change for a device with an AmneziaWG
+profile, reconnect at the original location. The client keeps your
+profiles and keys.
 
 ## Installation
 
@@ -81,8 +109,12 @@ fuzevpn status
 fuzevpn disconnect
 ```
 
-To request a specific protocol, use `fuzevpn connect --protocol openvpn de`
-or `fuzevpn connect --protocol wireguard paris`. In the app, press **Ctrl+F**
+In the CLI, `--protocol auto` tries WireGuard only. Use the graphical app
+to start AmneziaWG or Stealth. To choose a protocol for one connection,
+use `fuzevpn connect --protocol openvpn de` or
+`fuzevpn connect --protocol wireguard paris`. To save a preference shared
+with the app, use `fuzevpn set protocol openvpn` or return to automatic
+selection with `fuzevpn set protocol auto`. In the app, press **Ctrl+F**
 and enter a server identifier from `fuzevpn locations` to find the same server.
 
 The app and CLI control the same connection. `fuzevpn disconnect` also

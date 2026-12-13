@@ -921,5 +921,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "За да използвате AmneziaWG, е необходима актуализация на FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG не е достъпен в момента.",
   "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard с пакети, маскирани така, че да устояват на блокирането на VPN. Директна UDP връзка със сървъра.",
-  "Changer de compte interrompt la connexion VPN en cours.": "Смяната на акаунта прекъсва текущата VPN връзка."
+  "Changer de compte interrompt la connexion VPN en cours.": "Смяната на акаунта прекъсва текущата VPN връзка.",
+  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "На избрания сървър се изпробват последователно WireGuard, AmneziaWG и Stealth.",
+  "Sélection manuelle uniquement.": "Само за ръчен избор."
 }

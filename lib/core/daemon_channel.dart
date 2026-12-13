@@ -62,10 +62,10 @@ class DaemonChannel {
   /// `connectStealth`, `reconnect` (which replays the last connection), and
   /// every other call that takes the lock of the service, which such a
   /// connection holds, its own or the one the service starts at login. The
-  /// service gives the Stealth attempts 96 s, and adds the setup of the
-  /// tunnel and, when they all fail, the checks of a sign-in page, the
-  /// clock and the connectivity.
-  static const longOperationTimeout = Duration(seconds: 150);
+  /// service gives the Stealth attempts five minutes for up to twelve
+  /// handshakes and return-traffic checks. Leave an extra minute for setup
+  /// and the checks of a sign-in page, the clock and connectivity.
+  static const longOperationTimeout = Duration(minutes: 6);
 
   /// The calls of the tunnel channels that only read the state of the
   /// service, without its lock: they keep [timeout].
