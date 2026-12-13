@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
@@ -76,6 +77,9 @@ class _StealthUiController extends AppController {
   }
 
   @override
+  Future<void> refreshAmneziaWg() async {}
+
+  @override
   Future<void> setProtocolPreference(VpnProtocolPreference value) async {
     preferences.add(value);
     protocolPreference = value;
@@ -105,6 +109,111 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  group('Linux protocol choices', () {
+    setUp(() => PlatformFeatures.debugLinuxOverride = true);
+    tearDown(() => PlatformFeatures.debugLinuxOverride = false);
+
+    testWidgets('automatic is selected and all five choices stay in order', (
+      tester,
+    ) async {
+      final app = _StealthUiController();
+      await mount(tester, app);
+      await openConnectionSettings(tester);
+      const expected = [
+        VpnProtocolPreference.automatic,
+        VpnProtocolPreference.wireGuard,
+        VpnProtocolPreference.amneziaWg,
+        VpnProtocolPreference.openVpn,
+        VpnProtocolPreference.stealth,
+      ];
+      final group = find.byType(RadioGroup<VpnProtocolPreference>);
+      expect(
+        tester.widget<RadioGroup<VpnProtocolPreference>>(group).groupValue,
+        VpnProtocolPreference.automatic,
+      );
+      final sameTransport = find.textContaining('Rétablit le même protocole');
+      expect(sameTransport, findsNothing);
+      final choices = find.byType(RadioListTile<VpnProtocolPreference>);
+      for (final offered in [false, true]) {
+        app
+          ..offered = offered
+          ..rebuild();
+        await tester.pumpAndSettle();
+        final tiles = tester.widgetList<RadioListTile<VpnProtocolPreference>>(
+          choices,
+        );
+        expect(tiles.map((t) => t.value), expected);
+        expect(tiles.every((t) => t.enabled == true), isTrue);
+        expect(tiles.map((t) => (t.title! as Text).data), [
+          'Automatique',
+          'WireGuard',
+          'AmneziaWG',
+          'OpenVPN',
+          'Furtif',
+        ]);
+        expect(
+          (tiles.first.subtitle! as Text).data,
+          'Essaie WireGuard, puis AmneziaWG, puis Furtif sur le serveur choisi.',
+        );
+        expect(
+          (tiles.elementAt(3).subtitle! as Text).data,
+          'Sélection manuelle uniquement.',
+        );
+      }
+      for (final choice in expected.skip(1)) {
+        await tester.ensureVisible(_tile(choice));
+        await tester.pumpAndSettle();
+        await tester.tap(_tile(choice));
+        await tester.pumpAndSettle();
+        expect(app.preferences.last, choice);
+        expect(sameTransport, findsOneWidget);
+      }
+      app
+        ..status = StealthStatus.unavailable
+        ..rebuild();
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Le mode Furtif n’est pas disponible pour ce compte ou cet appareil.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('active mode and translated summary agree', (tester) async {
+      final app = _StealthUiController(section: AppSection.connection)
+        ..vpnStatus = VpnStatus.connected
+        ..activeProtocol = VpnProtocol.wireGuard
+        ..active = true;
+      await mount(tester, app);
+      expect(find.text('Protocole VPN : Furtif'), findsOneWidget);
+      app
+        ..language = AppLanguage.english
+        ..rebuild();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Stealth'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    test('every language names the same automatic sequence', () {
+      for (final language in AppLanguage.values) {
+        final strings = AppStrings.forLanguage(language);
+        final hint = strings.text(
+          'Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.',
+        );
+        expect(
+          hint,
+          matches('WireGuard.*AmneziaWG.*${strings.stealthModeName}'),
+          reason: language.name,
+        );
+        expect(hint, isNot(contains('OpenVPN')), reason: language.name);
+      }
+      final fr = AppStrings.forLanguage(AppLanguage.french);
+      expect(fr.text('Activation sur Stealth 1…'), 'Activation sur Stealth 1…');
+    });
+  });
 
   testWidgets('offered Stealth adds a fourth protocol with its description', (
     tester,
@@ -292,34 +401,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets(
-    'four protocols and the note fit narrow and desktop windows in every language',
-    (tester) async {
-      final app = _StealthUiController()
-        ..offered = true
-        ..protocolPreference = VpnProtocolPreference.stealth
-        ..status = StealthStatus.engineOutdated;
-      await mount(tester, app);
-      for (final size in [const Size(640, 360), const Size(1440, 900)]) {
-        tester.view.physicalSize = size;
-        for (final language in AppLanguage.values.where(
-          (value) => value != AppLanguage.system,
-        )) {
-          app.language = language;
-          app.rebuild();
-          await tester.pumpAndSettle();
-          // A new language rebuilds the page on its first category.
-          await openConnectionSettings(tester);
-          expect(
-            find.byType(RadioListTile<VpnProtocolPreference>),
-            findsNWidgets(4),
-          );
-          expect(tester.takeException(), isNull, reason: '$size / $language');
+  for (final linux in [false, true]) {
+    testWidgets(
+      'protocols and note fit narrow and desktop windows in every language, Linux=$linux',
+      (tester) async {
+        PlatformFeatures.debugLinuxOverride = linux;
+        addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+        final app = _StealthUiController()
+          ..offered = true
+          ..protocolPreference = VpnProtocolPreference.stealth
+          ..status = StealthStatus.engineOutdated;
+        await mount(tester, app);
+        for (final size in [const Size(640, 360), const Size(1440, 900)]) {
+          tester.view.physicalSize = size;
+          for (final language in AppLanguage.values.where(
+            (value) => value != AppLanguage.system,
+          )) {
+            app.language = language;
+            app.rebuild();
+            await tester.pumpAndSettle();
+            // A new language rebuilds the page on its first category.
+            await openConnectionSettings(tester);
+            expect(
+              find.byType(RadioListTile<VpnProtocolPreference>),
+              findsNWidgets(linux ? 5 : 4),
+            );
+            expect(tester.takeException(), isNull, reason: '$size / $language');
+          }
         }
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   testWidgets('the connection page names a Stealth tunnel', (tester) async {
     final app = _StealthUiController(section: AppSection.connection)

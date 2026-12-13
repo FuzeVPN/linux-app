@@ -3,6 +3,7 @@
 package vault
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -46,6 +47,9 @@ var AllowedKeys = map[string]bool{
 	// The Stealth entries of the device (JSON written by the interface),
 	// which hold credentials of the account.
 	"stealth_cache": true,
+	// Static WireGuard activation bound to the local public key, the
+	// signed-in account and this device's current node.
+	"wireguard_profile": true,
 	// The AmneziaWG profile of the device (JSON written by the interface),
 	// whose header protection key is a secret of the node.
 	"amneziawg_profile": true,
@@ -56,6 +60,10 @@ var ErrKeyNotAllowed = errors.New("key not allowed")
 
 // ErrValueTooLarge is returned for an oversized or non UTF-8 value.
 var ErrValueTooLarge = errors.New("invalid value")
+
+// ErrProfileBinding means a delayed activation no longer has a matching
+// local binding or active session. It must not replace the current cache.
+var ErrProfileBinding = errors.New("profile binding changed")
 
 // Store is the per-account key/value record.
 type Store struct {
@@ -164,6 +172,16 @@ func (s *Store) update(uid uint32, key string, value *string, compare bool, expe
 			return false, nil
 		}
 	}
+	if key == "wireguard_profile" && value != nil {
+		var record struct {
+			DeviceID string `json:"deviceId"`
+		}
+		if json.Unmarshal([]byte(*value), &record) != nil || record.DeviceID == "" ||
+			record.DeviceID != values["current_device_id"] ||
+			(values["access_token"] == "" && values["renewable_session"] == "") {
+			return false, ErrProfileBinding
+		}
+	}
 	if value == nil {
 		if !present {
 			return true, nil
@@ -171,6 +189,18 @@ func (s *Store) update(uid uint32, key string, value *string, compare bool, expe
 		delete(values, key)
 	} else {
 		values[key] = *value
+	}
+	// Invalidate the activation in the same commit, including changes
+	// from an older CLI. Routine renewable token rotation keeps it.
+	switch key {
+	case "current_device_id", "access_token":
+		if value == nil || *value != current {
+			delete(values, "wireguard_profile")
+		}
+	case "renewable_session":
+		if value == nil && values["access_token"] == "" {
+			delete(values, "wireguard_profile")
+		}
 	}
 	err = s.vault.WriteJSON(uid, storeRecord, values)
 	return err == nil, err

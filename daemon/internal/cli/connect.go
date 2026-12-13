@@ -113,22 +113,28 @@ func matchLocation(locations []api.Location, query string, usable func(api.Locat
 	return api.Location{}, false
 }
 
-// chooseProtocol applies the rules of the interface: in auto, WireGuard when
-// the location offers it, otherwise OpenVPN when the location offers it and
-// an OpenVPN runtime is installed; an explicit protocol must be offered by the
-// location (and installed, for OpenVPN). The choice is made before anything
-// is armed or registered on the server.
+// Auto only uses direct WireGuard in the CLI. The desktop app can also
+// enroll AmneziaWG and request Stealth entries. OpenVPN always requires
+// an explicit choice, even when it is the only protocol at a location.
 func chooseProtocol(preference string, location api.Location, openVPNReady bool) (string, error) {
 	name := location.DisplayName
 	if name == "" {
 		name = location.ID
 	}
 	switch preference {
-	case "wireguard":
-		if !location.Supports("wireguard") {
-			return "", fmt.Errorf("WireGuard is not available at %s (it offers %s)", name, offered(location))
+	case "auto", "wireguard":
+		if location.Supports("wireguard") {
+			return "wireguard", nil
 		}
-		return "wireguard", nil
+		if preference == "auto" {
+			if location.Supports("openvpn") {
+				return "", fmt.Errorf("automatic mode in the CLI requires WireGuard at %s. To select OpenVPN manually, use --protocol openvpn", name)
+			}
+			if location.Supports("amneziawg") {
+				return "", errAmneziaWGUnsupported
+			}
+		}
+		return "", fmt.Errorf("WireGuard is not available at %s (it offers %s)", name, offered(location))
 	case "openvpn":
 		if !location.Supports("openvpn") {
 			return "", fmt.Errorf("OpenVPN is not available at %s (it offers %s)", name, offered(location))
@@ -137,17 +143,9 @@ func chooseProtocol(preference string, location api.Location, openVPNReady bool)
 			return "", errOpenVPNMissing
 		}
 		return "openvpn", nil
+	default:
+		return "", validateConnectProtocol(preference)
 	}
-	if location.Supports("wireguard") {
-		return "wireguard", nil
-	}
-	if location.Supports("openvpn") {
-		if !openVPNReady {
-			return "", fmt.Errorf("%s offers only OpenVPN, which is not installed: install OpenVPN 2.5 or later (2.6+ for DCO)", name)
-		}
-		return "openvpn", nil
-	}
-	return "", fmt.Errorf("%s offers no protocol this version supports (%s)", name, offered(location))
 }
 
 var errOpenVPNMissing = errors.New("OpenVPN is not installed: install OpenVPN 2.5 or later (2.6+ for DCO), or use --protocol wireguard")
@@ -271,11 +269,10 @@ func (a *App) connect(ctx context.Context, args []string) error {
 		return err
 	}
 	var openVPNReady bool
-	var availabilityErr error
-	if protocol != "wireguard" {
-		openVPNReady, availabilityErr = a.openVPNAvailable(ctx)
-		if availabilityErr != nil && protocol == "openvpn" {
-			return availabilityErr
+	if protocol == "openvpn" {
+		openVPNReady, err = a.openVPNAvailable(ctx)
+		if err != nil {
+			return err
 		}
 	}
 	usable := func(l api.Location) bool {
@@ -302,9 +299,6 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	}
 	chosen, err := chooseProtocol(protocol, location, openVPNReady)
 	if err != nil {
-		if availabilityErr != nil && location.Supports("openvpn") && !location.Supports("wireguard") {
-			return availabilityErr
-		}
 		return err
 	}
 	sec, err := a.security(ctx)
@@ -324,49 +318,21 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	}
 
 	fmt.Fprintf(a.Out, "Connecting to %s (%s)...\n", location.DisplayName, location.CountryCode)
-	// Each attempt that loses the API asks the service once whether a
-	// captive portal explains it, before the other protocol is tried.
 	if chosen == "openvpn" {
-		err = a.diagnoseAPIFailure(ctx, a.connectOpenVPN(ctx, client, me, location, opts))
+		err = a.connectOpenVPN(ctx, client, me, location, opts)
 	} else {
-		err = a.diagnoseAPIFailure(ctx, a.connectWireGuard(ctx, client, me, location, opts))
-		if err != nil && protocol == "auto" && location.Supports("openvpn") && openVPNReady && ctx.Err() == nil && !otherProtocolCannotHelp(err) {
-			fmt.Fprintf(a.Err, "WireGuard failed (%s); trying OpenVPN once.\n", describe(err))
-			err = a.diagnoseAPIFailure(ctx, a.connectOpenVPN(ctx, client, me, location, opts))
+		err = a.connectWireGuard(ctx, client, me, location, opts)
+		if protocol == "auto" && hasServiceCode(err, "tunnel_handshake_timeout") {
+			fmt.Fprintln(a.Err, "Automatic mode in the CLI uses WireGuard only. Use the FuzeVPN app to try AmneziaWG and Stealth.")
 		}
 	}
+	err = a.diagnoseAPIFailure(ctx, err)
 	if err != nil {
 		a.explainRemainingProtection(ctx, err)
 		return err
 	}
 	fmt.Fprintf(a.Out, "Connected to %s.\n", location.DisplayName)
 	return nil
-}
-
-// otherProtocolCannotHelp reports a failure that trying the other protocol
-// would only repeat: the account, the location, this account's right to
-// control the VPN, the network itself, the clock of this computer, the
-// service, or a cancellation.
-func otherProtocolCannotHelp(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errDeviceUpdate) {
-		return true
-	}
-	var apiErr *api.Error
-	if errors.As(err, &apiErr) {
-		if apiErr.Incomplete || apiErr.Status == http.StatusTooManyRequests || apiErr.RetryAfter > 0 {
-			return true
-		}
-		switch apiErr.Code {
-		case "unauthorized", "subscription_required", "email_verification_required", "device_limit", "invalid_location",
-			"rate_limited", "server_full", "capacity_unavailable", "device_identity_revoked", "device_location_locked",
-			"account_login_required", "invalid_api_response":
-			return true
-		}
-		return false
-	}
-	return hasServiceCode(err, "runtime_owned_by_another_user", "permission_denied", "not_logged_in",
-		"captive_portal_suspected", "clock_unsynchronized", "network_protection_failed", "broker_unavailable",
-		"network_unavailable", "operation_cancelled", "broker_busy", "storage_failure")
 }
 
 // hasServiceCode reports whether err is a service error with one of codes.
@@ -519,15 +485,12 @@ func ipv6Unavailable(err error) bool {
 		(apiErr.Status == http.StatusServiceUnavailable || apiErr.Status == http.StatusConflict)
 }
 
-// Both protocols register the same device. Each recovery is attempted at
-// most once, even when a tunnel failure then sends auto to the other protocol.
+// Attempt each enrollment recovery at most once.
 type enrollmentRecovery struct {
 	connectionAttempt
 	recreated, releasedOpenVPN bool
-	registeredDeviceID         string
 }
 
-// A failure to update the shared device must stop both protocol attempts.
 // Keep the underlying error available for the API and service messages.
 var errDeviceUpdate = errors.New("could not update the current device")
 
@@ -553,24 +516,20 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 	current := a.enrollment.deviceID
 	// The interface can have created this device with AmneziaWG alone.
 	// POST /v1/devices would identify it by a WireGuard key it never had.
-	// Only skip discovery for a registration made by this same command.
-	canReleaseOpenVPN := false
-	if current == "" || current != a.enrollment.registeredDeviceID {
-		device, err := a.currentDevice(ctx, client, current)
+	device, err := a.currentDevice(ctx, client, current)
+	if err != nil {
+		return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
+	}
+	if device.HasActiveProfile("amneziawg") {
+		cfg, families, err := a.enrollSharedDevice(ctx, client, me, device, location, protocol)
 		if err != nil {
 			return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 		}
-		if device.HasActiveProfile("amneziawg") {
-			cfg, families, err := a.enrollSharedDevice(ctx, client, me, device, location, protocol)
-			if err != nil {
-				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
-			}
-			return cfg, families, nil
-		}
-		canReleaseOpenVPN = device.DeviceID != "" &&
-			(device.Location == nil || device.Location.ID != location.ID) &&
-			(device.Profiles == nil || device.HasActiveProfile("wireguard") && device.HasActiveProfile("openvpn"))
+		return cfg, families, nil
 	}
+	canReleaseOpenVPN := device.DeviceID != "" &&
+		(device.Location == nil || device.Location.ID != location.ID) &&
+		(device.Profiles == nil || device.HasActiveProfile("wireguard") && device.HasActiveProfile("openvpn"))
 	account := a.profileArgs()
 	account["accountId"] = me.UserID
 	if err := a.daemon.Call(ctx, "wireguard", "prepareIdentityForAccount", account, nil); err != nil {
@@ -613,15 +572,12 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 			if err := a.replaceDevice(ctx, cfg.DeviceID); err != nil {
 				return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 			}
-			recovery.registeredDeviceID = cfg.DeviceID
 			return cfg, families, nil
 		}
 		var refusal *api.Error
 		if !errors.As(err, &refusal) || refusal.Status >= http.StatusInternalServerError {
 			return api.DeviceConfiguration{}, nil, err
 		}
-		// Both protocols use this registration. A rejected or malformed
-		// response must not trigger the same POST through OpenVPN.
 		if refusal.Status != http.StatusConflict || refusal.RetryAfter > 0 || refusal.Incomplete {
 			return api.DeviceConfiguration{}, nil, deviceUpdateError(err)
 		}
@@ -665,17 +621,14 @@ func (a *App) enroll(ctx context.Context, client *api.Client, me api.Profile, lo
 	}
 }
 
-// The first preparation claims the generation observed before API work.
-// A fallback must continue the same attempt, never start a fresh one.
+// Preparation claims the generation observed before API work.
 func (a *App) prepareConnection(ctx context.Context, client *api.Client, protocol string, opts map[string]any) error {
 	args := maps.Clone(opts)
 	args["trackStop"] = true
 	attempt := &a.enrollment
 	if attempt.generation != "" {
 		args["stopGeneration"] = attempt.generation
-		if !attempt.prepared {
-			args["newAttempt"] = true
-		}
+		args["newAttempt"] = true
 	}
 	var prepared struct {
 		StopGeneration string `json:"stopGeneration"`
@@ -683,10 +636,9 @@ func (a *App) prepareConnection(ctx context.Context, client *api.Client, protoco
 	if err := a.daemon.Call(ctx, protocol, "prepareConnection", args, &prepared); err != nil {
 		return err
 	}
-	if attempt.generation != "" && (prepared.StopGeneration == "" || attempt.prepared && prepared.StopGeneration != attempt.generation) {
+	if attempt.generation != "" && prepared.StopGeneration == "" {
 		return &ipc.Error{Code: "operation_cancelled"}
 	}
-	attempt.prepared = true
 	attempt.generation = prepared.StopGeneration
 	if prepared.StopGeneration != "" {
 		opts["stopGeneration"] = prepared.StopGeneration

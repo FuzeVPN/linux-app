@@ -142,7 +142,7 @@ void main() {
       expect(catalog.ipFamiliesFor('no-wireguard'), {IpFamily.ipv4});
     });
 
-    test('un serveur AmneziaWG seul ne propose aucun autre protocole', () {
+    test('un serveur uniquement AmneziaWG est disponible en automatique', () {
       final only = location('only-01', protocols: ['amneziawg']);
       final catalog = AmneziaWgCatalog.fromLocations([only]);
       expect(only.supportedProtocols, isEmpty);
@@ -159,7 +159,10 @@ void main() {
         );
         expect(
           chosen,
-          preference == VpnProtocolPreference.amneziaWg ? same(only) : isNull,
+          preference == VpnProtocolPreference.amneziaWg ||
+                  preference == VpnProtocolPreference.automatic
+              ? same(only)
+              : isNull,
           reason: preference.name,
         );
       }
@@ -339,6 +342,46 @@ void main() {
   });
 
   group('bridge', () {
+    test('la préparation lie chaque clé à l’appareil attendu', () async {
+      final calls = mock(_wireguard, (call) async => _clientKey);
+      final bridge = WireGuardBridge();
+      for (final (amneziaWg, deviceId) in [(false, null), (true, 'dev-1')]) {
+        expect(
+          await bridge.publicKeyForPreparation(
+            accountId: 'user-1',
+            amneziaWg: amneziaWg,
+            deviceId: deviceId,
+          ),
+          _clientKey,
+        );
+        expect(calls.last.method, 'getPublicKeyForPreparation');
+        expect(calls.last.arguments, {
+          'accountId': 'user-1',
+          'amneziaWg': amneziaWg,
+          'expectedDeviceId': deviceId ?? '',
+        });
+      }
+      expect(calls, hasLength(2));
+    });
+
+    test(
+      'la préparation ne remplace jamais une clé via un ancien service',
+      () async {
+        final calls = mock(_wireguard, (call) async {
+          throw PlatformException(code: 'not_implemented');
+        });
+        await expectLater(
+          WireGuardBridge().publicKeyForPreparation(
+            accountId: 'user-1',
+            amneziaWg: false,
+            deviceId: 'dev-1',
+          ),
+          throwsA(isA<PlatformException>()),
+        );
+        expect(calls.single.method, 'getPublicKeyForPreparation');
+      },
+    );
+
     test(
       'connectAmneziaWG envoie les arguments de connect et le profil',
       () async {

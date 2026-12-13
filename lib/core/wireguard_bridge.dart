@@ -54,6 +54,27 @@ class WireGuardBridge {
       }) ??
       (throw StateError('Clé publique WireGuard indisponible.'));
 
+  /// Linux background enrollment may create a missing key, but must never
+  /// replace a key, switch accounts or stop an active tunnel. Older services
+  /// lack this method. Leave preparation to the next foreground connection.
+  Future<String> publicKeyForPreparation({
+    required String accountId,
+    required bool amneziaWg,
+    required String? deviceId,
+  }) async {
+    final key = await _channel
+        .invokeMethod<String>('getPublicKeyForPreparation', {
+          'accountId': accountId,
+          'amneziaWg': amneziaWg,
+          'expectedDeviceId': deviceId ?? '',
+          'stopGeneration': ?DaemonChannel.currentStopGeneration,
+        });
+    if (key == null || key.isEmpty) {
+      throw PlatformException(code: 'key_unavailable');
+    }
+    return key;
+  }
+
   Future<bool> isConnected() async =>
       await _channel.invokeMethod<bool>('isConnected') ?? false;
 

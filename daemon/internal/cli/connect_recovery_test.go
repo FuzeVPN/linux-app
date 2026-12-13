@@ -19,8 +19,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 )
 
-// The command, the local service and HTTP are all exercised. In particular
-// the second protocol must not repeat a refused operation of the first.
+// Exercise the command, the local service and HTTP together.
 func connectionAPI(t *testing.T, answer http.HandlerFunc) *fakeAPI {
 	t.Helper()
 	return startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
@@ -56,12 +55,12 @@ func TestConnectRequiresConfirmedChoices(t *testing.T) {
 		})
 	}
 	d, app := startFakeDaemon(t)
-	if protocol, err := app.protocolPreference(t.Context()); err != nil || protocol != "wireguard" {
+	if protocol, err := app.protocolPreference(t.Context()); err != nil || protocol != "auto" {
 		t.Fatalf("first run: %s %v", protocol, err)
 	}
 	d.set("vpn_protocol", "unknown")
 	if _, err := app.protocolPreference(t.Context()); err == nil {
-		t.Fatal("unknown protocol treated as WireGuard")
+		t.Fatal("unknown protocol treated as the default")
 	}
 }
 
@@ -278,21 +277,35 @@ func TestEnrollmentRequiresAConfirmedBinding(t *testing.T) {
 	}
 }
 
-func TestStopGenerationFollowsRegistrationAndFallback(t *testing.T) {
+func TestStopGenerationFollowsRegistrationAndManualProfile(t *testing.T) {
 	const generation = "test-run:4"
-	for _, stop := range []string{"during registration", "between protocols", "during profile", "none"} {
-		t.Run(stop, func(t *testing.T) {
+	for _, tc := range []struct{ protocol, stop string }{
+		{"auto", "during registration"}, {"auto", "none"},
+		{"openvpn", "during registration"}, {"openvpn", "during profile"}, {"openvpn", "none"},
+	} {
+		t.Run(tc.protocol+"/"+tc.stop, func(t *testing.T) {
 			d, app := connectingDaemon(t, &portalProbe{})
-			var stopped, connected atomic.Bool
-			check := func(raw json.RawMessage, prepare, first bool) *ipc.Error {
+			var stopped, prepared, connected atomic.Bool
+			d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+				token := "before"
+				if prepared.Load() {
+					token = generation
+				}
+				if stopped.Load() {
+					token = "after"
+				}
+				return map[string]string{"stopGeneration": token}, nil
+			})
+			check := func(raw json.RawMessage, prepare bool) *ipc.Error {
 				var opts struct {
+					New   bool   `json:"newAttempt"`
 					Track bool   `json:"trackStop"`
 					Token string `json:"stopGeneration"`
 				}
 				if err := json.Unmarshal(raw, &opts); err != nil {
 					t.Error(err)
 				}
-				if opts.Track != prepare || (first && opts.Token != "") || (!first && opts.Token != generation) {
+				if opts.Track != prepare || opts.New != prepare || (prepare && opts.Token != "before") || (!prepare && opts.Token != generation) {
 					t.Errorf("unexpected stop tracking arguments %s", raw)
 				}
 				if stopped.Load() && opts.Token == generation {
@@ -302,21 +315,20 @@ func TestStopGenerationFollowsRegistrationAndFallback(t *testing.T) {
 			}
 			for _, protocol := range []string{"wireguard", "openvpn"} {
 				d.handle(protocol+".prepareConnection", func(raw json.RawMessage) (any, *ipc.Error) {
-					return map[string]string{"stopGeneration": generation}, check(raw, true, protocol == "wireguard")
+					prepared.Store(true)
+					return map[string]string{"stopGeneration": generation}, check(raw, true)
 				})
 			}
 			d.handle("wireguard.connect", func(raw json.RawMessage) (any, *ipc.Error) {
-				if err := check(raw, false, false); err != nil {
+				if err := check(raw, false); err != nil {
 					return nil, err
 				}
-				if stop == "between protocols" {
-					stopped.Store(true)
-				}
-				return nil, &ipc.Error{Code: "tunnel_handshake_timeout"}
+				connected.Store(true)
+				return nil, nil
 			})
 			d.handle("openvpn.getOrCreateCsr", func(json.RawMessage) (any, *ipc.Error) { return "csr", nil })
 			d.handle("openvpn.importAndConnect", func(raw json.RawMessage) (any, *ipc.Error) {
-				if err := check(raw, false, false); err != nil {
+				if err := check(raw, false); err != nil {
 					return nil, err
 				}
 				connected.Store(true)
@@ -325,31 +337,38 @@ func TestStopGenerationFollowsRegistrationAndFallback(t *testing.T) {
 			connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/devices":
-					if stop == "during registration" {
+					if tc.stop == "during registration" {
 						stopped.Store(true)
 					}
 					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1"})
 				case "/v1/devices/dev-1/profiles/openvpn":
-					if stop == "during profile" {
+					if tc.stop == "during registration" {
+						t.Error("profile requested after stop")
+					}
+					if tc.stop == "during profile" {
 						stopped.Store(true)
 					}
+					activation := issued("cert", longValidity).body.(api.OpenVPNActivation)
+					activation.IPFamilies = dualStack
+					activation.Addresses = append(activation.Addresses, "fd00::2/128")
 					w.WriteHeader(http.StatusCreated)
-					_ = json.NewEncoder(w).Encode(issued("cert", longValidity).body)
+					_ = json.NewEncoder(w).Encode(activation)
 				default:
 					t.Errorf("unexpected request %s", r.URL)
 					http.NotFound(w, r)
 				}
 			})
-			err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
-			if stop == "none" {
+			err := app.connect(t.Context(), []string{"paris", "--protocol", tc.protocol})
+			if tc.stop == "none" {
 				if err != nil || !connected.Load() {
-					t.Fatalf("ordinary fallback failed: %v", err)
+					t.Fatalf("ordinary connection failed: %v", err)
 				}
 			} else if !hasServiceCode(err, "operation_cancelled") || connected.Load() {
 				t.Fatalf("stop ignored: %v, connected=%v", err, connected.Load())
 			}
-			if stop == "during registration" && d.called("openvpn.prepareConnection") {
-				t.Error("attempted fallback after an explicit cancellation")
+			if d.called("openvpn.prepareConnection") != (tc.protocol == "openvpn") ||
+				d.called("wireguard.prepareConnection") != (tc.protocol == "auto") {
+				t.Error("attempted the wrong protocol")
 			}
 		})
 	}
@@ -392,7 +411,7 @@ func TestOpenVPNReleaseFailureNeverTouchesAmneziaWG(t *testing.T) {
 	}
 }
 
-func TestRevokedDeviceStartsFreshAndIsRecreatedOnceAcrossProtocols(t *testing.T) {
+func TestRevokedDeviceStartsFreshAndIsRecreatedOnceInAuto(t *testing.T) {
 	d, app := connectingDaemon(t, &portalProbe{})
 	d.set("current_device_id", "old")
 	var identities, attempts atomic.Int32
@@ -440,7 +459,8 @@ func TestRevokedDeviceStartsFreshAndIsRecreatedOnceAcrossProtocols(t *testing.T)
 	apiBaseURL = server.URL
 	defer func() { apiBaseURL = saved }()
 	err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
-	if !api.IsCode(err, "device_identity_revoked") || identities.Load() != 1 || attempts.Load() != 3 || !d.called("openvpn.prepareConnection") {
+	if !hasServiceCode(err, "tunnel_handshake_timeout") || identities.Load() != 1 || attempts.Load() != 2 ||
+		d.get("current_device_id") != "new" || d.called("openvpn.prepareConnection") {
 		t.Fatalf("got %v, identities=%d, registrations=%d", err, identities.Load(), attempts.Load())
 	}
 }

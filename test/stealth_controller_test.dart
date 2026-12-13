@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The controller's Stealth mode (spec §5): explicit connection and its
 // cache, the API's refusals, the connection without the API, the automatic
-// chain WireGuard → OpenVPN → Stealth, the reconnection, and offline versus
+// chains on Linux and Windows, the reconnection, and offline versus
 // an API out of reach. Synthetic values only; no request leaves the test.
 import 'dart:async';
 import 'dart:convert';
@@ -10,13 +10,17 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/core/amneziawg_models.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
+import 'package:fuzevpn_linux/core/automatic_network.dart';
 import 'package:fuzevpn_linux/core/connectivity_probe.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
+import 'package:fuzevpn_linux/core/wireguard_profile.dart';
 
+import 'amneziawg_test.dart' show readyProfileJson;
 import 'support/audit_fixtures.dart' as f;
 import 'support/stealth_fixtures.dart';
 
@@ -355,6 +359,240 @@ class _OpenVpn extends f.ProbeOpenVpn {
   }
 }
 
+// A single logical device, with no free slot for another registration.
+const _allModes = Location(
+  id: 'frankfurt-01',
+  city: 'Frankfurt',
+  countryCode: 'DE',
+  displayName: 'Frankfurt 1',
+  supportedProtocols: {VpnProtocol.wireGuard, VpnProtocol.openVpn},
+  amneziaWg: AmneziaWgCapability(
+    protocolVersions: ['3.1'],
+    ipFamilies: {IpFamily.ipv4},
+  ),
+);
+
+class _LinuxApi extends _Api {
+  _LinuxApi() {
+    configuration = DeviceConfiguration(
+      deviceId: 'dev_1',
+      address: '10.8.0.2/32',
+      dns: const ['10.8.0.1'],
+      serverPublicKey: base64.encode(List.filled(32, 7)),
+      endpoint: '192.0.2.10:51820',
+      allowedIps: const ['0.0.0.0/0'],
+    );
+  }
+
+  final amneziaBindings = <String>[];
+  final wireGuardBindings = <String>[];
+  int newDevices = 0;
+  int openVpnProfiles = 0;
+  String profileLocation = _allModes.id;
+  Location node = _allModes;
+
+  @override
+  Future<List<Location>> locations() async => [_warsaw, node];
+
+  @override
+  Future<DeviceList> devices(String token) async => const DeviceList(
+    limit: 1,
+    devices: [
+      VpnDevice(
+        deviceId: 'dev_1',
+        name: 'Linux',
+        location: _allModes,
+        createdAt: null,
+        hasWireGuardProfile: true,
+        hasAmneziaWgProfile: true,
+      ),
+    ],
+  );
+
+  @override
+  Future<DeviceConfiguration> attachWireGuardProfile({
+    required String token,
+    required String deviceId,
+    required String publicKey,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    wireGuardBindings.add(deviceId);
+    if (registerFailure case final failure?) throw failure;
+    return configuration;
+  }
+
+  @override
+  Future<AmneziaWgProfileAnswer> createAmneziaWgDevice({
+    required String token,
+    required String name,
+    required String locationId,
+    required String publicKey,
+    required String protocolVersion,
+    bool dualStack = false,
+  }) async {
+    newDevices++;
+    throw _http(409, 'device_limit_reached');
+  }
+
+  @override
+  Future<AmneziaWgProfileAnswer> attachAmneziaWgProfile({
+    required String token,
+    required String deviceId,
+    required String publicKey,
+    required String protocolVersion,
+    bool dualStack = false,
+  }) async {
+    amneziaBindings.add(deviceId);
+    if (registerFailure case final failure?) throw failure;
+    return (
+      profile: AmneziaWgProfile.fromJson(
+        readyProfileJson(deviceId: deviceId)..['location_id'] = profileLocation,
+        expectedDeviceId: deviceId,
+        protocolVersions: [protocolVersion],
+      ),
+      retryAfterSeconds: null,
+    );
+  }
+
+  @override
+  Future<OpenVpnActivation> createOpenVpnProfile({
+    required String token,
+    required String deviceId,
+    required String csrPem,
+    List<IpFamily>? ipFamilies,
+  }) async {
+    openVpnProfiles++;
+    return super.createOpenVpnProfile(
+      token: token,
+      deviceId: deviceId,
+      csrPem: csrPem,
+      ipFamilies: ipFamilies,
+    );
+  }
+}
+
+class _LinuxStore extends _Store {
+  String? wg;
+  String? awg;
+  String? binding = 'dev_1';
+
+  @override
+  Future<String?> currentDeviceId() async => binding;
+
+  @override
+  Future<void> saveCurrentDeviceId(String value) async => binding = value;
+
+  @override
+  Future<void> saveWireGuardProfile(String value) async => wg = value;
+
+  @override
+  Future<WireGuardProfileRecord?> wireGuardProfile({
+    required String userId,
+    required String deviceId,
+    required String locationId,
+    required String publicKey,
+  }) async => WireGuardProfileRecord.decode(
+    wg,
+    userId: userId,
+    deviceId: deviceId,
+    locationId: locationId,
+    publicKey: publicKey,
+  );
+
+  @override
+  Future<void> saveAmneziaWgProfile(String value) async => awg = value;
+
+  @override
+  Future<AmneziaWgProfileRecord?> amneziaWgProfile({
+    required String userId,
+    required String deviceId,
+    required List<String> protocolVersions,
+  }) async => AmneziaWgProfileRecord.decode(
+    awg,
+    userId: userId,
+    deviceId: deviceId,
+    protocolVersions: protocolVersions,
+  );
+}
+
+class _LinuxTransport extends _WireGuard {
+  final attempts = <String>[];
+  String? amneziaFailure;
+  Completer<void>? amneziaGate;
+  final amneziaStarted = Completer<void>();
+
+  @override
+  Future<String> getOrCreatePublicKey({required String accountId}) async =>
+      base64.encode(List.filled(32, 8));
+
+  @override
+  Future<AmneziaWgEngineInfo?> amneziaWgEngine() async =>
+      const AmneziaWgEngineInfo(
+        engine: 'amneziawg-go',
+        version: '3.1.20260814',
+        protocolVersions: ['3.1'],
+      );
+
+  @override
+  Future<String> getOrCreateAmneziaWgPublicKey({
+    required String accountId,
+  }) async => base64.encode(List.filled(32, 9));
+
+  @override
+  Future<void> connect(DeviceConfiguration configuration) async {
+    attempts.add('wg ${configuration.deviceId}');
+    await super.connect(configuration);
+  }
+
+  @override
+  Future<void> connectAmneziaWg(AmneziaWgProfile profile) async {
+    attempts.add('awg ${profile.deviceId} ${profile.locationId}');
+    if (!amneziaStarted.isCompleted) amneziaStarted.complete();
+    await amneziaGate?.future;
+    if (amneziaFailure case final code?) throw PlatformException(code: code);
+    connected = true;
+  }
+
+  @override
+  Future<StealthConnectResult> connectStealth(
+    DeviceConfiguration configuration,
+    StealthEntries stealth,
+  ) async {
+    attempts.add('stealth ${configuration.deviceId}');
+    await super.connectStealth(configuration, stealth);
+    // The last entry worked. The next call must still start at the first one.
+    return StealthConnectResult(
+      entryId: stealth.entries.last.entryId,
+      transport: 'vless-reality-raw',
+    );
+  }
+}
+
+class _Network implements AutomaticNetwork, AutomaticNetworkPlan {
+  final locations = <String>[];
+  final blocked = <VpnProtocolPreference>{};
+  void Function()? onBlocked;
+
+  @override
+  Future<AutomaticNetworkPlan> forLocation(String locationId) async {
+    locations.add(locationId);
+    return this;
+  }
+
+  @override
+  bool shouldSkip(VpnProtocolPreference step) => blocked.contains(step);
+
+  @override
+  Future<void> markBlocked(VpnProtocolPreference step) async {
+    blocked.add(step);
+    onBlocked?.call();
+  }
+
+  @override
+  Future<void> markWorking(VpnProtocolPreference step) async =>
+      blocked.remove(step);
+}
+
 class _Probe extends ConnectivityProbe {
   _Probe([this.state = ConnectivityState.online]);
 
@@ -418,6 +656,7 @@ class _Harness {
     VpnProtocolPreference preference = VpnProtocolPreference.stealth,
     Location selected = _frankfurt,
     bool killSwitch = true,
+    AutomaticNetwork? automaticNetwork,
   }) {
     final app =
         AppController(
@@ -428,6 +667,7 @@ class _Harness {
             window: window,
             updates: _NoUpdates(),
             connectivity: probe,
+            automaticNetwork: automaticNetwork,
             now: () => clock,
           )
           ..profile = _user
@@ -883,7 +1123,278 @@ void main() {
     });
   });
 
-  group('chaîne automatique', () {
+  group('chaîne automatique Linux', () {
+    const wg = 'wg dev_1';
+    const awg = 'awg dev_1 frankfurt-01';
+    const stealth = 'stealth dev_1';
+    const timeout = 'tunnel_handshake_timeout';
+    late _LinuxApi api;
+    late _LinuxTransport transport;
+    late _LinuxStore store;
+    late _Network network;
+    late _Harness h;
+    late AppController app;
+
+    Future<AppController> makeClient() async {
+      final client = h.controller(
+        preference: VpnProtocolPreference.automatic,
+        selected: _allModes,
+        killSwitch: false,
+        automaticNetwork: network,
+      )..devices = (await api.devices('synthetic')).devices;
+      await client.refreshAmneziaWg();
+      return client;
+    }
+
+    setUp(() async {
+      PlatformFeatures.debugLinuxOverride = true;
+      api = _LinuxApi();
+      transport = _LinuxTransport();
+      store = _LinuxStore();
+      network = _Network();
+      h = _Harness(api: api, wireGuard: transport, store: store);
+      app = await makeClient();
+    });
+
+    tearDown(() {
+      expect(api.newDevices, 0);
+      expect(api.openVpnProfiles, 0);
+      expect(h.openVpn.importCalls, 0);
+      expect(app.selectedLocation?.id, _allModes.id);
+      expect(network.locations, everyElement(_allModes.id));
+    });
+
+    for (final (winner, calls, blocked) in [
+      ('WireGuard', [wg], <VpnProtocolPreference>[]),
+      ('AmneziaWG', [wg, awg], [VpnProtocolPreference.wireGuard]),
+      (
+        'Furtif',
+        [wg, awg, stealth],
+        [VpnProtocolPreference.wireGuard, VpnProtocolPreference.amneziaWg],
+      ),
+    ]) {
+      test('arrêt au premier succès sur le même appareil, $winner', () async {
+        if (winner != 'WireGuard') transport.directFailure = timeout;
+        if (winner == 'Furtif') transport.amneziaFailure = timeout;
+        await app.quickConnect();
+        expect(transport.attempts, calls);
+        expect(api.registerCalls, 0);
+        expect(api.wireGuardBindings, ['dev_1']);
+        expect(api.amneziaBindings, everyElement('dev_1'));
+        expect(
+          api.entriesRequests.map((call) => call.deviceId),
+          everyElement('dev_1'),
+        );
+        expect(network.blocked, unorderedEquals(blocked));
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.currentDeviceId, 'dev_1');
+        expect(app.tunnelLocationId, _allModes.id);
+        expect(app.protocolPreference, VpnProtocolPreference.automatic);
+        expect(app.amneziaWgActive, winner == 'AmneziaWG');
+        expect(app.stealthActive, winner == 'Furtif');
+      });
+    }
+
+    test('la première inscription est partagée par les trois étapes', () async {
+      store.binding = null;
+      app
+        ..devices = const []
+        ..currentDeviceId = null;
+      transport
+        ..directFailure = timeout
+        ..amneziaFailure = timeout;
+      await app.quickConnect();
+      expect(transport.attempts, [wg, awg, stealth]);
+      expect(api.registerCalls, 1);
+      expect(api.wireGuardBindings, isEmpty);
+      expect(api.amneziaBindings, ['dev_1']);
+      expect(api.entriesRequests.single.deviceId, 'dev_1');
+      expect(store.binding, 'dev_1');
+      expect(app.stealthActive, isTrue);
+    });
+
+    test('après redémarrage les trois étapes fonctionnent sur cache', () async {
+      transport
+        ..directFailure = timeout
+        ..amneziaFailure = timeout;
+      await app.quickConnect();
+      expect(transport.attempts, [wg, awg, stealth]);
+      await app.disconnectVpn();
+      transport.attempts.clear();
+      network.blocked.clear();
+      app = await makeClient();
+      api.registerFailure = const SocketException('synthetic');
+      api.entriesResults.add(const SocketException('synthetic'));
+      await app.quickConnect();
+      expect(transport.attempts, [wg, awg, stealth]);
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(app.stealthActive, isTrue);
+      expect(api.entriesRequests, hasLength(1));
+    });
+
+    test(
+      'si seul WireGuard est bloqué, AmneziaWG démarre en premier',
+      () async {
+        network.blocked.add(VpnProtocolPreference.wireGuard);
+        await app.quickConnect();
+        expect(transport.attempts, [awg]);
+        expect(app.amneziaWgActive, isTrue);
+        expect(network.blocked, {VpnProtocolPreference.wireGuard});
+      },
+    );
+
+    test(
+      'sans AmneziaWG, le repli est Furtif même si OpenVPN existe',
+      () async {
+        api.node = _frankfurt;
+        await app.refreshAmneziaWg();
+        transport.directFailure = timeout;
+        await app.quickConnect();
+        expect(transport.attempts, [wg, stealth]);
+        expect(api.amneziaBindings, isEmpty);
+        expect(api.wireGuardBindings, ['dev_1']);
+        expect(app.stealthActive, isTrue);
+      },
+    );
+
+    test(
+      'les étapes bloquées sont omises, le nœud reste avant le relais',
+      () async {
+        transport
+          ..directFailure = timeout
+          ..amneziaFailure = timeout;
+        await app.quickConnect();
+        expect(transport.attempts, [wg, awg, stealth]);
+        await app.disconnectVpn();
+        transport.attempts.clear();
+        await app.quickConnect();
+        expect(transport.attempts, [stealth]);
+        expect(api.wireGuardBindings, ['dev_1']);
+        expect(transport.stealthCalls, hasLength(2));
+        for (final call in transport.stealthCalls) {
+          expect(call.entries.entries.map((entry) => entry.entryId), [
+            'ent_3f9a',
+            'ent_77b0',
+          ]);
+        }
+
+        // The service supplies a fresh plan on a different network.
+        await app.disconnectVpn();
+        network.blocked.clear();
+        transport.attempts.clear();
+        transport.directFailure = null;
+        await app.quickConnect();
+        expect(transport.attempts, [wg]);
+        expect(app.vpnStatus, VpnStatus.connected);
+      },
+    );
+
+    for (final changed in [false, true]) {
+      testWidgets('la reprise relit le réseau, changement = $changed', (
+        tester,
+      ) async {
+        network.blocked.addAll([
+          VpnProtocolPreference.wireGuard,
+          VpnProtocolPreference.amneziaWg,
+        ]);
+        await tester.runAsync(app.quickConnect);
+        expect(transport.attempts, [stealth]);
+        transport.connected = false;
+        await app.checkTunnelHealthNow();
+        await app.checkTunnelHealthNow();
+        if (changed) network.blocked.clear();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(seconds: 2));
+        expect(transport.reconnectCalls, 0);
+        expect(transport.attempts, [stealth, changed ? wg : stealth]);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.tunnelLocationId, _allModes.id);
+        expect(app.stealthActive, !changed);
+      });
+    }
+
+    for (final (preference, step) in [
+      (VpnProtocolPreference.wireGuard, wg),
+      (VpnProtocolPreference.amneziaWg, awg),
+      (VpnProtocolPreference.stealth, stealth),
+    ]) {
+      test('le choix manuel $preference ignore la mémoire réseau', () async {
+        network.blocked.addAll([
+          VpnProtocolPreference.wireGuard,
+          VpnProtocolPreference.amneziaWg,
+        ]);
+        await app.setProtocolPreference(preference);
+        await app.quickConnect();
+        expect(transport.attempts, [step]);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(network.blocked, isNot(contains(preference)));
+      });
+    }
+
+    for (final step in [wg, awg]) {
+      test('une erreur locale de $step interrompt la chaîne', () async {
+        transport
+          ..directFailure = step == wg ? 'permission_denied' : timeout
+          ..amneziaFailure = 'permission_denied';
+        await app.quickConnect();
+        expect(transport.attempts, [wg, if (step == awg) awg]);
+        expect(
+          network.blocked,
+          unorderedEquals([if (step == awg) VpnProtocolPreference.wireGuard]),
+        );
+        expect(app.vpnStatus, VpnStatus.error);
+      });
+    }
+
+    test('un refus du compte ne marque aucun transport bloqué', () async {
+      api.registerFailure = _http(403, 'email_verification_required');
+      await app.quickConnect();
+      expect(transport.attempts, isEmpty);
+      expect(network.blocked, isEmpty);
+      expect(app.vpnStatus, isNot(VpnStatus.connected));
+    });
+
+    test('une réponse AmneziaWG pour un autre nœud est refusée', () async {
+      transport.directFailure = timeout;
+      api.profileLocation = _warsaw.id;
+      await app.quickConnect();
+      expect(transport.attempts, [wg]);
+      expect(app.vpnStatus, VpnStatus.error);
+    });
+
+    test('une nouvelle liaison de la CLI annule le repli en cours', () async {
+      transport.directFailure = timeout;
+      network.onBlocked = () => app.currentDeviceId = 'dev_2';
+      await app.quickConnect();
+      expect(app.currentDeviceId, 'dev_2');
+      expect(transport.attempts, [wg]);
+      expect(api.amneziaBindings, isEmpty);
+      expect(app.vpnStatus, isNot(VpnStatus.connected));
+      expect(app.isConnectionBusy, isFalse);
+    });
+
+    test(
+      'arrêter pendant AmneziaWG interdit une activation furtive tardive',
+      () async {
+        final gate = Completer<void>();
+        transport
+          ..directFailure = timeout
+          ..amneziaFailure = timeout
+          ..amneziaGate = gate;
+        final connecting = app.quickConnect();
+        await Future.any([connecting, transport.amneziaStarted.future]);
+        expect(transport.attempts, [wg, awg]);
+        final stopping = app.disconnectVpn();
+        gate.complete();
+        await Future.wait([connecting, stopping]);
+        expect(transport.attempts, [wg, awg]);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+        expect(network.blocked, {VpnProtocolPreference.wireGuard});
+      },
+    );
+  });
+
+  group('chaîne automatique Windows', () {
     AppController automatic(
       _Harness harness, {
       Location selected = _frankfurt,

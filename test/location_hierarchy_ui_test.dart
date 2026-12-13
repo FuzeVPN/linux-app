@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/main.dart';
 
@@ -197,6 +198,36 @@ void main() {
       expect(_key('location-open-city-DE-frankfurt'), findsOneWidget);
     },
   );
+
+  testWidgets('automatic respects the current AmneziaWG engine capabilities', (
+    tester,
+  ) async {
+    PlatformFeatures.debugLinuxOverride = true;
+    addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+    const amnezia = Location(
+      id: 'fr-awg',
+      city: 'Paris',
+      countryCode: 'FR',
+      displayName: 'Paris AWG',
+      supportedProtocols: {},
+      amneziaWg: AmneziaWgCapability(
+        protocolVersions: ['3.1'],
+        ipFamilies: {IpFamily.ipv4},
+      ),
+    );
+    final controller = _HierarchyController()
+      ..locations = [amnezia]
+      ..selectedLocation = null
+      ..protocolPreference = VpnProtocolPreference.automatic
+      ..compatibleIds = {};
+    await _pump(tester, controller);
+    expect(find.textContaining('Choisir : Paris AWG'), findsNothing);
+    controller.updateCapabilities({amnezia.id});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Choisir : Paris AWG'), findsOneWidget);
+    await _tap(tester, 'location-select-country-FR');
+    expect(controller.requested, [amnezia]);
+  });
 
   for (final city in [false, true]) {
     final key = city

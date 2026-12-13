@@ -921,5 +921,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kailangang i-update ang FuzeVPN para magamit ang AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Hindi available ang AmneziaWG sa ngayon.",
   "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard na may mga packet na nakabalatkayo para malabanan ang pag-block sa VPN. Direktang UDP na koneksyon sa server.",
-  "Changer de compte interrompt la connexion VPN en cours.": "Mapuputol ang kasalukuyang koneksyon sa VPN kapag lumipat ka ng account."
+  "Changer de compte interrompt la connexion VPN en cours.": "Mapuputol ang kasalukuyang koneksyon sa VPN kapag lumipat ka ng account.",
+  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Susubukan ang WireGuard, pagkatapos ang AmneziaWG, at panghuli ang Stealth sa napiling server.",
+  "Sélection manuelle uniquement.": "Manu-manong pagpili lamang."
 }

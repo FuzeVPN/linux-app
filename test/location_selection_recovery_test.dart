@@ -6,6 +6,7 @@ import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 
@@ -99,7 +100,9 @@ class _Harness {
   }
 
   Future<void> pendingMigration() async {
-    app.vpnProtocol = VpnProtocol.openVpn;
+    app
+      ..protocolPreference = VpnProtocolPreference.openVpn
+      ..vpnProtocol = VpnProtocol.openVpn;
     api.startResult = _migration(
       _openVpnOnly.id,
       status: LocationMigrationStatus.draining,
@@ -118,11 +121,12 @@ class _Harness {
 
 void main() {
   test(
-    'LOC01 automatic WireGuard to OpenVPN resolves destination before stopping source',
+    'LOC01 manual OpenVPN target is resolved before stopping WireGuard',
     () async {
       final h = _Harness();
       addTearDown(h.dispose);
       h.connected(VpnProtocol.wireGuard);
+      h.app.protocolPreference = VpnProtocolPreference.openVpn;
       h.api.startResult = _migration(_openVpnOnly.id);
       h.api.deviceAfterStart = _device(_openVpnOnly);
       expect(
@@ -168,6 +172,7 @@ void main() {
       final h = _Harness();
       addTearDown(h.dispose);
       h.connected(VpnProtocol.wireGuard);
+      h.app.protocolPreference = VpnProtocolPreference.openVpn;
       h.api.startFailure = const ApiException(
         statusCode: 503,
         observedHttpStatus: 503,
@@ -186,23 +191,31 @@ void main() {
     },
   );
 
-  test(
-    'LOC01 incompatible destination is rejected before interrupting active tunnel',
-    () async {
-      final h = _Harness();
-      addTearDown(h.dispose);
-      h.connected(VpnProtocol.wireGuard);
-      h.app.protocolPreference = VpnProtocolPreference.wireGuard;
-      await h.app.prepareLocationChange(_openVpnOnly);
-      await h.app.confirmPreparedLocationChange();
-      expect(h.app.vpnStatus, VpnStatus.connected);
-      expect(h.app.selectedLocation?.id, _dual.id);
-      expect(h.wireguard.connected, isTrue);
-      expect(h.wireguard.suspendCalls, 0);
-      expect(h.wireguard.disconnectCalls, 0);
-      expect(h.api.startCalls, 0);
-    },
-  );
+  for (final preference in [
+    VpnProtocolPreference.wireGuard,
+    VpnProtocolPreference.automatic,
+  ]) {
+    test(
+      'LOC01 Linux $preference rejects an OpenVPN-only target before stopping WireGuard',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+        final h = _Harness();
+        addTearDown(h.dispose);
+        h.connected(VpnProtocol.wireGuard);
+        h.app.protocolPreference = preference;
+        await h.app.prepareLocationChange(_openVpnOnly);
+        await h.app.confirmPreparedLocationChange();
+        expect(h.app.vpnStatus, VpnStatus.connected);
+        expect(h.app.selectedLocation?.id, _dual.id);
+        expect(h.wireguard.connected, isTrue);
+        expect(h.wireguard.suspendCalls, 0);
+        expect(h.wireguard.disconnectCalls, 0);
+        expect(h.openVpn.importCalls, 0);
+        expect(h.api.startCalls, 0);
+      },
+    );
+  }
 
   for (final preference in [
     VpnProtocolPreference.wireGuard,
@@ -252,6 +265,24 @@ void main() {
     await h.app.quickConnect();
     expect(h.app.selectedLocation?.id, _openVpnOnly.id);
     expect(h.app.vpnStatus, VpnStatus.error);
+    expect(h.wireguard.connectCalls, 0);
+    expect(h.openVpn.importCalls, 0);
+  });
+
+  test('LOC02 Linux automatic keeps an incompatible saved target', () async {
+    PlatformFeatures.debugLinuxOverride = true;
+    addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+    final h = _Harness();
+    addTearDown(h.dispose);
+    h.app
+      ..protocolPreference = VpnProtocolPreference.automatic
+      ..selectedLocation = null;
+    h.api.catalogue = const [_openVpnOnly, _wireGuardOnly];
+    await h.app.refreshLocations(_openVpnOnly.id);
+    await h.app.quickConnect();
+    expect(h.app.selectedLocation?.id, _openVpnOnly.id);
+    expect(h.app.vpnStatus, VpnStatus.error);
+    expect(h.api.startCalls, 0);
     expect(h.wireguard.connectCalls, 0);
     expect(h.openVpn.importCalls, 0);
   });

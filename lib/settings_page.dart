@@ -295,6 +295,9 @@ class _SettingsPageState extends State<_SettingsPage> {
           _SplitTunnelPanel(key: _splitTunnelPanelKey, controller: controller),
         ];
 
+        final automaticOnLinux =
+            PlatformFeatures.isLinux &&
+            controller.protocolPreference == VpnProtocolPreference.automatic;
         final connection = <Widget>[
           _SettingsPanel(
             icon: Icons.sync_outlined,
@@ -328,11 +331,14 @@ class _SettingsPageState extends State<_SettingsPage> {
               SwitchListTile(
                 secondary: const Icon(Icons.sync_outlined),
                 title: Text(context.tr('Reconnexion automatique')),
-                subtitle: Text(
-                  context.tr(
-                    'Rétablit le même protocole après une sortie de veille ou un changement de réseau.',
-                  ),
-                ),
+                // Automatic mode re-evaluates the transport on a new network.
+                subtitle: automaticOnLinux
+                    ? null
+                    : Text(
+                        context.tr(
+                          'Rétablit le même protocole après une sortie de veille ou un changement de réseau.',
+                        ),
+                      ),
                 value: controller.automaticReconnectEnabled,
                 onChanged: controller.setAutomaticReconnect,
               ),
@@ -691,12 +697,13 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
     final controller = widget.controller;
     final enabled =
         !controller.requiresExplicitDisconnect && !controller.isConnectionBusy;
+    final linux = PlatformFeatures.isLinux;
     final stealthOffered = controller.stealthOffered;
     final stealthChosen =
         controller.protocolPreference == VpnProtocolPreference.stealth;
-    // A saved Stealth preference keeps its tile, so that the group always
-    // shows the selected choice, even when the service has no engine known.
-    final stealthShown = stealthOffered || stealthChosen;
+    // Keep Linux choices stable while the service and catalogue load.
+    // Availability affects the note under a choice, not its position.
+    final stealthShown = linux || stealthOffered || stealthChosen;
     // Only the chosen Stealth preference explains why it cannot be used.
     final stealthNote = stealthChosen
         ? switch (controller.stealthStatus) {
@@ -705,17 +712,13 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
             StealthStatus.unavailable || StealthStatus.unsupportedService =>
               'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.',
             // No engine known: the service did not answer, or has none.
-            _ when !stealthOffered =>
+            _ when !linux && !stealthOffered =>
               'Le mode Stealth n’est pas disponible pour ce compte ou cet appareil.',
             _ => null,
           }
         : null;
     final amneziaWgChosen =
         controller.protocolPreference == VpnProtocolPreference.amneziaWg;
-    // Shown when the service has the engine and the API offers it, and
-    // while it is the saved preference, with a note saying why it cannot
-    // be used.
-    final amneziaWgShown = controller.amneziaWgOffered;
     final amneziaWgNote = amneziaWgChosen
         ? switch (controller.amneziaWgStatus) {
             AmneziaWgStatus.engineMissing =>
@@ -736,6 +739,22 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
       title: Text(title),
       subtitle: Text(context.tr(description)),
     );
+    Widget note(String message) => Padding(
+      padding: const EdgeInsets.all(20),
+      child: Text(
+        context.tr(message),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+    );
+    final amneziaWg = [
+      const Divider(height: 1),
+      tile(
+        VpnProtocolPreference.amneziaWg,
+        'AmneziaWG',
+        'WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.',
+      ),
+      if (amneziaWgNote != null) note(amneziaWgNote),
+    ];
     return _SettingsPanel(
       icon: Icons.tune_outlined,
       title: 'Protocole VPN',
@@ -755,7 +774,9 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
               tile(
                 VpnProtocolPreference.automatic,
                 context.tr('Automatique'),
-                stealthOffered
+                linux
+                    ? 'Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.'
+                    : stealthOffered
                     ? 'Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.'
                     : 'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.',
               ),
@@ -765,48 +786,25 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                 'WireGuard',
                 'Rapide et sécurisé. Recommandé au quotidien.',
               ),
+              if (linux) ...amneziaWg,
               const Divider(height: 1),
               tile(
                 VpnProtocolPreference.openVpn,
                 'OpenVPN',
-                'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
+                linux
+                    ? 'Sélection manuelle uniquement.'
+                    : 'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
               ),
               if (stealthShown) ...[
                 const Divider(height: 1),
                 tile(
                   VpnProtocolPreference.stealth,
-                  'Stealth',
+                  AppLocalizations.of(context).strings.stealthModeName,
                   'Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.',
                 ),
-                if (stealthNote != null)
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      context.tr(stealthNote),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
+                if (stealthNote != null) note(stealthNote),
               ],
-              if (amneziaWgShown) ...[
-                const Divider(height: 1),
-                tile(
-                  VpnProtocolPreference.amneziaWg,
-                  'AmneziaWG',
-                  'WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.',
-                ),
-                if (amneziaWgNote != null)
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      context.tr(amneziaWgNote),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-              ],
+              if (!linux && controller.amneziaWgOffered) ...amneziaWg,
             ],
           ),
         ),

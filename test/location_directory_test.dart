@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/core/location_directory.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 
 Location _location(
   String id, {
@@ -22,11 +23,13 @@ Location? _choose(
   String? selected,
   VpnProtocolPreference preference = VpnProtocolPreference.automatic,
   bool openVpnAvailable = true,
+  Set<String>? amneziaWgLocationIds,
 }) => preferredLocationForGroup(
   candidates,
   selectedLocationId: selected,
   protocolPreference: preference,
   openVpnRuntimeAvailable: openVpnAvailable,
+  amneziaWgLocationIds: amneziaWgLocationIds,
 );
 
 void main() {
@@ -135,6 +138,9 @@ void main() {
   });
 
   group('Group server selection', () {
+    setUp(() => PlatformFeatures.debugLinuxOverride = true);
+    tearDown(() => PlatformFeatures.debugLinuxOverride = false);
+
     final wireGuard = _location('wg');
     final secondWireGuard = _location('wg-2');
     final openVpn = _location('ovpn', protocols: {VpnProtocol.openVpn});
@@ -151,7 +157,8 @@ void main() {
       );
     });
 
-    test('retains compatible OpenVPN selection in automatic mode', () {
+    test('Windows retains compatible OpenVPN selection in automatic mode', () {
+      PlatformFeatures.debugLinuxOverride = false;
       expect(
         _choose([wireGuard, openVpn], selected: openVpn.id),
         same(openVpn),
@@ -185,8 +192,41 @@ void main() {
       expect(_choose([openVpn, wireGuard]), same(wireGuard));
     });
 
-    test('automatic permits available OpenVPN when no WireGuard exists', () {
+    test('Windows automatic permits OpenVPN when no WireGuard exists', () {
+      PlatformFeatures.debugLinuxOverride = false;
       expect(_choose([unsupported, openVpn]), same(openVpn));
+    });
+
+    test('Linux automatic never selects an OpenVPN-only server', () {
+      expect(_choose([unsupported, openVpn]), isNull);
+      expect(_choose([openVpn], selected: openVpn.id), isNull);
+      expect(_choose([openVpn, both], selected: openVpn.id), same(both));
+    });
+
+    test('Linux automatic keeps an explicit compatible AmneziaWG node', () {
+      final amnezia = _location('awg', protocols: {});
+      final candidates = [openVpn, amnezia, wireGuard];
+      final compatible = {amnezia.id};
+      expect(
+        _choose(candidates, amneziaWgLocationIds: compatible),
+        same(wireGuard),
+      );
+      expect(
+        _choose(
+          candidates,
+          selected: amnezia.id,
+          amneziaWgLocationIds: compatible,
+        ),
+        same(amnezia),
+      );
+      expect(
+        _choose([openVpn, amnezia], amneziaWgLocationIds: compatible),
+        same(amnezia),
+      );
+      expect(
+        _choose([amnezia], selected: amnezia.id, amneziaWgLocationIds: {}),
+        isNull,
+      );
     });
 
     test('automatic does not choose OpenVPN without its runtime', () {

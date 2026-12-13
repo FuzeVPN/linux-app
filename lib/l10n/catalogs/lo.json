@@ -921,5 +921,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ຕ້ອງອັບເດດ FuzeVPN ເພື່ອໃຊ້ AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ບໍ່ພ້ອມໃຊ້ໃນຂະນະນີ້.",
   "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ທີ່ອຳພາງແພັກເກັດເພື່ອຕ້ານການບລັອກ VPN. ການເຊື່ອມຕໍ່ UDP ໂດຍກົງກັບເຊີບເວີ.",
-  "Changer de compte interrompt la connexion VPN en cours.": "ການປ່ຽນບັນຊີຈະຕັດການເຊື່ອມຕໍ່ VPN ປັດຈຸບັນ."
+  "Changer de compte interrompt la connexion VPN en cours.": "ການປ່ຽນບັນຊີຈະຕັດການເຊື່ອມຕໍ່ VPN ປັດຈຸບັນ.",
+  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "ລອງ WireGuard ກ່ອນ, ຈາກນັ້ນ AmneziaWG ແລະສຸດທ້າຍ Stealth ໃນເຊີບເວີທີ່ເລືອກ.",
+  "Sélection manuelle uniquement.": "ເລືອກດ້ວຍຕົນເອງເທົ່ານັ້ນ."
 }

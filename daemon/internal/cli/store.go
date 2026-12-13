@@ -297,7 +297,7 @@ func (a *App) protocolPreference(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !found {
-		return "wireguard", nil
+		return "auto", nil
 	}
 	switch raw {
 	case "wireguard", "openvpn", "auto", "stealth", "amneziawg":

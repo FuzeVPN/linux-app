@@ -921,5 +921,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Cần cập nhật FuzeVPN để sử dụng AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Hiện AmneziaWG không khả dụng.",
   "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard với các gói tin được ngụy trang để chống lại việc chặn VPN. Kết nối UDP trực tiếp đến máy chủ.",
-  "Changer de compte interrompt la connexion VPN en cours.": "Việc chuyển tài khoản sẽ ngắt kết nối VPN hiện tại."
+  "Changer de compte interrompt la connexion VPN en cours.": "Việc chuyển tài khoản sẽ ngắt kết nối VPN hiện tại.",
+  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Thử WireGuard, sau đó AmneziaWG và cuối cùng là Stealth trên máy chủ đã chọn.",
+  "Sélection manuelle uniquement.": "Chỉ có thể chọn thủ công."
 }

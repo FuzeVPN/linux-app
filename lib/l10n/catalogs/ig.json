@@ -921,5 +921,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Achọrọ mmelite FuzeVPN iji jiri AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG adịghị ugbu a.",
   "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard nke e kpuchiri ngwugwu ya iji guzogide mgbochi VPN. Njikọ UDP ozugbo na ihe nkesa.",
-  "Changer de compte interrompt la connexion VPN en cours.": "Ịgbanwe akaụntụ ga-akwụsị njikọ VPN dị ugbu a."
+  "Changer de compte interrompt la connexion VPN en cours.": "Ịgbanwe akaụntụ ga-akwụsị njikọ VPN dị ugbu a.",
+  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Ọ na-anwale WireGuard, emesia AmneziaWG, n’ikpeazụ Stealth na sava a họọrọ.",
+  "Sélection manuelle uniquement.": "Naanị aka ka e ji ahọrọ ya."
 }

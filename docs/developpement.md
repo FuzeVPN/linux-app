@@ -230,11 +230,30 @@ flutter test test/linux_stop_generation_test.dart test/service_event_order_test.
 (cd daemon && go test -count=1 ./internal/cli ./internal/engine ./internal/vault)
 ```
 
-`test/stealth_controller_test.dart` couvre le contrôleur du mode Stealth
-(entrées et cache, erreurs de l'API, reconnexion, repli automatique, hors
-ligne ou API injoignable) et `test/stealth_ui_test.dart` les écrans (choix
-du protocole et notes, protocole affiché, cartes « Hors ligne »,
-emplacements sans Stealth).
+Pour vérifier le [choix du protocole](architecture.md#choix-du-protocole)
+et le cache de l'application, lancez les tests suivants.
+
+```sh
+flutter test test/automatic_protocol_test.dart test/automatic_network_test.dart \
+  test/protocol_preparation_test.dart test/wireguard_profile_test.dart \
+  test/amneziawg_controller_test.dart test/stealth_controller_test.dart \
+  test/stealth_ui_test.dart
+(cd daemon && go test -count=1 ./internal/engine ./internal/cli ./internal/vault)
+```
+
+Le mode Automatique de Linux garde la cible choisie et exclut OpenVPN.
+Les tests distinguent une panne du transport, une erreur locale et une
+annulation. `protocol_preparation_test.dart` vérifie que la préparation et
+une connexion simultanée utilisent un seul appareil, que Furtif attend
+l'activation WireGuard et que le cache se renouvelle hors connexion VPN.
+Dans `internal/engine`, les tests de `automatic_network_linux_test.go`
+vérifient l'expiration à 24 h et le rejet d'un résultat arrivé après un
+changement de réseau. Ceux de `initial_traffic_linux_test.go` vérifient
+le trafic de retour après la poignée de main et le temps disponible pour
+chacun des douze essais possibles du mode Furtif (trois entrées, deux
+transports et deux familles d'adresses). Les tests Flutter couvrent
+également l'affichage du protocole, les emplacements incompatibles,
+les cartes « Hors ligne » et l'indisponibilité de l'API.
 
 ## Paquets
 
@@ -364,15 +383,26 @@ l'unité du paquet (`systemctl start fuzevpnd`, jamais `fuzevpnd` à la main) :
 connexion WireGuard (module noyau et wireguard-go intégré), AmneziaWG
 (connexion et reconnexion, MTU et paramètres du profil, marque du socket
 posée sous le bac à sable de l'unité, kill switch), OpenVPN (avec
-et sans module DCO) et Stealth (TCP brut et XHTTP, repli d'une entrée
-injoignable sur la suivante, repli automatique sur un réseau qui bloque
-WireGuard et OpenVPN), messages hors ligne et API bloquée, kill switch pendant la connexion et après un
+et sans module DCO) et Furtif (REALITY sur TCP et XHTTP, repli d'une
+entrée injoignable sur la suivante), messages hors ligne et API bloquée,
+kill switch pendant la connexion et après un
 redémarrage, fuite DNS (`resolvectl status`, test de fuite), tunnel
 fractionné, deux comptes Unix, interface sous Linux (voir plus haut), mise à
 niveau du paquet pendant une connexion, désinstallation. Après ces parcours,
 `journalctl -u fuzevpnd` ne doit montrer aucun `EPERM`, `EACCES` ou
 « operation not permitted » : une fonction qui demande un autre chemin ou
 une autre capacité se casserait sinon seulement chez les utilisateurs.
+
+Pour régler les délais en conditions réelles, mesurer séparément le temps
+jusqu'à la poignée de main (8 s actuellement) puis jusqu'au premier paquet
+IP reçu dans le tunnel (15 s au maximum). Sur le même serveur, essayer
+un réseau où seul WireGuard direct échoue, puis un réseau où les deux
+transports directs échouent. Vérifier la réutilisation de l'étape qui
+fonctionne à la connexion suivante, puis le retour à WireGuard après un
+changement de réseau. Si un relais a réussi, vérifier que le mode Furtif
+recommence tout de même à la première entrée. Contrôler que l'appareil
+garde son identifiant et que le second profil ne consomme aucune place
+supplémentaire.
 
 Le job `publish` part tout seul sur l'étiquette, mais attend l'approbation de
 l'environnement `release`. Cette approbation doit rester obligatoire (règle de

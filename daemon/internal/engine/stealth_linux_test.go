@@ -252,6 +252,9 @@ func TestStealthPlanRefusesMalformedConfigurations(t *testing.T) {
 		"zero port":             entry(func(e *stealthEntryArgs) { e.Port = 0 }),
 		"port too large":        entry(func(e *stealthEntryArgs) { e.Port = 65536 }),
 		"no transport":          entry(func(e *stealthEntryArgs) { e.Transports = nil }),
+		"duplicate transport": entry(func(e *stealthEntryArgs) {
+			e.Transports = append(e.Transports, e.Transports[0])
+		}),
 		"nine transports": func(t *testing.T, s *stealthArgs) {
 			s.Entries[0].Transports = nil
 			for range 9 {
@@ -473,6 +476,8 @@ func stealthTestBudgets(t *testing.T, attempt, operation time.Duration) {
 	})
 }
 
+func stealthTestTraffic(context.Context) (bool, error) { return true, nil }
+
 // stealthTestWatch is a tunnel that completes a handshake when traffic goes
 // through the engine of the attempt that answers: the time of its last
 // handshake starts at an older one, which counts for no attempt.
@@ -480,7 +485,8 @@ func stealthTestWatch(e *Engine, answers func(stealth.Attempt) bool) handshakeWa
 	var last atomic.Int64
 	last.Store(time.Now().Add(-time.Hour).UnixNano())
 	return handshakeWatch{
-		last: func() time.Time { return time.Unix(0, last.Load()) },
+		confirm: stealthTestTraffic,
+		last:    func() time.Time { return time.Unix(0, last.Load()) },
 		probe: func() {
 			e.state.RLock()
 			var engine *stealthFakeEngine
@@ -718,7 +724,7 @@ func newStealthTestTunnel() *stealthTestTunnel {
 func (tunnel *stealthTestTunnel) handshake() { tunnel.last.Store(time.Now().UnixNano()) }
 
 func (tunnel *stealthTestTunnel) watch(probe func()) handshakeWatch {
-	return handshakeWatch{last: func() time.Time { return time.Unix(0, tunnel.last.Load()) }, probe: probe}
+	return handshakeWatch{last: func() time.Time { return time.Unix(0, tunnel.last.Load()) }, probe: probe, confirm: stealthTestTraffic}
 }
 
 // stealthTestCurrent is the attempt whose engine runs, if any.
@@ -1082,15 +1088,15 @@ func TestBootAbandonsExpiredStealthEntries(t *testing.T) {
 	}
 }
 
-// The nominal budget covers twelve waits before switching costs. The
-// interface allows 150 s including setup and failure checks.
+// The nominal budget covers twelve waits including a stalled session and
+// switching costs. The interface allows six minutes with setup and checks.
 func TestStealthBudgetsFitEveryAttempt(t *testing.T) {
 	const attempts = maxStealthEntries * 2 * 2 // entries × transports × address families
-	if stealthOperationBudget < attempts*stealthAttemptBudget {
-		t.Fatalf("operation budget %v below %d attempts of %v", stealthOperationBudget, attempts, stealthAttemptBudget)
+	if stealthOperationBudget < attempts*(stealthAttemptBudget+initialTrafficTimeout+stealthSwitchSettle) {
+		t.Fatalf("operation budget %v below %d complete attempts", stealthOperationBudget, attempts)
 	}
-	if stealthOperationBudget > 100*time.Second {
-		t.Fatalf("operation budget %v leaves too little of the 150 s the interface waits", stealthOperationBudget)
+	if stealthOperationBudget > 5*time.Minute {
+		t.Fatalf("operation budget %v leaves too little of the six minutes the interface waits", stealthOperationBudget)
 	}
 }
 
