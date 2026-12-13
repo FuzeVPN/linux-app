@@ -32,6 +32,30 @@ mixin NoStealthApi on ApiClient {
 
 mixin NoStealthStore on SecureStore {
   @override
+  Future<bool> compareAndSetSelectedLocation(
+    String? expected,
+    String value,
+  ) async {
+    if (await selectedLocation() != expected) return false;
+    await saveSelectedLocation(value);
+    return true;
+  }
+
+  @override
+  Future<bool> compareAndSetCurrentDeviceId(
+    String? expected,
+    String? value,
+  ) async {
+    if (await currentDeviceId() != expected) return false;
+    if (value == null) {
+      await clearCurrentDeviceId();
+    } else {
+      await saveCurrentDeviceId(value);
+    }
+    return true;
+  }
+
+  @override
   Future<String?> readStealthCache() async => null;
 
   @override

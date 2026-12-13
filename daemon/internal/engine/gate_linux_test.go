@@ -31,13 +31,13 @@ var statusMethods = map[string]map[string]bool{
 // dispatchedMethods are the methods the handlers know, by channel.
 var dispatchedMethods = map[string][]string{
 	"system": {"hello", "status", "waitEvent", "setAutoConnect", "forgetAccount", "localDiagnostics", "connectivity"},
-	"store":  {"read", "write", "delete"},
+	"store":  {"read", "write", "delete", "compareAndSet"},
 	"wireguard": {
 		"resolveApiAddresses", "isConnected", "isNetworkProtectionActive", "networkProtectionStatus", "trafficStatistics",
 		"getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity", "resetAmneziaWGIdentity",
 		"getOrCreatePublicKey", "prepareIdentityForAccount", "recreateIdentityForAccount", "resetIdentity",
 		"prepareConnection", "connect", "connectStealth", "connectAmneziaWG", "tunnelTransport",
-		"reconnect", "disconnect", "suspendForMigration",
+		"reconnect", "disconnect", "disconnectAll", "suspendForMigration",
 	},
 	"openvpn": {
 		"resolveApiAddresses", "isAvailable", "isConnected", "isNetworkProtectionActive", "networkProtectionStatus",
@@ -95,6 +95,7 @@ func TestHandleRefusesWhoIsNotAuthorized(t *testing.T) {
 	args := map[string]string{
 		"store.read":                     `{"key":"theme_mode"}`,
 		"store.write":                    `{"key":"theme_mode","value":"dark"}`,
+		"store.compareAndSet":            `{"key":"current_device_id","expected":null,"value":"dev-1"}`,
 		"store.delete":                   `{"key":"theme_mode"}`,
 		"system.setAutoConnect":          `{"enabled":true}`,
 		"wireguard.disconnect":           `{}`,

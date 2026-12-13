@@ -272,6 +272,9 @@ class WireGuardBridge {
 
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
 
+  /// Stops the Linux service's active or prepared protocol in one request.
+  Future<void> disconnectAll() => _channel.invokeMethod<void>('disconnectAll');
+
   /// Stops the adapter without releasing the prepared WFP policy.
   Future<void> suspendForMigration() =>
       _channel.invokeMethod<void>('suspendForMigration');

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 part of 'app_shell.dart';
 
+String get _helpLabel =>
+    PlatformFeatures.diagnosticReports ? 'Diagnostic' : 'Aide';
+
 class _DiagnosticsPage extends StatelessWidget {
   const _DiagnosticsPage({super.key, required this.controller});
   final AppController controller;
@@ -23,16 +26,16 @@ class _LinuxHelpPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _PageLayout(
-    title: 'Diagnostic',
-    subtitle: null,
+    title: _helpLabel,
+    subtitle: 'Vérifiez les éléments utiles avant de contacter l’assistance.',
     maxWidth: 920,
     action: _diagnosticSupportButton(context),
-    child: _DiagnosticSurface(
-      icon: Icons.support_agent_outlined,
-      title: 'Ouvrir l’assistance Web',
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: _diagnosticSupportButton(context),
+    child: const _DiagnosticSurface(
+      icon: Icons.terminal,
+      title: 'Diagnostic local',
+      child: SelectableText(
+        'fuzevpn diagnostics',
+        textDirection: TextDirection.ltr,
       ),
     ),
   );

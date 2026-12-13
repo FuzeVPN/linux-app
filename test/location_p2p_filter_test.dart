@@ -202,6 +202,28 @@ void main() {
     }
   });
 
+  testWidgets('CLI server identifiers respect the active search filter', (
+    tester,
+  ) async {
+    final controller = _P2pController()..favoriteLocationIds = {'de-berlin'};
+    await _pump(tester, controller);
+
+    Future<void> search(String query, List<String> expected) async {
+      await tester.enterText(_key('location-search'), query);
+      await tester.pumpAndSettle();
+      expect(_visibleServers(tester), expected, reason: query);
+    }
+
+    await search('  De-1  ', ['de-1']);
+    await search('DE-', ['de-1', 'de-berlin']);
+    await _tap(tester, 'location-filter-favorites');
+    expect(_visibleServers(tester), ['de-berlin']);
+    await search('DE-1', []);
+    await _tap(tester, 'location-filter-p2p');
+    expect(_visibleServers(tester), ['de-1']);
+    await search('de-berlin', []);
+  });
+
   testWidgets('country rows name every country and badge a P2P choice', (
     tester,
   ) async {

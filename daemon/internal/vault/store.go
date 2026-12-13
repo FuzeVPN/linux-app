@@ -127,34 +127,51 @@ func (s *Store) Read(uid uint32, key string) (value string, ok bool, err error) 
 
 // Write stores value under key.
 func (s *Store) Write(uid uint32, key, value string) error {
-	if !AllowedKeys[key] {
-		return ErrKeyNotAllowed
-	}
-	if len(value) > MaxValueBytes || !utf8.ValidString(value) {
-		return ErrValueTooLarge
-	}
-	defer s.lock(uid)()
-	values, err := s.load(uid)
-	if err != nil {
-		return err
-	}
-	values[key] = value
-	return s.vault.WriteJSON(uid, storeRecord, values)
+	_, err := s.update(uid, key, &value, false, nil)
+	return err
 }
 
 // Delete removes key. A missing key is not an error.
 func (s *Store) Delete(uid uint32, key string) error {
+	_, err := s.update(uid, key, nil, false, nil)
+	return err
+}
+
+// CompareAndSet applies a change only if the stored bytes still match the
+// caller's last read. A nil expected value means the key must be absent.
+// A nil replacement deletes the key. A conflict returns false without error.
+func (s *Store) CompareAndSet(uid uint32, key string, expected, value *string) (bool, error) {
+	return s.update(uid, key, value, true, expected)
+}
+
+func (s *Store) update(uid uint32, key string, value *string, compare bool, expected *string) (bool, error) {
 	if !AllowedKeys[key] {
-		return ErrKeyNotAllowed
+		return false, ErrKeyNotAllowed
+	}
+	for _, field := range []*string{value, expected} {
+		if field != nil && (len(*field) > MaxValueBytes || !utf8.ValidString(*field)) {
+			return false, ErrValueTooLarge
+		}
 	}
 	defer s.lock(uid)()
 	values, err := s.load(uid)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if _, ok := values[key]; !ok {
-		return nil
+	current, present := values[key]
+	if compare {
+		if expected == nil && present || expected != nil && (!present || current != *expected) {
+			return false, nil
+		}
 	}
-	delete(values, key)
-	return s.vault.WriteJSON(uid, storeRecord, values)
+	if value == nil {
+		if !present {
+			return true, nil
+		}
+		delete(values, key)
+	} else {
+		values[key] = *value
+	}
+	err = s.vault.WriteJSON(uid, storeRecord, values)
+	return err == nil, err
 }

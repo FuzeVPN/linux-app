@@ -70,6 +70,67 @@ func TestStoreRefusesUnknownKeysAndLargeValues(t *testing.T) {
 	}
 }
 
+func TestStoreCompareAndSetConcurrentWriters(t *testing.T) {
+	s := newTestStore(t, t.TempDir(), 1000, 1001)
+	const key = "split_tunnel_settings"
+	if err := s.Write(1000, "theme_mode", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		value string
+		saved bool
+		err   error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for _, value := range []string{"from-window", "from-terminal"} {
+		go func() {
+			<-start
+			saved, err := s.CompareAndSet(1000, key, nil, &value)
+			results <- result{value, saved, err}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if a.err != nil || b.err != nil || a.saved == b.saved {
+		t.Fatalf("want exactly one writer, got %+v and %+v", a, b)
+	}
+	if !a.saved {
+		a, b = b, a
+	}
+	if current, ok, err := s.Read(1000, key); err != nil || !ok || current != a.value {
+		t.Fatalf("winner was overwritten: %q, %v, %v", current, ok, err)
+	}
+	if saved, err := s.CompareAndSet(1000, key, &a.value, &b.value); err != nil || !saved {
+		t.Fatalf("matching edit: %v, %v", saved, err)
+	}
+	if saved, err := s.CompareAndSet(1001, key, nil, &a.value); err != nil || !saved {
+		t.Fatalf("separate account: %v, %v", saved, err)
+	}
+	if theme, ok, err := s.Read(1000, "theme_mode"); err != nil || !ok || theme != "dark" {
+		t.Fatalf("unrelated field changed: %q, %v, %v", theme, ok, err)
+	}
+}
+
+func TestStoreCompareAndSetRejectsInvalidInputs(t *testing.T) {
+	s := newTestStore(t, t.TempDir(), 1000)
+	large, invalid := strings.Repeat("x", MaxValueBytes+1), "\xff"
+	for _, tc := range []struct {
+		key             string
+		expected, value *string
+		want            error
+	}{
+		{"unknown", nil, nil, ErrKeyNotAllowed},
+		{"current_device_id", &large, nil, ErrValueTooLarge},
+		{"current_device_id", nil, &large, ErrValueTooLarge},
+		{"current_device_id", nil, &invalid, ErrValueTooLarge},
+	} {
+		if saved, err := s.CompareAndSet(1000, tc.key, tc.expected, tc.value); saved || !errors.Is(err, tc.want) {
+			t.Errorf("%s: saved=%v, error=%v, want %v", tc.key, saved, err, tc.want)
+		}
+	}
+}
+
 // The Stealth entries cached by the interface fit in one value, up to the
 // limit of every value.
 func TestStoreKeepsStealthCache(t *testing.T) {

@@ -32,6 +32,16 @@ class _Store extends fixture.ProbeStore {
   Future<void> saveVpnProtocol(String value) async {}
 }
 
+class _SignedOut extends fixture.ProbeStore {
+  final ready = Completer<void>();
+
+  @override
+  Future<String?> token() async {
+    await ready.future;
+    return null;
+  }
+}
+
 class _App extends AppController {
   _App({bool loggedIn = true, _Api? api})
     : super(
@@ -218,6 +228,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.actions, isEmpty);
   });
+
+  testWidgets('a new tunnel makes sign-in optional without losing input', (
+    tester,
+  ) async {
+    final app = _App(loggedIn: false);
+    await _mount(tester, app);
+    final login = find.byKey(const ValueKey('sign-in-browser'));
+    final email = find
+        .descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        )
+        .first;
+    await tester.enterText(email, 'test@example.invalid');
+    for (final connected in [true, false, true]) {
+      app.showConnected(connected);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(email).controller!.text,
+        'test@example.invalid',
+      );
+      expect(find.text('Annuler'), connected ? findsOneWidget : findsNothing);
+      if (!connected) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(login, findsOneWidget);
+      }
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(login, findsNothing);
+    expect(
+      find.byKey(const ValueKey('connection-primary-action')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(app.actions, isEmpty);
+  });
+
+  for (final startup in [true, false]) {
+    for (final cancel in [true, false]) {
+      testWidgets('quit stays above sign-in startup=$startup cancel=$cancel', (
+        tester,
+      ) async {
+        tester.view.physicalSize = _wide;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        const channel = MethodChannel('fuzevpn/window');
+        var quits = 0;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'quit') quits++;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final store = _SignedOut();
+        if (!startup) store.ready.complete();
+        final app = fixture.makeController(
+          store: store,
+          wg: fixture.ProbeWireGuard()..protectionActive = !startup,
+        );
+        try {
+          final key = GlobalKey<NavigatorState>();
+          await tester.pumpWidget(
+            FuzeVpnApp(controller: app, navigatorKey: key),
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(app.isInitialized, !startup);
+          unawaited(requestAppExit(key.currentContext!, app));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          if (startup) {
+            store.ready.complete();
+          } else {
+            expect(app.vpnStatus, VpnStatus.blocked);
+            await tester.tap(find.byKey(const ValueKey('exit-disconnect')));
+          }
+          await tester.pumpAndSettle();
+          expect(app.isInitialized, isTrue);
+          expect(app.vpnStatus, VpnStatus.disconnected);
+          // A second native close request must not stack another dialog.
+          unawaited(requestAppExit(key.currentContext!, app));
+          await tester.pumpAndSettle();
+          final quit = find.byKey(const ValueKey('exit-quit'));
+          final login = find.byKey(const ValueKey('sign-in-browser'));
+          expect(quit.hitTestable(), findsOneWidget);
+          expect(login, findsNothing);
+          expect(find.byType(AlertDialog), findsOneWidget);
+          await tester.tap(cancel ? find.text('Annuler') : quit);
+          await tester.pumpAndSettle();
+          expect(quit, findsNothing);
+          expect(login.hitTestable(), cancel ? findsOneWidget : findsNothing);
+          expect(quits, cancel ? 0 : 1);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          app.dispose();
+        }
+      });
+    }
+  }
 
   for (final browser in [true, false]) {
     testWidgets('sign-in under quit confirmation browser=$browser', (

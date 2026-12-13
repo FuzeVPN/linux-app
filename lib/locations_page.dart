@@ -2,9 +2,14 @@
 part of 'app_shell.dart';
 
 class _LocationsPage extends StatefulWidget {
-  const _LocationsPage({super.key, required this.controller});
+  const _LocationsPage({
+    super.key,
+    required this.controller,
+    required this.searchRequest,
+  });
 
   final AppController controller;
+  final int searchRequest;
 
   @override
   State<_LocationsPage> createState() => _LocationsPageState();
@@ -15,6 +20,7 @@ enum _LocationFilter { all, favorites, p2p }
 
 class _LocationsPageState extends State<_LocationsPage> {
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
   String _query = '';
   _LocationFilter _filter = _LocationFilter.all;
@@ -22,8 +28,19 @@ class _LocationsPageState extends State<_LocationsPage> {
   String? _city;
 
   @override
+  void initState() {
+    super.initState();
+    // FocusNode defers this until the field is mounted, including after a
+    // pending catalogue load. Normal navigation keeps its usual tab order.
+    if (widget.searchRequest > 0) _searchFocus.requestFocus();
+  }
+
+  @override
   void didUpdateWidget(covariant _LocationsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.searchRequest != oldWidget.searchRequest) {
+      _searchFocus.requestFocus();
+    }
     // A refreshed catalogue may remove the last available server in a city
     // or country. Return to the closest remaining level, never a stale row.
     final country = buildLocationDirectory(
@@ -39,6 +56,7 @@ class _LocationsPageState extends State<_LocationsPage> {
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -67,10 +85,20 @@ class _LocationsPageState extends State<_LocationsPage> {
     );
   }
 
-  VoidCallback? _select(Location? location) =>
-      location == null || widget.controller.isConnectionBusy
-      ? null
-      : () => _requestLocationChange(context, widget.controller, location);
+  VoidCallback? _select(Location? location) {
+    if (location == null || widget.controller.isConnectionBusy) return null;
+    return () {
+      // The catalogue can change after the last frame, before pointer-up or
+      // keyboard activation. Recheck only the server the user saw.
+      final controller = widget.controller;
+      final current = controller.locations
+          .where((item) => item.id == location.id)
+          .firstOrNull;
+      final candidateFor = _candidateResolver();
+      if (current == null || candidateFor([current]) == null) return;
+      unawaited(_requestLocationChange(context, controller, current));
+    };
+  }
 
   Widget _server(
     Location location,
@@ -110,6 +138,7 @@ class _LocationsPageState extends State<_LocationsPage> {
     return _LocationGroupRow(
       selectionKey: ValueKey('location-select-$keySuffix'),
       expansionKey: ValueKey('location-open-$keySuffix'),
+      candidateId: candidate?.id,
       countryCode: countryCode,
       name: name,
       count: count,
@@ -130,8 +159,7 @@ class _LocationsPageState extends State<_LocationsPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Location? Function(List<Location>) _candidateResolver() {
     final controller = widget.controller;
     // One compatibility snapshot for the whole list. Computing either set
     // for every server would make a flat search quadratic.
@@ -142,7 +170,7 @@ class _LocationsPageState extends State<_LocationsPage> {
     final amneziaIds = preference == VpnProtocolPreference.amneziaWg
         ? controller.amneziaWgLocationIds
         : null;
-    Location? candidateFor(List<Location> group) => preferredLocationForGroup(
+    return (group) => preferredLocationForGroup(
       group,
       selectedLocationId: controller.selectedLocation?.id,
       protocolPreference: preference,
@@ -150,6 +178,12 @@ class _LocationsPageState extends State<_LocationsPage> {
       stealthLocationIds: stealthIds,
       amneziaWgLocationIds: amneziaIds,
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final candidateFor = _candidateResolver();
     Widget serverRow(Location location) =>
         _server(location, candidateFor([location]));
     final ordered = controller.orderedLocations;
@@ -181,7 +215,8 @@ class _LocationsPageState extends State<_LocationsPage> {
                         controller.isFavoriteLocation(location),
                       _LocationFilter.p2p => location.p2pAllowed,
                     } &&
-                    (location.displayName.toLowerCase().contains(query) ||
+                    (location.id.toLowerCase().contains(query) ||
+                        location.displayName.toLowerCase().contains(query) ||
                         location.city.toLowerCase().contains(query) ||
                         location.countryCode.toLowerCase().contains(query) ||
                         AppLocalizations.of(
@@ -201,11 +236,15 @@ class _LocationsPageState extends State<_LocationsPage> {
         final group = cities[index];
         final keySuffix = 'city-${country.countryCode}-${_cityKey(group)}';
         if (group.locations.length == 1) {
-          return _server(
-            group.locations.single,
-            candidateFor(group.locations),
-            cityTitle: group.city,
-            key: ValueKey('location-select-$keySuffix'),
+          final location = group.locations.single;
+          return KeyedSubtree(
+            key: ValueKey(location.id),
+            child: _server(
+              location,
+              candidateFor(group.locations),
+              cityTitle: group.city,
+              key: ValueKey('location-select-$keySuffix'),
+            ),
           );
         }
         return _group(
@@ -268,11 +307,15 @@ class _LocationsPageState extends State<_LocationsPage> {
       rowAt: rowAt,
       title: 'Emplacements',
       subtitle: controller.isLocationMigrationActive
-          ? (controller.locationMigrationNotice ??
-                'Changement de serveur en cours…')
+          ? (controller.localizeMigrationNotice(context.tr) ??
+                context.tr('Changement de serveur en cours…'))
           : controller.requiresExplicitDisconnect
-          ? 'Changer d’emplacement interrompra le VPN pendant la reconnexion.'
-          : 'Choisissez un emplacement pour votre prochaine connexion.',
+          ? context.tr(
+              'Changer d’emplacement interrompra le VPN pendant la reconnexion.',
+            )
+          : context.tr(
+              'Choisissez un emplacement pour votre prochaine connexion.',
+            ),
       action: IconButton(
         tooltip: context.tr('Actualiser les emplacements'),
         onPressed: controller.isLoadingLocations
@@ -328,6 +371,7 @@ class _LocationsPageState extends State<_LocationsPage> {
                       final search = TextField(
                         key: const ValueKey('location-search'),
                         controller: _searchController,
+                        focusNode: _searchFocus,
                         onChanged: (value) {
                           setState(() => _query = value);
                           _scrollToTop();
@@ -568,6 +612,7 @@ class _LocationGroupRow extends StatelessWidget {
   const _LocationGroupRow({
     required this.selectionKey,
     required this.expansionKey,
+    required this.candidateId,
     required this.countryCode,
     required this.name,
     required this.count,
@@ -583,6 +628,7 @@ class _LocationGroupRow extends StatelessWidget {
 
   final Key selectionKey;
   final Key expansionKey;
+  final String? candidateId;
   final String countryCode;
   final String name;
   final String count;
@@ -637,6 +683,9 @@ class _LocationGroupRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Semantics(
+                  // A replacement server must receive a fresh gesture. Keep
+                  // the independent expansion button mounted when it changes.
+                  key: ValueKey(candidateId),
                   button: true,
                   enabled: onSelect != null,
                   selected: selected,

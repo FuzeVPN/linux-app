@@ -12,6 +12,17 @@ switch was not in place when the service started, the journal says so and
     systemctl status fuzevpnd
     journalctl -u fuzevpnd
 
+If the first installation cannot find `systemctl`, the package warns and
+tries to schedule activation for the next package configuration with the
+tool available. Booting the image alone does not trigger a retry. If the
+package could not schedule the retry or you need the units enabled before
+first boot, install systemd in the image and run as root
+
+    systemctl enable fuzevpnd-early-boot.service fuzevpnd.service
+
+Remove `/var/lib/fuzevpn/.enable-pending` after enabling the units yourself
+or to cancel the retry. Later upgrades respect disabled units.
+
 ## Who may control the VPN
 
 The VPN is machine-wide: while one account is connected, the traffic and
@@ -24,20 +35,51 @@ server or over SSH:
 
     sudo usermod -aG fuzevpn $USER    # then sign in again
 
+If installation reports that the group is missing, run
+`sudo groupadd --system fuzevpn` before adding accounts to it.
+
 Membership is the one of the account in the system databases (getent): the
 group a process carries (sg, newgrp, a setgid file) gives no right. An
 account removed from the group (gpasswd -d) is refused within a minute.
 
 ## Command line
 
-    fuzevpn login [--email ADDRESS]
+    fuzevpn login [--email ADDRESS] [--no-browser]
+    fuzevpn logout
     fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn]
     fuzevpn disconnect
     fuzevpn status
-    fuzevpn locations
+    fuzevpn locations [FILTER]
+    fuzevpn account
+    fuzevpn devices
+    fuzevpn devices remove DEVICE_ID
     fuzevpn set killswitch on|off
     fuzevpn set autoconnect on|off
+    fuzevpn settings
+    fuzevpn set split-mode exclude|include
+    fuzevpn split add|remove RANGE
+    fuzevpn set split-tunnel on|off
+    fuzevpn set lan on|off
+    fuzevpn diagnostics
+    fuzevpn version
     fuzevpn help
+
+`fuzevpn status` reports `unknown` and exits with an error if the service
+cannot confirm the tunnel and protection state or the startup setting.
+`Next selection` identifies the saved choice for a future connection.
+The current location may still be unknown.
+
+`autoconnect` controls connection at computer startup. Stealth and
+AmneziaWG connections require the graphical app.
+
+Each split-tunnel mode has its own list of up to 16 IP addresses or CIDR
+ranges. Edits apply to the next connection. If another client switches
+modes during an edit, check `fuzevpn settings` before retrying. An older
+service may require an update and restart before it can apply changes.
+
+If FuzeVPN cannot read a saved split-tunnel configuration, update the app
+first. To discard both lists, disable split tunneling and restore the
+default settings, run `fuzevpn split reset --confirm`.
 
 ## OpenVPN data channel offload (DCO)
 
@@ -75,16 +117,27 @@ The package installed the signed FuzeVPN repository
 (/etc/apt/sources.list.d/fuzevpn.sources with
 /etc/apt/keyrings/fuzevpn-archive-keyring.gpg, or /etc/yum.repos.d/fuzevpn.repo
 with /etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn). Updates arrive with
-`apt upgrade` or `dnf upgrade`.
+`apt upgrade` or `dnf upgrade`. On desktops, update `fuzevpn` and
+`fuzevpn-core` together. On servers without the graphical app, updating
+`fuzevpn-core` updates both the service and the command line.
 
 Upgrades restart a running service and interrupt the tunnel. A kill switch
 that was on stays on. WireGuard, AmneziaWG and Stealth can resume without
 the app if the configuration is still valid and the service restarts within
 ten minutes on the same boot. To reconnect OpenVPN automatically, the app
-must be running with automatic reconnection enabled and the API reachable.
+must be running with automatic reconnection enabled, the account loaded
+and the API reachable. If protection remains active, the app must also
+confirm that the selected server matches the interrupted tunnel and that
+no migration is in progress.
 When using the CLI alone or with automatic reconnection off,
 check `fuzevpn status` and run
 `fuzevpn connect --protocol openvpn` again if needed.
+
+After upgrading, run `fuzevpn version`. The first line shows the CLI
+version. The second shows the service version if the service responds.
+If the second line is missing or still shows the old version, check
+`systemctl status fuzevpnd` and `journalctl -u fuzevpnd`. Once the tunnel
+has resumed, quit and reopen any running graphical app to load the update.
 
 If 1.0.0 was installed in a chroot or while building an image, its units
 were never enabled (1.0.0 enabled them only under a running systemd), and
@@ -121,6 +174,10 @@ account again (restored backup, move to another file system) erases its
 FuzeVPN records as well: sign in to FuzeVPN again.
 
 ## Uninstalling
+
+If stopping the service, disabling a unit or reloading systemd fails,
+removal continues and reports the failed command and its diagnostic.
+On Debian the package respects a stop refusal from `policy-rc.d`.
 
 `apt remove` keeps the repository, its key and /var/lib/fuzevpn (sessions,
 VPN keys and settings of every account); `apt purge` removes them.

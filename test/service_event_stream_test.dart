@@ -54,6 +54,42 @@ void main() {
   });
 
   group('service event hand-over', () {
+    test('a blocked account refresh cannot delay CLI tunnel changes', () async {
+      final delivered = <Object>[];
+      final profile = Completer<void>();
+      final stop = Completer<void>();
+      final queue = CoalescingEventQueue<Object>((event) async {
+        delivered.add(event);
+        if (event == WindowsConnectivityEvent.networkAvailable) {
+          await profile.future;
+        }
+        if (event == ServiceTunnelEvent.disconnectedElsewhere) {
+          await stop.future;
+        }
+      });
+      queue
+        ..add(WindowsConnectivityEvent.networkAvailable)
+        ..add(WindowsConnectivityEvent.systemResumed)
+        ..add(WindowsConnectivityEvent.systemResumed)
+        ..add(ServiceTunnelEvent.disconnectedElsewhere)
+        ..add(ServiceTunnelEvent.connectedElsewhere);
+      expect(delivered, [
+        WindowsConnectivityEvent.networkAvailable,
+        ServiceTunnelEvent.disconnectedElsewhere,
+      ]);
+      stop.complete();
+      await pumpEventQueue();
+      expect(delivered.last, ServiceTunnelEvent.connectedElsewhere);
+      profile.complete();
+      await pumpEventQueue();
+      expect(delivered, [
+        WindowsConnectivityEvent.networkAvailable,
+        ServiceTunnelEvent.disconnectedElsewhere,
+        ServiceTunnelEvent.connectedElsewhere,
+        WindowsConnectivityEvent.systemResumed,
+      ]);
+    });
+
     test('events arriving during a handler are kept once per kind', () async {
       final delivered = <String>[];
       final gate = Completer<void>();

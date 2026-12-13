@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -73,6 +74,7 @@ Usage:
       split-tunnel on|off
       split-mode exclude|include
   fuzevpn split add|remove RANGE      Edit the split-tunnel list of the mode
+  fuzevpn split reset --confirm       Clear both lists and disable split tunneling
   fuzevpn diagnostics                 Local facts for support (no secret)
   fuzevpn version
 
@@ -421,9 +423,11 @@ type daemonTunnel struct {
 
 // daemonState is the answer of system.status.
 type daemonState struct {
-	Protection  *protectionState `json:"protection"`
-	Tunnel      *daemonTunnel    `json:"tunnel"`
-	AutoConnect bool             `json:"autoConnect"`
+	Protection       *protectionState `json:"protection"`
+	Tunnel           *daemonTunnel    `json:"tunnel"`
+	AutoConnect      bool             `json:"autoConnect"`
+	connectionKnown  bool
+	autoConnectKnown bool
 	// ReleasePending: no protection is armed, but the service could not
 	// remove its table yet, so the network stays blocked while it retries.
 	ReleasePending bool `json:"releasePending"`
@@ -431,6 +435,28 @@ type daemonState struct {
 	// service was not in place when it started, so the traffic was not
 	// blocked between the start of the network and that of the service.
 	KillSwitchGapAtStart bool `json:"killSwitchGapAtStart"`
+}
+
+// Explicit nulls mean there is no tunnel or protection. Missing fields
+// leave their status unknown. Likewise, only an explicit false means off.
+func (s *daemonState) UnmarshalJSON(data []byte) error {
+	type wire daemonState
+	var fields struct {
+		Tunnel      json.RawMessage `json:"tunnel"`
+		Protection  json.RawMessage `json:"protection"`
+		AutoConnect *bool           `json:"autoConnect"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var decoded wire
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*s = daemonState(decoded)
+	s.connectionKnown = fields.Tunnel != nil && fields.Protection != nil
+	s.autoConnectKnown = fields.AutoConnect != nil
+	return nil
 }
 
 func (a *App) daemonStatus(ctx context.Context) (daemonState, error) {
@@ -545,7 +571,11 @@ func (a *App) status(ctx context.Context) error {
 	}
 	w := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
 	defer w.Flush()
+	var statusErr error
 	switch {
+	case !status.connectionKnown:
+		fmt.Fprintln(w, "Status:\tunknown")
+		statusErr = errors.New("the service did not report the tunnel and protection state")
 	case status.Tunnel != nil && status.Tunnel.Connected:
 		fmt.Fprintln(w, "Status:\tConnected")
 	case status.Tunnel != nil:
@@ -617,8 +647,12 @@ func (a *App) status(ctx context.Context) error {
 			fmt.Fprintln(w, "Owner:\tanother account of this computer")
 		}
 	}
+	if !status.autoConnectKnown {
+		fmt.Fprintln(w, "Connect at startup:\tunknown")
+		return errors.Join(statusErr, errors.New("the service did not report the connection at startup"))
+	}
 	fmt.Fprintf(w, "Connect at startup:\t%s\n", yesNo(status.AutoConnect))
-	return nil
+	return statusErr
 }
 
 func bytes(n uint64) string {
@@ -715,6 +749,7 @@ func (a *App) devices(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	initial := current
 	var hint string
 	if current == "" {
 		hint, err = a.optionalDeviceKey(ctx, "amneziawg_device_id")
@@ -740,6 +775,20 @@ func (a *App) devices(ctx context.Context, args []string) error {
 		if args[1] == current {
 			return errors.New("this is the current device. Remove it from another device")
 		}
+		if err := a.confirmRemovalBinding(ctx, initial, hint); err != nil {
+			return err
+		}
+		// The API can replay a refused request once. Revalidate after
+		// renewal too, immediately before sending that second request.
+		if renew := client.Renew; renew != nil {
+			client.Renew = func(ctx context.Context, rejected string) (string, error) {
+				next, err := renew(ctx, rejected)
+				if err != nil || next == "" || next == rejected {
+					return next, err
+				}
+				return next, a.confirmRemovalBinding(ctx, initial, hint)
+			}
+		}
 		if err := client.RevokeDevice(ctx, args[1]); err != nil {
 			return err
 		}
@@ -764,6 +813,28 @@ func (a *App) devices(ctx context.Context, args []string) error {
 			created = t.Local().Format("2006-01-02")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", d.DeviceID, name, location, created)
+	}
+	return nil
+}
+
+// A second client may have bound this computer while we were looking up
+// the hint, the session or the device list. Read the primary binding last.
+func (a *App) confirmRemovalBinding(ctx context.Context, initial, hint string) error {
+	if initial == "" {
+		latest, err := a.optionalDeviceKey(ctx, "amneziawg_device_id")
+		if err != nil {
+			return err
+		}
+		if latest != hint {
+			return errors.New("the device binding changed. Check fuzevpn devices before retrying")
+		}
+	}
+	latest, _, err := a.readKey(ctx, "current_device_id")
+	if err != nil {
+		return err
+	}
+	if latest != initial {
+		return errors.New("the current device changed. Check fuzevpn devices before retrying")
 	}
 	return nil
 }
@@ -856,6 +927,8 @@ func (a *App) set(ctx context.Context, args []string) error {
 		if err := a.daemon.Call(ctx, "system", "setAutoConnect", map[string]bool{"enabled": enabled}, nil); err != nil {
 			return err
 		}
+		fmt.Fprintf(a.Out, "Connect at computer startup: %s. Setting saved.\n", yesNo(enabled))
+		return nil
 	case "lan", "split-tunnel", "split-mode":
 		var enabled bool
 		if name == "split-mode" {
@@ -869,19 +942,18 @@ func (a *App) set(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		split, err := a.splitTunnel(ctx)
+		split, err := a.updateSplit(ctx, func(split *splitTunnel) error {
+			switch name {
+			case "lan":
+				split.LAN = enabled
+			case "split-tunnel":
+				split.Enabled = enabled
+			case "split-mode":
+				split.Mode = value
+			}
+			return nil
+		})
 		if err != nil {
-			return err
-		}
-		switch name {
-		case "lan":
-			split.LAN = enabled
-		case "split-tunnel":
-			split.Enabled = enabled
-		case "split-mode":
-			split.Mode = value
-		}
-		if err := a.saveSplit(ctx, split); err != nil {
 			return err
 		}
 		if name == "lan" && (!split.Enabled || split.Mode != "exclude") {
@@ -895,51 +967,59 @@ func (a *App) set(ctx context.Context, args []string) error {
 	return nil
 }
 
-func (a *App) saveSplit(ctx context.Context, split splitTunnel) error {
-	encoded, err := jsonMarshal(split)
-	if err != nil {
-		return err
-	}
-	return a.writeKey(ctx, "split_tunnel_settings", encoded)
-}
-
 func (a *App) split(ctx context.Context, args []string) error {
+	if len(args) == 2 && args[0] == "reset" && args[1] == "--confirm" {
+		raw, exists, err := a.readKey(ctx, splitKey)
+		if err != nil {
+			return err
+		}
+		if exists {
+			saved, err := a.saveSplit(ctx, &raw, defaultSplit())
+			if err != nil {
+				return err
+			}
+			if !saved {
+				return errSplitConflict
+			}
+		}
+		fmt.Fprintln(a.Out, "Split tunneling disabled and both lists cleared for the next connection.")
+		return nil
+	}
 	if len(args) != 2 || (args[0] != "add" && args[0] != "remove") {
-		return fmt.Errorf("usage: fuzevpn split add|remove RANGE")
+		return fmt.Errorf("usage: fuzevpn split add|remove RANGE or fuzevpn split reset --confirm")
 	}
 	prefix, err := parseSplitRange(args[1])
 	if err != nil {
 		return err
 	}
-	split, err := a.splitTunnel(ctx)
-	if err != nil {
-		return err
-	}
-	list := &split.Exclude
-	if split.Mode == "include" {
-		list = &split.Include
-	}
-	switch args[0] {
-	case "add":
-		for _, existing := range *list {
-			if existing == prefix {
+	var mode string
+	var list *[]string
+	split, err := a.updateSplit(ctx, func(split *splitTunnel) error {
+		// A concurrent mode change would redirect the edit to the
+		// opposite list. Ask the user to confirm the new choice.
+		if mode != "" && mode != split.Mode {
+			return errSplitConflict
+		}
+		mode = split.Mode
+		list = &split.Exclude
+		if mode == "include" {
+			list = &split.Include
+		}
+		switch args[0] {
+		case "add":
+			if slices.Contains(*list, prefix) {
 				return fmt.Errorf("%s is already in the list", prefix)
 			}
-		}
-		if len(*list) >= 16 {
-			return fmt.Errorf("the list is limited to 16 ranges")
-		}
-		*list = append(*list, prefix)
-	case "remove":
-		kept := []string{}
-		for _, existing := range *list {
-			if existing != prefix {
-				kept = append(kept, existing)
+			if len(*list) >= 16 {
+				return fmt.Errorf("the list is limited to 16 ranges")
 			}
+			*list = append(*list, prefix)
+		case "remove":
+			*list = slices.DeleteFunc(*list, func(item string) bool { return item == prefix })
 		}
-		*list = kept
-	}
-	if err := a.saveSplit(ctx, split); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(a.Out, "Split-tunnel %s list: %s\n", split.Mode, strings.Join(*list, ", "))

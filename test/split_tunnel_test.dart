@@ -188,16 +188,31 @@ void main() {
   group('stockage sécurisé', () {
     const channel = MethodChannel('com.fuzevpn/windows_secure_store');
     late Map<String, String> disk;
+    int conflicts = 0;
+    int attempts = 0;
     setUp(() {
       disk = {};
+      conflicts = attempts = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             final key = call.arguments['key'] as String;
             if (call.method == 'read') return disk[key];
-            if (call.method == 'write') {
+            if (call.method == 'compareAndSet') {
+              attempts++;
+              if (attempts <= conflicts) {
+                disk[key] = SplitTunnelSettings.disabled
+                    .copyWith(
+                      allowLocalNetwork: true,
+                      excludedRanges: [_range('198.51.100.0/24')],
+                    )
+                    .toStorageValue();
+                return false;
+              }
+              if (disk[key] != call.arguments['expected']) return false;
               disk[key] = call.arguments['value'] as String;
+              return true;
             }
-            return null;
+            throw StateError('Unexpected operation: ${call.method}');
           });
     });
     tearDown(
@@ -215,7 +230,10 @@ void main() {
         enabled: true,
         excludedRanges: [_range('203.0.113.0/24')],
       );
-      await SecureStore().saveSplitTunnelSettings(value);
+      await SecureStore().updateSplitTunnelSettings(
+        SplitTunnelSettings.disabled,
+        value,
+      );
       expect(disk.keys, ['split_tunnel_settings']);
       final restored = await SecureStore().splitTunnelSettings();
       expect(restored.excludedRanges, value.excludedRanges);
@@ -225,6 +243,75 @@ void main() {
       disk['split_tunnel_settings'] = 'not json';
       expect(SecureStore().splitTunnelSettings(), throwsFormatException);
     });
+
+    test(
+      'une activation préserve les plages ajoutées depuis la console',
+      () async {
+        final app = AppController(store: SecureStore());
+        addTearDown(app.dispose);
+        disk['split_tunnel_settings'] = SplitTunnelSettings.disabled
+            .copyWith(excludedRanges: [_range('10.2.0.0/16')])
+            .toStorageValue();
+        await app.setSplitTunnel(app.splitTunnel.copyWith(enabled: true));
+        final restored = await SecureStore().splitTunnelSettings();
+        expect(restored.enabled, isTrue);
+        expect(restored.excludedRanges, [_range('10.2.0.0/16')]);
+        expect(app.splitTunnel.toStorageValue(), restored.toStorageValue());
+      },
+    );
+
+    test(
+      'un conflit rejoue seulement l’ajout sur la dernière version',
+      () async {
+        conflicts = 1;
+        final result = await SecureStore().updateSplitTunnelSettings(
+          SplitTunnelSettings.disabled,
+          SplitTunnelSettings.disabled.copyWith(
+            excludedRanges: [_range('203.0.113.0/24')],
+          ),
+        );
+        expect(attempts, 2);
+        expect(result.allowLocalNetwork, isTrue);
+        expect(result.excludedRanges, [
+          _range('198.51.100.0/24'),
+          _range('203.0.113.0/24'),
+        ]);
+      },
+    );
+
+    test('des conflits répétés ne provoquent pas d’écriture forcée', () async {
+      conflicts = 10;
+      await expectLater(
+        SecureStore().updateSplitTunnelSettings(
+          SplitTunnelSettings.disabled,
+          SplitTunnelSettings.disabled.copyWith(enabled: true),
+        ),
+        throwsStateError,
+      );
+      expect(attempts, 4);
+      expect((await SecureStore().splitTunnelSettings()).enabled, isFalse);
+    });
+
+    test(
+      'un bloc futur ou partiellement illisible ne peut pas être écrasé',
+      () async {
+        for (final blob in [
+          '{"v":2}',
+          '{"v":1,"enabled":false,"mode":"exclude","exclude":["bad"],"include":[],"lan":false}',
+        ]) {
+          disk['split_tunnel_settings'] = blob;
+          await expectLater(
+            SecureStore().updateSplitTunnelSettings(
+              SplitTunnelSettings.disabled,
+              SplitTunnelSettings.disabled.copyWith(enabled: true),
+            ),
+            throwsFormatException,
+          );
+          expect(disk['split_tunnel_settings'], blob);
+          expect(attempts, 0);
+        }
+      },
+    );
   });
 
   group('moteurs', () {
@@ -359,9 +446,13 @@ class _SplitStore extends SecureStore with NoStealthStore {
   final List<SplitTunnelSettings> saved = [];
 
   @override
-  Future<void> saveSplitTunnelSettings(SplitTunnelSettings value) async {
+  Future<SplitTunnelSettings> updateSplitTunnelSettings(
+    SplitTunnelSettings before,
+    SplitTunnelSettings value,
+  ) async {
     if (fail) throw StateError('unavailable');
     saved.add(value);
+    return value;
   }
 
   // Like every store call the controller makes, the renewal marker stays

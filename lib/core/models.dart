@@ -245,19 +245,35 @@ class LocationMigration {
   }
 }
 
-/// DPAPI-protected resume marker. It contains only opaque public identifiers.
+/// Resume marker for the remote move. It never authorizes a local reconnect.
 class StoredLocationMigration {
   const StoredLocationMigration({
     required this.migrationId,
     required this.deviceId,
     required this.targetLocationId,
     required this.userId,
+    this.selectionAtStart,
+    this.retryNotBefore,
   });
 
   final String migrationId;
   final String deviceId;
   final String targetLocationId;
   final String userId;
+
+  /// Older markers do not identify the selection the move superseded.
+  final String? selectionAtStart;
+  final DateTime? retryNotBefore;
+
+  StoredLocationMigration withRetryNotBefore(DateTime until) =>
+      StoredLocationMigration(
+        migrationId: migrationId,
+        deviceId: deviceId,
+        targetLocationId: targetLocationId,
+        userId: userId,
+        selectionAtStart: selectionAtStart,
+        retryNotBefore: until,
+      );
 }
 
 VpnProtocol? vpnProtocolFromApi(String value) => switch (value) {

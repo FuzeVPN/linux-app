@@ -624,21 +624,23 @@ class AppStrings {
     if (exact != null) return PlatformFeatures.adaptWording(exact);
     final retry = _retryPattern.firstMatch(french);
     if (retry != null) return _retryDelay(retry.group(1)!);
-    // A controller notice may join catalogued sentences, one per line (the
-    // API blocked notice and its Stealth suggestion): each is translated.
-    if (french.contains('\n')) {
-      return french.split('\n').map(text).join('\n');
-    }
     // Controllers retain their original messages for state comparisons. Translate
-    // their interpolated forms only at rendering, preserving user data.
+    // a legacy progress message before splitting lines: a server name may
+    // itself contain line breaks.
     for (final template in _legacyTemplates) {
       final match = template.pattern.firstMatch(french);
       if (match != null) {
         final translated = catalog?[template.source] ?? template.source;
-        return PlatformFeatures.adaptWording(
+        final progress = PlatformFeatures.adaptWording(
           translated,
         ).replaceAll(template.parameter, match.group(1)!);
+        if (match.end == french.length) return progress;
+        return '$progress\n${text(french.substring(match.end + 1))}';
       }
+    }
+    // Independent notices, such as an API error and a Stealth suggestion.
+    if (french.contains('\n')) {
+      return french.split('\n').map(text).join('\n');
     }
     return french;
   }
@@ -647,12 +649,12 @@ class AppStrings {
 
   static final _legacyTemplates = [
     (
-      pattern: RegExp(r'^Retrait de l’accès à (.+)…$', dotAll: true),
+      pattern: RegExp(r'^Retrait de l’accès à (.+?)…(?=\n|$)', dotAll: true),
       source: 'Retrait de l’accès à {location}…',
       parameter: '{location}',
     ),
     (
-      pattern: RegExp(r'^Activation sur (.+)…$', dotAll: true),
+      pattern: RegExp(r'^Activation sur (.+?)…(?=\n|$)', dotAll: true),
       source: 'Activation sur {location}…',
       parameter: '{location}',
     ),

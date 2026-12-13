@@ -128,6 +128,11 @@ void main() {
               );
               expect(material.cancelButtonLabel, isNotEmpty);
               expect(cupertino.cancelButtonLabel, isNotEmpty);
+              expect(
+                material.openAppDrawerTooltip == 'Open navigation menu',
+                language == AppLanguage.english,
+                reason: language.storageValue,
+              );
               final editing =
                   frameworkEditingLabels[language.locale!.languageCode];
               if (editing != null &&

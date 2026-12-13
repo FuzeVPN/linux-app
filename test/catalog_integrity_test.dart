@@ -11,6 +11,10 @@ void main() {
   test(
     'the 70 complete compiled catalogs match their editable JSON sources',
     () {
+      final protectedTerms = File(
+        'tool/l10n/protected_terms.txt',
+      ).readAsLinesSync();
+      expect(protectedTerms, containsAll(['AmneziaWG', 'Linux', 'Stealth']));
       expect(translationCatalogs, hasLength(70));
       expect(AppStrings.supportedLocales, hasLength(70));
       expect(
@@ -41,29 +45,18 @@ void main() {
             _parameters(sourceCatalog[entry.key]!),
             reason: '$code: ${entry.key}',
           );
-          if (code != 'fr') {
-            for (final name in [
-              'FuzeVPN',
-              'WireGuard',
-              'OpenVPN',
-              'Stealth',
-              'Windows',
-            ]) {
-              if (sourceCatalog[entry.key]!.contains(name)) {
-                expect(
-                  entry.value,
-                  contains(name),
-                  reason: '$code: ${entry.key}',
-                );
-              }
+          final original = sourceCatalog[entry.key]!;
+          for (final term in protectedTerms) {
+            if (entry.value.contains(term) != original.contains(term)) {
+              fail('Changed protected term $term in $code: ${entry.key}');
             }
-            if (sourceCatalog[entry.key]!.length > 45) {
-              expect(
-                entry.value,
-                isNot(sourceCatalog[entry.key]),
-                reason: 'Untranslated sentence: $code: ${entry.key}',
-              );
-            }
+          }
+          if (code != 'fr' && original.length > 45) {
+            expect(
+              entry.value,
+              isNot(original),
+              reason: 'Untranslated sentence: $code: ${entry.key}',
+            );
           }
           if (!entry.key.startsWith('@country:')) {
             expect(

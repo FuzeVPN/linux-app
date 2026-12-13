@@ -292,6 +292,45 @@ class SplitTunnelSettings {
         : copyWith(includedRanges: next);
   }
 
+  /// Replay only the user's edits on a fresh snapshot. A concurrent change
+  /// in the other list (or to an unrelated switch) belongs to that client.
+  SplitTunnelSettings applyEdits({
+    required SplitTunnelSettings before,
+    required SplitTunnelSettings after,
+  }) {
+    List<SplitTunnelRange> merge(
+      List<SplitTunnelRange> current,
+      List<SplitTunnelRange> old,
+      List<SplitTunnelRange> edited,
+    ) {
+      final removed = old.toSet().difference(edited.toSet());
+      final added = edited.toSet().difference(old.toSet());
+      final next = current.toSet().difference(removed)..addAll(added);
+      if (next.length > SplitTunnelRange.maximumCount) {
+        throw const FormatException(SplitTunnelRange.limitError);
+      }
+      return List.unmodifiable(next);
+    }
+
+    return copyWith(
+      enabled: before.enabled != after.enabled ? after.enabled : null,
+      mode: before.mode != after.mode ? after.mode : null,
+      allowLocalNetwork: before.allowLocalNetwork != after.allowLocalNetwork
+          ? after.allowLocalNetwork
+          : null,
+      excludedRanges: merge(
+        excludedRanges,
+        before.excludedRanges,
+        after.excludedRanges,
+      ),
+      includedRanges: merge(
+        includedRanges,
+        before.includedRanges,
+        after.includedRanges,
+      ),
+    );
+  }
+
   String toStorageValue() => jsonEncode({
     'v': 1,
     'enabled': enabled,
@@ -303,7 +342,7 @@ class SplitTunnelSettings {
 
   /// Null for an unreadable record. Invalid entries are dropped rather than
   /// trusted: the native boundary would reject the whole request otherwise.
-  static SplitTunnelSettings? tryParse(String value) {
+  static SplitTunnelSettings? tryParse(String value, {bool strict = false}) {
     final Object? decoded;
     try {
       decoded = jsonDecode(value);
@@ -311,6 +350,7 @@ class SplitTunnelSettings {
       return null;
     }
     if (decoded is! Map || decoded['v'] != 1) return null;
+    if (strict && decoded.length != 6) return null;
     final enabled = decoded['enabled'];
     final lan = decoded['lan'];
     final mode = switch (decoded['mode']) {
@@ -331,6 +371,7 @@ class SplitTunnelSettings {
           result.add(range);
         }
       }
+      if (strict && result.length != items.length) return null;
       return List.unmodifiable(result);
     }
 

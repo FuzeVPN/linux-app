@@ -83,110 +83,136 @@ void main() {
   });
 
   for (final size in [const Size(1080, 640), const Size(640, 360)]) {
-    testWidgets('account sign-out is accessible and cancellable with an active VPN at $size', (tester) async {
-      _size(tester, size);
-      final controller = _Controller()..vpnStatus = VpnStatus.connected;
-      await tester.pumpWidget(FuzeVpnApp(controller: controller));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'account sign-out is accessible and cancellable with an active VPN at $size',
+      (tester) async {
+        _size(tester, size);
+        final controller = _Controller()..vpnStatus = VpnStatus.connected;
+        await tester.pumpWidget(FuzeVpnApp(controller: controller));
+        await tester.pumpAndSettle();
 
-      await _openAccount(tester);
-      expect(find.text(_firstProfile.email), findsOneWidget);
-      await _tap(tester, _signOut);
-      expect(find.text('Se déconnecter du compte ?'), findsOneWidget);
-      expect(
-        find.text('Cette action ferme votre session et demande l’arrêt du VPN.'),
-        findsOneWidget,
-      );
-      expect(controller.signOutCalls, 0);
-      await _tap(tester, find.text('Annuler'));
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(controller.signOutCalls, 0);
-      expect(controller.profile, same(_firstProfile));
-      expect(controller.vpnStatus, VpnStatus.connected);
+        await _openAccount(tester);
+        expect(find.text(_firstProfile.email), findsOneWidget);
+        await _tap(tester, _signOut);
+        expect(find.text('Se déconnecter du compte ?'), findsOneWidget);
+        expect(
+          find.text(
+            'Cette action ferme votre session et demande l’arrêt du VPN.',
+          ),
+          findsOneWidget,
+        );
+        expect(controller.signOutCalls, 0);
+        await _tap(tester, find.text('Annuler'));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(controller.signOutCalls, 0);
+        expect(controller.profile, same(_firstProfile));
+        expect(controller.vpnStatus, VpnStatus.connected);
 
-      await _openAccount(tester);
-      await _tap(tester, _signOut);
-      await _tap(tester, _signOut);
-      expect(controller.signOutCalls, 1);
-      expect(quitCalls, 0);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-    });
+        await _openAccount(tester);
+        await _tap(tester, _signOut);
+        await _tap(tester, _signOut);
+        expect(controller.signOutCalls, 1);
+        expect(quitCalls, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        controller.dispose();
+      },
+    );
 
-    testWidgets('a signed-out blocked VPN can open exit and cancel it at $size', (tester) async {
-      _size(tester, size);
-      final controller = _Controller()
-        ..profile = null
-        ..vpnStatus = VpnStatus.blocked;
-      await tester.pumpWidget(FuzeVpnApp(controller: controller));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+    testWidgets(
+      'a signed-out blocked VPN can open exit and cancel it at $size',
+      (tester) async {
+        _size(tester, size);
+        final controller = _Controller()
+          ..profile = null
+          ..vpnStatus = VpnStatus.blocked;
+        await tester.pumpWidget(FuzeVpnApp(controller: controller));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
 
-      await _openAccount(tester);
-      expect(find.widgetWithText(FilledButton, 'Se connecter'), findsOneWidget);
-      expect(find.text('Annuler'), findsOneWidget);
-      await _tap(tester, find.widgetWithText(TextButton, 'Quitter FuzeVPN'));
-      expect(find.text('Quitter FuzeVPN ?'), findsOneWidget);
-      expect(quitCalls, 0);
-      // The sign-in dialog remains underneath the exit confirmation.
-      final confirmation = find.widgetWithText(AlertDialog, 'Quitter FuzeVPN ?');
-      await _tap(tester, find.descendant(of: confirmation, matching: find.text('Annuler')));
-      expect(find.text('Quitter FuzeVPN ?'), findsNothing);
-      expect(find.widgetWithText(FilledButton, 'Se connecter'), findsOneWidget);
-      expect(quitCalls, 0);
-      await _tap(tester, find.text('Annuler'));
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(controller.vpnStatus, VpnStatus.blocked);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-    });
+        await _openAccount(tester);
+        expect(
+          find.widgetWithText(FilledButton, 'Se connecter'),
+          findsOneWidget,
+        );
+        expect(find.text('Annuler'), findsOneWidget);
+        await _tap(tester, find.widgetWithText(TextButton, 'Quitter FuzeVPN'));
+        expect(find.text('Quitter FuzeVPN ?'), findsOneWidget);
+        expect(quitCalls, 0);
+        // The sign-in dialog remains underneath the exit confirmation.
+        final confirmation = find.widgetWithText(
+          AlertDialog,
+          'Quitter FuzeVPN ?',
+        );
+        await _tap(
+          tester,
+          find.descendant(of: confirmation, matching: find.text('Annuler')),
+        );
+        expect(find.text('Quitter FuzeVPN ?'), findsNothing);
+        expect(
+          find.widgetWithText(FilledButton, 'Se connecter'),
+          findsOneWidget,
+        );
+        expect(quitCalls, 0);
+        await _tap(tester, find.text('Annuler'));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(controller.vpnStatus, VpnStatus.blocked);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        controller.dispose();
+      },
+    );
   }
 
-  testWidgets('an open account dialog survives losing its profile during resize', (tester) async {
-    _size(tester, const Size(1080, 640));
-    final controller = _Controller()..vpnStatus = VpnStatus.connected;
-    await tester.pumpWidget(FuzeVpnApp(controller: controller));
-    await tester.pumpAndSettle();
-    await _openAccount(tester);
-
-    // Deliberately avoid notifyListeners: resizing must rebuild the route
-    // safely even when the controller has not triggered an application build.
-    controller.profile = null;
-    tester.view.physicalSize = const Size(640, 360);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text(_firstProfile.email), findsOneWidget);
-    await _tap(tester, _signOut);
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(controller.signOutCalls, 0);
-    expect(controller.profile, isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    controller.dispose();
-  });
-
-  for (final atConfirmation in [false, true]) {
-    testWidgets('a stale ${atConfirmation ? 'confirmation' : 'account action'} cannot sign out another account', (tester) async {
+  testWidgets(
+    'an open account dialog closes after losing its profile during resize',
+    (tester) async {
       _size(tester, const Size(1080, 640));
       final controller = _Controller()..vpnStatus = VpnStatus.connected;
       await tester.pumpWidget(FuzeVpnApp(controller: controller));
       await tester.pumpAndSettle();
       await _openAccount(tester);
-      if (atConfirmation) {
-        await _tap(tester, _signOut);
-        expect(find.text('Se déconnecter du compte ?'), findsOneWidget);
-      }
 
-      controller.profile = _secondProfile;
-      await _tap(tester, _signOut);
-      expect(controller.signOutCalls, 0);
-      expect(controller.profile, same(_secondProfile));
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(quitCalls, 0);
+      // Deliberately avoid notifyListeners: resizing must rebuild the route
+      // safely even when the controller has not triggered an application build.
+      controller.profile = null;
+      tester.view.physicalSize = const Size(640, 360);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.text(_firstProfile.email), findsNothing);
+      expect(_signOut, findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(controller.signOutCalls, 0);
+      expect(controller.profile, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
-    });
+    },
+  );
+
+  for (final atConfirmation in [false, true]) {
+    testWidgets(
+      'a stale ${atConfirmation ? 'confirmation' : 'account action'} cannot sign out another account',
+      (tester) async {
+        _size(tester, const Size(1080, 640));
+        final controller = _Controller()..vpnStatus = VpnStatus.connected;
+        await tester.pumpWidget(FuzeVpnApp(controller: controller));
+        await tester.pumpAndSettle();
+        await _openAccount(tester);
+        if (atConfirmation) {
+          await _tap(tester, _signOut);
+          expect(find.text('Se déconnecter du compte ?'), findsOneWidget);
+        }
+
+        controller.profile = _secondProfile;
+        await _tap(tester, _signOut);
+        expect(controller.signOutCalls, 0);
+        expect(controller.profile, same(_secondProfile));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(quitCalls, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        controller.dispose();
+      },
+    );
   }
 }
