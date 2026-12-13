@@ -44,7 +44,6 @@ import (
 // checks of the endpoint and stays local.
 const (
 	stealthRootServer = "198.51.100.10"
-	stealthRootPort   = 51998
 	stealthRootPeer   = "fzvstealth-peer"
 )
 
@@ -163,14 +162,14 @@ func startStealthRelay(cfg stealth.StartConfig, dead bool) (*stealthRelay, error
 
 // stealthRootRelays replaces the engine by relays, dead for the attempts
 // dead selects, and returns the relays started.
-func stealthRootRelays(t *testing.T, dead func(stealth.Attempt) bool) func() []*stealthRelay {
+func stealthRootRelays(t *testing.T, server stealthRootTarget, dead func(stealth.Attempt) bool) func() []*stealthRelay {
 	t.Helper()
 	var mu sync.Mutex
 	var relays []*stealthRelay
 	stubStealthRoutes(t, func(netip.AddrPort) bool { return true })
 	saved := startStealth
 	startStealth = func(_ context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
-		if cfg.Mark != 0x6675 || !cfg.Listen.Addr().IsLoopback() || cfg.Destination != netip.AddrPortFrom(netip.MustParseAddr(stealthRootServer), stealthRootPort) {
+		if cfg.Mark != 0x6675 || !cfg.Listen.Addr().IsLoopback() || cfg.Destination != server.endpoint {
 			t.Errorf("engine started with %+v", cfg)
 		}
 		r, err := startStealthRelay(cfg, dead(cfg.Attempt))
@@ -212,9 +211,24 @@ func stealthRootNamespace(t *testing.T) {
 	t.Cleanup(func() { applyWireGuardDNS = saved })
 }
 
-// stealthRootPeer starts the WireGuard server for the identity of the test
-// account and returns its public key.
-func stealthRootPeerUp(t *testing.T, e *Engine) wgtypes.Key {
+type stealthRootTarget struct {
+	publicKey wgtypes.Key
+	endpoint  netip.AddrPort
+}
+
+// The failure-only relays never dial a server or bind this destination.
+func stealthRootDeadPeer(t *testing.T) stealthRootTarget {
+	t.Helper()
+	key, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stealthRootTarget{key.PublicKey(), netip.MustParseAddrPort(stealthRootServer + ":51820")}
+}
+
+// stealthRootPeerUp starts the WireGuard server for the identity of the test
+// account and returns its public key and kernel-assigned endpoint.
+func stealthRootPeerUp(t *testing.T, e *Engine) stealthRootTarget {
 	t.Helper()
 	id, err := e.wgIDs.Load(disconnectTestUser.UID)
 	if err != nil {
@@ -239,10 +253,8 @@ func stealthRootPeerUp(t *testing.T, e *Engine) wgtypes.Key {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	port := stealthRootPort
 	if err := client.ConfigureDevice(stealthRootPeer, wgtypes.Config{
 		PrivateKey: &theirs,
-		ListenPort: &port,
 		Peers:      []wgtypes.PeerConfig{{PublicKey: key.PublicKey(), AllowedIPs: ipNetsForTest(t, "10.66.0.2/32")}},
 	}); err != nil {
 		t.Fatal(err)
@@ -254,10 +266,11 @@ func stealthRootPeerUp(t *testing.T, e *Engine) wgtypes.Key {
 	// A UDP reply from the same namespace as the client would take a local
 	// route instead of crossing the tunnel. Move only the server interface.
 	var dns *net.UDPConn
+	var port uint16
 	ready := make(chan struct{})
 	go func() {
 		defer close(ready)
-		dns, err = stealthRootDNS(link)
+		dns, port, err = stealthRootDNS(t, link)
 	}()
 	<-ready
 	if err != nil {
@@ -277,51 +290,104 @@ func stealthRootPeerUp(t *testing.T, e *Engine) wgtypes.Key {
 			}
 		}
 	}()
-	return theirs.PublicKey()
+	return stealthRootTarget{theirs.PublicKey(), netip.AddrPortFrom(netip.MustParseAddr(stealthRootServer), port)}
 }
 
-// stealthRootDNS runs on its own thread, which exits with this goroutine.
-// The DNS socket keeps its namespace alive until the end of the test.
-func stealthRootDNS(link netlink.Link) (*net.UDPConn, error) {
+// The peer lives in a private namespace, but WireGuard binds its UDP
+// socket in the namespace where the interface was created.
+func stealthRootDNS(t *testing.T, link netlink.Link) (*net.UDPConn, uint16, error) {
 	runtime.LockOSThread()
 	client, err := netlink.NewHandle(unix.NETLINK_ROUTE)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer client.Close()
 	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	ns, err := os.Open("/proc/thread-self/ns/net")
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer ns.Close()
-	if err := client.LinkSetNsFd(link, int(ns.Fd())); err != nil {
-		return nil, err
-	}
-	peer, err := netlink.LinkByName(stealthRootPeer)
+	// Keep a route socket in the peer's namespace. The original cleanup
+	// can only find the link if setup fails before the move.
+	server, err := netlink.NewHandle(unix.NETLINK_ROUTE)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	t.Cleanup(server.Close)
+	if err := client.LinkSetNsFd(link, int(ns.Fd())); err != nil {
+		return nil, 0, err
+	}
+	peer, err := server.LinkByName(stealthRootPeer)
+	if err != nil {
+		return nil, 0, err
+	}
+	t.Cleanup(func() {
+		if err := server.LinkDel(peer); err != nil {
+			t.Errorf("delete WireGuard test peer: %v", err)
+		}
+	})
 	ip := net.ParseIP("10.66.0.1").To4()
 	addr := &netlink.Addr{IPNet: &net.IPNet{IP: ip, Mask: net.CIDRMask(24, 32)}}
-	if err := netlink.AddrAdd(peer, addr); err != nil {
-		return nil, err
+	if err := server.AddrAdd(peer, addr); err != nil {
+		return nil, 0, err
 	}
-	if err := netlink.LinkSetUp(peer); err != nil {
-		return nil, err
+	if err := server.LinkSetUp(peer); err != nil {
+		return nil, 0, fmt.Errorf("start WireGuard test peer: %w", err)
 	}
-	return net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: 53})
+	// A new WireGuard device picks a free port when it comes up. Read
+	// that port on this thread, while it can still see the moved device.
+	control, err := wgctrl.New()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer control.Close()
+	device, err := control.Device(stealthRootPeer)
+	if err != nil {
+		return nil, 0, err
+	}
+	if device.ListenPort == 0 {
+		return nil, 0, errors.New("WireGuard test peer has no listen port")
+	}
+	dns, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: 53})
+	return dns, uint16(device.ListenPort), err
 }
 
-func stealthRootArgs(t *testing.T, server wgtypes.Key) wgConnectArgs {
+func stealthRootArgs(t *testing.T, server stealthRootTarget) wgConnectArgs {
 	t.Helper()
 	args := wgRootTestArgs(t)
-	args.ServerPublicKey = server.String()
-	args.Endpoint = fmt.Sprintf("%s:%d", stealthRootServer, stealthRootPort)
+	args.ServerPublicKey = server.publicKey.String()
+	args.Endpoint = server.endpoint.String()
 	args.Stealth = stealthTestStealth(t)
 	return args
+}
+
+// The peer interfaces live in separate namespaces, but their WireGuard
+// sockets share the original one. Starting a second peer must not depend
+// on the kernel finishing destruction of the first namespace.
+func TestRootStealthPeerPortLifetime(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	first := stealthRootPeerUp(t, e).endpoint
+	var second netip.AddrPort
+	if !t.Run("second peer", func(t *testing.T) {
+		second = stealthRootPeerUp(t, e).endpoint
+		if second == first {
+			t.Fatalf("both peers use %s", first)
+		}
+	}) || !second.IsValid() { // The subtest may have skipped peer setup.
+		return
+	}
+	// The first peer is still running. The second peer's cleanup must
+	// already have released its socket in this namespace.
+	conn, err := net.ListenPacket("udp4", second.String())
+	if err != nil {
+		t.Fatalf("reuse peer port after cleanup: %v", err)
+	}
+	conn.Close()
 }
 
 // stealthRootEndpointRule reports whether a routing rule of the endpoint
@@ -373,7 +439,7 @@ func TestRootStealthConnectsThroughTheLoopbackEngine(t *testing.T) {
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
 	server := stealthRootPeerUp(t, e)
-	relays := stealthRootRelays(t, func(a stealth.Attempt) bool {
+	relays := stealthRootRelays(t, server, func(a stealth.Attempt) bool {
 		return a.Entry.ID == "ent_a" && a.Transport.Type == stealth.TransportRaw
 	})
 
@@ -455,7 +521,7 @@ func TestRootStealthRetriesFrozenHandshakeOnNextTransport(t *testing.T) {
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
 	server := stealthRootPeerUp(t, e)
-	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return false })
+	relays := stealthRootRelays(t, server, func(stealth.Attempt) bool { return false })
 	relay := startStealth
 	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
 		engine, err := relay(ctx, cfg)
@@ -503,17 +569,14 @@ func TestRootStealthFailureLeavesNoEngine(t *testing.T) {
 	e := disconnectTestEngine(t)
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
-	server, err := wgtypes.GeneratePrivateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := stealthRootDeadPeer(t)
 	stealthTestBudgets(t, time.Second, time.Minute)
 	calls := 0
 	stubPortal(t, false, &calls)
 	stubClock(t, time.Now(), false, false)
-	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return true })
+	relays := stealthRootRelays(t, server, func(stealth.Attempt) bool { return true })
 
-	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server.PublicKey())))
+	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server)))
 	if ipcErr == nil || ipcErr.Code != errStealthFailed.Code {
 		t.Fatalf("connectStealth = %+v, want %s", ipcErr, errStealthFailed.Code)
 	}
@@ -548,7 +611,7 @@ func TestRootStealthStartsFromTheFirstEntryEveryTime(t *testing.T) {
 	dead := func(a stealth.Attempt) bool {
 		return a.Entry.ID != "ent_b" || a.Transport.Type != stealth.TransportRaw
 	}
-	relays := stealthRootRelays(t, dead)
+	relays := stealthRootRelays(t, server, dead)
 	// A dead entry refuses at once, without waiting for a packet.
 	relay := startStealth
 	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
@@ -594,7 +657,7 @@ func TestRootStealthRoutesLookedUpWithoutTheOldTunnel(t *testing.T) {
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
 	server := stealthRootPeerUp(t, e)
-	stealthRootRelays(t, func(a stealth.Attempt) bool {
+	stealthRootRelays(t, server, func(a stealth.Attempt) bool {
 		return a.Entry.ID != "ent_a" || a.Transport.Type != stealth.TransportRaw
 	})
 	request := stealthTestRequest(t, stealthRootArgs(t, server))
@@ -741,15 +804,12 @@ func TestRootStealthPortHeldDuringFailover(t *testing.T) {
 	e := disconnectTestEngine(t)
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
-	server, err := wgtypes.GeneratePrivateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := stealthRootDeadPeer(t)
 	stealthTestBudgets(t, 500*time.Millisecond, time.Minute)
 	calls := 0
 	stubPortal(t, false, &calls)
 	stubClock(t, time.Now(), false, false)
-	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return true })
+	relays := stealthRootRelays(t, server, func(stealth.Attempt) bool { return true })
 	helper := nobodyBinary(t)
 	// At every start of an engine, the previous one is stopped: no engine
 	// listens on the port.
@@ -766,7 +826,7 @@ func TestRootStealthPortHeldDuringFailover(t *testing.T) {
 	}
 	t.Cleanup(func() { startStealth = relay })
 
-	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server.PublicKey())))
+	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server)))
 	if ipcErr == nil || ipcErr.Code != errStealthFailed.Code {
 		t.Fatalf("connectStealth = %+v, want %s", ipcErr, errStealthFailed.Code)
 	}
@@ -796,12 +856,9 @@ func TestRootStealthPortLostStopsTheTunnel(t *testing.T) {
 	e := disconnectTestEngine(t)
 	stealthRootNamespace(t)
 	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
-	server, err := wgtypes.GeneratePrivateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := stealthRootDeadPeer(t)
 	stealthTestBudgets(t, 500*time.Millisecond, time.Minute)
-	relays := stealthRootRelays(t, func(stealth.Attempt) bool { return true })
+	relays := stealthRootRelays(t, server, func(stealth.Attempt) bool { return true })
 	relay := startStealth
 	startStealth = func(ctx context.Context, cfg stealth.StartConfig) (stealthEngine, error) {
 		if cfg.Attempt.Transport.Type == stealth.TransportXHTTP {
@@ -811,7 +868,7 @@ func TestRootStealthPortLostStopsTheTunnel(t *testing.T) {
 	}
 	t.Cleanup(func() { startStealth = relay })
 
-	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server.PublicKey())))
+	_, ipcErr := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthRootArgs(t, server)))
 	if ipcErr == nil || ipcErr.Code != errTunnel.Code {
 		t.Fatalf("connectStealth = %+v, want %s", ipcErr, errTunnel.Code)
 	}
