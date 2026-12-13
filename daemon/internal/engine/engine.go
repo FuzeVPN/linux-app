@@ -74,6 +74,10 @@ type protection struct {
 	Owner    uint32   `json:"owner"`
 	Protocol Protocol `json:"protocol"`
 	Options  Options  `json:"options"`
+	// ResumeWireGuard is granted only after this protection's owner
+	// connected and saved the configuration. Preparing WireGuard alone
+	// (including a record from an older service) never grants it.
+	ResumeWireGuard bool `json:"resume_wireguard,omitempty"`
 	// Phase is not persisted as "tunnel": after a restart only the prepared
 	// baseline exists.
 	Phase firewall.Phase `json:"-"`
@@ -97,6 +101,11 @@ type Engine struct {
 	// stops advances under mu on an explicit stop. A client continuing a
 	// preparation can also check it before superseding a boot connection.
 	stops atomic.Uint64
+	// Each independent preparation and successful activation supersedes
+	// earlier commands. The issuing process may suspend its source tunnel
+	// only until this preparation is superseded or consumed.
+	attempts atomic.Uint64
+	prepared atomic.Pointer[preparedCommand]
 
 	// fwMu serializes firewall applies.
 	fwMu sync.Mutex
@@ -285,6 +294,13 @@ func (e *Engine) savedProtection() (*protection, error) {
 	return &saved, nil
 }
 
+func (e *Engine) restoreProtection(saved *protection) {
+	e.state.Lock()
+	e.prot = saved
+	e.wgResumeLast = saved.Protocol == WireGuard && saved.ResumeWireGuard && saved.Owner != ownerAnyone
+	e.state.Unlock()
+}
+
 // Restore runs once at startup, before the socket accepts requests. It
 // removes leftovers of a previous run and, when the kill switch was armed,
 // restores the blocking baseline until an explicit connection or disconnect.
@@ -309,10 +325,7 @@ func (e *Engine) Restore(ctx context.Context) {
 				"fuzevpnd-early-boot.service did not run or failed, or another program removed the table; " +
 				"the traffic was not blocked until now")
 		}
-		e.state.Lock()
-		e.prot = saved
-		e.wgResumeLast = saved.Protocol == WireGuard
-		e.state.Unlock()
+		e.restoreProtection(saved)
 		if err := e.applyFirewall(ctx); err != nil {
 			slog.Error("kill switch restore failed", "error", err)
 		} else {
@@ -360,9 +373,7 @@ func (e *Engine) RestoreEarlyBoot(ctx context.Context) error {
 	if err != nil || saved == nil {
 		return err
 	}
-	e.state.Lock()
-	e.prot = saved
-	e.state.Unlock()
+	e.restoreProtection(saved)
 	// fuzevpnd.service wants this unit, which therefore also runs when the
 	// service restarts (upgrade, crash): with the bridges that exist then,
 	// so the containers and virtual machines are not cut off until the
@@ -508,21 +519,9 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 	if err := e.lockFor(parent, caller); err != nil {
 		return nil, nil, err
 	}
-	if e.closing.Load() {
+	if err := e.checkContinuation(parent); err != nil {
 		e.mu.Unlock()
-		return nil, nil, errShuttingDown
-	}
-	if guard := operationGuard(parent); guard != nil {
-		if err := guard(); err != nil {
-			e.mu.Unlock()
-			return nil, nil, err
-		}
-	}
-	if parent.Err() != nil {
-		// The client went away while this waited (the context of a
-		// detached operation does not end with its client).
-		e.mu.Unlock()
-		return nil, nil, errCancelled
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
 	e.opMu.Lock()
@@ -605,7 +604,7 @@ var readOnlyMethods = map[string]map[string]bool{
 // userActionMethods change the tunnels on behalf of a user.
 var userActionMethods = map[string]bool{
 	"prepareConnection": true, "connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true,
-	"disconnect": true, "suspendForMigration": true, "resetIdentity": true, "resetAmneziaWGIdentity": true, "deleteProfile": true,
+	"disconnect": true, "disconnectAll": true, "suspendForMigration": true, "resetIdentity": true, "resetAmneziaWGIdentity": true, "deleteProfile": true,
 }
 
 // ownMethods concern only the data of the calling account.
@@ -649,24 +648,42 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 			ctx = context.WithValue(ctx, ownScopeOnlyKey{}, true)
 		}
 	}
-	if (req.Channel == "wireguard" || req.Channel == "openvpn") && userActionMethods[req.Method] {
+	if req.Channel == "wireguard" || req.Channel == "openvpn" {
 		switch req.Method {
-		case "prepareConnection", "connect", "importAndConnect", "connectStealth", "connectAmneziaWG", "reconnect":
+		case "prepareConnection", "connect", "importAndConnect", "connectStealth", "connectAmneziaWG", "reconnect",
+			"disconnect", "disconnectAll", "suspendForMigration",
+			"prepareIdentityForAccount", "getOrCreatePublicKey", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile":
 			guarded, err := e.guardContinuation(ctx, req.Args)
 			if err != nil {
 				return nil, err
 			}
 			ctx = guarded
 		}
+		switch req.Method {
+		case "prepareIdentityForAccount", "getOrCreatePublicKey", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile", "connect", "importAndConnect":
+			guarded, err := e.guardDevice(ctx, caller, req.Args)
+			if err != nil {
+				return nil, err
+			}
+			ctx = guarded
+		case "suspendForMigration":
+			guarded, err := e.guardSuspension(ctx, caller, Protocol(req.Channel))
+			if err != nil {
+				return nil, err
+			}
+			ctx = guarded
+		}
 		// A boot connection never overrides what a client does meanwhile.
-		e.supersedeBoot(caller, req.Method)
+		if userActionMethods[req.Method] {
+			e.supersedeBoot(caller, req.Method)
+		}
 	}
 	ctx = operationContext(ctx, req)
 	switch req.Channel {
 	case "system":
 		return e.handleSystem(ctx, caller, req)
 	case "store":
-		return e.handleStore(caller, req)
+		return e.handleStore(ctx, caller, req)
 	case "wireguard":
 		return e.handleWireGuard(ctx, caller, req)
 	case "openvpn":

@@ -104,6 +104,51 @@ void main() {
     expect(result.status, LocationMigrationStatus.draining);
   });
 
+  test(
+    'M5 vérifie encore la commande après renouvellement de session',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requests = 0;
+      var stopped = false;
+      unawaited(
+        server.forEach((request) async {
+          requests++;
+          await request.drain<void>();
+          request.response.statusCode = HttpStatus.unauthorized;
+          request.response.write('{"error":"unauthorized"}');
+          await request.response.close();
+        }),
+      );
+      final api = _loopbackClient(server);
+      api.retryTokenAfterUnauthorized = (_) async {
+        stopped = true;
+        return 'new-session';
+      };
+      await expectLater(
+        ApiClient.withDeviceMutationGuard(
+          () async {
+            if (stopped) throw PlatformException(code: 'operation_cancelled');
+          },
+          () => api.startLocationMigration(
+            token: 'initial-session',
+            deviceId: 'device-1',
+            locationId: 'frankfurt-02',
+          ),
+        ),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'operation_cancelled',
+          ),
+        ),
+      );
+      expect(stopped, isTrue);
+      expect(requests, 1);
+    },
+  );
+
   test('refuse une réponse de migration sans Cache-Control no-store', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);

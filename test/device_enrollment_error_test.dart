@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import 'dart:async';
+
 import 'native_protection_status_fixture.dart';
 
 import 'package:flutter/services.dart';
@@ -38,6 +40,7 @@ void main() {
     FakeWireGuardBridge wireguard, [
     FakeOpenVpnBridge? openVpn,
     WindowBridge? window,
+    DateTime Function()? now,
   ]) =>
       AppController(
           api: api,
@@ -45,6 +48,7 @@ void main() {
           wireguard: wireguard,
           openVpn: openVpn,
           window: window,
+          now: now,
         )
         ..profile = const UserProfile(
           userId: 'user-client',
@@ -112,73 +116,90 @@ void main() {
     expect(wireguard.resetCalls, 0);
   });
 
-  test('renvoie l’e-mail de confirmation et annonce le délai du serveur', () async {
-    final api = FakeApiClient()
-      ..registerResults = const [
-        ApiException(statusCode: 403, errorCode: 'email_verification_required'),
-      ];
-    final controller = controllerFor(
-      api,
-      FakeSecureStore(),
-      FakeWireGuardBridge(),
-    );
-    await controller.toggleConnection();
+  test(
+    'renvoie l’e-mail de confirmation et applique le délai du serveur',
+    () async {
+      var now = DateTime.utc(2026, 12, 12);
+      final api = FakeApiClient()
+        ..registerResults = const [
+          ApiException(
+            statusCode: 403,
+            errorCode: 'email_verification_required',
+          ),
+        ];
+      final controller = controllerFor(
+        api,
+        FakeSecureStore(),
+        FakeWireGuardBridge(),
+        null,
+        null,
+        () => now,
+      );
+      addTearDown(controller.dispose);
+      await controller.toggleConnection();
 
-    await controller.resendVerificationEmail();
-    expect(api.resendCalls, 1);
-    expect(controller.isResendingVerificationEmail, isFalse);
-    expect(
-      controller.verificationEmailNotice,
-      'E-mail envoyé. Ouvrez le lien qu’il contient, puis réessayez de vous connecter.',
-    );
-    expect(controller.verificationEmailRetryAfterSeconds, isNull);
+      await controller.resendVerificationEmail();
+      expect(api.resendCalls, 1);
+      expect(controller.isResendingVerificationEmail, isFalse);
+      expect(
+        controller.verificationEmailNotice,
+        'E-mail envoyé. Ouvrez le lien qu’il contient, puis réessayez de vous connecter.',
+      );
+      expect(controller.verificationEmailRetryAfterSeconds, isNull);
 
-    api.resendFailure = const ApiException(
-      statusCode: 429,
-      errorCode: 'verification_email_cooldown',
-      retryAfterSeconds: 42,
-    );
-    await controller.resendVerificationEmail();
-    expect(
-      controller.verificationEmailNotice,
-      'Un e-mail vient d’être envoyé. Vous pourrez en demander un autre dans {seconds} s.',
-    );
-    expect(controller.verificationEmailRetryAfterSeconds, 42);
-
-    // A generic rate limit may last an hour: no countdown is promised.
-    for (final failure in const [
-      ApiException(
+      api.resendFailure = const ApiException(
         statusCode: 429,
-        errorCode: 'rate_limited',
-        retryAfterSeconds: 3000,
-      ),
-      ApiException(statusCode: 503, errorCode: 'email_delivery_unavailable'),
-    ]) {
-      api.resendFailure = failure;
+        errorCode: 'verification_email_cooldown',
+        retryAfterSeconds: 42,
+      );
       await controller.resendVerificationEmail();
       expect(
         controller.verificationEmailNotice,
-        'L’e-mail n’a pas pu être envoyé. Réessayez plus tard.',
+        'Un e-mail vient d’être envoyé. Vous pourrez en demander un autre dans {seconds} s.',
       );
-      expect(controller.verificationEmailRetryAfterSeconds, isNull);
-    }
-    expect(api.resendCalls, 4);
+      expect(controller.verificationEmailRetryAfterSeconds, 42);
+      await controller.resendVerificationEmail();
+      expect(api.resendCalls, 2);
+      now = now.add(const Duration(seconds: 42));
 
-    // A new refusal starts from a clean card.
-    api
-      ..registerResults = const [
-        ApiException(statusCode: 403, errorCode: 'email_verification_required'),
-      ]
-      ..registerCalls = 0;
-    expect(controller.canRetryConnection, isTrue);
-    await controller.retryConnection();
-    expect(api.registerCalls, 1);
-    expect(
-      controller.deviceEnrollmentIssue?.kind,
-      DeviceEnrollmentIssueKind.emailVerificationRequired,
-    );
-    expect(controller.verificationEmailNotice, isNull);
-  });
+      // A generic rate limit may last an hour: no countdown is promised.
+      for (final failure in const [
+        ApiException(
+          statusCode: 429,
+          errorCode: 'rate_limited',
+          retryAfterSeconds: 3000,
+        ),
+        ApiException(statusCode: 503, errorCode: 'email_delivery_unavailable'),
+      ]) {
+        api.resendFailure = failure;
+        await controller.resendVerificationEmail();
+        expect(
+          controller.verificationEmailNotice,
+          'L’e-mail n’a pas pu être envoyé. Réessayez plus tard.',
+        );
+        expect(controller.verificationEmailRetryAfterSeconds, isNull);
+      }
+      expect(api.resendCalls, 4);
+
+      // A new refusal starts from a clean card.
+      api
+        ..registerResults = const [
+          ApiException(
+            statusCode: 403,
+            errorCode: 'email_verification_required',
+          ),
+        ]
+        ..registerCalls = 0;
+      expect(controller.canRetryConnection, isTrue);
+      await controller.retryConnection();
+      expect(api.registerCalls, 1);
+      expect(
+        controller.deviceEnrollmentIssue?.kind,
+        DeviceEnrollmentIssueKind.emailVerificationRequired,
+      );
+      expect(controller.verificationEmailNotice, isNull);
+    },
+  );
 
   test('une clé WireGuard locale illisible propose une nouvelle identité '
       'qui remplace cet appareil', () async {
@@ -400,30 +421,71 @@ void main() {
     expect(controller.vpnStatus, VpnStatus.connected);
   });
 
-  test('retente OpenVPN sans familles si IPv6 devient indisponible', () async {
-    final api = FakeApiClient()
-      ..registerResults = [fakeDualConfiguration]
-      ..openVpnResults = [
-        const ApiException(statusCode: 503, errorCode: 'ipv6_unavailable'),
-        fakeDualOpenVpnActivation,
-      ];
-    final controller =
-        controllerFor(
-            api,
-            FakeSecureStore(),
-            FakeWireGuardBridge(),
-            FakeOpenVpnBridge(),
-          )
-          ..locations = const [dualStackLocation]
-          ..selectedLocation = dualStackLocation
-          ..vpnProtocol = VpnProtocol.openVpn
-          ..openVpnRuntimeAvailable = true;
+  for (final delay in [null, 0, 90]) {
+    test('repli OpenVPN sans IPv6 avec Retry-After $delay', () async {
+      var now = DateTime.utc(2026, 12, 12);
+      final api = FakeApiClient()
+        ..registerResults = [fakeDualConfiguration]
+        ..openVpnResults = [
+          ApiException(
+            statusCode: 503,
+            errorCode: 'ipv6_unavailable',
+            retryAfterSeconds: delay,
+          ),
+          fakeDualOpenVpnActivation,
+        ];
+      final openVpn = FakeOpenVpnBridge();
+      final controller =
+          AppController(
+              api: api,
+              store: FakeSecureStore(),
+              wireguard: FakeWireGuardBridge(),
+              openVpn: openVpn,
+              now: () => now,
+            )
+            ..profile = const UserProfile(
+              userId: 'user-client',
+              email: 'client@example.com',
+              firstName: 'Client',
+              emailVerified: true,
+            )
+            ..locations = const [dualStackLocation]
+            ..selectedLocation = dualStackLocation
+            ..isLoadingLocations = false
+            ..vpnProtocol = VpnProtocol.openVpn
+            ..openVpnRuntimeAvailable = true;
+      addTearDown(controller.dispose);
+      await controller.toggleConnection();
 
-    await controller.toggleConnection();
+      if (delay != null && delay > 0) {
+        expect(api.createOpenVpnCalls, 1);
+        expect(controller.deviceEnrollmentIssue?.retryAfterSeconds, delay);
+        expect(controller.deviceEnrollmentIssue?.message, contains('$delay'));
+        api.deviceList = const DeviceList(
+          limit: 2,
+          devices: [
+            VpnDevice(
+              deviceId: 'device-new',
+              name: 'Cet ordinateur',
+              location: dualStackLocation,
+              createdAt: null,
+            ),
+          ],
+        );
+        now = now.add(Duration(seconds: delay - 1));
+        await controller.retryConnection();
+        expect(api.createOpenVpnCalls, 1);
+        expect(openVpn.importCalls, 0);
+        expect(controller.deviceEnrollmentIssue?.retryAfterSeconds, 1);
+        now = now.add(const Duration(seconds: 1));
+        await controller.retryConnection();
+      }
 
-    expect(api.openVpnIpFamilies, [dualStackIpFamilies, null]);
-    expect(controller.vpnStatus, VpnStatus.connected);
-  });
+      expect(api.openVpnIpFamilies, [dualStackIpFamilies, null]);
+      expect(controller.vpnStatus, VpnStatus.connected);
+      expect(api.registerCalls, 1);
+    });
+  }
 
   test('affiche la limite après la recréation WireGuard automatique', () async {
     final api = FakeApiClient()
@@ -534,37 +596,59 @@ void main() {
     },
   );
 
-  test(
-    'ne bloque pas OpenVPN quand un appareil n’a pas de localisation',
-    () async {
-      final api = FakeApiClient()
-        ..deviceList = const DeviceList(
-          limit: 2,
-          devices: [
-            VpnDevice(
-              deviceId: 'device-chrome',
-              name: 'Extension Chrome',
-              location: null,
-              createdAt: null,
-            ),
-          ],
-        )
-        ..openVpnResults = [fakeOpenVpnActivation];
-      final openVpn = FakeOpenVpnBridge();
-      final controller =
-          controllerFor(api, FakeSecureStore(), FakeWireGuardBridge(), openVpn)
-            ..currentDeviceId = 'device-chrome'
-            ..vpnProtocol = VpnProtocol.openVpn
-            ..protocolPreference = VpnProtocolPreference.openVpn
-            ..openVpnRuntimeAvailable = true;
+  test('OpenVPN exige une localisation pour cet appareil seulement', () async {
+    final api = FakeApiClient()
+      ..deviceList = const DeviceList(
+        limit: 2,
+        devices: [
+          VpnDevice(
+            deviceId: 'device-chrome',
+            name: 'Extension Chrome',
+            location: null,
+            createdAt: null,
+          ),
+        ],
+      )
+      ..openVpnResults = [fakeOpenVpnActivation];
+    final openVpn = FakeOpenVpnBridge();
+    final controller =
+        controllerFor(api, FakeSecureStore(), FakeWireGuardBridge(), openVpn)
+          ..currentDeviceId = 'device-chrome'
+          ..vpnProtocol = VpnProtocol.openVpn
+          ..protocolPreference = VpnProtocolPreference.openVpn
+          ..openVpnRuntimeAvailable = true;
 
-      await controller.toggleConnection();
+    await controller.toggleConnection();
 
-      expect(controller.errorMessage, isNull);
-      expect(controller.vpnStatus, VpnStatus.connected);
-      expect(openVpn.importCalls, 1);
-    },
-  );
+    expect(controller.errorMessage, contains('vérifier l’emplacement'));
+    expect(controller.activeProtocol, isNull);
+    expect(controller.tunnelLocationId, isNull);
+    expect(api.createOpenVpnCalls, 0);
+    expect(openVpn.importCalls, 0);
+
+    api.deviceList = const DeviceList(
+      limit: 2,
+      devices: [
+        VpnDevice(
+          deviceId: 'device-chrome',
+          name: 'Cet ordinateur',
+          location: location,
+          createdAt: null,
+        ),
+        VpnDevice(
+          deviceId: 'other',
+          name: 'Extension Chrome',
+          location: null,
+          createdAt: null,
+        ),
+      ],
+    );
+    await controller.retryConnection();
+
+    expect(controller.errorMessage, isNull);
+    expect(controller.vpnStatus, VpnStatus.connected);
+    expect(openVpn.importCalls, 1);
+  });
 
   test('recrée sans planter après le retrait de l’appareil courant', () async {
     final api = FakeApiClient()..registerResults = [fakeConfiguration];
@@ -642,6 +726,56 @@ void main() {
       expect(controller.activeProtocol, isNull);
     },
   );
+
+  for (final stage in ['disconnect', 'revoke', 'delete', 'new device']) {
+    test('libération OpenVPN interrompue pendant $stage', () async {
+      final api = FakeApiClient()
+        ..registerResults = const [
+          ApiException(statusCode: 409, errorCode: 'device_location_locked'),
+        ];
+      final openVpn = FakeOpenVpnBridge();
+      final controller = controllerFor(
+        api,
+        FakeSecureStore(),
+        FakeWireGuardBridge(),
+        openVpn,
+      )..currentDeviceId = 'device-existing';
+      addTearDown(controller.dispose);
+      final reached = Completer<void>();
+      final resume = Completer<void>();
+      Future<void> wait() {
+        if (!reached.isCompleted) reached.complete();
+        return resume.future;
+      }
+
+      if (stage == 'revoke') {
+        api.onRelease = wait;
+      } else if (stage == 'delete') {
+        openVpn.onDelete = wait;
+      } else {
+        openVpn.onDisconnect = wait;
+      }
+      final attempt = controller.toggleConnection();
+      await reached.future.timeout(const Duration(seconds: 5));
+      Future<void>? stopping;
+      if (stage == 'new device') {
+        controller.currentDeviceId = 'replacement';
+      } else {
+        stopping = controller.disconnectVpn();
+        expect(controller.vpnStatus, VpnStatus.disconnecting);
+      }
+      resume.complete();
+      await attempt;
+      await stopping;
+      expect(
+        api.revokeOpenVpnProfileCalls,
+        ['revoke', 'delete'].contains(stage) ? 1 : 0,
+      );
+      expect(openVpn.deleteProfileCalls, stage == 'delete' ? 1 : 0);
+      expect(api.registerCalls, 1);
+      expect(controller.activeProtocol, isNull);
+    });
+  }
 
   test(
     'libère uniquement le profil OpenVPN puis déplace WireGuard sans migration',
@@ -1678,6 +1812,7 @@ class FakeApiClient extends ApiClient with NoStealthApi {
   List<Object> registerResults = const [];
   int registerCalls = 0;
   int revokeOpenVpnProfileCalls = 0;
+  Future<void> Function()? onRelease;
   int createOpenVpnCalls = 0;
   int revokeDeviceCalls = 0;
   List<Object> openVpnResults = const [];
@@ -1742,6 +1877,7 @@ class FakeApiClient extends ApiClient with NoStealthApi {
     required String deviceId,
   }) async {
     revokeOpenVpnProfileCalls += 1;
+    await onRelease?.call();
   }
 
   @override
@@ -1902,6 +2038,8 @@ class FakeWireGuardBridge extends WireGuardBridge
 class FakeOpenVpnBridge extends OpenVpnBridge
     with NativeProtectionStatusFixture {
   int deleteProfileCalls = 0;
+  Future<void> Function()? onDelete;
+  Future<void> Function()? onDisconnect;
   int importCalls = 0;
   int disconnectCalls = 0;
   int csrCalls = 0;
@@ -1921,6 +2059,7 @@ class FakeOpenVpnBridge extends OpenVpnBridge
   @override
   Future<void> disconnect() async {
     disconnectCalls += 1;
+    await onDisconnect?.call();
     connected = false;
     protectionActive = false;
   }
@@ -1932,6 +2071,7 @@ class FakeOpenVpnBridge extends OpenVpnBridge
   @override
   Future<void> deleteProfile() async {
     deleteProfileCalls += 1;
+    await onDelete?.call();
     _activeCsr = null;
   }
 

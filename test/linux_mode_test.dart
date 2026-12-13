@@ -22,6 +22,10 @@ import 'package:fuzevpn_linux/windows_update_panel.dart';
 
 import 'support/audit_fixtures.dart' as fixtures;
 
+// Model the launcher provided by the installed package on a development host.
+bool _hasPackagedLauncher(String program, String? path) =>
+    program == '/usr/bin/fuzevpn-gui';
+
 // The shared suite runs in Windows mode with method-channel doubles
 // (test/flutter_test_config.dart). These run the Linux branches of the
 // interface: the service events read from the service's socket, the
@@ -146,6 +150,7 @@ class _ShellController extends AppController {
     if (signedIn) profile = fixtures.account;
     language = AppLanguage.french;
     this.section = section;
+    launchWithWindowsKnown = true;
     isInitialized = true;
   }
 
@@ -245,6 +250,51 @@ void main() {
         [arrival],
       ]);
     });
+    test(
+      'a stop queued behind a snapshot predates a newer manual click',
+      () async {
+        final directory = Directory.systemTemp.createTempSync('fuzevpn-order-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final path = '${directory.path}/daemon.sock';
+        final service = await _FakeService.bind(path, [
+          {'event': 'none', 'seq': 1, 'epoch': epoch},
+          {
+            'event': 'tunnelDisconnected',
+            'seq': 2,
+            'epoch': epoch,
+            'own': false,
+          },
+        ]);
+        addTearDown(
+          () => service.close({'event': 'none', 'seq': 2, 'epoch': epoch}),
+        );
+        DaemonChannel.debugRouteThroughMethodChannels = false;
+        DaemonChannel.debugSocketPathOverride = path;
+        const bridge = WindowBridge();
+        final snapshot = Completer<void>();
+        addTearDown(() {
+          if (!snapshot.isCompleted) snapshot.complete();
+          bridge.stopConnectivityListener();
+          bridge.setServiceTunnelEventHandler(null);
+          DaemonChannel.debugSocketPathOverride = null;
+          DaemonChannel.debugRouteThroughMethodChannels = true;
+        });
+        final arrival = DateTime.utc(2026, 12, 1, 8);
+        bridge.setServiceTunnelEventHandler((event, receipts) async {
+          if (event == ServiceTunnelEvent.subscribed) await snapshot.future;
+        }, clock: () => arrival);
+        bridge.startConnectivityListener((_) async {});
+        await service.waiting;
+        expect(bridge.hasPendingServiceStop(null), isTrue);
+        expect(bridge.hasPendingServiceStop(arrival), isTrue);
+        final click = arrival.add(const Duration(microseconds: 1));
+        expect(bridge.hasPendingServiceStop(click), isFalse);
+        snapshot.complete();
+        await pumpEventQueue();
+        expect(bridge.hasPendingServiceStop(null), isFalse);
+      },
+    );
+
     test(
       'a restarted service, echoes and dropped events on the socket',
       () async {
@@ -451,6 +501,28 @@ void main() {
     Finder category(String name) =>
         find.byKey(ValueKey('settings-category-$name'));
 
+    testWidgets('an unknown XDG preference offers a retry instead of off', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 1000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final app = _ShellController(section: AppSection.settings, signedIn: true)
+        ..launchWithWindowsKnown = false;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      final toggle = find.widgetWithText(SwitchListTile, 'Lancer avec Linux');
+      expect(toggle, findsNothing);
+      expect(find.text('Indisponible'), findsOneWidget);
+      await tester.tap(find.byTooltip('Réessayer'));
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     for (final linux in [true, false]) {
       final mode = linux ? 'Linux' : 'Windows';
 
@@ -528,7 +600,7 @@ void main() {
   });
 
   group('launch at login', () {
-    const bridge = WindowBridge();
+    const bridge = WindowBridge(executableAvailable: _hasPackagedLauncher);
     const entryName = 'com.fuzevpn.FuzeVPN.desktop';
     late Directory directory;
     late File entry;

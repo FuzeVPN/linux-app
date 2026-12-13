@@ -16,8 +16,10 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ type Error struct {
 	Code          string
 	RetryAfter    time.Duration
 	HasRetryAfter bool // An explicit zero permits an immediate retry.
+	Incomplete    bool // The HTTP status arrived but the body did not finish.
 }
 
 func (e *Error) Error() string {
@@ -322,14 +325,21 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	// A truncated error body cannot undo a rate limit already returned
-	// in the status and headers. Keep the refusal and the server's delay.
-	if err != nil && resp.StatusCode != http.StatusTooManyRequests {
-		return 0, nil, err
-	}
+	const maxBody = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	incomplete := err != nil || len(data) > maxBody
+	// A short body does not undo a refusal or the server's retry delay.
+	// A complete JSON envelope can still describe a pending operation.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode, resp.Header, errorFromResponse(resp.StatusCode, resp.Header, data)
+		refusal := errorFromResponse(resp.StatusCode, resp.Header, data)
+		refusal.Incomplete = incomplete
+		return resp.StatusCode, resp.Header, refusal
+	}
+	if incomplete {
+		if ctx.Err() != nil {
+			return resp.StatusCode, resp.Header, ctx.Err()
+		}
+		return resp.StatusCode, resp.Header, invalidResponse(resp.StatusCode)
 	}
 	if out != nil {
 		data = bytes.TrimSpace(data)
@@ -337,7 +347,7 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 			return resp.StatusCode, resp.Header, invalidResponse(resp.StatusCode)
 		}
 		if err := json.Unmarshal(data, out); err != nil {
-			return resp.StatusCode, resp.Header, fmt.Errorf("unexpected API response: %w", err)
+			return resp.StatusCode, resp.Header, invalidResponse(resp.StatusCode)
 		}
 	}
 	return resp.StatusCode, resp.Header, nil
@@ -696,8 +706,14 @@ func (c *Client) RegisterDevice(ctx context.Context, name, publicKey, locationID
 		body["ip_families"] = ipFamilies
 	}
 	var cfg DeviceConfiguration
-	_, err := c.Do(ctx, http.MethodPost, "/v1/devices", body, &cfg)
-	return cfg, err
+	status, _, err := c.doWithRenewal(ctx, http.MethodPost, "/v1/devices", body, &cfg)
+	if err != nil {
+		return DeviceConfiguration{}, err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return DeviceConfiguration{}, invalidResponse(status)
+	}
+	return cfg, nil
 }
 
 // AttachWireGuardProfile creates or retrieves WireGuard at the device's
@@ -771,10 +787,37 @@ func (c *Client) OpenVPNProfile(ctx context.Context, deviceID, csrPEM string, ip
 	if err != nil {
 		return OpenVPNActivation{}, err
 	}
-	if activation.DeviceID != deviceID {
+	if status != http.StatusCreated || activation.DeviceID != deviceID || activation.Protocol != "openvpn" ||
+		!activation.matchesFamilies(ipFamilies) {
 		return OpenVPNActivation{}, invalidResponse(status)
 	}
 	return activation, nil
+}
+
+// Omitting the families lets the API replay an existing profile, including
+// a legacy IPv4 profile. A dual-stack request must never silently downgrade.
+func (a OpenVPNActivation) matchesFamilies(requested []string) bool {
+	ipv4, err := netip.ParsePrefix(a.Address)
+	if err != nil || !ipv4.Addr().Is4() {
+		return false
+	}
+	if len(requested) != 0 && !slices.Equal(requested, a.IPFamilies) {
+		return false
+	}
+	if a.IPFamilies == nil && a.Addresses == nil {
+		return true
+	}
+	if len(a.Addresses) != len(a.IPFamilies) || len(a.Addresses) == 0 || a.Addresses[0] != a.Address {
+		return false
+	}
+	if slices.Equal(a.IPFamilies, []string{"ipv4"}) {
+		return true
+	}
+	if !slices.Equal(a.IPFamilies, []string{"ipv4", "ipv6"}) {
+		return false
+	}
+	ipv6, err := netip.ParsePrefix(a.Addresses[1])
+	return err == nil && ipv6.Addr().Is6() && !ipv6.Addr().Is4In6() && ipv6.Bits() == 128
 }
 
 // escape percent-encodes one path segment byte by byte (UTF-8), keeping only

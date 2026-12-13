@@ -92,11 +92,31 @@ class ServiceEventCursor {
   }
 }
 
-/// Hands events over one at a time without making their source wait: those
-/// that arrive while one is handled are kept once per kind, in arrival
-/// order, and handed over when it returns. Public for its tests only.
+/// Delivers tunnel announcements in order without waiting for connectivity
+/// hints. A hint can spend seconds loading the account before an automatic
+/// connection, and a stop received meanwhile must be acted on immediately.
+/// Each stream coalesces repeated events. Public for its tests only.
 class CoalescingEventQueue<T extends Object> {
-  CoalescingEventQueue(this._deliver);
+  CoalescingEventQueue(Future<void> Function(T event) deliver)
+    : _connectivity = _EventStream(deliver),
+      _tunnel = _EventStream(deliver);
+
+  final _EventStream<T> _connectivity;
+  final _EventStream<T> _tunnel;
+
+  void add(T event, {bool moveToEnd = false}) {
+    final stream = event is WindowsConnectivityEvent ? _connectivity : _tunnel;
+    stream.add(event, moveToEnd: moveToEnd);
+  }
+
+  void clear() {
+    _connectivity.clear();
+    _tunnel.clear();
+  }
+}
+
+class _EventStream<T extends Object> {
+  _EventStream(this._deliver);
 
   final Future<void> Function(T event) _deliver;
   // Insertion-ordered: a kind already waiting keeps its place.
@@ -136,7 +156,9 @@ class CoalescingEventQueue<T extends Object> {
 /// On Linux, the device name and launch at login are handled here (XDG
 /// autostart), and connectivity events come from the FuzeVPN service.
 class WindowBridge {
-  const WindowBridge();
+  const WindowBridge({this._executableAvailable = _hasExecutable});
+
+  final bool Function(String name, String? path) _executableAvailable;
 
   static const _channel = MethodChannel('fuzevpn/window');
   static const _daemon = DaemonChannel('system');
@@ -212,20 +234,9 @@ class WindowBridge {
       if (file == null) return false;
       try {
         final contents = await file.readAsString();
-        final environment = debugEnvironment ?? Platform.environment;
-        // A custom TryExec may search directories on network filesystems.
-        // Never block the UI while resolving it.
-        if (contents.contains('TryExec')) {
-          return await Isolate.run(
-            () =>
-                linuxAutostartEntryEnabled(contents, environment: environment),
-          );
-        }
-        return linuxAutostartEntryEnabled(contents, environment: environment);
-      } on FileSystemException {
-        // Absent or unreadable: nothing starts FuzeVPN at login.
-        return false;
-      } on FormatException {
+        return await _checkAutostartEntry(contents);
+      } on PathNotFoundException {
+        // A missing entry is disabled. Other I/O errors leave it unknown.
         return false;
       }
     }
@@ -256,6 +267,19 @@ class WindowBridge {
     });
   }
 
+  Future<bool> _checkAutostartEntry(String contents) {
+    // Both Exec and TryExec may probe directories on network filesystems.
+    final environment = debugEnvironment ?? Platform.environment;
+    final check = _executableAvailable;
+    return Isolate.run(
+      () => linuxAutostartEntryEnabled(
+        contents,
+        environment: environment,
+        executableAvailable: check,
+      ),
+    );
+  }
+
   /// The entry written in ~/.config/autostart when launch at login is on.
   /// The installed launcher is /usr/bin/fuzevpn-gui; --minimized starts in
   /// the notification area, as on Windows.
@@ -277,6 +301,8 @@ class WindowBridge {
   static bool linuxAutostartEntryEnabled(
     String contents, {
     Map<String, String>? environment,
+    bool Function(String name, String? path) executableAvailable =
+        _hasExecutable,
   }) {
     final env = environment ?? debugEnvironment ?? Platform.environment;
     final desktops = (env['XDG_CURRENT_DESKTOP'] ?? '')
@@ -309,15 +335,19 @@ class WindowBridge {
         case 'NotShowIn':
           if (value.split(';').any(desktops.contains)) return false;
         case 'TryExec':
-          if (!_hasExecutable(value, env['PATH'])) return false;
+          if (!executableAvailable(value, env['PATH'])) return false;
         case 'Exec':
-          launchesInterface = _launchesInterface(value);
+          launchesInterface = _launchesInterface(
+            value,
+            env['PATH'],
+            executableAvailable,
+          );
       }
     }
     return launchesInterface;
   }
 
-  // TryExec is an executable name, not a command line. Check access as
+  // Check access to an executable name, never a command line, as
   // the current user, without running anything named by the desktop file.
   static bool _hasExecutable(String name, String? path) {
     if (name.isEmpty || name.contains('\x00')) return false;
@@ -340,7 +370,11 @@ class WindowBridge {
     return false;
   }
 
-  static bool _launchesInterface(String exec) {
+  static bool _launchesInterface(
+    String exec,
+    String? path,
+    bool Function(String name, String? path) executableAvailable,
+  ) {
     // Keep a quoted executable or an env assignment with spaces together.
     // This parser recognises arguments only. It never interprets a shell.
     final parts = <String>[];
@@ -375,10 +409,18 @@ class WindowBridge {
     if (parts.isEmpty) return false;
     var program = parts.first;
     if (program == 'env' || program.endsWith('/env')) {
+      if (!executableAvailable(program, path)) return false;
       final assignments = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*=');
-      program = parts.skip(1).skipWhile(assignments.hasMatch).firstOrNull ?? '';
+      var index = 1;
+      while (index < parts.length && assignments.hasMatch(parts[index])) {
+        final assignment = parts[index++];
+        if (assignment.startsWith('PATH=')) path = assignment.substring(5);
+      }
+      if (index == parts.length) return false;
+      program = parts[index];
     }
-    return program.split('/').last == 'fuzevpn-gui';
+    return program.split('/').last == 'fuzevpn-gui' &&
+        executableAvailable(program, path);
   }
 
   /// Tests replace the process environment read for the autostart
@@ -397,7 +439,7 @@ class WindowBridge {
     return base == null ? null : File('$base/autostart/$_autostartFile');
   }
 
-  static Future<void> _setLinuxAutostart(bool enabled) async {
+  Future<void> _setLinuxAutostart(bool enabled) async {
     final file = _linuxAutostartFile();
     if (file == null) {
       throw PlatformException(code: 'startup_update_failed');
@@ -406,6 +448,9 @@ class WindowBridge {
       if (!enabled) {
         if (await file.exists()) await file.delete();
         return;
+      }
+      if (!await _checkAutostartEntry(linuxAutostartEntry)) {
+        throw PlatformException(code: 'startup_update_failed');
       }
       await file.parent.create(recursive: true);
       // Replaces an entry a desktop turned off (Hidden=true...).
@@ -484,8 +529,7 @@ class WindowBridge {
   }
 
   /// Long-polls the service for network, resume and tunnel events. The next
-  /// request leaves at once: the handlers run meanwhile, one at a time, and
-  /// the service hands over what it published in between.
+  /// request leaves at once, independently of the two delivery streams.
   static Future<void> _linuxConnectivityLoop(int generation) async {
     var failures = 0;
     final cursor = ServiceEventCursor();
@@ -548,6 +592,24 @@ class WindowBridge {
     // A stop/start/stop burst ends in a stop, regardless of how long the
     // preceding handler took. Keep the most recent order of tunnel changes.
     _serviceEvents.add(event, moveToEnd: true);
+  }
+
+  /// A tunnel snapshot may still be in flight when an automatic connection
+  /// is about to start. A stop already read from the socket takes precedence
+  /// even before its handler runs. The service filters this client's echoes.
+  bool hasPendingServiceStop(DateTime? latestRequest) {
+    for (final event in const [
+      ServiceTunnelEvent.disconnectedElsewhere,
+      ServiceTunnelEvent.disconnected,
+    ]) {
+      final arrivals = _tunnelEventReceipts[event];
+      if (arrivals != null &&
+          arrivals.isNotEmpty &&
+          (latestRequest == null || !arrivals.last.isBefore(latestRequest))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void startConnectivityListener(

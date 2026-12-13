@@ -47,16 +47,8 @@ jobs:
       - name: Vet
         working-directory: daemon
         run: go vet ./...
-      - name: Packages of the service must have tests
-        working-directory: daemon
-        run: |
-          # go test reports "no test files" and passes for a package without
-          # any test: the packages of the root service must keep theirs.
-          missing=$(go list -f '{{if not (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}'             ./internal/engine ./internal/ipc ./internal/netconf ./internal/vault             ./internal/firewall ./internal/identity ./internal/ovpn ./internal/cli             ./internal/wg ./internal/api ./internal/stealth ./cmd/fuzevpnd)
-          if [ -n "$missing" ]; then
-            echo "::error::packages without tests: $missing"
-            exit 1
-          fi
+      - name: Require tests in service and CLI packages, including internal/sysbus
+        run: bash tools/test-check-service-tests.sh
       - name: Comparison of the regular and root runs
         run: tools/test-check-root-skips.sh
       - name: Tests as a regular user, then as root in a network namespace
@@ -83,11 +75,10 @@ jobs:
               status=1
             fi
             echo "::endgroup::"
-            # Everything the tests need is installed above. A test may skip
-            # as root only after passing as a regular user: one skipped in
-            # both runs would let the root service pass untested again.
+            # A skip in either run needs a pass in the other, even when
+            # skipping the parent kept a subtest out of that log.
             if ! never_ran=$(../tools/check-root-skips.sh "$tests/$name.user.log" "$tests/$name.root.log"); then
-              echo "::error::$name: tests skipped as root that never ran: $(echo $never_ran)"
+              echo "::error::$name: skipped tests that never passed: $never_ran"
               status=1
             fi
           done
@@ -212,6 +203,8 @@ jobs:
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
           tools/build-packages.sh
+      - name: Check CMake install destinations after a failed configuration
+        run: bash packaging/tests/cmake-prefix.sh
       - name: Inspect packages
         run: |
           for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | head -40; done
@@ -278,7 +271,8 @@ jobs:
           if command -v apt-get >/dev/null; then
             apt-get update
             if [ "${{ matrix.image }}" = ubuntu:24.04 ]; then
-              apt-get install -y --no-install-recommends desktop-file-utils appstream
+              apt-get install -y --no-install-recommends desktop-file-utils appstream \
+                dbus-daemon xvfb xauth xdotool libgl1-mesa-dri libglx-mesa0 libegl-mesa0
             fi
             apt-get install -y ./dist/fuzevpn-core_*_"$DEB_ARCH".deb ./dist/fuzevpn_*_"$DEB_ARCH".deb
           else
@@ -303,7 +297,16 @@ jobs:
           # The account OpenVPN runs under, in no group but its own.
           getent passwd fuzevpn-openvpn
           [[ "$(id -Gn fuzevpn-openvpn)" == fuzevpn-openvpn ]]
-          test -x /usr/lib/fuzevpn/gui/fuzevpn-gui
+          gui=/usr/lib/fuzevpn/gui
+          test -x /usr/bin/fuzevpn-gui
+          test /usr/bin/fuzevpn-gui -ef "$gui/fuzevpn-gui"
+          for required in lib/libapp.so lib/libflutter_linux_gtk.so fuzevpn_tray.png \
+                          data/icudtl.dat data/flutter_assets/AssetManifest.bin; do
+            test -f "$gui/$required" && test -s "$gui/$required" || {
+              echo "::error::missing or empty installed file: $gui/$required"
+              exit 1
+            }
+          done
           test -f /usr/lib/systemd/system/fuzevpnd.service
           test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
           test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
@@ -328,6 +331,31 @@ jobs:
           fi
           cat /tmp/status
           grep -qi "not running" /tmp/status
+      - name: Render a first frame through the installed launcher
+        if: matrix.image == 'ubuntu:24.04'
+        # The GTK runner maps its main window in first_frame_cb. Use a
+        # fresh display and match both the process and its visible title.
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 NO_AT_BRIDGE=1
+          HOME=$(mktemp -d)
+          export HOME
+          export XDG_RUNTIME_DIR="$HOME"
+          timeout 60s dbus-run-session -- xvfb-run -a bash -euc '
+            /usr/bin/fuzevpn-gui &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for i in {1..300}; do
+              kill -0 "$pid" || exit 1
+              if xdotool search --all --onlyvisible --pid "$pid" --name "^FuzeVPN$" > /dev/null; then
+                echo "FuzeVPN rendered its first frame"
+                exit 0
+              fi
+              sleep 0.1
+            done
+            echo "Timed out waiting for FuzeVPN to render" >&2
+            exit 1
+          '
       - name: The nft of this distribution accepts every rendered policy
         run: |
           # Every phase and option, not only the prepared table loaded below.

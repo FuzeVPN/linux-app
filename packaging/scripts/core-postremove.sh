@@ -11,7 +11,11 @@ set -e
 root=${FUZEVPN_PKG_ROOT:-}
 
 if [ -d "$root/run/systemd/system" ]; then
-    systemctl daemon-reload >/dev/null 2>&1 || true
+    output=$(systemctl daemon-reload 2>&1) || {
+        echo "fuzevpn-core warning - systemctl daemon-reload failed (exit $?)."
+        [ -z "$output" ] || printf '%s\n' "$output"
+        echo "Retry systemctl daemon-reload as root after resolving the error."
+    } >&2
 fi
 case "$1" in
     purge) rm -rf "$root/var/lib/fuzevpn" ;;

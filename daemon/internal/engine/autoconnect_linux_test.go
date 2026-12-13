@@ -184,6 +184,19 @@ func bootTestEnable(t *testing.T, e *Engine, uid uint32, name, source string, gr
 	}
 }
 
+// Shortcuts for tests whose settings are always expected to be readable.
+func (e *Engine) loadSettings() settings {
+	s, err := e.readSettings()
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+func (e *Engine) autoConnectEnabledFor(uid uint32) bool {
+	return e.loadSettings().autoConnectEnabledFor(uid)
+}
+
 func bootTestFakeRun(e *Engine, kind bootKind, uid uint32) *bootRun {
 	run := &bootRun{kind: kind, uid: uid}
 	run.ctx, run.cancel = context.WithCancel(context.Background())
@@ -462,6 +475,100 @@ func TestSetAutoConnectChecksSavedStealthValidity(t *testing.T) {
 		if err == nil || err.Code != "autoconnect_stealth_unavailable" || e.autoConnectEnabledFor(caller.UID) {
 			t.Errorf("expired by %v: %v, settings: %+v", offset, err, e.loadSettings())
 		}
+	}
+}
+
+func TestSetAutoConnectRequiresUsableIdentity(t *testing.T) {
+	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
+	e := bootTestEngine(t)
+	ctx := context.Background()
+	caller := bootTestAlice
+	bootTestRecords(t, e, caller.UID)
+	if err := e.wgIDs.Delete(caller.UID); err != nil {
+		t.Fatal(err)
+	}
+	checkRefused := func() {
+		t.Helper()
+		if err := e.setAutoConnect(ctx, caller, true); err == nil || err.Code != "autoconnect_unavailable" {
+			t.Fatalf("enable without matching identity: %v", err)
+		}
+		if e.autoConnectEnabledFor(caller.UID) {
+			t.Fatal("enabled a configuration the service cannot use")
+		}
+		if ready, ok := e.loadBootConnection(caller.UID, new(lastWireGuard)); ready || ok {
+			t.Fatalf("unusable record: ready=%v, ok=%v", ready, ok)
+		}
+	}
+	checkRefused()
+	if _, err := e.wgIDs.Create(caller.UID, "other-account"); err != nil {
+		t.Fatal(err)
+	}
+	checkRefused()
+	bootTestRecords(t, e, caller.UID)
+	incomplete := bootTestArgs(t)
+	incomplete.Endpoint = ""
+	if err := e.saveLastWireGuard(caller.UID, incomplete, bootTestOptions); err != nil {
+		t.Fatal(err)
+	}
+	checkRefused()
+
+	// A refused replacement must not erase the existing setting or stop
+	// the running attempt.
+	bootTestRecords(t, e, caller.UID)
+	if err := e.setAutoConnect(ctx, caller, true); err != nil {
+		t.Fatal(err)
+	}
+	run := bootTestFakeRun(e, bootAutoConnect, caller.UID)
+	bootTestRecords(t, e, bootTestRoot.UID)
+	if err := e.wgIDs.Delete(bootTestRoot.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.setAutoConnect(ctx, bootTestRoot, true); err == nil || err.Code != "autoconnect_unavailable" {
+		t.Fatalf("replace with unusable record: %v", err)
+	}
+	if !e.autoConnectEnabledFor(caller.UID) || run.ctx.Err() != nil {
+		t.Fatal("refusal superseded the previous setting or attempt")
+	}
+}
+
+func TestAutoConnectStatusDistinguishesReadFailureFromDisabled(t *testing.T) {
+	ctx := context.Background()
+	for _, invalid := range []string{"{", "null", `{"autoconnect_uid":1000,"autoconnect_group":"oops"}`, "directory"} {
+		t.Run(invalid, func(t *testing.T) {
+			e := bootTestEngine(t)
+			check := func(want any) {
+				t.Helper()
+				result, err := e.handleSystem(ctx, bootTestAlice, ipc.Request{Channel: "system", Method: "status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				status := result.(map[string]any)
+				if got, ok := status["autoConnect"]; !ok || got != want {
+					t.Fatalf("status: %v, want autoConnect=%v", status, want)
+				}
+				if _, ok := status["tunnel"]; !ok {
+					t.Fatal("status omitted the tunnel")
+				}
+			}
+			check(false)
+			bootTestEnable(t, e, bootTestAlice.UID, "alice", bootSourceFiles, true)
+			check(true)
+			if invalid == "directory" {
+				if err := os.Remove(e.settingsPath()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(e.settingsPath(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(e.settingsPath(), []byte(invalid), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			check(nil)
+			if err := e.setAutoConnect(ctx, bootTestAlice, false); err != errStorage {
+				t.Fatalf("replacing unreadable settings: %v", err)
+			}
+			check(nil)
+		})
 	}
 }
 

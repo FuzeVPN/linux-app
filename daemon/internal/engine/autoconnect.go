@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
@@ -38,12 +39,24 @@ type lastWireGuard struct {
 	SavedAt   time.Time     `json:"saved_at"`
 }
 
+// saveLastWireGuard runs under the engine lock after a successful
+// handshake. Commit the configuration before making it resumable by
+// the protection, so a failed save never points back to an old target.
 func (e *Engine) saveLastWireGuard(uid uint32, args wgConnectArgs, opts Options) error {
 	id, err := e.idsFor(args).Load(uid)
 	if err != nil {
 		return err
 	}
-	return e.vault.WriteJSON(uid, lastWireGuardRecord, lastWireGuard{AccountID: id.AccountID, Args: args, Options: opts, SavedAt: time.Now().UTC()})
+	last := lastWireGuard{AccountID: id.AccountID, Args: args, Options: opts, SavedAt: time.Now().UTC()}
+	if err := e.vault.WriteJSON(uid, lastWireGuardRecord, last); err != nil {
+		return err
+	}
+	if p := e.prot; p != nil && p.Owner == uid && p.Protocol == WireGuard && p.Phase == firewall.PhaseTunnel {
+		if err := e.setWireGuardResumeLocked(true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // settings are machine-wide daemon preferences, changed by root or by the
@@ -71,13 +84,28 @@ type settings struct {
 
 func (e *Engine) settingsPath() string { return filepath.Join(e.cfg.StateDir, "settings.json") }
 
-func (e *Engine) loadSettings() settings {
-	var s settings
+// Only a missing settings file means the default preferences. Never act on
+// fields from a partially decoded file or replace it as if it were empty.
+func (e *Engine) readSettings() (settings, error) {
 	data, err := os.ReadFile(e.settingsPath())
-	if err == nil {
-		_ = json.Unmarshal(data, &s)
+	if errors.Is(err, os.ErrNotExist) {
+		return settings{}, nil
 	}
-	return s
+	if err != nil {
+		return settings{}, err
+	}
+	var s *settings
+	if err := json.Unmarshal(data, &s); err != nil {
+		return settings{}, err
+	}
+	if s == nil {
+		return settings{}, errors.New("empty settings record")
+	}
+	return *s, nil
+}
+
+func (s settings) autoConnectEnabledFor(uid uint32) bool {
+	return s.AutoConnectUID != nil && *s.AutoConnectUID == uid
 }
 
 func (e *Engine) saveSettings(s settings) error {
@@ -114,14 +142,21 @@ func (e *Engine) setAutoConnect(ctx context.Context, caller ipc.Caller, enabled 
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.loadSettings()
+	s, err := e.readSettings()
+	if err != nil {
+		return errStorage
+	}
 	if s.AutoConnectUID != nil && *s.AutoConnectUID != caller.UID && !caller.IsRoot() {
 		return errOwnedByAnotherUser
 	}
 	if enabled {
 		var last lastWireGuard
-		if err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); err != nil {
+		ready, ok := e.loadBootConnection(caller.UID, &last)
+		if !ok {
 			return &ipc.Error{Code: "autoconnect_unavailable", Message: "Connect once with WireGuard before enabling the connection at startup."}
+		}
+		if !ready {
+			return errAutoConnectAccount
 		}
 		// The boot connection cannot refresh the entries itself. Do not
 		// accept a setting that would already fail at the first attempt.
@@ -145,11 +180,6 @@ func (e *Engine) setAutoConnect(ctx context.Context, caller ipc.Caller, enabled 
 	return nil
 }
 
-func (e *Engine) autoConnectEnabledFor(uid uint32) bool {
-	s := e.loadSettings()
-	return s.AutoConnectUID != nil && *s.AutoConnectUID == uid
-}
-
 // forgetAccount is system.forgetAccount, sent by the clients when the
 // account signs out: the boot connection of caller is disabled, its last
 // WireGuard configuration deleted and its reconnection caches cleared, so
@@ -160,7 +190,10 @@ func (e *Engine) forgetAccount(caller ipc.Caller) *ipc.Error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	failed := false
-	if s := e.loadSettings(); s.AutoConnectUID != nil && *s.AutoConnectUID == caller.UID {
+	if s, err := e.readSettings(); err != nil {
+		slog.Warn("connection at startup settings unavailable", "error", err)
+		failed = true
+	} else if s.autoConnectEnabledFor(caller.UID) {
 		if err := e.saveSettings(settings{}); err != nil {
 			slog.Warn("connection at startup not disabled", "error", err)
 			failed = true
@@ -524,12 +557,12 @@ type bootRun struct {
 // connection; other methods only act on the caller's own data.
 var bootSharedMethods = map[string]bool{
 	"prepareConnection": true, "connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true,
-	"disconnect": true, "suspendForMigration": true,
+	"disconnect": true, "disconnectAll": true, "suspendForMigration": true,
 }
 
-// connectionMethods start a connection (beginOperation): once Shutdown has
+// connectionMethods prepare or start a connection: once Shutdown has
 // begun, they are refused with service_stopping.
-var connectionMethods = map[string]bool{"connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true}
+var connectionMethods = map[string]bool{"prepareConnection": true, "connect": true, "connectStealth": true, "connectAmneziaWG": true, "importAndConnect": true, "reconnect": true}
 
 // supersedeBoot stops the boot connection when a client action of caller
 // takes over from it: any tunnel action of root or of the account of the
@@ -559,7 +592,7 @@ func (e *Engine) supersedeBoot(caller ipc.Caller, method string) {
 		return
 	}
 	owns := e.callerOwns(caller)
-	if !owns && (method == "disconnect" || method == "suspendForMigration") {
+	if !owns && (method == "disconnect" || method == "disconnectAll" || method == "suspendForMigration") {
 		owns = e.callerMayRelease(caller)
 	}
 	if owns {
@@ -614,7 +647,11 @@ func (e *Engine) startBootConnection(ctx context.Context, ownerHint uint32) {
 // autoConnect reconnects the configured account at startup with its last
 // WireGuard configuration.
 func (e *Engine) autoConnect(ctx context.Context, ownerHint uint32) {
-	s := e.loadSettings()
+	s, err := e.readSettings()
+	if err != nil {
+		slog.Warn("connection at startup skipped: settings unavailable", "error", err)
+		return
+	}
 	if s.AutoConnectUID == nil {
 		return
 	}
@@ -665,8 +702,12 @@ func (e *Engine) autoConnect(ctx context.Context, ownerHint uint32) {
 func (e *Engine) updateAutoConnect(uid uint32, change func(*settings)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.loadSettings()
-	if s.AutoConnectUID == nil || *s.AutoConnectUID != uid {
+	s, err := e.readSettings()
+	if err != nil {
+		slog.Warn("connection at startup settings unavailable", "error", err)
+		return
+	}
+	if !s.autoConnectEnabledFor(uid) {
 		return
 	}
 	change(&s)
@@ -1092,6 +1133,8 @@ func (e *Engine) adoptOrphanProtection(ctx context.Context, saved *protection) {
 	// saved may already be the protection in place (Restore).
 	e.state.Lock()
 	saved.Owner = ownerAnyone
+	saved.ResumeWireGuard = false
+	e.wgResumeLast = false
 	e.state.Unlock()
 	if err := e.persistProtection(saved); err != nil {
 		slog.Warn("protection intent not persisted", "error", err)
@@ -1194,17 +1237,37 @@ func (e *Engine) beginShutdown() *bootRun {
 // last. ready is false and ok true while the vault cannot verify the
 // account yet; ok is false when there is no usable boot connection.
 func (e *Engine) loadBootConnection(uid uint32, last *lastWireGuard) (ready, ok bool) {
-	err := e.vault.ReadJSON(uid, lastWireGuardRecord, last)
-	switch {
-	case errors.Is(err, vault.ErrAccountUnverified):
-		return false, true
-	case err != nil:
+	var saved lastWireGuard
+	err := e.vault.ReadJSON(uid, lastWireGuardRecord, &saved)
+	if err != nil {
+		if errors.Is(err, vault.ErrAccountUnverified) {
+			return false, true
+		}
 		if !errors.Is(err, vault.ErrNotFound) {
 			slog.Warn("boot connection unavailable", "error", err)
 		}
 		return false, false
-	case e.idsFor(last.Args).BoundAccount(uid) != last.AccountID:
+	}
+	// Reading the identity checks the account again. An unavailable
+	// directory at either lookup must keep the same retry policy.
+	id, err := e.idsFor(saved.Args).Load(uid)
+	if err != nil {
+		return false, errors.Is(err, vault.ErrAccountUnverified)
+	}
+	if id.AccountID != saved.AccountID {
 		return false, false
 	}
+	// A damaged but still decodable record can omit connection fields.
+	// Leave Stealth lifetime checks to the caller for its specific error.
+	plan, valid := saved.Args.plan()
+	if !valid {
+		return false, false
+	}
+	if awg := saved.Args.AmneziaWG; awg != nil {
+		if _, valid := awg.plan(); !valid || saved.Args.Stealth != nil || !amneziaTunnelPlan(plan) {
+			return false, false
+		}
+	}
+	*last = saved
 	return true, true
 }

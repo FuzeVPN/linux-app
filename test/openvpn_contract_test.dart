@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 
 const certificatePem = '''-----BEGIN CERTIFICATE-----
@@ -40,6 +44,78 @@ Map<String, dynamic> activation({
 };
 
 void main() {
+  group('OpenVPN activation contract shared with the CLI', () {
+    final data = File(
+      'daemon/internal/api/testdata/openvpn_activation.json',
+    ).readAsStringSync();
+    final cases = (jsonDecode(data) as List).cast<Map<String, dynamic>>();
+    for (final item in cases) {
+      for (final renew in [false, true]) {
+        test('${renew ? 'renew' : 'create'} ${item['name']}', () async {
+          final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          final api = ApiClient(
+            baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          );
+          addTearDown(() async {
+            api.close();
+            await server.close(force: true);
+          });
+          final dualRequested = item['dualRequested'] as bool;
+          final dualReturned = item['dualReturned'] as bool;
+          const path = '/v1/devices/device-123/profiles/openvpn';
+          final requests = <String>[];
+          late Map<String, dynamic> body;
+          server.listen((request) async {
+            requests.add('${request.method} ${request.uri.path}');
+            body =
+                jsonDecode(await utf8.decoder.bind(request).join())
+                    as Map<String, dynamic>;
+            request.response
+              ..statusCode = item['status'] as int
+              ..headers.contentType = ContentType.json
+              ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+              ..write(
+                jsonEncode({
+                  ...activation(dualStack: dualReturned),
+                  'protocol': item['protocol'],
+                }),
+              );
+            await request.response.close();
+          });
+
+          final submit = renew
+              ? api.renewOpenVpnProfile
+              : api.createOpenVpnProfile;
+          final result = submit(
+            token: 'test',
+            deviceId: 'device-123',
+            csrPem: 'csr',
+            ipFamilies: dualRequested ? dualStackIpFamilies : null,
+          );
+          if (item['ok'] as bool) {
+            expect((await result).supportsIpv6, dualReturned);
+          } else {
+            await expectLater(
+              result,
+              throwsA(
+                isA<ApiException>().having(
+                  (e) => e.errorCode,
+                  'code',
+                  'invalid_activation_response',
+                ),
+              ),
+            );
+          }
+          expect(requests, [renew ? 'POST $path/renew' : 'POST $path']);
+          expect(body.containsKey('ip_families'), dualRequested);
+          if (dualRequested) {
+            expect(body['ip_families'], ['ipv4', 'ipv6']);
+          }
+        });
+      }
+    }
+  });
+
   test('lit les protocoles réellement proposés par un emplacement', () {
     final location = Location.fromJson({
       'id': 'frankfurt-01',
@@ -223,7 +299,4 @@ void main() {
       );
     }
   });
-
-
-
 }

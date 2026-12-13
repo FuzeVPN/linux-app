@@ -319,8 +319,7 @@ func (a *App) logout(ctx context.Context) error {
 		return err
 	}
 	// Disconnect first: the kill switch of this account must not outlive it.
-	wgErr := a.daemon.Call(ctx, "wireguard", "disconnect", nil, nil)
-	ovpnErr := a.daemon.Call(ctx, "openvpn", "disconnect", nil, nil)
+	wgErr, ovpnErr := a.stopVPN(ctx)
 	// The connection at startup of this account, its saved WireGuard
 	// configuration and its reconnection data go with the session; a service
 	// that predates system.forgetAccount answers not_implemented.
@@ -331,56 +330,76 @@ func (a *App) logout(ctx context.Context) error {
 	}
 	// A renewable session is ended on the server with its refresh token; a
 	// classic one only exists here.
-	ended, revokeErr := a.endRenewableSession(ctx)
+	_, revokeErr := a.endRenewableSession(ctx)
+	var cleanupErr error
+	sessionRemoved := true
 	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache", "amneziawg_profile"} {
 		if err := a.deleteKey(ctx, key); err != nil {
-			return err
+			// A service predating these optional records cannot have
+			// stored them. An actual storage failure still needs attention.
+			if (key == "stealth_cache" || key == "amneziawg_profile") && hasServiceCode(err, "invalid_argument", "not_implemented") {
+				continue
+			}
+			if key == "renewable_session" || key == "access_token" {
+				sessionRemoved = false
+			}
+			fmt.Fprintf(a.Err, "Local cleanup failed for %s (%s).\n", key, describe(err))
+			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
-	if ended && revokeErr != nil {
-		fmt.Fprintf(a.Err, "The session could not be ended on the server (%s); it is removed from this computer.\n", describe(revokeErr))
+	if revokeErr != nil {
+		fmt.Fprintf(a.Err, "The session could not be ended on the server (%s).\n", describe(revokeErr))
 	}
 	disconnectErr := a.confirmSignOutDisconnect(ctx, wgErr, ovpnErr)
-	if disconnectErr != nil {
+	switch {
+	case !sessionRemoved:
+		fmt.Fprintln(a.Err, "Local sign-out could not be confirmed. Retry fuzevpn logout.")
+	case disconnectErr != nil || revokeErr != nil:
 		fmt.Fprintln(a.Out, "Signed out of FuzeVPN on this computer.")
-		fmt.Fprintln(a.Err, "VPN disconnection could not be confirmed. Check with `fuzevpn status` and retry `fuzevpn disconnect`.")
-	} else {
+	default:
 		fmt.Fprintln(a.Out, "Signed out.")
+	}
+	if disconnectErr != nil {
+		fmt.Fprintln(a.Err, "VPN disconnection could not be confirmed. Check with `fuzevpn status` and retry `fuzevpn disconnect`.")
+	} else if cleanupErr != nil {
+		fmt.Fprintln(a.Out, "VPN stop confirmed for this account.")
 	}
 	if forgetErr != nil {
 		fmt.Fprintln(a.Err, "The connection at startup could not be turned off. Run: fuzevpn set autoconnect off")
-		return forgetErr
 	}
-	return disconnectErr
+	return errors.Join(forgetErr, cleanupErr, disconnectErr, revokeErr)
 }
 
 // The second stop can finish a release that initially failed. Conversely,
 // forgetting the account alone never stops a tunnel. Check the shared state
 // after removing the session, without treating another account's VPN as ours.
 func (a *App) confirmSignOutDisconnect(ctx context.Context, wgErr, ovpnErr error) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	return a.confirmDisconnect(ctx, wgErr, ovpnErr, true)
+}
+
+func (a *App) confirmDisconnect(ctx context.Context, wgErr, ovpnErr error, signingOut bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	// Only explicit null fields confirm that the tunnel and protection
-	// are gone. Missing fields (including an empty reply) stay non-nil.
-	status := daemonState{Tunnel: &daemonTunnel{}, Protection: &protectionState{}}
-	err := a.readDaemonStatus(ctx, &status)
+	status, err := a.daemonStatus(ctx)
 	switch {
 	case err != nil:
 		return errors.Join(wgErr, ovpnErr, err)
 	case status.ReleasePending:
 		return errors.New("the service is still releasing network protection")
-	case status.Protection != nil && status.Protection.OwnedByAnotherUser:
+	case !status.connectionKnown:
+		return errors.Join(wgErr, ovpnErr, errors.New("the service did not report the tunnel and protection state"))
+	case signingOut && status.Protection != nil && status.Protection.OwnedByAnotherUser:
 		fmt.Fprintln(a.Out, "The VPN of another account remains in place.")
 		return nil
 	case status.Tunnel != nil || status.Protection != nil:
 		if err := errors.Join(wgErr, ovpnErr); err != nil {
 			return err
 		}
-		return errors.New("the service did not confirm that the VPN and network protection stopped")
+		return errors.New("a VPN connection or preparation is active after the stop. Check fuzevpn status before disconnecting again")
 	}
 	// releasePending only covers the firewall. The final stop can still
 	// report a routing cleanup failure after clearing the tunnel and intent.
-	if ovpnErr != nil && (wgErr != nil || hasServiceCode(ovpnErr, "network_protection_failed")) {
+	if ovpnErr != nil {
 		return errors.Join(wgErr, ovpnErr)
 	}
 	return nil

@@ -17,7 +17,7 @@ blocking, and **Stealth**, a fallback for networks that block VPNs. Connecting r
 | Kill switch | nftables, also enforced while connecting, while reconnecting and from boot, containers and virtual machines included; only an explicit disconnect releases it; the services of the computer (SSH...) stay reachable |
 | Leak protection | DNS (53/853 outside the tunnel), WebRTC (UDP outside the tunnel), IPv6 blocked when the server does not provide it |
 | DNS | VPN DNS servers through systemd-resolved, or `/etc/resolv.conf` restored on disconnect (even after a crash) |
-| Split tunneling | exclude or include IPv4/IPv6 ranges (16 at most), optional local network access |
+| Split tunneling | separate inclusion and exclusion lists of up to 16 IPv4 or IPv6 addresses or ranges each, optional local network access in exclusion mode |
 | Account | browser sign-in (PKCE) or e-mail and password, device management, subscription |
 | Comfort | notification-area icon, notifications, launch at login, reconnection after network changes or suspend, connection at boot (`fuzevpn set autoconnect on`) |
 | Multi-user | the VPN is machine-wide: while one account is connected, the traffic and DNS of every account on the computer go through that tunnel, with its location and split tunneling settings; each Unix account keeps its own FuzeVPN session and VPN keys, which other accounts cannot read; other accounts can see the VPN state (protocol, phase, kill switch, split tunneling mode) but cannot use the owner's session (see [architecture](docs/architecture.md#droits) for who may disconnect) |
@@ -37,6 +37,10 @@ location. The client keeps your profiles and their keys.
 
 ## Installation
 
+On a desktop, install and update **both packages at the same version**.
+`fuzevpn-core` provides the service and CLI. `fuzevpn` provides the graphical
+app. An older service may prevent the app or CLI from saving shared settings.
+
 Debian 12+, Ubuntu 22.04+ and derivatives (Linux Mint, Pop!_OS,
 elementary OS...):
 
@@ -55,28 +59,51 @@ sudo dnf install ./fuzevpn-core-*.x86_64.rpm ./fuzevpn-[0-9]*.x86_64.rpm
 Debian 11 and openSUSE are not supported (see
 [distribution](docs/distribution.md)).
 
-The first package also installs the signed repository, so later versions
+`fuzevpn-core` also installs the signed repository, so later versions
 arrive with the system updates (`apt upgrade`, `dnf upgrade`). On a server
 without a desktop, install `fuzevpn-core` only and allow your account:
 `sudo usermod -aG fuzevpn $USER` (then sign in again). On a desktop, the user
 of the local session has this right automatically.
 
+You can also [install directly from the repository](docs/distribution.md#installation-depuis-le-dépôt).
+
 ## Command line
+
+Sign in once, either in the browser or with `fuzevpn login --email me@example.com`.
 
 ```sh
 fuzevpn login                 # browser sign-in
-fuzevpn login --email me@example.com
-fuzevpn locations
+fuzevpn locations             # available locations and identifiers
 fuzevpn devices               # account devices and quota
+fuzevpn settings              # saved preferences
 fuzevpn connect paris         # identifier, city or country code
-fuzevpn connect --protocol openvpn de
 fuzevpn status
-fuzevpn set killswitch on
-fuzevpn set autoconnect on    # connect when the computer starts
 fuzevpn disconnect
 ```
 
+To request a specific protocol, use `fuzevpn connect --protocol openvpn de`
+or `fuzevpn connect --protocol wireguard paris`. In the app, press **Ctrl+F**
+and enter a server identifier from `fuzevpn locations` to find the same server.
+
+The app and CLI control the same connection. `fuzevpn disconnect` also
+cancels a pending connection. To disconnect and sign out, use `fuzevpn logout`.
+If the service omits the tunnel state, protection state or boot setting,
+`fuzevpn status` reports `unknown` for the affected status and exits with a
+nonzero code.
+Use `fuzevpn diagnostics` to display local information for support.
+
+### Connect at boot
+
+After a successful WireGuard connection, run `fuzevpn set autoconnect on`.
+The service uses the account's last saved WireGuard configuration when the
+computer starts, even before you sign in. Use `fuzevpn set autoconnect off`
+to disable it. The app has separate settings for launching at login and
+connecting when the app opens.
+
 ## Documentation
+
+The [Linux package guide](packaging/README.Linux.md) covers service startup,
+split tunneling and troubleshooting in English.
 
 The guides are written in French: [architecture](docs/architecture.md),
 [development](docs/developpement.md), [distribution](docs/distribution.md).

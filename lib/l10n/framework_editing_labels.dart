@@ -1,4 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
+// Material's drawer button uses this for both its tooltip and accessibility.
+const frameworkDrawerLabels = <String, String>{
+  'ha': 'Buɗe menu',
+  'mg': 'Sokafy ny menio',
+  'so': 'Fur liiska',
+  'yo': 'Ṣí àkójọ aṣàyàn',
+  'ig': 'Mepee ndepụta nhọrọ',
+  'rw': 'Fungura ibikubiyemo',
+  'ps': 'غورنۍ پرانیزئ',
+};
+
 // Standard editing controls for languages absent from Flutter's own catalogs.
 // Order: cut, copy, paste, select all, clear, search, look up, share.
 const frameworkEditingLabels = <String, List<String>>{

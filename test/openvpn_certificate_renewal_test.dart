@@ -988,6 +988,81 @@ void main() {
       },
     );
 
+    for (final failure in [_signerUnavailable, _lostAnswer]) {
+      test('un renouvellement accepté interdit le repli après '
+          '${failure.errorCode}, y compris au clic suivant', () async {
+        final h = _Harness(storedNotAfter: _now.add(const Duration(days: 3)));
+        addTearDown(h.controller.dispose);
+        h.api.renewFailures = [
+          const ApiException(
+            statusCode: 409,
+            errorCode: 'openvpn_operation_pending',
+            observedHttpStatus: 409,
+            retryAfterSeconds: 0,
+          ),
+          failure,
+          failure,
+        ];
+
+        await h.controller.toggleConnection();
+        h.expectFailedAttempt();
+        expect(h.api.renewCalls, 2);
+        expect(h.openVpn.importedNotAfter, isEmpty);
+        expect(h.store.renewalCsrSha256, _sha256('pending-csr-1'));
+
+        await h.controller.retryConnection();
+        h.expectFailedAttempt();
+        expect(h.api.renewCalls, 3);
+        expect(h.openVpn.importedNotAfter, isEmpty);
+        expect(h.api.createOpenVpnCalls, 1);
+
+        await h.controller.retryConnection();
+        expect(h.api.renewedCsrs, List.filled(4, 'pending-csr-1'));
+        h.expectConnectedWith(h.api.renewedNotAfter);
+        expect(h.store.renewalDevice, isNull);
+      });
+    }
+
+    for (final days in [-1, 3]) {
+      test('le délai d’un renouvellement accepté survit à Réessayer '
+          '(expiration J$days)', () async {
+        final h = _Harness(storedNotAfter: _now.add(Duration(days: days)));
+        addTearDown(h.controller.dispose);
+        h.api.renewFailures = [
+          const ApiException(
+            statusCode: 409,
+            errorCode: 'openvpn_operation_pending',
+            observedHttpStatus: 409,
+            retryAfterSeconds: 120,
+          ),
+        ];
+
+        await h.controller.toggleConnection();
+        h.expectFailedAttempt();
+        expect(h.controller.deviceEnrollmentIssue?.retryAfterSeconds, 120);
+        for (final elapsed in [1, 119]) {
+          h.clock.value = _now.add(Duration(seconds: elapsed));
+          await h.controller.retryConnection();
+          h.expectFailedAttempt();
+          expect(h.api.renewCalls, 1);
+          expect(h.api.createOpenVpnCalls, 1);
+          expect(h.openVpn.importedNotAfter, isEmpty);
+          expect(
+            h.controller.deviceEnrollmentIssue?.retryAfterSeconds,
+            120 - elapsed,
+          );
+        }
+
+        h.clock.value = _now.add(const Duration(seconds: 120));
+        await Future.wait([
+          h.controller.retryConnection(),
+          h.controller.retryConnection(),
+        ]);
+        expect(h.api.renewedCsrs, List.filled(2, 'pending-csr-1'));
+        h.expectConnectedWith(h.api.renewedNotAfter);
+      });
+    }
+
     test('une attente du nœud épuisée ne repart pas avec le certificat '
         'courant, que le serveur a déjà révoqué', () async {
       final h = _Harness(storedNotAfter: _now.add(const Duration(days: 3)));

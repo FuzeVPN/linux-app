@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
@@ -28,6 +29,57 @@ const _target = Location(
 class _Api extends f.ProbeApi {
   String deviceLocation = _source.id;
   String? profileLocation;
+  bool lockDeviceOnce = false;
+  String? attachedProfileState;
+  int attempts = 0;
+  int revocations = 0;
+
+  @override
+  Future<DeviceList> devices(String token) async {
+    if (!lockDeviceOnce) return super.devices(token);
+    return DeviceList(
+      limit: 2,
+      devices: [
+        VpnDevice(
+          deviceId: f.device.deviceId,
+          name: 'Linux',
+          createdAt: null,
+          location: _source,
+          hasOpenVpnProfile: true,
+          hasWireGuardProfile: true,
+          hasAmneziaWgProfile: false,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<DeviceProfiles> deviceProfiles({
+    required String token,
+    required String deviceId,
+  }) async => DeviceProfiles(
+    profiles: [
+      const VpnProfile(
+        protocol: DeviceProfileProtocol.wireGuard,
+        status: 'active',
+      ),
+      const VpnProfile(
+        protocol: DeviceProfileProtocol.openVpn,
+        status: 'active',
+      ),
+      if (attachedProfileState case final state?)
+        VpnProfile(protocol: DeviceProfileProtocol.amneziaWg, status: state),
+    ],
+  );
+
+  @override
+  Future<void> revokeOpenVpnProfile({
+    required String token,
+    required String deviceId,
+  }) async {
+    revocations++;
+  }
+
   @override
   Future<List<Location>> locations() async => [_source, _target];
 
@@ -39,6 +91,14 @@ class _Api extends f.ProbeApi {
     required String locationId,
     List<IpFamily>? ipFamilies,
   }) async {
+    attempts++;
+    if (lockDeviceOnce && attempts == 1) {
+      throw const ApiException(
+        statusCode: 409,
+        errorCode: 'device_location_locked',
+        observedHttpStatus: 409,
+      );
+    }
     deviceLocation = locationId;
     return super.registerDevice(
       token: token,
@@ -68,6 +128,18 @@ class _Api extends f.ProbeApi {
 
 class _WireGuard extends f.ProbeWireGuard {
   bool unavailableBeforeRegistration = false;
+  bool? reconnectResult = true;
+
+  @override
+  Future<bool> reconnect() async {
+    if (reconnectResult == true) return super.reconnect();
+    reconnectCalls++;
+    if (reconnectResult == null) {
+      throw PlatformException(code: 'tunnel_failure');
+    }
+    return false;
+  }
+
   @override
   Future<String> getOrCreatePublicKey({required String accountId}) async {
     if (unavailableBeforeRegistration) {
@@ -81,6 +153,21 @@ class _OpenVpn extends f.ProbeOpenVpn {
   bool failOnce = false;
   bool installed = true;
   int checks = 0;
+  int deleted = 0;
+  void Function()? duringDisconnect;
+
+  @override
+  Future<void> disconnect() async {
+    duringDisconnect?.call();
+    await super.disconnect();
+  }
+
+  @override
+  Future<void> deleteProfile() async {
+    deleted++;
+    await super.deleteProfile();
+  }
+
   @override
   Future<bool> isAvailable() async {
     checks++;
@@ -97,6 +184,15 @@ class _OpenVpn extends f.ProbeOpenVpn {
 
 class _Store extends f.ProbeStore {
   String preference = 'wireguard';
+  String deviceId = f.device.deviceId;
+  String? retainedProfile;
+
+  @override
+  Future<String?> amneziaWgDeviceId() async => retainedProfile;
+
+  @override
+  Future<String?> currentDeviceId() async => deviceId;
+
   @override
   Future<String?> vpnProtocol() async => preference;
 }
@@ -119,6 +215,92 @@ class _Harness {
 void main() {
   setUp(() => PlatformFeatures.debugLinuxOverride = true);
   tearDown(() => PlatformFeatures.debugLinuxOverride = false);
+
+  for (final scenario in [
+    'unchanged',
+    'replacement',
+    'attachment',
+    'late attachment',
+    'activating',
+    'active',
+  ]) {
+    test('vérification de la liaison avant révocation ($scenario)', () async {
+      final h = _Harness();
+      addTearDown(h.app.dispose);
+      h.api.lockDeviceOnce = true;
+      if (scenario == 'attachment') {
+        h.store.retainedProfile = f.device.deviceId;
+      } else if (scenario == 'activating' || scenario == 'active') {
+        h.api.attachedProfileState = scenario;
+      }
+      if (scenario == 'replacement') {
+        h.ovpn.duringDisconnect = () => h.store.deviceId = 'new-device';
+      } else if (scenario == 'late attachment') {
+        h.ovpn.duringDisconnect = () =>
+            h.store.retainedProfile = f.device.deviceId;
+      }
+      await h.app.initialize();
+      await h.app.selectLocation(_target);
+      await h.app.quickConnect();
+      final unchanged = scenario == 'unchanged';
+      expect(h.api.revocations, unchanged ? 1 : 0);
+      expect(h.ovpn.deleted, unchanged ? 1 : 0);
+      expect(h.api.attempts, unchanged ? 2 : 1);
+      if (scenario == 'replacement') expect(h.store.deviceId, 'new-device');
+    });
+  }
+
+  testWidgets('la reprise ne suit pas une nouvelle suggestion', (tester) async {
+    final h = _Harness();
+    h.store.killSwitchSetting = false;
+    h.wg.reconnectResult = false;
+    try {
+      await h.app.initialize();
+      await h.app.quickConnect();
+      h.wg.connected = h.wg.protectionActive = false;
+      await h.app.checkTunnelHealthNow();
+      await h.app.checkTunnelHealthNow();
+      expect(h.app.vpnStatus, VpnStatus.disconnected);
+      h.app.selectedLocation = _target;
+      await tester.pump(const Duration(seconds: 45));
+      expect(h.api.attempts, 1);
+      expect(h.api.deviceLocation, _source.id);
+      expect(h.app.vpnStatus, VpnStatus.disconnected);
+    } finally {
+      h.app.dispose();
+    }
+  });
+
+  for (final native in [true, false, null]) {
+    testWidgets('une sélection locale annule la reprise ($native)', (
+      tester,
+    ) async {
+      final h = _Harness();
+      h.store.killSwitchSetting = false;
+      h.wg.reconnectResult = native;
+      try {
+        await h.app.initialize();
+        await h.app.quickConnect();
+        expect(h.app.tunnelLocationId, _source.id);
+        h.wg.connected = h.wg.protectionActive = false;
+        await h.app.checkTunnelHealthNow();
+        await h.app.checkTunnelHealthNow();
+        expect(h.app.vpnStatus, VpnStatus.disconnected);
+        h.store.selectionGate = Completer<void>();
+        final selection = h.app.prepareLocationChange(_target);
+        await tester.pump(const Duration(seconds: 4));
+        h.store.selectionGate!.complete();
+        expect(await selection, LocationChangePreparation.selectedLocally);
+        await tester.pump(const Duration(seconds: 5));
+        expect(h.wg.reconnectCalls, 0);
+        expect(h.api.deviceLocation, _source.id);
+        expect(h.app.selectedLocation, _target);
+        expect(h.app.vpnStatus, VpnStatus.disconnected);
+      } finally {
+        h.app.dispose();
+      }
+    });
+  }
 
   for (final slow in [false, true]) {
     testWidgets('la destination remplace la reprise en attente, lent = $slow', (

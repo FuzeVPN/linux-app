@@ -38,7 +38,10 @@ if [ "$name" = deb-systemd-invoke ] && [ -f "$work/policy" ]; then
     echo "policy-rc.d denied this operation" >&2
     exit 101
 fi
-if grep -qx "$name" "$work/failing" 2>/dev/null; then
+if [ "$name" = addgroup ] && [ -f "$work/concurrent-group" ]; then
+    rm -f "$work/missing"
+fi
+if grep -Fxq -e "$name" -e "$name \$*" "$work/failing" 2>/dev/null; then
     echo "$name: simulated failure" >&2
     exit 1
 fi
@@ -151,6 +154,84 @@ deb-systemd-invoke try-restart fuzevpnd.service"
 root=$(new_root upgrade-rpm offline)
 run_script core-postinstall.sh "$root" 0 2
 expect_calls "rpm %post 2, no running systemd" ""
+
+# D03. A first installation without systemctl must be distinguishable from
+# an administrator's later choice to leave an installed service disabled.
+for deb in 0 1; do
+    if [[ "$deb" == 1 ]]; then
+        launcher=deb-systemd-invoke
+        install_args=(configure "")
+        upgrade_args=(configure 1.0.0)
+    else
+        launcher=systemctl
+        install_args=(1)
+        upgrade_args=(2)
+    fi
+    root=$(new_root "defer-$deb" offline)
+    pending=$root/var/lib/fuzevpn/.enable-pending
+    mv "$work/bin/systemctl" "$work/systemctl"
+    run_script core-postinstall.sh "$root" "$deb" "${install_args[@]}" 2>"$work/err"
+    expect_calls "postinst cannot enable with no systemctl" ""
+    check "postinst explains how to enable both units" grep -Fq 'systemctl enable fuzevpnd-early-boot.service fuzevpnd.service' "$work/err"
+    check "postinst remembers the missed enable" test -e "$pending"
+    run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}" 2>"$work/err"
+    check "pending enable survives a second offline configuration" test -e "$pending"
+    mv "$work/systemctl" "$work/bin/systemctl"
+    mkdir -p "$root/run/systemd/system"
+    run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}" 2>"$work/err"
+    expect_calls "postinst finishes deferred activation" "systemctl daemon-reload
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service
+$launcher start fuzevpnd.service"
+    check "deferred activation consumes its marker" test ! -e "$pending"
+    check "deferred activation success is quiet" test ! -s "$work/err"
+    run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}"
+    expect_calls "no re-enable after an administrator disables the units" "systemctl daemon-reload
+$launcher try-restart fuzevpnd.service"
+done
+
+# An administrator may opt out while the package waits for systemctl.
+root=$(new_root cancel-deferred running)
+mv "$work/bin/systemctl" "$work/systemctl"
+run_script core-postinstall.sh "$root" 1 configure "" 2>"$work/err"
+expect_calls "a missing systemctl prevents starting the service even on a live host" ""
+check "the warning describes how to cancel deferred activation" grep -Fq '/var/lib/fuzevpn/.enable-pending' "$work/err"
+rm "$root/var/lib/fuzevpn/.enable-pending"
+mv "$work/systemctl" "$work/bin/systemctl"
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "cancelling the retry leaves disabled units disabled" "systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+
+# Removing while activation is pending cancels the retry, but a subsequent
+# installation is again treated as a first install, including on dpkg.
+root=$(new_root remove-deferred offline)
+mkdir -p "$root/var/lib/fuzevpn"
+touch "$root/var/lib/fuzevpn/.enable-pending"
+mv "$work/bin/systemctl" "$work/systemctl"
+run_script core-preremove.sh "$root" 1 remove 2>"$work/err"
+check "removal cancels deferred enable" test ! -e "$root/var/lib/fuzevpn/.enable-pending"
+check "no misleading warning for never enabled units" test ! -s "$work/err"
+mv "$work/systemctl" "$work/bin/systemctl"
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "reinstallation enables the units after a cancelled retry" "systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service"
+
+# D04. Both creators may fail if someone else has already created the group.
+root=$(new_root missing-group offline)
+echo 'group fuzevpn' >"$work/missing"
+printf 'groupadd\naddgroup\n' >"$work/failing"
+run_script core-postinstall.sh "$root" 1 configure "" 2>"$work/err"
+expect_calls "postinst tries both group tools and still configures the service" "groupadd --system fuzevpn
+addgroup --system fuzevpn
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service"
+check "postinst gives the group recovery command" grep -Fq 'groupadd --system fuzevpn' "$work/err"
+touch "$work/concurrent-group"
+run_script core-postinstall.sh "$root" 0 2 2>"$work/err"
+expect_calls "postinst rechecks even after both creators fail" "groupadd --system fuzevpn
+addgroup --system fuzevpn"
+check "concurrent group creation needs no warning" test ! -s "$work/err"
+rm -f "$work/concurrent-group" "$work/missing" "$work/failing"
 
 # A63. An unexpected systemd error is non-fatal but gives the operator the
 # failed command, its output and the service to inspect. Test both launchers
@@ -360,6 +441,54 @@ expect_calls "prerm remove, running systemd (Debian)" "deb-systemd-invoke stop f
 systemctl disable fuzevpnd.service
 systemctl disable fuzevpnd-early-boot.service
 fuzevpnd --recover-network"
+
+# D05. An error in any one step must be reported without masking another
+# error or preventing the remaining removal steps.
+for deb in 0 1; do
+    if [[ "$deb" == 1 ]]; then
+        launcher=deb-systemd-invoke
+        arg=remove
+    else
+        launcher=systemctl
+        arg=0
+    fi
+    root=$(new_root "removal-failure-$deb" running)
+    fake_daemon "$root"
+    for action in "$launcher stop fuzevpnd.service" "systemctl disable fuzevpnd.service" \
+            "systemctl disable fuzevpnd-early-boot.service" "systemctl daemon-reload" ""; do
+        echo "$action" >"$work/failing"
+        run_script core-preremove.sh "$root" "$deb" "$arg" 2>"$work/err"
+        expect_calls "removal continues through recovery after $action" "$launcher stop fuzevpnd.service
+systemctl disable fuzevpnd.service
+systemctl disable fuzevpnd-early-boot.service
+fuzevpnd --recover-network"
+        run_script core-postremove.sh "$root" "$deb" "$arg" 2>>"$work/err"
+        expect_calls "reload is requested when systemd is running" "systemctl daemon-reload"
+        if [[ -z "$action" ]]; then
+            check "successful removal is quiet" test ! -s "$work/err"
+        else
+            check "removal identifies $action" grep -Fq "$action failed (exit 1)" "$work/err"
+            check "removal shows error output for $action" grep -Fq "simulated failure" "$work/err"
+            check "only the failed step is reported" test "$(grep -c 'warning -' "$work/err")" = 1
+        fi
+    done
+done
+rm -f "$work/failing"
+touch "$work/policy"
+root=$(new_root removal-policy running)
+run_script core-preremove.sh "$root" 1 remove 2>"$work/err"
+check "prerm honours policy-rc.d" test ! -s "$work/err"
+rm -f "$work/policy"
+root=$(new_root removal-offline offline)
+echo 'systemctl' >"$work/failing"
+run_script core-preremove.sh "$root" 1 remove 2>"$work/err"
+expect_calls "prerm only disables the units offline" "systemctl disable fuzevpnd.service
+systemctl disable fuzevpnd-early-boot.service"
+check "offline removal reports both failures" test "$(grep -c 'warning -' "$work/err")" = 2
+run_script core-postremove.sh "$root" 1 remove 2>"$work/err"
+expect_calls "postrm does not reload offline" ""
+check "offline postrm is quiet" test ! -s "$work/err"
+rm -f "$work/failing"
 
 # A recovery that fails does not stop the removal, but says so, with what to
 # do when the network stays blocked: the command goes away with the package.
@@ -598,15 +727,42 @@ elf_without() {
     printf "$(sed 's/../\\x&/g' <<<"$elf_hex")" >"$3"
 }
 
+fixture_bundle() {
+    local dir=$1
+    mkdir -p "$dir/lib" "$dir/data/flutter_assets"
+    cp /bin/true "$dir/fuzevpn-gui"
+    cp /bin/true "$dir/lib/libapp.so"
+    cp /bin/true "$dir/lib/libflutter_linux_gtk.so"
+    echo icon >"$dir/fuzevpn_tray.png"
+    echo icu >"$dir/data/icudtl.dat"
+    echo assets >"$dir/data/flutter_assets/AssetManifest.bin"
+}
+
 if command -v objdump >/dev/null 2>&1 && [[ -x /bin/true ]]; then
-    mkdir -p "$work/bundle/lib"
-    cp /bin/true "$work/bundle/fuzevpn-gui"
+    fixture_bundle "$work/bundle"
     echo data >"$work/bundle/lib/notes.txt"
     tests=$((tests + 1))
     if ! GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/bundle" >/dev/null 2>"$work/err"; then
-        fail "check-bundle.sh refuses a plain executable"
+        fail "check-bundle.sh refuses a complete bundle"
         cat "$work/err" >&2
     fi
+    for required in lib/libapp.so lib/libflutter_linux_gtk.so data/icudtl.dat \
+                    data/flutter_assets data/flutter_assets/AssetManifest.bin fuzevpn_tray.png; do
+        tests=$((tests + 1))
+        mv "$work/bundle/$required" "$work/removed"
+        if GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/bundle" >/dev/null 2>"$work/err"; then
+            fail "check-bundle.sh accepts a bundle without $required"
+        elif ! grep -Fq "$required" "$work/err"; then
+            fail "check-bundle.sh, $required: unexpected message: $(cat "$work/err")"
+        fi
+        mv "$work/removed" "$work/bundle/$required"
+    done
+    chmod -x "$work/bundle/fuzevpn-gui"
+    tests=$((tests + 1))
+    if GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/bundle" >/dev/null 2>"$work/err"; then
+        fail "check-bundle.sh accepts a launcher without execute permission"
+    fi
+    chmod +x "$work/bundle/fuzevpn-gui"
     tests=$((tests + 1))
     if GLIBC_FLOOR=2.0 bash packaging/check-bundle.sh "$work/bundle" >/dev/null 2>"$work/err"; then
         fail "check-bundle.sh accepts glibc versions above the floor"
@@ -640,7 +796,7 @@ if command -v objdump >/dev/null 2>&1 && [[ -x /bin/true ]]; then
     hardened() {
         local property=$1 message=$2
         tests=$((tests + 1))
-        rm -rf "$work/hardening" && mkdir -p "$work/hardening"
+        rm -rf "$work/hardening" && fixture_bundle "$work/hardening"
         if ! elf_without "$property" /bin/true "$work/hardening/fuzevpn-gui"; then
             fail "check-bundle.sh, $property: /bin/true of this system does not have the property to remove"
         elif GLIBC_FLOOR=99.0 bash packaging/check-bundle.sh "$work/hardening" >/dev/null 2>"$work/err"; then
