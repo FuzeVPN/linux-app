@@ -50,6 +50,8 @@ func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Req
 	}
 	failure := func(err error) *ipc.Error {
 		switch {
+		case errors.Is(err, vault.ErrProfileBinding):
+			return errCancelled
 		case errors.Is(err, vault.ErrKeyNotAllowed):
 			return ipc.Errorf("invalid_argument", "key not allowed")
 		case errors.Is(err, vault.ErrValueTooLarge):
@@ -146,6 +148,8 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		return nil, e.setAutoConnect(ctx, caller, *args.Enabled)
 	case "forgetAccount":
 		return nil, e.forgetAccount(caller)
+	case "automaticNetwork":
+		return e.handleAutomaticNetwork(ctx, caller, req)
 	case "localDiagnostics":
 		return e.localDiagnostics(ctx, caller), nil
 	case "connectivity":

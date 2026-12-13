@@ -364,7 +364,7 @@ func TestOpenVPNConnectArgsDefaultAllowedIPs(t *testing.T) {
 	}
 }
 
-func TestChooseProtocolFollowsTheInterface(t *testing.T) {
+func TestChooseProtocolRequiresExplicitOpenVPN(t *testing.T) {
 	both := api.Location{ID: "a", SupportedProtocols: []string{"wireguard", "openvpn"}}
 	wgOnly := api.Location{ID: "b"}
 	ovpnOnly := api.Location{ID: "c", SupportedProtocols: []string{"openvpn"}}
@@ -376,7 +376,10 @@ func TestChooseProtocolFollowsTheInterface(t *testing.T) {
 	}{
 		{"auto", both, true, "wireguard"},
 		{"auto", wgOnly, false, "wireguard"},
-		{"auto", ovpnOnly, true, "openvpn"},
+		{"auto", ovpnOnly, true, ""},
+		{"openvpn", ovpnOnly, true, "openvpn"},
+		{"auto", api.Location{ID: "e", SupportedProtocols: []string{"amneziawg"}}, true, ""},
+		{"unknown", both, true, ""},
 		{"auto", ovpnOnly, false, ""},
 		{"wireguard", ovpnOnly, true, ""},
 		{"wireguard", both, false, "wireguard"},
@@ -415,28 +418,30 @@ func TestMatchLocationPrefersALocationOfferingTheProtocol(t *testing.T) {
 	}
 }
 
-func TestOtherProtocolCannotHelp(t *testing.T) {
-	for _, err := range []error{
-		&ipc.Error{Code: "runtime_owned_by_another_user"},
-		&ipc.Error{Code: "permission_denied"},
-		&ipc.Error{Code: "not_logged_in"},
-		&ipc.Error{Code: "captive_portal_suspected"},
-		&ipc.Error{Code: "clock_unsynchronized"},
-		&api.Error{Status: 400, Code: "invalid_location"},
-		&api.Error{Status: 402, Code: "subscription_required"},
-		context.Canceled,
-	} {
-		if !otherProtocolCannotHelp(err) {
-			t.Errorf("%v: fallback attempted", err)
-		}
-	}
-	for _, err := range []error{
-		&ipc.Error{Code: "tunnel_handshake_timeout"},
-		&api.Error{Status: 503, Code: "node_unavailable"},
-	} {
-		if otherProtocolCannotHelp(err) {
-			t.Errorf("%v: no fallback", err)
-		}
+func TestAutomaticNeverStartsOpenVPNAfterWireGuardFailure(t *testing.T) {
+	for _, code := range []string{"tunnel_handshake_timeout", "runtime_owned_by_another_user",
+		"permission_denied", "not_logged_in", "captive_portal_suspected", "clock_unsynchronized",
+		"network_unavailable", "broker_busy", "operation_cancelled", "unknown_failure"} {
+		t.Run(code, func(t *testing.T) {
+			d, app := connectingDaemon(t, &portalProbe{})
+			d.handle("wireguard.connect", func(json.RawMessage) (any, *ipc.Error) {
+				return nil, &ipc.Error{Code: code}
+			})
+			fake := connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != "/v1/devices" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1"})
+			})
+			err := app.connect(t.Context(), []string{"paris"})
+			if !hasServiceCode(err, code) || len(fake.seen()) != 3 || d.called("openvpn.isAvailable") ||
+				d.called("openvpn.prepareConnection") || d.called("openvpn.importAndConnect") {
+				t.Fatalf("first run: %v, requests %v", err, fake.seen())
+			}
+			if code == "tunnel_handshake_timeout" && !strings.Contains(errOut(app), "AmneziaWG and Stealth") {
+				t.Errorf("missing desktop advice: %q", errOut(app))
+			}
+		})
 	}
 }
 
@@ -997,18 +1002,18 @@ func TestConnectReportsACaptivePortalAfterTheAPIConnectionFails(t *testing.T) {
 		t.Errorf("%d probes, OpenVPN tried: %v", probe.count(), d.called("openvpn.prepareConnection"))
 	}
 
-	// Without a portal, each failed attempt asks once, the fallback is
-	// tried, and the API is named as unreachable with the protection left.
+	// Without a portal, the single failed attempt names the unreachable
+	// API and the protection that remains in place.
 	probe = &portalProbe{}
 	d, app = connectingDaemon(t, probe)
 	if status := app.Run([]string{"connect", "paris", "--protocol", "auto"}); status != 1 {
 		t.Fatalf("exit %d", status)
 	}
 	got = errOut(app)
-	if probe.count() != 2 || !d.called("openvpn.prepareConnection") {
+	if probe.count() != 1 || d.called("openvpn.prepareConnection") {
 		t.Errorf("%d probes, OpenVPN tried: %v", probe.count(), d.called("openvpn.prepareConnection"))
 	}
-	for _, want := range []string{"trying OpenVPN once", "The kill switch keeps blocking", "The FuzeVPN API cannot be reached: "} {
+	for _, want := range []string{"The kill switch keeps blocking", "The FuzeVPN API cannot be reached: "} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

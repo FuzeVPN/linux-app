@@ -153,6 +153,69 @@ func TestStoreKeepsStealthCache(t *testing.T) {
 	}
 }
 
+func TestWireGuardProfileFollowsDeviceAndSession(t *testing.T) {
+	const uid, key = 1000, "wireguard_profile"
+	const record = `{"deviceId":"dev-1","version":1}`
+	for _, change := range []string{"device replaced", "device removed", "session ended", "classic login"} {
+		t.Run(change, func(t *testing.T) {
+			s := newTestStore(t, t.TempDir(), uid, uid+1)
+			write := func(k, value string) {
+				t.Helper()
+				if err := s.Write(uid, k, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			remove := func(k string) {
+				t.Helper()
+				if err := s.Delete(uid, k); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("current_device_id", "dev-1")
+			if err := s.Write(uid, key, record); !errors.Is(err, ErrProfileBinding) {
+				t.Fatalf("cached a signed-out device: %v", err)
+			}
+			write("access_token", "classic")
+			write(key, record)
+			write("renewable_session", "refreshed")
+			write("current_device_id", "dev-1")
+			expected := "stale"
+			if changed, err := s.CompareAndSet(uid, "current_device_id", &expected, nil); err != nil || changed {
+				t.Fatalf("unexpected binding change: %v, %v", changed, err)
+			}
+			if got, ok, err := s.Read(uid, key); err != nil || !ok || got != record {
+				t.Fatalf("cache lost after same binding or renewal: %v, %v", ok, err)
+			}
+			if _, ok, err := s.Read(uid+1, key); err != nil || ok {
+				t.Fatalf("profile visible to another Linux account: %v, %v", ok, err)
+			}
+			switch change {
+			case "device replaced":
+				previous, next := "dev-1", "dev-2"
+				if saved, err := s.CompareAndSet(uid, "current_device_id", &previous, &next); err != nil || !saved {
+					t.Fatalf("cannot replace binding: %v, %v", saved, err)
+				}
+			case "device removed":
+				remove("current_device_id")
+			case "session ended":
+				remove("renewable_session")
+				remove("access_token")
+			case "classic login":
+				remove("renewable_session")
+				write("access_token", "replacement")
+			}
+			if _, ok, err := s.Read(uid, key); err != nil || ok {
+				t.Fatalf("cache still available: %v, %v", ok, err)
+			}
+			if change != "classic login" {
+				if err := s.Write(uid, key, record); !errors.Is(err, ErrProfileBinding) {
+					t.Fatalf("accepted late reply: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestStoreNullRecord: a record holding null decodes to a nil map; writing
 // into it must not panic (that would stop the whole service).
 func TestStoreNullRecord(t *testing.T) {

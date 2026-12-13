@@ -2,20 +2,15 @@
 
 [English](README.md) · [Site](https://fuzevpn.com)
 
-Client VPN FuzeVPN pour Linux : interface graphique (la même que l'application
-Windows, traduite en 70 langues), commande `fuzevpn` pour le terminal et
-service système `fuzevpnd`. Il prend en charge **WireGuard** et **OpenVPN**,
-avec l'accélération **OpenVPN DCO** (data channel offload) lorsque le module
-noyau est présent, **AmneziaWG**, un WireGuard déguisé pour résister au
-blocage des VPN, ainsi que **Stealth**, un mode de secours pour les réseaux
-qui bloquent les VPN. La connexion au service exige un compte FuzeVPN et un
-abonnement éligible.
+FuzeVPN pour Linux comprend une application graphique en 70 langues, la
+commande `fuzevpn` et le service système `fuzevpnd`. La connexion exige un
+compte FuzeVPN et un abonnement éligible.
 
 ## Fonctions
 
 | Fonction | Détail |
 | --- | --- |
-| Protocoles | WireGuard (noyau, ou implémentation intégrée si le module manque), OpenVPN 2.5+ ; DCO avec OpenVPN 2.6+ et `ovpn-dco` (ou le module `ovpn` de Linux 6.16+ avec OpenVPN 2.7) ; Stealth : WireGuard enveloppé par un moteur Xray-core intégré au service (VLESS + REALITY sur TCP ou XHTTP vers une entrée Stealth, port 443), pour passer pour du trafic Web ordinaire ; débit limité, pour les réseaux qui censurent ou bloquent, dans l'application seulement pour l'instant, quand le compte et l'emplacement le proposent ; AmneziaWG 3.1 : WireGuard exécuté par le moteur amneziawg-go intégré au service, avec sa propre paire de clés, des paquets déguisés pour résister à la détection des VPN, UDP direct vers le serveur, IPv4 et IPv6 là où l'emplacement propose les deux (IPv6 natif bloqué sinon), dans l'application seulement pour l'instant, sur les emplacements qui le proposent, choisi explicitement (jamais par le mode automatique) ; mode automatique : WireGuard, puis OpenVPN, puis Stealth si la connexion reste bloquée |
+| Protocoles | WireGuard (noyau ou implémentation intégrée), AmneziaWG 3.1, OpenVPN 2.5+ avec [DCO si disponible](docs/architecture.md#openvpn-et-dco), Furtif (WireGuard via le moteur Xray-core intégré) |
 | Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables |
 | Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel), IPv6 bloqué quand le serveur ne le fournit pas |
 | DNS | serveurs DNS du VPN via systemd-resolved, ou `/etc/resolv.conf` restauré à la déconnexion (même après un plantage) |
@@ -25,20 +20,52 @@ abonnement éligible.
 | Multi-utilisateur | le VPN est commun à toute la machine : quand un compte est connecté, le trafic et le DNS de tous les comptes de l'ordinateur passent par ce tunnel, avec son emplacement et ses réglages de tunnel fractionné ; chaque compte Unix garde sa session FuzeVPN et ses clés VPN, que les autres comptes ne peuvent pas lire ; les autres comptes voient l'état du VPN (protocole, phase, kill switch, mode de tunnel fractionné) mais ne peuvent pas utiliser la session du propriétaire (voir l'[architecture](docs/architecture.md#droits) pour savoir qui peut le couper) |
 | Mises à jour | paquets `.deb` et `.rpm` signés, dépôts APT et DNF ajoutés automatiquement à l'installation |
 
+## Choisir un protocole
+
+L'application propose **Automatique** (par défaut), **WireGuard**,
+**AmneziaWG**, **OpenVPN** et **Furtif**. Elle conserve toute préférence
+déjà enregistrée. **OpenVPN exige un choix explicite.**
+
+Le mode Automatique essaie les options disponibles dans l'ordre et
+s'arrête à la première connexion fonctionnelle sur le serveur choisi.
+
+1. WireGuard direct.
+2. [AmneziaWG](docs/architecture.md#amneziawg).
+3. [Furtif](docs/architecture.md#mode-furtif-stealth). L'application suit
+   l'ordre des entrées reçues de l'API, le nœud puis le relais. Pour chaque
+   entrée, elle essaie REALITY sur TCP puis XHTTP si disponible.
+
+Chaque essai attend jusqu'à 8 secondes pour la poignée de main.
+Si elle réussit, le service vérifie que des données reviennent par le
+tunnel. Après 15 secondes sans réponse, il considère la connexion figée.
+
+L'application retient pour ce serveur les étapes bloquées sur le réseau
+actuel. Elle reprend à la première étape quand le réseau change ou après
+24 heures. Le choix manuel **Furtif** lance uniquement l'étape 3. Chaque
+connexion en mode Furtif repart de la première entrée, même si le relais
+a fonctionné la fois précédente.
+
 ## Un appareil, plusieurs protocoles
 
-Vous pouvez choisir [AmneziaWG](docs/architecture.md#amneziawg) dès la
-première connexion dans l'application graphique. Au même emplacement,
-WireGuard et OpenVPN réutilisent cet appareil, dans l'application comme
-en ligne de commande. **Les profils occupent ensemble une seule place**
-dans le quota du compte. La commande `fuzevpn devices` affiche les
-appareils et la limite du compte.
+Quand l'API est joignable, l'application prépare et met en cache les
+profils WireGuard et AmneziaWG du même appareil selon les capacités du
+serveur. **Tous les profils occupent ensemble une seule place.** La
+commande `fuzevpn devices` affiche les appareils et la limite du compte.
 
-La ligne de commande peut afficher l'état d'un tunnel AmneziaWG. Pour
-le démarrer, utilisez l'application graphique. Le serveur refuse
-actuellement de déplacer un appareil qui possède un profil AmneziaWG.
-En cas de refus, reconnectez-vous à l'emplacement d'origine. Le client
-conserve vos profils et leurs clés.
+Pour inscrire un nouvel appareil en arrière-plan, l'application vérifie
+que vous avez enregistré un emplacement, qu'une place est libre et qu'il
+n'y a aucun doute sur l'identité de l'appareil. Sinon, elle attend que
+vous lanciez la connexion.
+
+Dès que le profil WireGuard est actif, l'application peut aussi télécharger
+les entrées du mode Furtif pour cet appareil et ce serveur. Elle les
+renouvelle à la date indiquée par l'API, même si le VPN est déconnecté.
+Si l'API devient injoignable, les entrées en cache restent utilisables
+jusqu'à leur expiration.
+
+Si le serveur refuse de déplacer un appareil doté d'un profil AmneziaWG,
+reconnectez-vous à l'emplacement d'origine. Le client conserve vos profils
+et leurs clés.
 
 ## Installation
 
@@ -89,8 +116,13 @@ fuzevpn status
 fuzevpn disconnect
 ```
 
-Pour choisir un protocole, utilisez `fuzevpn connect --protocol openvpn de`
-ou `fuzevpn connect --protocol wireguard paris`. Dans l'application, appuyez
+Dans le terminal, `--protocol auto` essaie uniquement WireGuard. Pour lancer
+AmneziaWG ou Furtif, utilisez l'application graphique. Pour une seule
+connexion, utilisez `fuzevpn connect --protocol openvpn de` ou
+`fuzevpn connect --protocol wireguard paris`. Pour enregistrer une préférence
+partagée avec l'application, utilisez `fuzevpn set protocol openvpn`.
+La commande `fuzevpn set protocol auto` rétablit le choix automatique.
+Dans l'application, appuyez
 sur **Ctrl+F** puis saisissez un identifiant affiché par `fuzevpn locations`
 pour retrouver le même serveur.
 
@@ -115,7 +147,7 @@ l'ouverture de session et la connexion au VPN à l'ouverture de l'application.
 
 | Guide | Contenu |
 | --- | --- |
-| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, AmneziaWG, mode Stealth, sécurité |
+| [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, AmneziaWG, mode Furtif, sécurité |
 | [Développement](docs/developpement.md) | Prérequis, compilation, Xray-core, tests |
 | [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
 | [Guide du paquet Linux](packaging/README.Linux.md) | Démarrage du service, tunnel fractionné et dépannage (en anglais) |

@@ -276,6 +276,18 @@ func startUserspace(cfg Config) (*device.Device, error) {
 	}
 	logger := device.NewLogger(device.LogLevelError, "fuzevpn-wg: ")
 	dev := device.NewDevice(tunDev, conn.NewDefaultBind(), logger)
+	if err := dev.IpcSet(wireGuardUAPI(cfg)); err != nil {
+		dev.Close()
+		return nil, err
+	}
+	if err := dev.Up(); err != nil {
+		dev.Close()
+		return nil, err
+	}
+	return dev, nil
+}
+
+func wireGuardUAPI(cfg Config) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\n", hexKey(cfg.PrivateKey))
 	fmt.Fprintf(&b, "fwmark=%d\n", cfg.Mark)
@@ -287,15 +299,35 @@ func startUserspace(cfg Config) (*device.Device, error) {
 	for _, p := range cfg.AllowedIPs {
 		fmt.Fprintf(&b, "allowed_ip=%s\n", p.Masked())
 	}
-	if err := dev.IpcSet(b.String()); err != nil {
-		dev.Close()
-		return nil, err
+	return b.String()
+}
+
+// RestartPeer discards a negotiated but stalled session when the Stealth
+// transport changes. Keeping a fresh session would send encrypted payloads
+// on the next transport without trying a new handshake for several minutes.
+// Both implementations replace the peer on the existing interface, keeping
+// the same keys, local endpoint, routes and DNS.
+func (t *Tunnel) RestartPeer(cfg Config) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.Amnezia || cfg.Amnezia != nil {
+		return errors.New("no WireGuard peer to restart")
 	}
-	if err := dev.Up(); err != nil {
-		dev.Close()
-		return nil, err
+	if err := cfg.validate(); err != nil {
+		return err
 	}
-	return dev, nil
+	var err error
+	if t.Kernel {
+		err = configureKernel(cfg)
+	} else if t.dev != nil {
+		err = t.dev.IpcSet(wireGuardUAPI(cfg))
+	} else {
+		return errors.New("WireGuard peer unavailable")
+	}
+	if err == nil {
+		t.handshake = handshakeObservation{}
+	}
+	return err
 }
 
 // Stats reads the peer counters and dates the last handshake on the boot

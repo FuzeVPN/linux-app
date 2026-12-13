@@ -86,10 +86,10 @@ remplace `MethodChannel` côté Dart.
 
 | Canal | Méthodes |
 | --- | --- |
-| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `disconnectAll`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
+| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getPublicKeyForPreparation`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `disconnectAll`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
 | `openvpn` | `resolveApiAddresses`, `isAvailable`, `prepareConnection`, `getOrCreateCsr`, `renewCsr`, `importAndConnect`, `reconnect`, `disconnect`, `suspendForMigration`, `deleteProfile`, statuts et compteurs |
 | `store` | `read`, `write`, `delete` sur une liste fermée de clés. `compareAndSet` pour `split_tunnel_settings`, `current_device_id` et `selected_location` |
-| `system` | `hello`, `status`, `waitEvent` (réseau, sortie de veille, préparation et état du tunnel), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
+| `system` | `hello`, `status`, `waitEvent` (réseau, sortie de veille, préparation et état du tunnel), `setAutoConnect`, `forgetAccount`, `automaticNetwork` ([choix du protocole](#choix-du-protocole)), `localDiagnostics`, `connectivity` (lecture ouverte à tous, voir la protection réseau) |
 
 La version du protocole reste à 1. Un service ancien répond
 `not_implemented` pour une méthode inconnue. Selon la méthode, les clients
@@ -205,8 +205,8 @@ du service avec `system.status` et `"trackStop":true`. L'option supplémentaire
 La première demande de `prepareConnection` transmet cette valeur avec
 `"newAttempt":true` et `"trackStop":true`. Le service vérifie la génération
 et renvoie celle de la nouvelle tentative. La CLI l'utilise jusqu'à
-`wireguard.connect` ou `openvpn.importAndConnect`. Un repli sur OpenVPN
-réutilise la même génération sans demander de nouvelle tentative.
+`wireguard.connect` ou, pour un choix explicite d'OpenVPN,
+`openvpn.importAndConnect`.
 
 Un arrêt effectif, une nouvelle préparation indépendante, une activation
 réussie ou un redémarrage du service invalident la génération précédente.
@@ -385,8 +385,9 @@ subordonnés des espaces de noms utilisateur. Les lectures d'état restent
 ouvertes à tous.
 
 Une action qui ne touche que ce qui appartient déjà à l'appelant (le tunnel
-ou la protection qu'il détient, ses données : `store`, `forgetAccount`) est
-aussi acceptée depuis une session locale inactive, par une seconde action
+ou la protection qu'il détient, ses données via `store`, `forgetAccount`
+ou `automaticNetwork`) est aussi acceptée depuis une session locale
+inactive, par une seconde action
 polkit, `com.fuzevpn.control-own` (`allow_inactive=yes`). Après un
 changement rapide d'utilisateur, l'interface du propriétaire peut donc
 encore rétablir son propre tunnel ; elle n'agit jamais sur celui d'un autre.
@@ -682,15 +683,15 @@ et effacé par le démon de temps à sa première synchronisation) alors qu'un
 démon de temps tourne (`systemd-timesyncd`, `chronyd` ou `ntpd`, repérés par
 le nom de leur processus). Sans démon de temps, le drapeau reste levé en
 permanence et ne dit rien de l'horloge : il est ignoré, pour ne pas imputer
-à l'horloge chaque poignée de main expirée ni priver les clients du repli
-vers OpenVPN. À l'inverse, quand un démon de temps tourne et que le noyau dit
+à l'horloge chaque poignée de main expirée ni empêcher l'interface d'essayer
+le transport suivant. Quand un démon de temps tourne et que le noyau dit
 l'horloge synchronisée, une heure antérieure à `saved_at` signifie que
 l'horloge était en avance lors de la dernière connexion : elle est juste
 maintenant, et ni une déconnexion ni un réglage de l'heure n'y changent rien,
 le serveur ignorant les initiations jusqu'à cette heure-là. Le service répond
-alors `tunnel_handshake_timeout`, ce qui laisse les clients essayer OpenVPN
-(qui ne porte pas cet horodatage), et le journal dit jusqu'à quand WireGuard
-est refusé ; c'est une restriction de `clock_unsynchronized`, comme celle du
+alors `tunnel_handshake_timeout` et le journal dit jusqu'à quand WireGuard
+est refusé. L'utilisateur peut choisir manuellement OpenVPN qui ne porte pas
+cet horodatage. C'est une restriction de `clock_unsynchronized`, comme celle du
 drapeau sans démon de temps. Une heure réglée à la main relève
 `STA_UNSYNC` : elle reste suspecte. L'unité systemd autorise `adjtimex` pour
 cette lecture
@@ -1049,9 +1050,9 @@ silence ne prouve rien. Un échec de poignée de main peut alors prendre
 jusqu'à 8 s de plus, le temps d'une sonde, partagée entre le portail et la
 connectivité. L'interface, qui ne connaît pas l'état `noAnswer`, le lit
 comme `unknown` : elle garde le code et le texte du protocole au lieu de
-« pas de connexion Internet », poursuit la chaîne jusqu'à Stealth et, sous
-protection armée, utilise les entrées Stealth ou le profil AmneziaWG gardés
-en cache. OpenVPN n'est pas concerné : ses échecs gardent leurs codes.
+« pas de connexion Internet », poursuit la chaîne jusqu'au mode Furtif et,
+sous protection armée, peut utiliser les profils et les entrées valides
+du cache. OpenVPN conserve ses propres codes d'erreur.
 
 Les statuts (`networkProtectionStatus` des deux protocoles, `system.status`
 et `localDiagnostics`) sont construits à partir du même état que les
@@ -1094,16 +1095,17 @@ réseau du système en marche tel quel (voir [Protocole local](#protocole-local)
 `localDiagnostics`, ouvert à tous les comptes, lit l'état de la table en
 cache au lieu de lancer `nft`.
 
-La commande `fuzevpn connect` suit les règles de l'interface. En mode auto,
-elle choisit WireGuard si l'emplacement le propose, sinon OpenVPN si
-l'emplacement le propose et que `openvpn.isAvailable` le confirme. Un
-protocole explicite doit être proposé par l'emplacement, sinon elle refuse
-avant d'armer quoi que ce soit ou d'enregistrer l'appareil. Elle ne
-rebascule pas sur OpenVPN après un refus que l'autre protocole répéterait
-(compte, emplacement, `runtime_owned_by_another_user`, `permission_denied`,
-`captive_portal_suspected`, `clock_unsynchronized`…). Elle ne demande la
-double pile qu'au premier enregistrement, et refait la demande en IPv4 seul sur `503
-ipv6_unavailable`. Après un échec, elle lit `system.status` : au compte
+La commande `fuzevpn connect` lit la préférence partagée avec l'interface.
+Elle utilise `auto` si la préférence n'a jamais été enregistrée. Dans la CLI,
+`auto` essaie uniquement WireGuard direct. L'interface graphique propose
+la [séquence complète](#choix-du-protocole). Pour choisir OpenVPN, utiliser
+`fuzevpn connect --protocol openvpn` pour une connexion ou enregistrer ce
+choix avec `fuzevpn set protocol openvpn`. La CLI vérifie alors la présence
+du moteur avec `openvpn.isAvailable`. Si l'emplacement ne propose pas le
+protocole retenu, la CLI refuse avant d'armer la protection ou d'enregistrer
+l'appareil. Elle ne demande la double pile qu'au premier enregistrement
+et refait la demande en IPv4 seul sur `503 ipv6_unavailable`.
+Après un échec, elle lit `system.status` : au compte
 propriétaire, elle dit ce que la protection bloque encore (tout avec le kill
 switch, sinon DNS, IPv6 et UDP selon les réglages) et que `fuzevpn
 disconnect` la lève. `fuzevpn status` affiche aussi la protection partielle.
@@ -1120,17 +1122,14 @@ propriétaire et `fuzevpn disconnect` suffit. Quand une requête vers l'API
 échec TLS), la commande demande une fois par tentative au service, par
 `resolveApiAddresses` avec `apiUnreachable: true`, si un portail captif
 l'explique : sur `captive_portal_suspected`, elle affiche le message du
-portail et ne rebascule pas sur OpenVPN. Sinon, elle demande à
+portail. Sinon, elle demande à
 `system.connectivity` si l'ordinateur atteint Internet : hors ligne, elle
 répond `network_unavailable` (« This computer is not connected to the
-Internet. »), sans essayer OpenVPN ; en ligne, elle dit que l'API est
-injoignable alors que la connexion Internet fonctionne (peut-être bloquée
-sur ce réseau) ; quand ni l'API ni les sondes n'ont répondu (`noAnswer`),
-elle le dit (« Neither the FuzeVPN API nor the connectivity checks answered
-on this network… ») et essaie quand même OpenVPN ; dans les autres cas, ou
-avec un service plus ancien
-(`not_implemented`), elle dit seulement que l'API est injoignable, comme
-avant.
+Internet. »). En ligne, elle indique que l'API est injoignable alors que
+la connexion Internet fonctionne. Quand ni l'API ni les sondes n'ont
+répondu (`noAnswer`), elle signale l'absence de réponse des deux. Dans
+les autres cas ou avec un service plus ancien (`not_implemented`), elle
+indique seulement que l'API est injoignable.
 
 La commande ne contient pas le moteur Stealth et ne demande pas d'entrées à
 l'API. Elle garde `stealth` comme préférence de protocole (partagée avec
@@ -1270,16 +1269,111 @@ Sans aucune de ces sources, le fichier reste en place, la sauvegarde est
 gardée et une nouvelle tentative a lieu à la déconnexion ou au démarrage
 suivants.
 
+## Choix du protocole
+
+Sous Linux, l'application propose **Automatique**, **WireGuard**,
+**AmneziaWG**, **OpenVPN** et **Furtif**. L'absence de préférence vaut
+**Automatique**. Une valeur enregistrée reste prioritaire, y compris si
+l'utilisateur avait choisi WireGuard ou OpenVPN avant la mise à jour.
+Une préférence illisible ou inconnue suspend la connexion.
+
+Pour une connexion automatique, l'application garde le même appareil
+et le même nœud du début à la fin. Elle essaie les étapes compatibles
+avec ce nœud et s'arrête dès que le tunnel fonctionne.
+
+1. WireGuard direct.
+2. [AmneziaWG](#amneziawg) avec la clé et le profil propres à ce protocole.
+3. [Furtif](#mode-furtif-stealth) avec le profil WireGuard actif. Cette
+   étape commence toujours par la première entrée de l'API.
+
+Un choix manuel lance uniquement le mode choisi. OpenVPN exige ce choix,
+même sur un nœud qui ne propose qu'OpenVPN. La reconnexion automatique
+peut rétablir un tunnel OpenVPN choisi manuellement.
+
+En mode Automatique, lors d'une reconnexion, l'application réévalue
+les étapes sur le réseau courant si elle peut confirmer que le tunnel
+précédent correspond au serveur choisi. Le service seul réutilise la
+configuration enregistrée, notamment au démarrage de l'ordinateur.
+
+L'interface passe au transport suivant quand la connexion échoue sur le
+réseau. Un refus du compte ou de l'appareil, une annulation, une erreur
+locale, un portail captif, une horloge suspecte ou l'absence de réseau
+interrompent la tentative. L'indisponibilité de l'API peut laisser les
+profils déjà en cache utilisables. Elle ne prouve aucun blocage d'un
+transport VPN.
+
+### Mémoire du réseau
+
+Le service identifie le réseau physique par sa route par défaut dans la
+table principale, en privilégiant IPv4 puis IPv6. Il utilise l'UUID du
+profil actif fourni par NetworkManager. À défaut, il utilise les données
+locales de l'interface et de la passerelle, y compris l'entrée de voisinage
+déjà connue si elle existe. L'identification n'envoie aucune sonde réseau.
+
+Pour chaque compte Unix, `automatic-network.json` conserve les empreintes
+du réseau courant et des nœuds, ainsi que les étapes directes bloquées.
+Le service repart de zéro au changement de réseau ou après 24 h, même si
+d'autres connexions ont eu lieu depuis la première observation. Il ne
+mémorise aucun ordre d'entrée ou de transport à l'intérieur du mode Furtif.
+Si les étapes suivantes sont indisponibles, l'application peut réessayer
+un transport direct au lieu d'exclure tous les choix possibles.
+
+Avec `locationId`, `system.automaticNetwork` renvoie une `generation`
+opaque et deux indicateurs de blocage, `wireguard` et `amneziawg`. Pour
+signaler un résultat, l'application ajoute `generation`, `step` et
+`blocked` à la requête. Le service vérifie que le réseau et la génération
+n'ont pas changé. S'il ne peut pas identifier le réseau ou fournir les
+indicateurs, l'application essaie les étapes dans l'ordre normal.
+
+### Préparation des profils
+
+Avec une session vérifiée, une liste d'appareils et un catalogue à jour,
+l'application peut préparer les accès dès que l'API répond. Elle réutilise
+l'appareil local à l'emplacement choisi. En l'absence de liaison, une
+première inscription en arrière-plan nécessite un emplacement choisi
+explicitement, enregistré et encore disponible, ainsi qu'une place dans
+le quota. Une simple suggestion de l'annuaire ne déclenche pas cette
+inscription. Si l'identité de l'appareil est ambiguë ou que l'utilisateur
+vient de le retirer, l'application attend une connexion explicite.
+
+Le service fournit les clés publiques par
+`wireguard.getPublicKeyForPreparation`. Cet appel vérifie la liaison
+attendue et peut créer une clé absente. Il conserve toute clé existante.
+Une fois l'activation WireGuard confirmée, le client peut demander en
+parallèle le rattachement d'AmneziaWG et les entrées furtives par
+`POST /v1/devices/{id}/stealth`, selon les capacités du nœud et du compte.
+Le rattachement ne consomme aucune place supplémentaire dans le quota.
+Cette préparation n'ouvre aucun tunnel, ne déplace aucun appareil et ne
+révoque aucun profil. Un refus accompagné de `Retry-After` retarde la
+nouvelle demande pour le protocole concerné.
+
+Le stockage du compte contient l'activation statique `wireguard_profile`,
+le profil `amneziawg_profile` et les entrées `stealth_cache`. La réutilisation
+de l'activation WireGuard exige le même compte FuzeVPN, le même appareil,
+la même clé publique et le même emplacement. L'expiration des entrées
+furtives est indépendante de cette activation. Un profil direct reçu dans
+la session en cours peut éviter une nouvelle demande pendant cinq minutes.
+La récupération en cas d'API injoignable utilise aussi les profils
+persistants qui correspondent encore à l'identité locale et au serveur.
+
 ## WireGuard
 
 Interface `fuzevpn-wg` créée par netlink et configurée par `wgctrl`
 (module noyau, Linux 5.6+ ou module rétroporté). Sans module, le service
-utilise wireguard-go intégré (TUN). Keepalive 25 s ; la connexion est
-confirmée par une poignée de main dans les 15 s, sinon
-`tunnel_handshake_timeout` (ou `captive_portal_suspected`, ou
-`clock_unsynchronized` quand l'horloge est suspecte, ou
-`network_unavailable` quand l'ordinateur est hors ligne : voir la protection
-réseau). Le point d'accès est résolu par le service avec le DNS marqué.
+utilise wireguard-go intégré (TUN). Le keepalive vaut 25 s. Le service
+résout le point d'accès avec le DNS marqué.
+
+Chaque essai WireGuard, AmneziaWG ou Furtif dispose de 8 s pour obtenir
+une poignée de main. Le service vérifie ensuite que du trafic IP revient
+sur l'interface du tunnel. Il sollicite les résolveurs DNS du tunnel et
+accepte le premier paquet reçu, même si l'application est au repos. Un
+tunnel qui reste silencieux pendant 15 s malgré les sondes est considéré
+comme figé. La vérification se termine dès l'arrivée du trafic.
+
+Une poignée de main absente ou un tunnel figé donnent
+`tunnel_handshake_timeout` en direct ou `stealth_entries_failed` après
+épuisement des entrées furtives. Les diagnostics de portail captif,
+d'horloge et d'absence de réseau restent prioritaires.
 Une connexion Stealth (`connectStealth`) monte le même tunnel, avec un
 point d'accès sur la boucle locale : voir [Mode furtif](#mode-furtif-stealth).
 
@@ -1416,10 +1510,11 @@ lieu à un message immédiat. Avant de suspendre le tunnel pour changer de
 serveur, la fenêtre vérifie à nouveau la présence et la compatibilité de
 la cible confirmée.
 
-**Appareil et profils.** Si l'utilisateur choisit AmneziaWG en premier,
-le client crée l'appareil avec la seule clé publique AmneziaWG. Les deux
-protocoles peuvent ensuite partager l'identifiant, l'emplacement et une
-seule place dans le quota du compte.
+**Appareil et profils.** Si l'appareil n'existe pas encore, le client
+peut le créer avec AmneziaWG ou avec WireGuard. Le second profil rejoint
+le même appareil lors de la [préparation des profils](#préparation-des-profils)
+ou à la connexion. Les deux protocoles partagent l'identifiant, l'emplacement
+et une seule place dans le quota du compte.
 
 | Opération | Route | Champs envoyés |
 | --- | --- | --- |
@@ -1439,7 +1534,8 @@ inconnus. À la suite d'un échec du rattachement WireGuard, il conserve
 l'identifiant de l'appareil sans en créer un second.
 
 À la déconnexion du compte, le client efface la session, les caches
-`amneziawg_profile` et `stealth_cache`, ainsi que `current_device_id`.
+`wireguard_profile`, `amneziawg_profile` et `stealth_cache`, ainsi que
+`current_device_id`.
 Le service conserve les clés locales. Lorsqu'il accepte la clé de stockage
 `amneziawg_device_id`, il conserve aussi cet identifiant pour retrouver
 l'appareil après une nouvelle connexion au compte.
@@ -1542,10 +1638,11 @@ répond `{"stealth":false,"amneziawg":true}` et `system.status` donne
 `"transport": "amneziawg"` ; `system.hello` annonce
 `"amneziawg":{"engine":"amneziawg-go","version":"3.1.20260814","protocolVersions":["3.1"]}`.
 
-AmneziaWG passe en UDP direct vers le serveur (port 51821) : un réseau qui
-bloque UDP ou l'adresse du nœud fait expirer la poignée de main
-(`tunnel_handshake_timeout`), et l'interface le dit en proposant un autre
-emplacement ou un autre protocole. Le mode automatique ne l'essaie jamais.
+AmneziaWG passe en UDP direct vers le serveur (port 51821). Si le réseau
+bloque UDP ou l'adresse du nœud, la poignée de main expire
+(`tunnel_handshake_timeout`). En mode Automatique, l'application essaie
+ensuite le mode Furtif sur le même nœud s'il est disponible. Un choix
+manuel d'AmneziaWG s'arrête à cet échec.
 
 La commande accepte `amneziawg` comme préférence de protocole (`fuzevpn set
 protocol`, `fuzevpn connect --protocol`), mais `fuzevpn connect` refuse
@@ -1584,12 +1681,12 @@ est `bbr` quand le noyau le propose
 est coupé ; les avertissements d'Xray vont au journal du service et peuvent
 citer l'adresse de l'entrée. Un seul moteur tourne à la fois.
 
-Point d'accès sur la boucle locale : le client envoie toujours le vrai point
-d'accès du serveur (`endpoint`), résolu et contrôlé comme pour une connexion
-directe ; il devient la destination demandée à l'entrée. Le service choisit
-un port UDP libre de `127.0.0.1` pour la connexion (il le réserve puis le
-relâche : un autre processus qui le prendrait entre-temps ferait échouer les
-essais) et le donne à WireGuard comme point d'accès, noyau ou wireguard-go.
+Le client envoie toujours le vrai point d'accès du serveur (`endpoint`),
+résolu et contrôlé comme pour une connexion directe. Il devient la
+destination demandée à l'entrée. Le service réserve un port UDP sur
+`127.0.0.1` jusqu'à l'arrêt du tunnel, y compris entre deux essais.
+WireGuard utilise ce port comme point d'accès local, qu'il fonctionne
+dans le noyau ou avec wireguard-go.
 Le keepalive est `persistentKeepalive` (10 à 120 s, 25 par défaut), qui
 garde ouverte l'association UDP de l'entrée.
 
@@ -1672,27 +1769,26 @@ propre adresse pour ne recevoir aucun paquet de WireGuard) dont chaque
 moteur rejoint le groupe ; un autre compte ne peut pas s'y lier. Si un
 moteur ne peut pas écouter sur ce port, le tunnel s'arrête aussitôt
 (`tunnel_failure`) plutôt que de laisser WireGuard envoyer à une socket
-qui n'est pas au service. Le premier moteur
-démarre avant l'interface WireGuard, pour que la première poignée de main
-passe sans attendre une nouvelle tentative. Un essai réussit quand
-WireGuard voit une poignée de main plus récente que son début, lue une fois
-le moteur de l'essai précédent arrêté ; une poignée de main arrivée pendant
-ce changement reste à l'essai précédent, qui reprend. Chaque essai attend
-au plus 8 s (WireGuard relance sa poignée de main toutes les 5 s). Il
-s'arrête dès qu'une connexion à l'entrée échoue (refus ou absence de réponse
-en 4 s) si aucune n'a réussi. Le délai global de 96 s à partir du premier
-essai prime. Il inclut les changements de moteur et leur pause de 100 ms.
-Le service recalcule le temps restant avant chaque attente. Les derniers
-des douze essais possibles (trois entrées, deux transports, IPv4 et IPv6)
-peuvent donc être écourtés ou omis. La résolution et la mise en place
-initiale précèdent ce délai. Si tous les essais échouent, les vérifications
-du portail, de l'horloge et de la connectivité le suivent. L'interface attend
-150 s, au lieu de 90 s, la réponse de `connectStealth`, de `reconnect` (qui
-peut rejouer une connexion Stealth) et de tout autre appel des canaux
-`wireguard` et `openvpn` qui prend le verrou du service, qu'une connexion
-Stealth tient tout ce temps (la sienne, ou celle que le service lance à
-l'ouverture de session) ; seules les lectures d'état gardent 90 s. L'appel
-est détaché comme `connect`. Le journal
+qui n'est pas au service.
+
+Le premier moteur démarre avant l'interface WireGuard. Chaque essai exige
+une nouvelle poignée de main puis du [trafic de retour](#wireguard). Si une
+poignée de main arrive pendant l'arrêt du moteur précédent, elle reste
+attribuée à cet essai. Après un gel, le service réinitialise le pair pour
+que l'essai suivant négocie sa propre session. Une connexion à l'entrée
+refusée ou sans réponse en 4 s peut abréger l'essai si aucune connexion
+n'a réussi.
+
+Les douze essais possibles (trois entrées, deux transports et deux
+familles d'adresses) disposent ensemble de cinq minutes. Ce budget
+couvre les 8 s de négociation et les 15 s de vérification du trafic par
+essai, ainsi que les changements de moteur. La résolution et la mise en
+place initiale précèdent ce délai. Si tout échoue, les vérifications du
+portail, de l'horloge et de la connectivité le suivent. L'interface attend
+jusqu'à six minutes pour les appels des canaux `wireguard` et `openvpn`
+susceptibles d'attendre le verrou du service, dont `connectStealth` et
+`reconnect`. Les lectures d'état conservent leur délai de 90 s.
+L'appel est détaché comme `connect`. Le journal
 nomme l'entrée, le transport et la famille d'adresse (`ipv4`, `ipv6`) de
 chaque essai échoué, jamais l'erreur, qui contient l'adresse de l'entrée.
 
@@ -1755,35 +1851,30 @@ compte (`store.json`, 64 Kio au plus) : compte, appareil, emplacement,
 version du moteur, configuration WireGuard et réponse de l'API. Elle les
 demande par `POST /v1/devices/{id}/stealth` (transports
 `vless-reality-raw` et `vless-reality-xhttp`, version du moteur annoncée
-par `system.hello`), les réutilise jusqu'à `refresh_after` et les renouvelle
-ensuite par le tunnel ouvert. Elle efface ce cache à la déconnexion du
-compte (`fuzevpn logout` aussi), à la suppression de cet appareil, quand
-l'identité est recréée et après une migration d'emplacement (les entrées
-visent l'ancien serveur). Quand toutes les entrées échouent, elle en
-redemande une fois ; si les accès sont les mêmes, elle n'en redemande pas
+par `system.hello`). À partir de `refresh_after`, l'application renouvelle
+les entrées par le tunnel Furtif s'il est actif. Sinon, la
+[préparation des profils](#préparation-des-profils) peut les renouveler
+en arrière-plan dès que l'API est joignable, même quand le VPN est
+déconnecté.
+
+L'application efface ce cache à la déconnexion du compte (`fuzevpn logout`
+aussi), à la suppression de cet appareil, quand l'identité est recréée et
+après une migration d'emplacement (les entrées visent l'ancien serveur).
+Quand toutes les entrées échouent, elle en
+redemande une fois. Si les accès sont les mêmes, elle n'en redemande pas
 avant `refresh_after`. Si l'API est injoignable alors que l'ordinateur est
 en ligne (ou que la connectivité est inconnue sous une protection armée),
 elle se connecte avec la configuration et les entrées du cache, tant
 qu'elles sont valides (`valid_until`) pour ce compte, cet appareil et cet
-emplacement. Une reconnexion après un changement de réseau garde le
-transport : si le `reconnect` du service échoue, l'interface refait une
-connexion Stealth.
+emplacement.
 
-Le réglage « Protocole VPN » ne propose Stealth que si le service annonce
-le moteur. Il le propose alors quand Stealth est déjà le choix enregistré
-(une note sous le choix dit s'il faut mettre FuzeVPN à jour ou si le mode
-n'est pas disponible), sinon quand la version du moteur est acceptée par
-l'API et que l'API ouvre le mode au compte (`GET /v1/me/stealth`) ou qu'un
-cache valide existe pour cet appareil. En
-mode automatique, l'interface essaie WireGuard, puis OpenVPN une fois, puis
-Stealth une fois (directement après WireGuard quand l'emplacement ne
-propose pas OpenVPN), seulement après un échec de transport (poignée de main
-expirée, point d'accès introuvable, OpenVPN sans réponse…) ou une API
-injoignable alors que l'ordinateur est en ligne : jamais après une erreur
-de compte, d'abonnement ou d'appareil, `captive_portal_suspected`,
-`clock_unsynchronized`, `runtime_owned_by_another_user`, un ordinateur hors
-ligne ou une annulation. Les diagnostics continuent de dire `wireguard`
-pour un tunnel Stealth.
+Sous Linux, le réglage « Protocole VPN » affiche **Furtif**. Le client
+vérifie la présence et la version du moteur. Il consulte
+`GET /v1/me/stealth` avant de demander des entrées au serveur. Un cache
+encore valide reste utilisable pour l'appareil concerné. Le choix manuel
+Furtif commence directement à cette étape. En [mode Automatique](#choix-du-protocole),
+elle vient après les essais directs. Les diagnostics conservent
+`wireguard` comme protocole et `stealth` comme transport.
 
 ## OpenVPN et DCO
 

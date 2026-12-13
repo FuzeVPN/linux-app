@@ -167,7 +167,10 @@ class _LocationsPageState extends State<_LocationsPage> {
     final stealthIds = preference == VpnProtocolPreference.stealth
         ? controller.stealthLocationIds
         : null;
-    final amneziaIds = preference == VpnProtocolPreference.amneziaWg
+    final amneziaIds =
+        preference == VpnProtocolPreference.amneziaWg ||
+            (PlatformFeatures.isLinux &&
+                preference == VpnProtocolPreference.automatic)
         ? controller.amneziaWgLocationIds
         : null;
     return (group) => preferredLocationForGroup(

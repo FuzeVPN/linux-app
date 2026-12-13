@@ -333,11 +333,11 @@ func (a *App) logout(ctx context.Context) error {
 	_, revokeErr := a.endRenewableSession(ctx)
 	var cleanupErr error
 	sessionRemoved := true
-	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "stealth_cache", "amneziawg_profile"} {
+	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "wireguard_profile", "stealth_cache", "amneziawg_profile"} {
 		if err := a.deleteKey(ctx, key); err != nil {
 			// A service predating these optional records cannot have
 			// stored them. An actual storage failure still needs attention.
-			if (key == "stealth_cache" || key == "amneziawg_profile") && hasServiceCode(err, "invalid_argument", "not_implemented") {
+			if (key == "wireguard_profile" || key == "stealth_cache" || key == "amneziawg_profile") && hasServiceCode(err, "invalid_argument", "not_implemented") {
 				continue
 			}
 			if key == "renewable_session" || key == "access_token" {

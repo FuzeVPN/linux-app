@@ -38,7 +38,7 @@ type App struct {
 	// sessions is the session renewal state of this run (session.go).
 	sessions *sessionRenewal
 
-	// Shared by the protocol attempts of one connect command.
+	// Connection and enrollment state for one connect command.
 	enrollment enrollmentRecovery
 }
 
@@ -54,7 +54,9 @@ Usage:
                                       Sign in (browser of this computer by default)
   fuzevpn logout                      Sign out and disconnect
   fuzevpn connect [LOCATION] [--protocol auto|wireguard|openvpn|stealth|amneziawg]
-                                      Stealth and AmneziaWG require the graphical app
+                                      Auto uses WireGuard only in the CLI.
+                                      Choose OpenVPN explicitly to use it.
+                                      AmneziaWG and Stealth require the graphical app.
   fuzevpn disconnect                  Disconnect and remove the kill switch
   fuzevpn status                      Connection and protection state
   fuzevpn locations [FILTER]          List the VPN locations
