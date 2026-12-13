@@ -10,7 +10,12 @@ import 'core/models.dart';
 import 'core/window_bridge.dart';
 import 'l10n/app_localizations.dart';
 
-final _pendingExitDialogs = <AppController>{};
+final _pendingExitDialogs = Expando<Future<bool>>();
+
+/// A pending confirmation resolves to true only once the native exit succeeds.
+/// A mandatory sign-in must wait for this decision before covering the window.
+Future<bool>? pendingAppExit(AppController controller) =>
+    _pendingExitDialogs[controller];
 
 /// Shared by the account panel, the sign-in dialog, the Windows
 /// notification-area menu and a close request that no notification-area icon
@@ -29,10 +34,13 @@ Future<void> requestAppExit(
   BuildContext context,
   AppController controller,
 ) async {
-  if (!_pendingExitDialogs.add(controller)) return;
-  // Normally loaded by the startup update check, which may have failed.
-  unawaited(controller.updates.ensureInstallationMode());
+  if (pendingAppExit(controller) != null) return;
+  final decision = Completer<bool>();
+  _pendingExitDialogs[controller] = decision.future;
+  var quitting = false;
   try {
+    // Normally loaded by the startup update check, which may have failed.
+    unawaited(controller.updates.ensureInstallationMode());
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => _ExitDialog(controller: controller),
@@ -40,6 +48,7 @@ Future<void> requestAppExit(
     if (confirmed != true) return;
     try {
       await const WindowBridge().quit();
+      quitting = true;
     } on PlatformException {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -51,7 +60,8 @@ Future<void> requestAppExit(
       );
     }
   } finally {
-    _pendingExitDialogs.remove(controller);
+    _pendingExitDialogs[controller] = null;
+    decision.complete(quitting);
   }
 }
 

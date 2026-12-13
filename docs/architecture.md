@@ -37,11 +37,18 @@ les jetons d'accès remplacés pendant son exécution (les seize derniers) et
 rejoue une fois, avec le jeton courant, la requête refusée qui portait l'un
 d'eux. Cette règle vaut par processus : une paire lue dans le stockage, donc
 reçue par un autre processus, est encore jugée sur l'horloge.
-`fuzevpn logout` termine la session renouvelable côté serveur avec son jeton
-de rafraîchissement (une session classique n'existe que localement), puis
-demande au service d'oublier les données de connexion du compte
-(`system.forgetAccount` : connexion au démarrage, dernière configuration
-WireGuard, reconnexion). Le client HTTP de la commande ne suit aucune
+
+`fuzevpn logout` demande l'arrêt du VPN puis l'oubli des données de connexion
+du compte par le service (`system.forgetAccount`). La commande termine
+ensuite la session renouvelable côté serveur et efface les données locales.
+Une session classique n'existe que localement. Chaque suppression est
+tentée même si une autre échoue. La CLI distingue les échecs de sortie du
+compte, de nettoyage et d'arrêt du VPN. Comme `fuzevpn disconnect`, elle
+vérifie l'état final du tunnel et de la protection pendant cinq secondes au
+maximum. Une connexion entre-temps établie par un autre client ne déclenche
+aucune nouvelle demande d'arrêt lors de cette vérification.
+
+Le client HTTP de la commande ne suit aucune
 redirection, ne se connecte qu'à l'hôte de l'API, refuse une session de forme
 invalide et retire les caractères de contrôle des textes de l'API avant de
 les afficher. Tout message d'erreur passe par le même filtre et s'arrête à
@@ -79,15 +86,18 @@ remplace `MethodChannel` côté Dart.
 
 | Canal | Méthodes |
 | --- | --- |
-| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
+| `wireguard` | `resolveApiAddresses`, `prepareConnection`, `getOrCreatePublicKey`, `prepareIdentityForAccount`, `recreateIdentityForAccount`, `connect`, `connectStealth` (voir [Mode furtif](#mode-furtif-stealth)), `getOrCreateAmneziaWGPublicKey`, `recreateAmneziaWGIdentity`, `resetAmneziaWGIdentity`, `connectAmneziaWG` (voir [AmneziaWG](#amneziawg)), `reconnect`, `disconnect`, `disconnectAll`, `suspendForMigration`, `resetIdentity`, `isConnected`, `isNetworkProtectionActive`, `networkProtectionStatus`, `trafficStatistics`, `tunnelTransport` (lecture, ouverte à tous) |
 | `openvpn` | `resolveApiAddresses`, `isAvailable`, `prepareConnection`, `getOrCreateCsr`, `renewCsr`, `importAndConnect`, `reconnect`, `disconnect`, `suspendForMigration`, `deleteProfile`, statuts et compteurs |
-| `store` | `read`, `write`, `delete` sur une liste fermée de clés |
+| `store` | `read`, `write`, `delete` sur une liste fermée de clés. `compareAndSet` pour `split_tunnel_settings`, `current_device_id` et `selected_location` |
 | `system` | `hello`, `status`, `waitEvent` (réseau, sortie de veille, préparation et état du tunnel), `setAutoConnect`, `forgetAccount`, `localDiagnostics`, `connectivity` (lecture, ouverte à tous : voir la protection réseau) |
 
-Les méthodes ajoutées le sont sans changer la version du protocole (`v` vaut
-toujours 1) : un service plus ancien répond `not_implemented`, que
-l'interface et la commande lisent comme « pas de Stealth », « pas
-d'AmneziaWG » ou « connectivité inconnue ».
+La version du protocole reste à 1. Un service ancien répond
+`not_implemented` pour une méthode inconnue. Selon la méthode, les clients
+masquent une option, indiquent une connectivité inconnue ou utilisent les
+deux appels d'arrêt antérieurs. Si le service ne connaît pas
+`store.compareAndSet`, ils renoncent à l'écriture conditionnelle.
+Mettez à jour le service, la CLI et l'interface ensemble pour disposer
+du suivi des tentatives et des écritures conditionnelles.
 
 Un seul service tourne à la fois : chaque mode de `fuzevpnd`, y compris
 `--recover-network` et `--early-boot`, prend un verrou exclusif sur
@@ -124,10 +134,20 @@ chroot et n'est pas reconnu.
 
 `system.setAutoConnect` exige un booléen `enabled`. Une valeur absente,
 nulle ou d'un autre type donne `invalid_argument` sans modifier le réglage
-ni arrêter une tentative en cours. Si la dernière configuration WireGuard
+ni arrêter une tentative en cours. L'activation vérifie la configuration
+enregistrée et l'identité du compte comme au démarrage. Une configuration
+incomplète, une identité absente ou liée à un autre compte donnent
+`autoconnect_unavailable` et laissent le réglage précédent en place.
+Si la dernière configuration WireGuard
 utilise Stealth et que ses entrées sont déjà expirées ou inutilisables,
 l'activation échoue avec `autoconnect_stealth_unavailable`. Il faut d'abord se
 reconnecter dans l'application. La désactivation reste possible.
+
+À la première installation, l'absence de `settings.json` donne
+`autoConnect: false` dans `system.status`. Un fichier illisible ou un
+échec de décodage donne `autoConnect: null`. Les autres champs restent
+disponibles. Le service refuse alors d'écraser les réglages et renvoie
+`storage_failure` si le client demande de les modifier.
 
 `system.waitEvent` attend au plus 55 s et répond
 `{"event":"…","seq":N,"epoch":"…"}` (`none` à l'échéance, avec le dernier
@@ -179,31 +199,94 @@ tour de la déconnexion. Une connexion non détachée dont le client est parti
 pendant cette attente est refusée de la même façon. Une connexion demandée
 après la déconnexion n'est pas concernée.
 
-Pendant les échanges avec l'API, la commande `fuzevpn connect` peut
-n'avoir aucun appel en cours dans le service. Pour tenir compte d'un arrêt
-pendant cet intervalle, elle envoie `"trackStop":true` à chaque appel
-de `prepareConnection`, sur le canal WireGuard comme sur OpenVPN. Le service répond
-`{"stopGeneration":"…"}` (sans `trackStop`, le résultat reste `null`).
-Cette chaîne associe l'identifiant de démarrage du service à son compteur
-d'arrêts explicites. La commande renvoie la première valeur reçue dans
-`wireguard.connect` ou `openvpn.importAndConnect`, ainsi que dans la
-préparation suivante si elle se replie sur OpenVPN. La fenêtre suit
-la même règle pour les connexions, y compris Stealth, AmneziaWG et
-les reprises. Lorsque le kill switch est désactivé, elle obtient cette
-valeur par une lecture de `system.status` avec `trackStop`, sans activer
-de protection. Une déconnexion volontaire de la fenêtre termine ce suivi.
+Avant les lectures des préférences locales, `fuzevpn connect` lit la génération
+du service avec `system.status` et `"trackStop":true`. L'option supplémentaire
+`"generationOnly":true` limite la réponse à `{"stopGeneration":"…"}`.
+La première demande de `prepareConnection` transmet cette valeur avec
+`"newAttempt":true` et `"trackStop":true`. Le service vérifie la génération
+et renvoie celle de la nouvelle tentative. La CLI l'utilise jusqu'à
+`wireguard.connect` ou `openvpn.importAndConnect`. Un repli sur OpenVPN
+réutilise la même génération sans demander de nouvelle tentative.
 
-Un arrêt effectif, même pendant l'enrôlement, ou un redémarrage du service
-invalide cette valeur. Le service la vérifie dès la réception puis sous le
-verrou du moteur avant de poursuivre. Une valeur périmée donne
-`operation_cancelled` et met fin à la commande, sans repli. La commande
-s'arrête aussi si une préparation ultérieure ne renvoie plus la même
-valeur. Un ancien service qui ne fournit pas `stopGeneration` à la première
-préparation reste utilisable, sans ce suivi entre appels.
+Un arrêt effectif, une nouvelle préparation indépendante, une activation
+réussie ou un redémarrage du service invalident la génération précédente.
+Le service vérifie la valeur reçue à la réception puis sous le verrou du
+moteur. Une valeur périmée donne `operation_cancelled` et termine la
+commande sans repli. Une suspension de migration nécessite une préparation
+encore valide du même client pour le protocole concerné. Sans génération
+fournie par le service, le client ne peut pas suivre les arrêts entre appels.
+
+Lors d'un changement de serveur dans la fenêtre, la demande de reconnexion
+garde sa génération pendant le suivi de la migration. Celle-ci est vérifiée
+avant l'envoi du déplacement, y compris si l'API renouvelle la session.
+Une fois le déplacement accepté, la fenêtre suit l'appareil même si un
+arrêt, une autre connexion ou un changement de protocole annule la reprise.
+Si le service ne fournit pas de génération, la reconnexion différée reste
+manuelle.
+
+Le marqueur local de migration conserve la sélection initiale et, après un
+HTTP 429, la date de prochaine consultation autorisée. Cette échéance
+s'applique au bouton d'actualisation et au suivi automatique. Quand elle
+dépasse les deux minutes de suivi, la fenêtre attend une actualisation
+manuelle. Au retour de l'état `ready`, la fenêtre vérifie l'emplacement
+réel de l'appareil et relit les préférences partagées. L'écriture de
+`selected_location` utilise `store.compareAndSet` pour respecter une
+sélection plus récente de la CLI. Une ancienne version du service sans
+écriture conditionnelle conserve la sélection existante.
+
+La CLI suit aussi la liaison locale `current_device_id`. Après une attente,
+elle la vérifie avant de remplacer une identité, de révoquer un profil ou
+d'activer un tunnel. Elle transmet `expectedDeviceId` au service pour ces
+modifications locales. Une chaîne vide désigne une première inscription.
+Les modifications de la liaison utilisent `store.compareAndSet`. Si le
+service ne sait pas conditionner cette écriture, la CLI demande de le
+mettre à jour. Une révocation déjà transmise à l'API peut aboutir même si
+la commande a été annulée entre-temps. Elle ne déclenche alors aucune
+suppression locale ni nouvelle inscription de la part de cette commande.
+
+Pour `store.compareAndSet`, les trois champs `key`, `expected` et `value`
+sont obligatoires. Le service vérifie et remplace la valeur sous le verrou
+du stockage du compte. Il renvoie `true` en cas de succès, `false` sans
+écriture si la valeur actuelle diffère de la chaîne `expected`. Une valeur
+`expected` nulle exige une clé absente. Une valeur `value` nulle permet de
+supprimer uniquement la liaison d'appareil. Une écriture conditionnelle de
+`selected_location` préserve toute sélection différente enregistrée par la
+CLI pendant la migration. Pour le tunnel fractionné, la fenêtre et la CLI
+réappliquent la modification sur la dernière version enregistrée, dans la
+limite de quatre tentatives. La fenêtre applique les ajouts et retraits
+séparément à chaque liste. La CLI cible la liste du mode actif et s'arrête
+si le mode change entre deux tentatives. Un enregistrement illisible reste
+intact, sauf réinitialisation explicite par `fuzevpn split reset --confirm`.
+
+La CLI utilise `wireguard.disconnectAll` pour arrêter les deux protocoles
+sous un même verrou. Seule la réponse `not_implemented` d'un service
+antérieur entraîne deux appels distincts. La réponse complète de
+`system.status` avec `trackStop` indique par `trackedDisconnect` que le
+service peut vérifier `stopGeneration` au moment de l'arrêt et renvoyer
+la nouvelle génération si l'appelant demande ce suivi.
+
+La fenêtre relève également cette génération avant les lectures d'une
+commande de connexion. Elle conserve celle de la préparation lors de la
+suspension et de la reprise d'une migration. Si l'utilisateur arrête une
+connexion en cours depuis la fenêtre, celle-ci envoie immédiatement
+`wireguard.disconnectAll`, sans attendre la réponse d'une inscription.
+Quand la requête en cours se termine, la fenêtre vérifie l'état du service
+sans renouveler l'arrêt, même si la réponse à l'arrêt a été perdue.
+Une connexion établie entre-temps depuis le terminal reste donc active.
+Seul un service qui répond `not_implemented` déclenche le traitement
+antérieur par protocole.
 
 L'interface attend `waitEvent` en continu, relance l'attente dès la réponse
 et regroupe les changements de tunnel en attente dans l'ordre de leur
-dernière réception. Elle relit l'état à la première synchronisation, après
+dernière réception. Les indications de réseau et de sortie de veille ont
+leur propre file. Si la vérification du compte attend une réponse après
+un démarrage hors ligne, l'interface peut donc traiter un arrêt de la CLI
+sans attendre cette réponse. La vérification du compte continue. L'arrêt
+annule la connexion au lancement dès sa réception, même si sa notification
+attend encore derrière une lecture de l'état du tunnel. Une commande de
+connexion ultérieure de l'utilisateur reste possible.
+
+L'interface relit l'état à la première synchronisation, après
 un trou dans l'historique et à chaque redémarrage du service. Dans ce
 dernier cas et lors du premier abonnement, elle revérifie la disponibilité
 d'OpenVPN et des moteurs Stealth et AmneziaWG. Même déconnectée, elle relit l'état tous les cinq
@@ -229,14 +312,17 @@ Un arrêt externe reçu depuis cette demande interrompt les reconnexions
 automatiques jusqu'à la prochaine connexion demandée, sans signaler de
 coupure inattendue.
 
-Si une commande de l'interface est alors en route vers une connexion, elle
-est annulée comme par le bouton Déconnecter, puis l'interface envoie sa
-propre déconnexion, qui relâche ce que cette commande a pu préparer ou
-connecter entre-temps : sans cela, l'annulation par le service de son appel
-en cours passerait pour un échec ordinaire et la chaîne automatique
-connecterait le protocole suivant contre l'arrêt demandé. De même, aucun
-repli ne suit une opération que le service refuse avec
-`operation_cancelled`. Cette annulation ne s'applique pas aux événements
+Si un arrêt externe intervient pendant une connexion de l'interface,
+celle-ci abandonne la commande locale et ses replis, puis relit l'état
+du service au retour de l'appel en cours. Elle n'envoie aucune nouvelle
+déconnexion, car une commande plus récente peut déjà avoir établi un
+autre tunnel. Le même traitement s'applique quand le service renvoie
+`operation_cancelled`. Une connexion externe ou une perte d'historique
+annule les reprises en attente. L'interface compare aussi la génération du
+service au moment de programmer une reprise et au début de la commande,
+lorsque le service fournit cette information.
+
+L'annulation de la commande locale ne s'applique pas aux événements
 rejoués après le démarrage, qui ne disent rien d'une commande lancée depuis.
 Les événements reçus pendant le démarrage de l'interface sont gardés puis
 rejoués une fois le démarrage fini ; tant que le détenteur d'un tunnel
@@ -1243,12 +1329,17 @@ précédé.
 protection en place (celles que l'interface vient de préparer), jamais
 celles de l'ancienne connexion ; une connexion Stealth est reprise par
 Stealth (voir [Mode furtif](#mode-furtif-stealth)). Après un redémarrage
-du service, quand la protection WireGuard restaurée appartient à
-l'appelant, il reprend
-`wireguard-last.json` sous les mêmes conditions que la connexion au
-démarrage, tant que cette protection n'a pas été levée, qu'aucune connexion
-n'a réussi et qu'aucun client n'a demandé une nouvelle connexion. Une
-déconnexion explicite oublie les configurations de reprise en mémoire et
+du service, `reconnect` ne reprend `wireguard-last.json` que pour le
+propriétaire d'une protection WireGuard restaurée portant
+`resume_wireguard`. Le service inscrit cet indicateur dans
+`protection.json` après la connexion et la sauvegarde réussies. Une
+préparation du même protocole par le même compte conserve l'indicateur.
+Une suspension de migration ou une nouvelle tentative de connexion
+l'efface avant de retirer le tunnel, même si la tentative échoue. Une
+protection créée par une ancienne version sans cet indicateur reste
+active, sans autoriser la reprise implicite du serveur. L'option de
+connexion au démarrage et le fichier `resume.json` restent indépendants.
+Une déconnexion explicite oublie les configurations de reprise en mémoire et
 met fin à cette reprise : une protection préparée ensuite ne ramène jamais
 l'ancienne configuration. Un `reconnect` (des deux protocoles) lit sa
 configuration avant d'attendre le verrou du service, puis vérifie sous ce
@@ -1307,6 +1398,23 @@ Elle propose AmneziaWG sur un emplacement dont
 connue du moteur (`system.hello`, objet `amneziawg`) et l'IPv4
 (`supported_ip_families`). Une capacité mal formée masque AmneziaWG sur cet
 emplacement seulement. Une erreur temporaire conserve le dernier catalogue.
+L'annuaire et les réglages publient ensemble les emplacements et leurs
+capacités. Une réponse plus ancienne ne peut plus remplacer cette liste.
+
+Au lancement, l'interface privilégie l'emplacement choisi explicitement
+dans la fenêtre ou le terminal. En l'absence de choix, elle reprend le
+dernier emplacement de l'historique des connexions réussies. Si cet
+emplacement a disparu, elle demande une nouvelle sélection. Seule une
+suggestion encore inutilisée peut changer avec le protocole. Avant une
+connexion manuelle, la fenêtre relit les préférences partagées. Un
+protocole inconnu ou illisible empêche la connexion.
+
+Si la lecture du catalogue échoue au démarrage, la fenêtre conserve la
+demande de connexion au plus cinq minutes. Un arrêt ou un nouveau choix
+annule cette demande. Une liste reçue sans emplacement compatible donne
+lieu à un message immédiat. Avant de suspendre le tunnel pour changer de
+serveur, la fenêtre vérifie à nouveau la présence et la compatibilité de
+la cible confirmée.
 
 **Appareil et profils.** Si l'utilisateur choisit AmneziaWG en premier,
 le client crée l'appareil avec la seule clé publique AmneziaWG. Les deux
@@ -1340,7 +1448,9 @@ L'interface vérifie cet identifiant au chargement de la liste des appareils.
 La CLI le vérifie à la prochaine connexion VPN ou lors de la gestion des
 appareils. Dans les deux cas, la liste du compte connecté doit confirmer
 l'identifiant et la présence d'un profil AmneziaWG actif. Le nom de
-l'appareil ne sert jamais à l'identifier.
+l'appareil ne sert jamais à l'identifier. Si la fenêtre ne peut pas lire
+l'identifiant conservé, elle réessaie avant toute nouvelle inscription.
+Une seconde panne interrompt cette tentative sans consommer de place.
 
 **Activation.** L'interface enregistre l'identifiant dès la réponse de
 création, y compris si l'API renvoie `202`. Tant que l'état est `activating`,
@@ -1369,6 +1479,16 @@ AmneziaWG, l'API refuse de déplacer un appareil qui possède ce profil.
 Lors d'un refus `device_location_locked`, le client conserve les profils de
 cet appareil. Le retrait du seul profil AmneziaWG supprimerait aussi
 l'appareil logique.
+
+Une réponse positive de rattachement, y compris `202`, garde priorité sur
+une liste qui ne mentionne pas encore AmneziaWG. Avant de libérer un ancien
+profil OpenVPN pour déplacer WireGuard, la fenêtre Linux relit les profils
+de l'appareil et vérifie que la liaison et la commande restent valides.
+Un arrêt avant la révocation empêche son envoi. Si le serveur l'a déjà
+reçue, la fenêtre évite d'effacer le profil local d'une nouvelle tentative.
+Lors de la réutilisation d'un appareil avec OpenVPN, la fenêtre exige que
+son emplacement soit confirmé. Les autres appareils du compte peuvent
+rester sans emplacement.
 
 L'interface valide le profil avant tout appel au service : schéma, protocole,
 version, appareil, emplacement, `endpoint` IPv4 littérale avec son port, clé du serveur,
@@ -1667,6 +1787,21 @@ pour un tunnel Stealth.
 
 ## OpenVPN et DCO
 
+Lors de la création ou du renouvellement d'un profil, la CLI et la fenêtre
+exigent une réponse HTTP 201 qui désigne l'appareil demandé et le protocole
+`openvpn`. Une demande en double pile exige les deux familles IP dans
+l'activation. Sans famille demandée, le serveur peut renvoyer un ancien
+profil IPv4. Les deux clients vérifient ces cas avant l'import.
+
+La fenêtre conserve en mémoire les délais `Retry-After` par appareil.
+Le délai d'une opération en attente concerne la création ou le renouvellement
+en cours. Le délai d'une création refusée pour `ipv6_unavailable` s'applique
+aussi au nouvel essai sans IPv6. Le bouton « Réessayer » respecte ces délais.
+Si le serveur confirme un renouvellement en attente par
+`openvpn_operation_pending` avec `Retry-After`, même nul, la fenêtre cesse
+d'utiliser l'ancien certificat. Elle garde la demande de renouvellement
+pour la reprendre avec la même clé.
+
 Le service lance `openvpn` (2.5 minimum, 2.6+ pour DCO) avec un profil
 généré : UDP4/1194, `remote-cert-tls server`, `verify-x509-name <server_name>
 name`, `tls-crypt-v2`, `data-ciphers` reçus de l'API (liste blanche AES-GCM et
@@ -1941,9 +2076,13 @@ seul compte, sans client :
   ne remette pas en place le kill switch que l'administrateur vient de
   retirer. Une reprise interrompue à son tour par un nouvel arrêt est notée
   de nouveau, sauf si un client l'a arrêtée (déconnexion, déconnexion du
-  compte), même juste avant l'arrêt. Une connexion OpenVPN
-  n'est pas reprise, car sa clé `tls-crypt-v2` n'est jamais écrite sur
-  disque : l'interface, si elle est ouverte, se reconnecte par l'API ;
+  compte), même juste avant l'arrêt. Le service seul ne reprend pas une
+  connexion OpenVPN, car sa clé `tls-crypt-v2` n'est jamais écrite sur
+  disque. Si la reconnexion automatique est active, l'interface ouverte
+  peut demander une nouvelle activation à l'API après le redémarrage.
+  Sous protection persistante, elle exige un compte chargé, un serveur
+  confirmé identique à la sélection et aucune migration en cours.
+  Une déconnexion explicite annule la reprise.
 - sinon, la connexion au démarrage (`fuzevpn set autoconnect on`) du compte
   qui l'a activée, avec sa dernière configuration WireGuard
   (`wireguard-last.json`).
@@ -2033,4 +2172,6 @@ abandonnent sans rien réinstaller.
 | Textes | « Windows » est remplacé par « Linux » à l'affichage (`PlatformFeatures.adaptWording`). Les codes du service ont des textes Linux : `permission_denied` (groupe `fuzevpn` ou session locale active, y compris pour le stockage), `broker_unavailable` (`systemctl start fuzevpnd`, puis `fuzevpnd --recover-network`), OpenVPN absent (paquet `openvpn` 2.5+) ; le texte de `broker_unavailable` vaut aussi en cours de session (surveillance du tunnel, déconnexion restée sans réponse). `tunnel_handshake_timeout` (sous kill switch ; une protection partielle garde son texte, qui dit ce qui n'est pas bloqué), `captive_portal_suspected` et `clock_unsynchronized` ont un message propre, tout comme une protection dont la suppression est en attente (`releasePending`) ; un échec réseau ou TLS vers l'API pendant l'enrôlement l'indique (horloge fausse comprise) sans repli automatique vers OpenVPN, et, sous une protection retenue, l'interface demande une fois au service de sonder un portail captif (`resolveApiAddresses` avec `apiUnreachable: true`) pour donner le conseil du portail s'il en suggère un. Après un échec de transport vers l'API (démarrage, connexion au compte, emplacements, appareils, abonnement, filtre DNS, enrôlement, migration), l'interface demande une fois `system.connectivity` : hors ligne (ou `network_unavailable`), elle dit que l'ordinateur n'est pas connecté à Internet (cartes « Hors ligne » des emplacements et des appareils) ; en ligne, que le service FuzeVPN est injoignable et peut-être bloqué sur ce réseau, avec la suggestion d'essayer Stealth quand il est proposé ; une réponse inconnue garde les messages existants. La protection d'un autre compte qui n'a plus de session active (`ownerAway`) est présentée comme telle et « Déconnecter » (fenêtre, menu de la barre système, dialogue de sortie) la lève, sur les deux protocoles ; tant que ce compte a une session, l'interface n'offre rien et indique `sudo fuzevpn disconnect` |
 | Mode portable | Inexistant : le service systemd joue le rôle du service Windows installé |
 | Barre système | Icône AppIndicator (KDE, Xfce, Cinnamon, MATE, Ubuntu…), menu au clic, sans info-bulle. L'icône a un identifiant stable (`com.fuzevpn.FuzeVPN`) et le titre « FuzeVPN », pour que l'hôte garde les réglages de l'utilisateur d'un lancement à l'autre ; le menu n'est renvoyé que lorsque son contenu change. Un hôte StatusNotifier n'est compté que si le watcher en déclare un enregistré (`IsStatusNotifierHostRegistered`). Sans hôte (GNOME sans extension, widget Barre système retiré), la fermeture de la fenêtre ouvre la confirmation de sortie au lieu de la masquer, et un lancement `--minimized` affiche la fenêtre si aucun hôte n'est apparu quelques secondes après la première image (le temps que le panneau charge sa Barre système à l'ouverture de session) ; si l'hôte ou le watcher disparaît alors que la fenêtre est masquée, elle est réaffichée après quelques secondes. Relancer l'application rouvre la fenêtre existante |
-| Lancement à l'ouverture de session | Entrée XDG `~/.config/autostart/com.fuzevpn.FuzeVPN.desktop`. L'option n'est affichée active que si l'entrée lance `fuzevpn-gui` et n'a été désactivée ni par `Hidden=true` ni par `X-GNOME-Autostart-enabled=false` (réglages de session du bureau) ; la réactiver réécrit l'entrée |
+| Actions du menu | Une commande plus récente ou un changement de tunnel annoncé par le service annule le clic qui attend encore la présentation de la fenêtre. Quand le compte enregistré reste à vérifier, « Réessayer » relance sa vérification sans démarrer le VPN. L'arrêt d'un tunnel actif reste prioritaire. |
+| Notifications | Si l'utilisateur les a activées, les notifications passent par le canal de la fenêtre même si le module d'icône est indisponible. Le bureau distingue une déconnexion refusée, un état inconnu et une nouvelle connexion. L'arrêt explicite reste silencieux quand une seconde lecture confirme la déconnexion. |
+| Lancement à l'ouverture de session | L'entrée `com.fuzevpn.FuzeVPN.desktop` se trouve dans `$XDG_CONFIG_HOME/autostart` ou, par défaut, dans `~/.config/autostart`. L'interface vérifie les restrictions du bureau, l'accès à l'exécutable `fuzevpn-gui` désigné par `Exec` et l'éventuel `TryExec`. La lecture s'effectue sans retarder la surveillance du VPN ni la connexion automatique. Si elle échoue, l'option reste indéterminée et peut être relue. La réactivation réécrit l'entrée avec le lanceur du paquet. |

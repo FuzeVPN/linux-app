@@ -152,6 +152,10 @@ class SecureStore {
   Future<String?> selectedLocation() => _read(_selectedLocation);
   Future<void> saveSelectedLocation(String value) =>
       _write(_selectedLocation, value);
+
+  /// A completed remote move must never overwrite a later CLI selection.
+  Future<bool> compareAndSetSelectedLocation(String? expected, String value) =>
+      _compareAndSet(_selectedLocation, expected, value);
   Future<String?> themeMode() => _read(_themeMode);
   Future<void> saveThemeMode(String value) => _write(_themeMode, value);
   Future<String?> vpnProtocol() => _read(_vpnProtocol);
@@ -238,8 +242,33 @@ class SecureStore {
     return parsed;
   }
 
-  Future<void> saveSplitTunnelSettings(SplitTunnelSettings value) =>
-      _write(_splitTunnelSettings, value.toStorageValue());
+  /// Replay the edit if the CLI has updated the same record. Compare the
+  /// original bytes, including how the other client encoded the JSON.
+  Future<SplitTunnelSettings> updateSplitTunnelSettings(
+    SplitTunnelSettings before,
+    SplitTunnelSettings after,
+  ) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final raw = await _read(_splitTunnelSettings);
+      final current = raw == null
+          ? SplitTunnelSettings.disabled
+          : SplitTunnelSettings.tryParse(raw, strict: true);
+      if (current == null) {
+        throw const FormatException(
+          'Réglages du tunnel fractionné illisibles.',
+        );
+      }
+      final next = current.applyEdits(before: before, after: after);
+      if (await _compareAndSet(
+        _splitTunnelSettings,
+        raw,
+        next.toStorageValue(),
+      )) {
+        return next;
+      }
+    }
+    throw StateError('Concurrent split-tunnel settings update');
+  }
 
   Future<String?> _readLegacySetting(Future<String?> Function() reader) async {
     try {
@@ -253,6 +282,23 @@ class SecureStore {
   Future<void> saveCurrentDeviceId(String value) =>
       _write(_currentDeviceId, value);
   Future<void> clearCurrentDeviceId() => _delete(_currentDeviceId);
+
+  /// Never replace a newer CLI binding between reading it and committing a
+  /// refresh, a registration or a removal. A null value means deletion.
+  Future<bool> compareAndSetCurrentDeviceId(String? expected, String? value) =>
+      _compareAndSet(_currentDeviceId, expected, value);
+
+  Future<bool> _compareAndSet(
+    String key,
+    String? expected,
+    String? value,
+  ) async =>
+      await _channel.invokeMethod<bool>('compareAndSet', {
+        'key': key,
+        'expected': expected,
+        'value': value,
+      }) ==
+      true;
 
   Future<String?> amneziaWgDeviceId() => _read(_amneziaWgDeviceId);
   Future<void> saveAmneziaWgDeviceId(String value) =>
@@ -358,6 +404,10 @@ class SecureStore {
         deviceId: migration['device'] as String,
         targetLocationId: migration['target'] as String,
         userId: migration['user'] as String,
+        selectionAtStart: migration['selection'] as String?,
+        retryNotBefore: migration['retry_not_before'] == null
+            ? null
+            : DateTime.parse(migration['retry_not_before'] as String),
       );
     }
     final values = await Future.wait([
@@ -513,6 +563,8 @@ class SecureStore {
         'device': value.deviceId,
         'target': value.targetLocationId,
         'user': value.userId,
+        'selection': ?value.selectionAtStart,
+        'retry_not_before': ?value.retryNotBefore?.toUtc().toIso8601String(),
       };
 
   static String _encodeLocationIds(Iterable<String> values) => values

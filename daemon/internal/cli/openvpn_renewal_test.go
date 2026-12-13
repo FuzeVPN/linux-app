@@ -28,8 +28,9 @@ func refusal(status int, code string) openVPNAnswer {
 }
 
 func issued(certificate string, validity time.Duration) openVPNAnswer {
-	return openVPNAnswer{http.StatusOK, api.OpenVPNActivation{
-		DeviceID: "dev-1", Address: "10.9.0.2/32", IPFamilies: []string{"ipv4"},
+	return openVPNAnswer{http.StatusCreated, api.OpenVPNActivation{
+		DeviceID: "dev-1", Protocol: "openvpn", Address: "10.9.0.2/32",
+		Addresses: []string{"10.9.0.2/32"}, IPFamilies: []string{"ipv4"},
 		CertificatePEM: certificate, NotAfter: time.Now().Add(validity).UTC().Format(time.RFC3339),
 	}}
 }

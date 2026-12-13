@@ -47,6 +47,7 @@ class _StealthUiController extends AppController {
   bool offered = false;
   StealthStatus status = StealthStatus.unknown;
   bool active = false;
+  bool unknownTransport = false;
   Set<String>? stealthLocations;
   int availabilityRefreshes = 0;
   final preferences = <VpnProtocolPreference>[];
@@ -62,6 +63,9 @@ class _StealthUiController extends AppController {
 
   @override
   bool get stealthActive => active;
+
+  @override
+  bool get tunnelTransportUnknown => unknownTransport;
 
   @override
   Set<String>? get stealthLocationIds => stealthLocations;
@@ -339,6 +343,14 @@ void main() {
       ..rebuild();
     await tester.pump();
     expect(find.text('Protocole VPN : Stealth'), findsOneWidget);
+    expect(find.text('Protocole VPN : WireGuard'), findsNothing);
+    app
+      ..active = false
+      ..unknownTransport = true
+      ..rebuild();
+    await tester.pump();
+    expect(find.text('Protocole VPN : Indéterminé'), findsOneWidget);
+    expect(find.text('Protocole VPN : Stealth'), findsNothing);
     expect(find.text('Protocole VPN : WireGuard'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });

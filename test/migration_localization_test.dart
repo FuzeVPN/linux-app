@@ -27,7 +27,8 @@ void main() {
         'status': status,
         'retry_after_seconds': 2,
       }, expectedDeviceId: marker.deviceId);
-      final api = fixture.MigrationApi()..pollResults = [migration, migration];
+      final api = fixture.MigrationApi()
+        ..pollResults = [migration, migration, migration];
       final app =
           AppController(
               api: api,
@@ -60,6 +61,32 @@ void main() {
       expect(
         english.text(app.locationMigrationMessage!),
         draining ? 'Removing access to Windows 2…' : 'Activating on Windows 2…',
+      );
+      const name = 'Paris\nWindows 1';
+      app.locations = [
+        Location(
+          id: app.locations.single.id,
+          city: 'Paris',
+          countryCode: 'FR',
+          displayName: name,
+          supportedProtocols: {VpnProtocol.openVpn},
+        ),
+      ];
+      await app.pollLocationMigrationNow();
+      final progress = draining
+          ? 'Removing access to $name…'
+          : 'Activating on $name…';
+      expect(english.text(app.locationMigrationMessage!), progress);
+      app.locationMigrationError =
+          'Le suivi du changement de serveur est en pause.';
+      expect(
+        app.localizeMigrationNotice(english.text),
+        '$progress\nTracking of the server change is paused.',
+      );
+      expect(english.text('Annuler\nFermer'), 'Cancel\nClose');
+      expect(
+        english.text('Activation sur $name…\nRetrait de l’accès à Berlin…'),
+        'Activating on $name…\nRemoving access to Berlin…',
       );
     });
   }

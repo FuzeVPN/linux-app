@@ -71,8 +71,9 @@ class _ConnectionPage extends StatelessWidget {
                   ? 'Changement de serveur…'
                   : 'Changement de serveur',
               message:
-                  controller.locationMigrationNotice ??
-                  'Le changement de serveur est en cours.',
+                  controller.localizeMigrationNotice(context.tr) ??
+                  context.tr('Le changement de serveur est en cours.'),
+              messageLocalized: true,
               detail: controller.migrationReconnectPending
                   ? context.tr('Reconnexion automatique')
                   : null,
@@ -81,6 +82,7 @@ class _ConnectionPage extends StatelessWidget {
                   : null,
               onAction:
                   controller.canRefreshMigration &&
+                      !controller.migrationRetryPending &&
                       !controller.isPollingLocationMigration &&
                       !controller.isConnectionBusy
                   ? controller.pollLocationMigrationNow
@@ -123,7 +125,7 @@ class _ConnectionPage extends StatelessWidget {
                   : controller.errorMessage!,
               actionLabel: _isConnectionProgressMessage(controller)
                   ? null
-                  : 'Diagnostic',
+                  : _helpLabel,
               onAction: _isConnectionProgressMessage(controller)
                   ? null
                   : () => controller.selectSection(AppSection.help),
@@ -415,7 +417,18 @@ class _ConnectionHero extends StatelessWidget {
                 ],
               ),
             ),
-            _ConnectionSummary(controller: controller, enabled: enabled),
+            // External tunnels may have neither a start time nor a known
+            // location. Replace the timer, counters and pending read together.
+            _ConnectionSummary(
+              key: ValueKey((
+                controller.tunnelRevision,
+                controller.activeProtocol,
+                controller.connectedAt,
+                controller.vpnStatus == VpnStatus.connected,
+              )),
+              controller: controller,
+              enabled: enabled,
+            ),
           ],
         ),
       );
@@ -508,7 +521,11 @@ class _TunnelNetworkPainter extends CustomPainter {
 }
 
 class _ConnectionSummary extends StatefulWidget {
-  const _ConnectionSummary({required this.controller, required this.enabled});
+  const _ConnectionSummary({
+    super.key,
+    required this.controller,
+    required this.enabled,
+  });
 
   final AppController controller;
   final bool enabled;
@@ -519,12 +536,7 @@ class _ConnectionSummary extends StatefulWidget {
 
 class _ConnectionSummaryState extends State<_ConnectionSummary> {
   Timer? _timer;
-  // Counters read for the connection that started at [_trafficSession]. A
-  // tunnel found already running when the window opened has no known start:
-  // its counters are still the engine's own, so they are shown as well.
   TrafficStatistics? _traffic;
-  DateTime? _trafficSession;
-  bool _trafficRead = false;
   bool _trafficReading = false;
 
   @override
@@ -532,9 +544,6 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      if (widget.controller.vpnStatus != VpnStatus.connected) {
-        _trafficRead = false;
-      }
       if (widget.controller.connectedAt != null) setState(() {});
       // Counters are read every 2 seconds, only while this page shows a
       // connected tunnel.
@@ -544,7 +553,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
 
   Future<void> _refreshTraffic() async {
     final controller = widget.controller;
-    final session = controller.connectedAt;
+    final revision = controller.tunnelRevision;
     if (_trafficReading || controller.vpnStatus != VpnStatus.connected) {
       return;
     }
@@ -552,15 +561,11 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
     try {
       final traffic = await controller.trafficStatistics();
       if (!mounted ||
-          controller.connectedAt != session ||
+          controller.tunnelRevision != revision ||
           controller.vpnStatus != VpnStatus.connected) {
         return;
       }
-      setState(() {
-        _traffic = traffic;
-        _trafficSession = session;
-        _trafficRead = true;
-      });
+      setState(() => _traffic = traffic);
     } finally {
       _trafficReading = false;
     }
@@ -586,6 +591,8 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
               ? 'Stealth'
               : controller.amneziaWgActive
               ? 'AmneziaWG'
+              : controller.tunnelTransportUnknown
+              ? context.tr('Indéterminé')
               : (controller.activeProtocol ?? controller.vpnProtocol) ==
                     VpnProtocol.openVpn
               ? 'OpenVPN'
@@ -597,10 +604,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
             VpnProtocolPreference.stealth => 'Stealth',
             VpnProtocolPreference.amneziaWg => 'AmneziaWG',
           };
-    final traffic =
-        connected && _trafficRead && _trafficSession == controller.connectedAt
-        ? _traffic
-        : null;
+    final traffic = connected ? _traffic : null;
     final locationInfo = Row(
       children: [
         Container(

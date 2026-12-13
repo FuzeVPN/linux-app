@@ -469,7 +469,6 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		if err != nil || !decode(req.Args, &args) {
 			return nil, errInvalidConfig
 		}
-		e.forgetRestoredResumeFor(caller)
 		return nil, e.connectWireGuard(ctx, caller, args.wgConnectArgs, opts)
 	case "connectStealth":
 		var args wgConnectArgs
@@ -477,7 +476,6 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		if err != nil || !decode(req.Args, &args) || args.Stealth == nil || args.AmneziaWG != nil {
 			return nil, errInvalidConfig
 		}
-		e.forgetRestoredResumeFor(caller)
 		result, ipcErr := e.connectWireGuardVia(ctx, caller, args, opts, nil)
 		if ipcErr != nil {
 			return nil, ipcErr
@@ -492,14 +490,15 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		if err != nil || !decode(req.Args, &args) || args.AmneziaWG == nil || args.Stealth != nil {
 			return nil, errInvalidConfig
 		}
-		e.forgetRestoredResumeFor(caller)
 		return nil, e.connectWireGuard(ctx, caller, args.wgConnectArgs, opts)
 	case "tunnelTransport":
 		return e.tunnelTransport(), nil
 	case "reconnect":
 		return e.reconnectWireGuard(ctx, caller)
 	case "disconnect":
-		return nil, e.disconnect(ctx, caller, WireGuard)
+		return e.handleDisconnect(ctx, caller, WireGuard, req.Args)
+	case "disconnectAll":
+		return e.handleDisconnect(ctx, caller, "", req.Args)
 	case "suspendForMigration":
 		return nil, e.suspend(ctx, caller, WireGuard)
 	}
@@ -555,6 +554,9 @@ func (e *Engine) wireGuardTraffic(caller ipc.Caller) any {
 func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, method, account string) (any, *ipc.Error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.checkContinuation(ctx); err != nil {
+		return nil, err
+	}
 	current, err := e.wgIDs.Load(caller.UID)
 	if errors.Is(err, vault.ErrAccountUnverified) {
 		// The account cannot be checked now (directory service not
@@ -863,6 +865,8 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		opts = e.resumeOptions(WireGuard, opts)
 	} else if keepsArmedOptions(parent) {
 		opts = e.armedOptions(opts)
+	} else if err := e.forgetRestoredResumeFor(caller); err != nil {
+		return nil, err
 	}
 	// The excluded ranges come with the options: that conflict stays
 	// whatever the network. The local networks change with it.
@@ -1067,7 +1071,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	public, _ := id.PublicKey()
 	e.wireGuardConnectedLocked(&wgReconnectCache{uid: caller.UID, account: id.AccountID, publicKey: public, args: args, opts: opts})
 	if err := e.saveLastWireGuard(caller.UID, args, opts); err != nil {
-		slog.Warn("last WireGuard configuration not saved", "error", err)
+		slog.Warn("WireGuard resumption state not saved", "error", err)
 	}
 	slog.Info("WireGuard connected", "kernel", tunnel.Kernel, "amneziawg", tunnel.Amnezia, "ipv6", plan.tunnelIPv6, "split", string(opts.splitMode()))
 	if result != nil {
@@ -1173,6 +1177,7 @@ func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 	e.wgReconnect = cache
 	e.wgResumeLast = false
 	e.connections++
+	e.attempts.Add(1)
 	e.state.Unlock()
 }
 
@@ -1182,7 +1187,7 @@ func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 // attempt) or a suspension for a migration. Until a connection succeeds, a
 // reconnection then resumes nothing instead of the configuration that was
 // left, on another server or without the disguise the newer request asked
-// for (as forgetRestoredResume does for wireguard-last.json). The engine
+// for (as setWireGuardResumeLocked does for wireguard-last.json). The engine
 // lock is held.
 func (e *Engine) forgetReconnectLocked(protocols ...Protocol) {
 	e.state.Lock()
@@ -1206,25 +1211,38 @@ func (e *Engine) connectedSince(seen uint64) bool {
 	return e.connections != seen
 }
 
-// forgetRestoredResume stops the resumption of wireguard-last.json once a
-// client asks for a new connection: a later reconnect must resume that one,
-// or nothing, never the configuration in place before it.
-func (e *Engine) forgetRestoredResume() {
+// setWireGuardResumeLocked records whether a *subsequent* service may
+// resume wireguard-last.json for this protection. The last configuration
+// itself also serves the independent boot preference and must survive.
+// The engine lock is held. Persist a revocation before stopping the
+// previous tunnel, so a failed write cannot leave an abandoned target
+// eligible after a restart.
+func (e *Engine) setWireGuardResumeLocked(allow bool) *ipc.Error {
+	p := e.prot
+	if p != nil && p.Protocol == WireGuard && p.ResumeWireGuard != allow {
+		updated := *p
+		updated.ResumeWireGuard = allow
+		if err := e.persistProtection(&updated); err != nil {
+			slog.Warn("WireGuard resumption state not saved", "error", err)
+			return errStorage
+		}
+	}
 	e.state.Lock()
+	if p != nil && p.Protocol == WireGuard {
+		p.ResumeWireGuard = allow
+	}
 	e.wgResumeLast = false
 	e.state.Unlock()
+	return nil
 }
 
-// forgetRestoredResumeFor is forgetRestoredResume for a connection request
-// of caller, which ends the resumption only if the ownership check will let
-// it through: another account's connect, refused with
-// runtime_owned_by_another_user, must not change the owner's state. The
-// resumption only lasts while the restored protection is in place, so the
-// answer cannot change before the request takes the engine lock.
-func (e *Engine) forgetRestoredResumeFor(caller ipc.Caller) {
+// An obsolete or refused request cannot revoke the newer tunnel's
+// resumption. Call this only after beginOperation checked the guard.
+func (e *Engine) forgetRestoredResumeFor(caller ipc.Caller) *ipc.Error {
 	if e.callerOwns(caller) {
-		e.forgetRestoredResume()
+		return e.setWireGuardResumeLocked(false)
 	}
+	return nil
 }
 
 // lastWireGuardFor returns the last WireGuard configuration of caller that
@@ -1244,16 +1262,54 @@ func (e *Engine) lastWireGuardFor(caller ipc.Caller) (lastWireGuard, bool) {
 	if !waiting {
 		return last, false
 	}
-	if err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); err != nil {
-		return last, false
-	}
-	if last.AccountID == "" || e.idsFor(last.Args).BoundAccount(caller.UID) != last.AccountID {
-		return last, false
-	}
-	return last, true
+	ready, _ := e.loadBootConnection(caller.UID, &last)
+	return last, ready
 }
 
 // disconnect is the explicit user request to stop protocol.
+func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
+	_, err := e.handleDisconnect(ctx, caller, protocol, nil)
+	return err
+}
+
+// An empty protocol releases everything in a single critical section. A
+// switch can also target one protocol conditionally and use the generation
+// returned under the same lock to continue its own connection.
+func (e *Engine) handleDisconnect(ctx context.Context, caller ipc.Caller, protocol Protocol, raw json.RawMessage) (any, *ipc.Error) {
+	var args struct {
+		TrackStop bool `json:"trackStop"`
+	}
+	if len(raw) != 0 && !decode(raw, &args) {
+		return nil, errInvalidConfig
+	}
+	if !e.callerMayRelease(caller) {
+		return nil, errOwnedByAnotherUser
+	}
+	// Only an unconditional user stop interrupts a running activation.
+	// A continuation must wait to see whether that activation supersedes it.
+	conditional := operationGuard(ctx) != nil
+	if !conditional {
+		e.cancelOperation(caller, true)
+	}
+	if err := e.lockForRelease(ctx, caller); err != nil {
+		return nil, err
+	}
+	defer e.mu.Unlock()
+	if conditional {
+		if err := e.checkContinuation(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := e.disconnectLocked(ctx, caller, protocol); err != nil {
+		return nil, err
+	}
+	if args.TrackStop {
+		return map[string]any{"stopGeneration": e.stopGeneration()}, nil
+	}
+	return nil, nil
+}
+
+// disconnectLocked stops one protocol or, for disconnectAll, both.
 //
 // When the protection belongs to the other protocol (prepared for a switch
 // to it, possibly before its tunnel exists), only the tunnel of protocol is
@@ -1270,15 +1326,10 @@ func (e *Engine) lastWireGuardFor(caller ipc.Caller) (lastWireGuard, bool) {
 //
 // Without a protection, only the tunnel of protocol is stopped if the other
 // one is up; otherwise everything is released.
-func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
-	if !e.callerMayRelease(caller) {
-		return errOwnedByAnotherUser
+func (e *Engine) disconnectLocked(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
+	if protocol == "" {
+		return e.disconnectAllLocked(ctx, caller)
 	}
-	e.cancelOperation(caller, true)
-	if err := e.lockForRelease(ctx, caller); err != nil {
-		return err
-	}
-	defer e.mu.Unlock()
 	iface := wg.InterfaceName
 	if protocol == OpenVPN {
 		iface = ovpn.InterfaceName
@@ -1321,6 +1372,10 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 		}
 		return nil
 	}
+	return e.disconnectAllLocked(ctx, caller)
+}
+
+func (e *Engine) disconnectAllLocked(ctx context.Context, caller ipc.Caller) *ipc.Error {
 	// A stop during enrollment is effective even without a live tunnel,
 	// including when removing the released protection still needs a retry.
 	e.stops.Add(1)
@@ -1331,11 +1386,11 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 		// its removal). Without the event, the interface would take the
 		// explicit stop for an interruption and arm the protection again to
 		// reconnect.
-		slog.Info("disconnected, release incomplete", "protocol", string(protocol))
+		slog.Info("disconnected, release incomplete")
 		e.events.publishFor("tunnelDisconnected", caller)
 		return ipcErr
 	}
-	slog.Info("disconnected", "protocol", string(protocol))
+	slog.Info("disconnected")
 	e.events.publishFor("tunnelDisconnected", caller)
 	return nil
 }
@@ -1347,17 +1402,35 @@ func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protoc
 	if !e.callerMayRelease(caller) {
 		return errOwnedByAnotherUser
 	}
-	e.cancelOperation(caller, true)
+	// A migration must not cancel an in-flight replacement. Wait for it
+	// to finish, then recheck the original source before taking it down.
 	if err := e.lockForRelease(ctx, caller); err != nil {
 		return err
 	}
 	defer e.mu.Unlock()
+	if err := e.checkContinuation(ctx); err != nil {
+		return err
+	}
+	// A preparation may have transferred ownership to another protocol
+	// without moving the tunnel yet. Never tear down the other routes.
+	e.state.RLock()
+	wrongSource := protocol == WireGuard && (e.ovpnProc != nil || e.iface == ovpn.InterfaceName) ||
+		protocol == OpenVPN && (e.wgTunnel != nil || e.iface == wg.InterfaceName)
+	e.state.RUnlock()
+	if wrongSource {
+		return errCancelled
+	}
 	if protocol == WireGuard {
+		if err := e.setWireGuardResumeLocked(false); err != nil {
+			return err
+		}
 		e.stopWireGuardLocked()
 	} else {
 		e.stopOpenVPNLocked()
 	}
 	e.forgetReconnectLocked(protocol)
 	e.lowerToPreparedLocked(ctx)
+	e.prepared.Store(nil)
+	e.events.publishFor("statusChanged", caller)
 	return nil
 }

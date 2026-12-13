@@ -90,7 +90,7 @@ func (f *fakeService) handle(req ipc.Request) (any, *ipc.Error) {
 	case "wireguard.disconnect", "openvpn.disconnect":
 		return nil, nil
 	case "system.status":
-		return map[string]any{"tunnel": nil, "protection": nil}, nil
+		return map[string]any{"tunnel": nil, "protection": nil, "autoConnect": false}, nil
 	case "wireguard.resolveApiAddresses":
 		return []string{}, nil
 	}

@@ -19,6 +19,7 @@ class _SettingsController extends AppController {
         openVpn: fixtures.ProbeOpenVpn(),
       ) {
     profile = fixtures.account;
+    launchWithWindowsKnown = true;
     language = AppLanguage.french;
     section = AppSection.settings;
     isInitialized = true;

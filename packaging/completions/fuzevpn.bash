@@ -21,7 +21,12 @@ _fuzevpn() {
                 COMPREPLY=($(compgen -W "--protocol" -- "$cur"))
             fi ;;
         devices) [[ $cword -eq 2 ]] && COMPREPLY=($(compgen -W "remove" -- "$cur")) ;;
-        split) [[ $cword -eq 2 ]] && COMPREPLY=($(compgen -W "add remove" -- "$cur")) ;;
+        split)
+            if [[ $cword -eq 2 ]]; then
+                COMPREPLY=($(compgen -W "add remove reset" -- "$cur"))
+            elif [[ $cword -eq 3 && "$prev" == reset ]]; then
+                COMPREPLY=($(compgen -W "--confirm" -- "$cur"))
+            fi ;;
         set)
             if [[ $cword -eq 2 ]]; then
                 COMPREPLY=($(compgen -W "killswitch dns-protection webrtc-protection auto-reconnect protocol autoconnect lan split-tunnel split-mode" -- "$cur"))

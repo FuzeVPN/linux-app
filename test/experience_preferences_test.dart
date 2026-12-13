@@ -39,6 +39,126 @@ const _profile = UserProfile(
 );
 
 void main() {
+  for (final setting in ['auto', 'notifications']) {
+    test('lecture de $setting indisponible, puis rétablie', () async {
+      final store = _LaunchStore(unavailable: setting, autoConnect: true);
+      final wg = _ExperienceWireGuard();
+      final app = _controller(store: store, wireGuard: wg);
+      addTearDown(app.dispose);
+      await app.initialize();
+      expect(app.autoConnectKnown, setting != 'auto');
+      expect(app.notificationsEnabledKnown, setting != 'notifications');
+      expect(app.windowsNotificationsEnabled, isFalse);
+      expect(app.experienceSettingsError, isNotNull);
+      expect(wg.connectCalls, setting == 'auto' ? 0 : 1);
+      store.unavailable = '';
+      await app.retryLaunchPreferences();
+      expect(app.experienceSettingsError, isNull);
+      expect(app.autoConnectOnLaunch, isTrue);
+      expect(app.windowsNotificationsEnabled, isFalse);
+      expect(wg.connectCalls, 1);
+      await app.retryLaunchPreferences();
+      expect(wg.connectCalls, 1);
+    });
+  }
+
+  test(
+    'relire les notifications ne peut pas déclencher une connexion',
+    () async {
+      final store = _LaunchStore(unavailable: 'both', autoConnect: true);
+      final wg = _ExperienceWireGuard();
+      final app = _controller(store: store, wireGuard: wg);
+      addTearDown(app.dispose);
+      await app.initialize();
+      store.unavailable = '';
+      await app.retryLaunchPreferences(notificationsOnly: true);
+      expect(app.notificationsEnabledKnown, isTrue);
+      expect(app.autoConnectKnown, isFalse);
+      expect(wg.connectCalls, 0);
+    },
+  );
+
+  test('une lecture rétablie respecte une préférence désactivée', () async {
+    final store = _LaunchStore(unavailable: 'auto');
+    final wg = _ExperienceWireGuard();
+    final app = _controller(store: store, wireGuard: wg);
+    addTearDown(app.dispose);
+    await app.initialize();
+    expect(app.autoConnectKnown, isFalse);
+    store.unavailable = '';
+    await app.retryLaunchPreferences();
+    expect(app.autoConnectKnown, isTrue);
+    expect(app.autoConnectOnLaunch, isFalse);
+    expect(app.experienceSettingsError, isNull);
+    expect(wg.connectCalls, 0);
+  });
+
+  test(
+    'un arrêt pendant la relecture annule la demande de lancement',
+    () async {
+      final store = _LaunchStore(unavailable: 'auto', autoConnect: true);
+      final wg = _ExperienceWireGuard();
+      final app = _controller(store: store, wireGuard: wg);
+      addTearDown(app.dispose);
+      await app.initialize();
+      final gate = _WriteGate();
+      store.unavailable = '';
+      store.autoRead = gate;
+      final retry = app.retryLaunchPreferences();
+      await gate.started.future;
+      await app.setAutoConnectOnLaunch(false);
+      gate.release.complete();
+      await retry;
+      expect(app.autoConnectKnown, isTrue);
+      expect(app.autoConnectOnLaunch, isFalse);
+      expect(wg.connectCalls, 0);
+    },
+  );
+
+  for (final refused in [false, true]) {
+    test('lecture tardive du thème, écriture refusée = $refused', () async {
+      final gate = _WriteGate();
+      final store = _LaunchStore()
+        ..themeRead = gate
+        ..refuseTheme = refused;
+      final app = _controller(store: store);
+      addTearDown(app.dispose);
+      final start = app.initialize();
+      await gate.started.future;
+      await app.setTheme(ThemeMode.dark);
+      gate.release.complete();
+      await start;
+      expect(app.themeMode, refused ? ThemeMode.system : ThemeMode.dark);
+      expect(app.themeMode.name, store.theme);
+    });
+  }
+
+  for (final initial in [false, true]) {
+    test(
+      'préférence modifiée pendant le chargement, initiale = $initial',
+      () async {
+        final api = _PendingLocations();
+        final store = _ExperienceStore(autoConnect: initial);
+        final wg = _ExperienceWireGuard();
+        final app = AppController(
+          api: api,
+          store: store,
+          window: _ExperienceWindow(),
+          wireguard: wg,
+          openVpn: _ExperienceOpenVpn(),
+        );
+        addTearDown(app.dispose);
+        final start = app.initialize();
+        await api.gate.started.future;
+        await app.setAutoConnectOnLaunch(!initial);
+        api.gate.release.complete();
+        await start;
+        expect(store.savedAutoConnect, !initial);
+        expect(wg.connectCalls, 0);
+      },
+    );
+  }
+
   for (final setting in ['startup', 'autoConnect', 'notifications']) {
     test('deux écritures rapides de $setting restent ordonnées', () async {
       final gate = _WriteGate();
@@ -449,6 +569,55 @@ class _ExperienceWindow extends WindowBridge {
   ) {}
   @override
   void stopConnectivityListener() {}
+}
+
+class _LaunchStore extends _ExperienceStore {
+  _LaunchStore({this.unavailable = '', super.autoConnect});
+  String unavailable;
+  _WriteGate? autoRead;
+  _WriteGate? themeRead;
+  bool refuseTheme = false;
+  String theme = 'system';
+
+  @override
+  Future<String?> autoConnectOnLaunch() async {
+    if (unavailable == 'auto' || unavailable == 'both') {
+      throw StateError('unavailable');
+    }
+    final old = await super.autoConnectOnLaunch();
+    await autoRead?.wait();
+    return old;
+  }
+
+  @override
+  Future<String?> windowsNotifications() async {
+    if (unavailable == 'notifications' || unavailable == 'both') {
+      throw StateError('unavailable');
+    }
+    return 'false';
+  }
+
+  @override
+  Future<String?> themeMode() async {
+    final old = theme;
+    await themeRead?.wait();
+    return old;
+  }
+
+  @override
+  Future<void> saveThemeMode(String value) async {
+    if (refuseTheme) throw StateError('refused');
+    theme = value;
+  }
+}
+
+class _PendingLocations extends _ExperienceApi {
+  final gate = _WriteGate();
+  @override
+  Future<List<Location>> locations() async {
+    await gate.wait();
+    return super.locations();
+  }
 }
 
 class _ExperienceApi extends ApiClient with NoStealthApi {

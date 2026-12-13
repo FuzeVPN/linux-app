@@ -41,6 +41,7 @@ Couverture réelle des tests Go :
 | `netconf` | routage par marque : forme des objets (sans root), installation, vérification et réparation (root) ; `resolv.conf` et systemd-resolved (sauvegarde, restauration, reprise après plantage) ; sonde de portail captif et sondes de connectivité contre des serveurs locaux, une seule sonde partagée ; liens et routes par défaut lus par netlink (root) |
 | `wg` | âge de la dernière poignée de main (horloge monotone) et cohérence des préfixes du tunnel, configuration UAPI d'AmneziaWG (ordre des clés, clé d'en-tête en hexadécimal, marque), contrôle des paramètres et de la MTU, version annoncée égale au module lié, moteur amneziawg-go lié démarré sur une interface et un transport en mémoire (configuration relue clé par clé par `IpcGet`, poignée de main et paquet échangé avec un pair de test) (sans root) ; tunnel AmneziaWG réel dont le transport doit porter la marque pour franchir une règle nft, et dont un paquet atteint le pair (root) |
 | `api` | client du serveur FuzeVPN contre un serveur de test local : redirections refusées, hôte unique, validation des réponses, renouvellement et rotation de session (sans root) |
+| `sysbus` | partage et réouverture de la connexion D-Bus, délai d'attente et appels concurrents quand le bus ne répond plus (sans root) |
 | `cmd/fuzevpnd` | verrou d'instance unique, racine comparée à celle du processus 1 (chroot), récupération qui laisse le réseau depuis une autre racine, kill switch d'amorçage écarté seulement dans une autre racine prouvée (sans root) |
 | `cmd/fuzevpn` | **aucun test** |
 
@@ -55,10 +56,10 @@ sudo unshare -n sh -c 'ip link set lo up && ./engine.test -test.v'
 
 Ils exigent `nft`, `ip`, `unshare`, `nsenter`, `dbus-daemon`, `ping` et
 `openvpn` 2.5+ (paquets Ubuntu `nftables iproute2 util-linux dbus
-iputils-ping openvpn`), et le pilote `tun` (`/dev/net/tun`) pour le tunnel
-AmneziaWG. Un test dont l'outil manque est ignoré avec sa raison (`-test.v`),
-jamais en échec ; la CI, où tout est installé, refuse qu'un test soit ignoré
-dans les deux passes.
+iputils-ping openvpn`), et le pilote `tun` (`/dev/net/tun`) pour les tunnels
+AmneziaWG et OpenVPN. Un test dont l'outil manque indique sa raison
+d'omission avec `-test.v`. La CI exige que chaque test ou sous-test ignoré
+réussisse dans l'autre passe.
 
 Les tests du confinement d'OpenVPN n'ont besoin d'aucun compte sur la
 machine : ils donnent au service un fichier `passwd` à eux, avec un uid et
@@ -138,6 +139,11 @@ flutter test
 flutter run -d linux             # nécessite le service en marche
 ```
 
+L'import PowerShell et la génération des catalogues Dart utilisent
+`tool/l10n/protected_terms.txt`. Pour protéger un nouveau nom de produit ou
+de protocole dans les traductions, modifiez cette liste et relancez les
+deux contrôles.
+
 Pour reproduire les contrôles de rendu de la CI sous Ubuntu 24.04, suivez
 les [instructions sur les polices Noto](../test/goldens/linux/README.md)
 et lancez `FUZEVPN_TEST_LINUX_FONTS=1 flutter test`.
@@ -206,6 +212,24 @@ Les tests Go de `daemon/internal/api/shared_device_test.go` et
 WireGuard, la réutilisation de l'appareil par OpenVPN et les refus de
 migration sans retrait du profil AmneziaWG.
 
+Les deux clients partagent les cas d'activation de
+`daemon/internal/api/testdata/openvpn_activation.json`. En cas de changement
+du contrat de l'API, vérifiez la création et le renouvellement des profils
+avec `test/openvpn_contract_test.dart` et `TestOpenVPNActivationContract`
+dans `daemon/internal/api`.
+
+Pour reproduire les scénarios où la CLI et la fenêtre interviennent sur la
+même connexion, lancez ces suites depuis la racine du dépôt sous Linux.
+Elles couvrent les arrêts pendant une inscription, les réponses tardives,
+les migrations et les modifications simultanées des préférences.
+
+```sh
+flutter test test/linux_stop_generation_test.dart test/service_event_order_test.dart \
+  test/location_migration_lifecycle_test.dart test/shared_location_preferences_test.dart \
+  test/linux_shared_account_test.dart test/split_tunnel_test.dart
+(cd daemon && go test -count=1 ./internal/cli ./internal/engine ./internal/vault)
+```
+
 `test/stealth_controller_test.dart` couvre le contrôleur du mode Stealth
 (entrées et cache, erreurs de l'API, reconnexion, repli automatique, hors
 ligne ou API injoignable) et `test/stealth_ui_test.dart` les écrans (choix
@@ -239,6 +263,15 @@ autre (`flutter pub get --enforce-lockfile`, puis `flutter build linux
 --no-pub`) : après un changement de `pubspec.yaml`, lancer `flutter pub get`
 et versionner le `pubspec.lock` obtenu, sinon la construction s'arrête.
 
+En cas d'échec de configuration, installer la dépendance manquante puis
+relancer la construction. CMake conserve le répertoire local `bundle` sous
+le répertoire de compilation, sauf préfixe indiqué explicitement. Si un
+ancien cache incomplet contient déjà `/usr/local`, repartir dans un répertoire
+neuf en déplaçant `build/linux/x64/release` (ou `build/linux/arm64/release`)
+avant de relancer Flutter. Après génération des fichiers Linux, exécuter
+`bash packaging/tests/cmake-prefix.sh` pour contrôler les destinations de
+la reprise et d'une configuration neuve, sans installer de fichier.
+
 `tools/test-publish-repos.sh` teste le script de publication sans réseau ni
 vraie clé (exige `reprepro`, `createrepo-c`, `rpm` avec `rpmbuild`, `gpg`) :
 signatures, ordre d'envoi, version publiée une seconde fois, version
@@ -254,12 +287,13 @@ le fichier du projet, et rotation de la clé.
 
 - binaires de test Go compilés avec `-race` et exécutés d'abord sans root.
   La seconde passe exécute chaque binaire en root dans un espace de noms
-  réseau distinct (`sudo unshare -n`). Le job échoue si un test ignoré en
-  root n'a pas réussi sans root
-  (`tools/check-root-skips.sh` : un test ignoré dans les deux passes n'a
-  jamais tourné), ou si `engine`, `ipc`, `netconf`, `vault`, `firewall`,
-  `identity`, `ovpn`, `cli`, `wg`, `api`, `stealth` ou `cmd/fuzevpnd` n'a
-  plus aucun test ; avant `go vet`, `tools/check-xray-tree.sh` vérifie que
+  réseau distinct (`sudo unshare -n`). Tout test ignoré dans une passe
+  doit réussir dans l'autre, y compris si un parent ignoré masque un
+  sous-test (`tools/check-root-skips.sh`). `tools/check-service-tests.sh`
+  exige des fichiers de test pour chaque paquet local lié au service ou à
+  la CLI, y compris `internal/sysbus`. Seul le point d'entrée `cmd/fuzevpn`
+  qui transmet les arguments à la CLI est exempté. Avant `go vet`,
+  `tools/check-xray-tree.sh` vérifie que
   `third_party/xray-core` est le module épinglé avec ses seuls correctifs ;
   après les tests, dix secondes de fuzzing de `FuzzParseStartTime` ;
 - vérification de l'import PowerShell et des catalogues, analyse et tests
@@ -273,8 +307,9 @@ le fichier du projet, et rotation de la clé.
   fichiers fixées à celle du commit (`SOURCE_DATE_EPOCH`) ;
 - installation dans Ubuntu 22.04/24.04/26.04, Debian 12/13, la Fedora
   courante et Rocky Linux 9 avec EPEL (amd64), Ubuntu 24.04 et Fedora (arm64),
-  dans des conteneurs avec `NET_ADMIN` : groupe `fuzevpn`, bibliothèques de
-  l'interface (`ldd`), `fuzevpn status` sans service, toutes les règles
+  dans des conteneurs avec `NET_ADMIN` : groupe `fuzevpn`, lanceur
+  `/usr/bin/fuzevpn-gui`, code Dart, moteur Flutter, ressources, données
+  ICU et bibliothèques de l'interface (`ldd`), `fuzevpn status` sans service, toutes les règles
   rendues (toutes phases et options) vérifiées par le `nft` de la
   distribution (`nft -c` dans l'espace de noms du conteneur, qui ne peut pas
   en créer d'autre ; le binaire de test `firewall` est compilé statiquement
@@ -287,6 +322,9 @@ le fichier du projet, et rotation de la clé.
   purge. Sous Ubuntu 24.04, les deux architectures passent aussi la
   validation du fichier de bureau installé avec `desktop-file-validate`
   et des métadonnées AppStream avec `appstreamcli validate --no-net`.
+  Dans une session D-Bus et un affichage Xvfb temporaires, la CI lance
+  `/usr/bin/fuzevpn-gui` et attend que GTK affiche sa fenêtre après le
+  rendu de la première image Flutter.
 - publication sur une étiquette `vX.Y.Z`, une à la fois (groupe de
   concurrence `linux-repo-publish`). Le script contrôle d'abord
   l'arborescence téléchargée du bucket, qu'il ne tient pas pour sûre (voir
@@ -305,8 +343,11 @@ son commentaire.
 
 ## Ce que les tests ne couvrent pas
 
-Aucun test automatique n'établit un vrai tunnel : il faut une machine Linux
-(ou VM) avec un compte FuzeVPN de test. Le mode Stealth n'est jamais testé
+Les tests automatisés établissent des tunnels avec des pairs locaux.
+Par exemple, `TestClientAgainstLocalServer` vérifie la reconnexion du client
+après un redémarrage du serveur OpenVPN. Pour vérifier le parcours complet
+avec les serveurs FuzeVPN, il faut une machine Linux (ou VM) et un compte
+de test. Le mode Stealth n'est jamais testé
 de bout en bout avec un vrai client et un vrai serveur Xray : les tests du
 paquet `stealth` s'arrêtent à une fausse entrée locale, et le test root de
 `engine` remplace le moteur par un relais UDP (dans un même processus, le

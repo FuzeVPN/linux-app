@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
 #
-# Adds the packages of a directory to the signed APT and DNF repositories,
+# Adds one build per package, architecture and format to the signed APT
+# and DNF repositories, checks the GUI's exact APT dependency on the core,
 # verifies every signature with the public key shipped in the packages, then
 # optionally prepares the files of a release page and uploads the
 # repository tree.
@@ -312,6 +313,38 @@ rpm_name() {
         --queryformat '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "$1" 2>/dev/null || true
 }
 
+# Check the entire batch before importing anything. File names alone do
+# not identify a .deb. Two builds of one package would otherwise both be
+# released even though reprepro keeps only the newer one.
+declare -A deb_jobs=() deb_versions=() rpm_jobs=()
+expected_files=()
+for deb in "${debs[@]}"; do
+    name=$(dpkg-deb --field "$deb" Package)
+    version=$(dpkg-deb --field "$deb" Version)
+    arch=$(dpkg-deb --field "$deb" Architecture)
+    published_package "$name" || fail "$deb: $name is not one of $PUBLISHED_PACKAGES"
+    [[ "$arch" == amd64 || "$arch" == arm64 ]] || fail "unknown architecture: $deb"
+    # reprepro drops the epoch from file names: two versions would share one file.
+    [[ "$version" != *:* ]] || fail "$deb: version $version has an epoch"
+    [[ -z "${deb_jobs[$name:$arch]:-}" ]] || fail "multiple .deb files for $name ($arch)"
+    deb_jobs[$name:$arch]=$deb
+    deb_versions[$name:$arch]=$version
+    expected_files+=("${name}_${version}_${arch}.deb")
+done
+for rpm_file in "${rpms[@]}"; do
+    case "$rpm_file" in
+        *.x86_64.rpm) arch=x86_64 ;;
+        *.aarch64.rpm) arch=aarch64 ;;
+        *) fail "unknown architecture: $rpm_file" ;;
+    esac
+    [[ "$(rpm_name "$rpm_file")" == "$(basename "$rpm_file")" ]] || fail "$rpm_file is not named after its header, or is not one of $PUBLISHED_PACKAGES without an epoch"
+    name=$(rpm "${rpm_private[@]}" --nosignature -qp --queryformat '%{NAME}' "$rpm_file")
+    [[ -z "${rpm_jobs[$name:$arch]:-}" ]] || fail "multiple .rpm files for $name ($arch)"
+    rpm_jobs[$name:$arch]=$rpm_file
+    expected_files+=("${rpm_file##*/}")
+done
+release_files=()
+
 # verify_rpm_tree: stops unless REPO/rpm holds only, for each known
 # architecture, packages of PUBLISHED_PACKAGES signed by the project key and
 # named after their header (an older signed package under the name of a new
@@ -388,6 +421,35 @@ pooled_deb() {
     fi
 }
 
+# Compare the batch with the final index, including any GUI that was
+# already in the repository. A core-only update must leave it installable.
+check_apt_batch() {
+    local arch=$1 name requested held published gui='' core='' depends
+    for name in $PUBLISHED_PACKAGES; do
+        held=$(reprepro -b "$APT_BUILD" -A "$arch" --list-format '${version}\n' list stable "$name")
+        requested=${deb_versions[$name:$arch]:-}
+        # reprepro skips an older package with status 0.
+        if [[ -n "$requested" && "$held" != "$requested" ]]; then
+            fail "$name $requested ($arch) did not enter the APT index, which holds ${held:-no version of it}"
+        fi
+        [[ -n "$held" ]] || continue
+        published=$(pooled_deb "$name" "$held" "$arch")
+        [[ -n "$published" ]] || fail "$name $held ($arch) is missing from the APT pool"
+        case "$name" in
+            fuzevpn-core) core=$held ;;
+            fuzevpn) gui=$published ;;
+        esac
+        if [[ -n "$requested" ]]; then
+            release_files+=("$REPO/apt/${published#"$APT_BUILD/"}")
+        fi
+    done
+    if [[ -n "$gui" ]]; then
+        depends=$(dpkg-deb --field "$gui" Depends)
+        [[ -n "$core" && ",${depends//[[:space:]]/}," == *",fuzevpn-core(=$core),"* ]] ||
+            fail "fuzevpn ($arch) needs an exact fuzevpn-core dependency matching the APT index (${core:-none}), found: ${depends:-none}"
+    fi
+}
+
 if [[ ${#debs[@]} -gt 0 ]]; then
     echo "==> APT repository"
     mkdir -p "$APT_BUILD/conf"
@@ -405,14 +467,11 @@ EOF
     while read -r _ path <&3; do
         reprepro -b "$APT_BUILD" --export=silent-never includedeb stable "$REPO/apt/$path"
     done 3< "$WORK/apt.signed"
-    for deb in "${debs[@]}"; do
-        name=$(dpkg-deb --field "$deb" Package)
-        version=$(dpkg-deb --field "$deb" Version)
-        arch=$(dpkg-deb --field "$deb" Architecture)
-        published_package "$name" || fail "$deb: $name is not one of $PUBLISHED_PACKAGES"
-        # reprepro drops the epoch from file names: two versions would share
-        # one file.
-        [[ "$version" != *:* ]] || fail "$deb: version $version has an epoch"
+    for job in "${!deb_jobs[@]}"; do
+        deb=${deb_jobs[$job]}
+        name=${job%:*}
+        arch=${job#*:}
+        version=${deb_versions[$job]}
         source=$deb
         published=$(pooled_deb "$name" "$version" "$arch")
         if [[ -n "$published" ]] && ! cmp -s "$deb" "$published"; then
@@ -428,17 +487,9 @@ EOF
             cp "$published" "$source"
         fi
         reprepro -b "$APT_BUILD" --export=silent-never includedeb stable "$source"
-        # reprepro skips, with status 0, a package older than the one the
-        # index holds.
-        held=$(reprepro -b "$APT_BUILD" -A "$arch" --list-format '${version}\n' list stable "$name")
-        [[ "$held" == "$version" ]] ||
-            fail "$name $version ($arch) did not enter the APT index, which holds ${held:-no version of it}"
-        if [[ -n "${RELEASE_DIR:-}" ]]; then
-            published=$(pooled_deb "$name" "$version" "$arch")
-            [[ -n "$published" ]] || fail "$name $version ($arch) is missing from the APT pool"
-            cp "$published" "$RELEASE_DIR/"
-        fi
     done
+    check_apt_batch amd64
+    check_apt_batch arm64
     reprepro -b "$APT_BUILD" export stable
     rm -rf "$REPO/apt"
     mkdir -p "$REPO/apt"
@@ -447,14 +498,9 @@ fi
 
 if [[ ${#rpms[@]} -gt 0 ]]; then
     echo "==> DNF repository"
-    for rpm_file in "${rpms[@]}"; do
-        case "$rpm_file" in
-            *.x86_64.rpm) arch=x86_64 ;;
-            *.aarch64.rpm) arch=aarch64 ;;
-            *) fail "unknown architecture: $rpm_file" ;;
-        esac
-        # The name decides which published package this one is.
-        [[ "$(rpm_name "$rpm_file")" == "$(basename "$rpm_file")" ]] || fail "$rpm_file is not named after its header, or is not one of $PUBLISHED_PACKAGES without an epoch"
+    for job in "${!rpm_jobs[@]}"; do
+        rpm_file=${rpm_jobs[$job]}
+        arch=${job#*:}
         mkdir -p "$REPO/rpm/$arch"
         target="$REPO/rpm/$arch/$(basename "$rpm_file")"
         if [[ -e "$target" ]]; then
@@ -467,9 +513,7 @@ if [[ ${#rpms[@]} -gt 0 ]]; then
             rpmsign --define "_gpg_name $GPG_KEY_ID" --define "_openpgp_sign_id $GPG_KEY_ID" \
                 --addsign "$target"
         fi
-        if [[ -n "${RELEASE_DIR:-}" ]]; then
-            cp "$target" "$RELEASE_DIR/"
-        fi
+        release_files+=("$target")
     done
     for directory in "$REPO"/rpm/*/; do
         # From the packages alone: createrepo_c --update would copy what the
@@ -508,6 +552,10 @@ done
 
 if [[ -n "${RELEASE_DIR:-}" ]]; then
     echo "==> Release files in $RELEASE_DIR"
+    cp -- "${release_files[@]}" "$RELEASE_DIR/"
+    printf '%s\n' "${expected_files[@]}" | sort > "$WORK/release.expected"
+    (cd "$RELEASE_DIR" && printf '%s\n' *.deb *.rpm) | sort > "$WORK/release.actual"
+    diff "$WORK/release.expected" "$WORK/release.actual" || fail "release package list differs from the batch"
     (cd "$RELEASE_DIR" && sha256sum -- *.deb *.rpm > SHA256SUMS)
     gpg --batch --yes --local-user "$GPG_KEY_ID" --detach-sign --armor "$RELEASE_DIR/SHA256SUMS"
     verify_signature "$RELEASE_DIR/SHA256SUMS.asc" "$RELEASE_DIR/SHA256SUMS" || fail "bad signature: SHA256SUMS.asc"

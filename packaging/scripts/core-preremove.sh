@@ -3,7 +3,7 @@
 # FuzeVPN network rule so the computer keeps its normal connection.
 #
 # Disabling only removes symbolic links and works without a running systemd
-# (chroot, image build): it is always done, so no link to a removed unit is
+# (chroot, image build): do it even there so no link to a removed unit is
 # left in /etc/systemd/system/*.wants. Stopping needs a running systemd.
 #
 # The recovery is asked in every case. fuzevpnd itself tells whether it runs
@@ -16,6 +16,24 @@ set -e
 # the package manager runs the script.
 root=${FUZEVPN_PKG_ROOT:-}
 
+# Keep going through both units and the recovery even after a failure.
+run_systemd() {
+    if output=$("$@" 2>&1); then
+        return 0
+    else
+        status=$?
+    fi
+    # A Debian policy refusal is intentional, including in image builds.
+    if [ "$1" = deb-systemd-invoke ] && [ "$status" = 101 ]; then
+        return 0
+    fi
+    {
+        echo "fuzevpn-core warning - $* failed (exit $status)."
+        [ -z "$output" ] || printf '%s\n' "$output"
+        echo "Check systemctl status fuzevpnd.service and journalctl -u fuzevpnd.service."
+    } >&2
+}
+
 removing=0
 case "$1" in
     remove|purge|0) removing=1 ;;
@@ -25,14 +43,16 @@ if [ "$removing" = 1 ]; then
     if [ -d "$root/run/systemd/system" ]; then
         # deb-systemd-invoke honours policy-rc.d on Debian.
         if command -v deb-systemd-invoke >/dev/null 2>&1; then
-            deb-systemd-invoke stop fuzevpnd.service >/dev/null 2>&1 || true
+            run_systemd deb-systemd-invoke stop fuzevpnd.service
         else
-            systemctl stop fuzevpnd.service >/dev/null 2>&1 || true
+            run_systemd systemctl stop fuzevpnd.service
         fi
     fi
     if command -v systemctl >/dev/null 2>&1; then
-        systemctl disable fuzevpnd.service >/dev/null 2>&1 || true
-        systemctl disable fuzevpnd-early-boot.service >/dev/null 2>&1 || true
+        run_systemd systemctl disable fuzevpnd.service
+        run_systemd systemctl disable fuzevpnd-early-boot.service
+    elif [ ! -e "$root/var/lib/fuzevpn/.enable-pending" ]; then
+        echo "fuzevpn-core warning - systemctl is missing. Check for remaining links to fuzevpnd.service and fuzevpnd-early-boot.service in /etc/systemd/system/*.wants." >&2
     fi
     if [ -x "$root/usr/sbin/fuzevpnd" ]; then
         # A failure does not stop the removal, but it is said: the rules
@@ -49,6 +69,7 @@ if [ "$removing" = 1 ]; then
     fi
     # A later reinstallation (dpkg passes it the old version, as for an
     # upgrade) must enable the service again.
+    rm -f "$root/var/lib/fuzevpn/.enable-pending"
     mkdir -p "$root/var/lib/fuzevpn" && touch "$root/var/lib/fuzevpn/.package-removed"
 fi
 exit 0

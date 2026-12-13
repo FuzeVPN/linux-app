@@ -265,6 +265,16 @@ class _WindowsUpdateCache {
 }
 
 class ApiClient {
+  static final _deviceMutationGuard = Object();
+
+  /// Carry a command's validity check through connection setup and the
+  /// optional second HTTP attempt after session renewal. Other simultaneous
+  /// API calls must never inherit the command's cancellation state.
+  static Future<T> withDeviceMutationGuard<T>(
+    Future<void> Function() validate,
+    Future<T> Function() action,
+  ) => runZoned(action, zoneValues: {_deviceMutationGuard: validate});
+
   ApiClient({
     HttpClient? client,
     Uri? baseUri,
@@ -1605,6 +1615,11 @@ class ApiClient {
       final activeRequest = await (cancellation?.wait(pending) ?? pending);
       request = activeRequest;
       cancellation?.check();
+      if (method != 'GET' && path.startsWith('/v1/devices/')) {
+        final guard =
+            Zone.current[_deviceMutationGuard] as Future<void> Function()?;
+        if (guard != null) await guard().timeout(remaining());
+      }
       DiagnosticLog.record(
         area: 'api_request',
         event: 'open_completed',

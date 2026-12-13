@@ -89,6 +89,22 @@ cat > "$T/root" <<'EOF'
 PASS
 EOF
 expect "a subtest that never ran in either run fails" 1 "TestKernel/ipv6"
+# Reverse the logs. The parent is skipped as root, hiding the child that
+# was skipped in the regular run. Its sibling and parent both passed.
+mv "$T/root" "$T/first"
+mv "$T/user" "$T/root"
+mv "$T/first" "$T/user"
+expect "a skip under a parent absent as root fails" 1 "TestKernel/ipv6"
+
+cat > "$T/user" <<'EOF'
+--- SKIP: TestOnlyAsUser (0.00s)
+--- SKIP: TestBoth (0.00s)
+EOF
+cat > "$T/root" <<'EOF'
+--- SKIP: TestOnlyAsRoot (0.00s)
+--- SKIP: TestBoth (0.00s)
+EOF
+expect "the union of skipped tests is reported once, in order" 1 $'TestBoth\nTestOnlyAsRoot\nTestOnlyAsUser'
 
 # A test that failed as a regular user and skipped as root did not pass.
 cat > "$T/user" <<'EOF'

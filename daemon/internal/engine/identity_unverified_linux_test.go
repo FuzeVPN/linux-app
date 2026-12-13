@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,42 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
+
+func TestBootConnectionRetriesAccountLookupForBothRecords(t *testing.T) {
+	calls, failAt := 0, 0
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(func(uid uint32) (vault.Account, error) {
+		calls++
+		if calls == failAt {
+			return vault.Account{}, errors.New("temporary directory service failure")
+		}
+		return vault.Account{Name: "carol"}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := bootTestEngine(t)
+	e.vault, e.wgIDs = v, identity.WireGuardStore{Vault: v}
+	const uid = 70001
+	bootTestRecords(t, e, uid)
+	run := &bootRun{kind: bootAutoConnect, uid: uid, unverified: true}
+	for _, lookup := range []int{1, 2} {
+		calls, failAt = 0, lookup
+		if !e.refreshBootConnection(run) || !run.unverified {
+			t.Fatalf("temporary failure at lookup %d ended the wait", lookup)
+		}
+	}
+	failAt = 0
+	if !e.refreshBootConnection(run) || run.unverified || run.account != "acct-1" {
+		t.Fatal("the boot connection did not recover when the directory returned")
+	}
+	if err := e.wgIDs.Delete(uid); err != nil {
+		t.Fatal(err)
+	}
+	run.unverified = true
+	if e.refreshBootConnection(run) {
+		t.Fatal("the boot connection still waits for a missing identity")
+	}
+}
 
 // switchableAccount resolves one directory-service account, or reports that
 // no account has its uid, as getent does while SSSD is not answering.
@@ -109,7 +146,7 @@ func TestBootConnectionWaitsForAnUnverifiedAccount(t *testing.T) {
 	if _, ipcErr := e.wireGuardIdentity(context.Background(), caller, "getOrCreatePublicKey", "account-1"); ipcErr != nil {
 		t.Fatal(ipcErr)
 	}
-	args := wgConnectArgs{Endpoint: "vpn.example.com:51820", Addresses: []string{"10.64.0.2/32"}}
+	args := bootTestArgs(t)
 	if err := e.saveLastWireGuard(caller.UID, args, Options{KillSwitch: true}); err != nil {
 		t.Fatal(err)
 	}

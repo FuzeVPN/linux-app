@@ -5,6 +5,7 @@ package engine
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -20,14 +21,32 @@ import (
 )
 
 type storeArgs struct {
-	Key   string  `json:"key"`
-	Value *string `json:"value"`
+	Key      string          `json:"key"`
+	Value    json.RawMessage `json:"value"`
+	Expected json.RawMessage `json:"expected"`
 }
 
-func (e *Engine) handleStore(caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
+func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
 	var args storeArgs
 	if !decode(req.Args, &args) {
 		return nil, ipc.Errorf("invalid_argument", "missing key")
+	}
+	// Identity operations check the binding under mu. A newer binding must
+	// not slip between that check and the operation, even from an older
+	// client using unconditional write or delete. Other keys stay independent.
+	if args.Key == "current_device_id" && (req.Method == "write" || req.Method == "delete" || req.Method == "compareAndSet") {
+		if req.Method == "compareAndSet" {
+			guarded, err := e.guardContinuation(ctx, req.Args)
+			if err != nil {
+				return nil, err
+			}
+			ctx = guarded
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if err := e.checkContinuation(ctx); err != nil {
+			return nil, err
+		}
 	}
 	failure := func(err error) *ipc.Error {
 		switch {
@@ -49,13 +68,31 @@ func (e *Engine) handleStore(caller ipc.Caller, req ipc.Request) (any, *ipc.Erro
 		}
 		return value, nil
 	case "write":
-		if args.Value == nil {
+		var value *string
+		if !decode(args.Value, &value) || value == nil {
 			return nil, ipc.Errorf("invalid_argument", "missing value")
 		}
-		if err := e.store.Write(caller.UID, args.Key, *args.Value); err != nil {
+		if err := e.store.Write(caller.UID, args.Key, *value); err != nil {
 			return nil, failure(err)
 		}
 		return nil, nil
+	case "compareAndSet":
+		switch args.Key {
+		case "split_tunnel_settings", "current_device_id", "selected_location":
+		default:
+			return nil, ipc.Errorf("invalid_argument", "key not supported for conditional writes")
+		}
+		// Both fields are mandatory. JSON null means absence and is distinct
+		// from a missing argument or a stored empty string.
+		var expected, value *string
+		if !decode(args.Expected, &expected) || !decode(args.Value, &value) || (value == nil && args.Key != "current_device_id") {
+			return nil, ipc.Errorf("invalid_argument", "invalid expected value or replacement")
+		}
+		saved, err := e.store.CompareAndSet(caller.UID, args.Key, expected, value)
+		if err != nil {
+			return nil, failure(err)
+		}
+		return saved, nil
 	case "delete":
 		if err := e.store.Delete(caller.UID, args.Key); err != nil {
 			return nil, failure(err)
@@ -75,7 +112,8 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		return e.hello(), nil
 	case "status":
 		var args struct {
-			TrackStop bool `json:"trackStop"`
+			TrackStop      bool `json:"trackStop"`
+			GenerationOnly bool `json:"generationOnly"`
 		}
 		// A client that does not arm a protection can still follow stops
 		// during enrollment. Capture the generation before reading status.
@@ -83,8 +121,14 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 			return e.status(ctx, caller), nil
 		}
 		generation := e.stopGeneration()
+		if args.GenerationOnly {
+			// A continuation check between API requests needs neither
+			// a new traffic sample nor a settings read.
+			return map[string]any{"stopGeneration": generation}, nil
+		}
 		result := e.status(ctx, caller)
 		result["stopGeneration"] = generation
+		result["trackedDisconnect"] = true
 		return result, nil
 	case "waitEvent":
 		// The arguments are optional: without them, or when they do not
@@ -193,15 +237,19 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	dco := e.ovpnDCO
 	e.state.RUnlock()
 	result := map[string]any{
-		"protection":  nil,
-		"tunnel":      nil,
-		"autoConnect": e.autoConnectEnabledFor(caller.UID),
+		"protection": nil,
+		"tunnel":     nil,
+		// null is distinct from an explicitly disabled boot connection.
+		"autoConnect": nil,
 		// No protection, but its table is still installed (contract C9).
 		"releasePending": e.releasePending(),
 		// The kill switch restored at this start of the service was not in
 		// place when it started (Restore): the traffic was not blocked
 		// between the start of the network and that of the service.
 		"killSwitchGapAtStart": e.killSwitchGap.Load(),
+	}
+	if s, err := e.readSettings(); err == nil {
+		result["autoConnect"] = s.autoConnectEnabledFor(caller.UID)
 	}
 	if protected {
 		result["protection"] = map[string]any{

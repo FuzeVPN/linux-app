@@ -7,7 +7,7 @@
 #
 #   tools/test-publish-repos.sh
 #
-# Requirements: reprepro, dpkg-deb, createrepo_c, rpm (rpmbuild, rpmsign,
+# Requirements: reprepro, dpkg-deb, apt-get, createrepo_c, rpm (rpmbuild, rpmsign,
 # rpmkeys, rpmdb), gpg, gpgv.
 set -uo pipefail
 # The sort order the expected lists are written in, and the messages of the
@@ -56,7 +56,7 @@ EOF
 chmod +x "$T/bin/rclone"
 export PATH="$T/bin:$PATH" RCLONE_LOG="$T/rclone.log"
 
-# make_deb DIR MARK NAME VERSION ARCH [FIELD]: the .deb of NAME VERSION-1;
+# make_deb DIR MARK NAME VERSION ARCH [FIELD] [CORE_VERSION]: the .deb of NAME VERSION-1;
 # MARK changes the contents only. An epoch of VERSION is not in the file
 # name. FIELD is how the control file writes "Version: ".
 make_deb() {
@@ -65,6 +65,9 @@ make_deb() {
     mkdir -p "$out" "$tree/DEBIAN" "$tree/usr/share/doc/$name"
     printf 'Package: %s\n%s%s-1\nArchitecture: %s\nSection: net\nPriority: optional\nMaintainer: Test <test@example.invalid>\nDescription: publication test\n' \
         "$name" "$field" "$version" "$arch" > "$tree/DEBIAN/control"
+    if [[ "$name" == fuzevpn ]]; then
+        printf 'Depends: fuzevpn-core (= %s-1)\n' "${7:-$version}" >> "$tree/DEBIAN/control"
+    fi
     echo "$mark" > "$tree/usr/share/doc/$name/build"
     dpkg-deb --build --root-owner-group "$tree" "$out/${name}_${version#*:}-1_$arch.deb" >/dev/null
 }
@@ -211,6 +214,70 @@ check "release holds the 8 packages" test "$(find "$T/release-next" -name '*1.0.
 for file in "$T/release-next"/*.deb; do
     check "released $(basename "$file") is the built file" cmp -s "$file" "$T/next/$(basename "$file")"
 done
+
+# Give the solver just the local index and an empty installation. This
+# also exercises the arm64 index on amd64 without installing anything.
+apt_simulation() {
+    local repo=$1 arch=$2 work="$T/solver-$2"
+    mkdir -p "$work/lists/partial" "$work/cache" "$work/empty"
+    : > "$work/status"
+    echo "deb [arch=$arch] file:/publication-test stable main" > "$work/local.list"
+    cp "$repo/apt/dists/stable/main/binary-$arch/Packages" \
+        "$work/lists/_publication-test_dists_stable_main_binary-${arch}_Packages" || return 1
+    apt-get -s -qq --no-download -o Dir::Etc::sourcelist="$work/local.list" \
+        -o Dir::Etc::sourceparts="$work/empty" -o Dir::State::status="$work/status" \
+        -o Dir::State::lists="$work/lists" -o Dir::Cache="$work/cache" \
+        -o APT::Architecture="$arch" install fuzevpn
+}
+
+for arch in amd64 arm64; do
+    check "APT installs the complete update ($arch)" apt_simulation "$T/repo-next" "$arch"
+    mkdir "$T/core-$arch"
+    cp "$T/next/fuzevpn-core_1.0.1-1_$arch.deb" "$T/core-$arch/"
+    cp -a "$T/repo" "$T/paired-$arch"
+    refused "core-only update would break the existing GUI ($arch)" "$T/core-$arch" "$T/paired-$arch" \
+        "fuzevpn ($arch) needs an exact fuzevpn-core dependency" RELEASE_DIR="$T/unpaired-$arch"
+    check "refused release is empty ($arch)" test -z "$(ls -A "$T/unpaired-$arch")"
+    check "old APT repository is intact ($arch)" diff -qr "$T/repo/apt" "$T/paired-$arch/apt"
+    check "APT still installs the old pair ($arch)" apt_simulation "$T/paired-$arch" "$arch"
+
+    echo "== server-only APT repository ($arch)"
+    publish "$T/out-server" "$T/core-$arch" "$T/server-$arch" RELEASE_DIR="$T/release-server-$arch"
+    status=$?
+    check "publication succeeds" test "$status" = 0 || tail -20 "$T/out-server"
+    check "only the requested core is released" test "$(awk '{print $2}' "$T/release-server-$arch/SHA256SUMS")" = \
+        "fuzevpn-core_1.0.1-1_$arch.deb"
+done
+
+echo "== only one architecture updated in a two-architecture repository"
+mkdir "$T/pair-one"
+cp "$T/next"/*_amd64.deb "$T/pair-one/"
+cp -a "$T/repo" "$T/repo-one"
+publish "$T/out-one" "$T/pair-one" "$T/repo-one" RELEASE_DIR="$T/release-one"
+status=$?
+check "publication succeeds" test "$status" = 0 || tail -20 "$T/out-one"
+check "the unchanged architecture stays in the pool" test "$(pool_of "$T/repo-one")" = \
+    "fuzevpn-core_1.0.0-1_arm64.deb fuzevpn-core_1.0.1-1_amd64.deb fuzevpn_1.0.0-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb "
+check "only the requested pair is released" test "$(awk '{print $2}' "$T/release-one/SHA256SUMS" | tr '\n' ' ')" = \
+    "fuzevpn-core_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_amd64.deb "
+
+make_deb "$T/wrong-pin" wrong-pin fuzevpn 1.0.1 amd64 "Version: " 1.0.0
+cp "$T/next/fuzevpn-core_1.0.1-1_amd64.deb" "$T/wrong-pin/"
+refused "matching package versions with the wrong GUI dependency" "$T/wrong-pin" "$T/repo-pin" \
+    "needs an exact fuzevpn-core dependency"
+
+mkdir "$T/mixed-deb" "$T/mixed-rpm"
+cp "$T/pkgs"/*.deb "$T/next"/*.deb "$T/mixed-deb/"
+refused "two .deb versions in one batch" "$T/mixed-deb" "$T/repo-mixed-deb" \
+    "multiple .deb files" RELEASE_DIR="$T/release-mixed"
+check "no release files before batch validation" test -z "$(ls -A "$T/release-mixed")"
+check "no APT imports before batch validation" test ! -e "$T/repo-mixed-deb/apt"
+make_deb "$T/reversed" reversed fuzevpn-core 1.0.9 arm64
+make_deb "$T/reversed" reversed fuzevpn-core 1.0.10 arm64
+refused "lexicographic and numeric orders disagree" "$T/reversed" "$T/repo-reversed" \
+    "multiple .deb files for fuzevpn-core (arm64)"
+cp "$T/pkgs"/*.rpm "$T/next"/*.rpm "$T/mixed-rpm/"
+refused "two RPM versions in one batch" "$T/mixed-rpm" "$T/repo-mixed-rpm" "multiple .rpm files"
 
 echo "== reprepro state and DNF metadata left in the tree"
 cp -a "$T/repo" "$T/repo-state"

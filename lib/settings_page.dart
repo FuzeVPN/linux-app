@@ -3,6 +3,30 @@ part of 'app_shell.dart';
 
 enum _SettingsCategory { general, connection, privacy, updates }
 
+class _UnavailableSetting extends StatelessWidget {
+  const _UnavailableSetting({
+    required this.title,
+    required this.icon,
+    required this.retry,
+  });
+
+  final String title;
+  final IconData icon;
+  final VoidCallback? retry;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(icon),
+    title: Text(context.tr(title)),
+    subtitle: Text(context.tr('Indisponible')),
+    trailing: IconButton(
+      tooltip: context.tr('Réessayer'),
+      onPressed: retry,
+      icon: const Icon(Icons.refresh),
+    ),
+  );
+}
+
 /// Linux packages are updated by APT or DNF: no in-app update category.
 List<_SettingsCategory> get _visibleSettingsCategories => [
   for (final category in _SettingsCategory.values)
@@ -22,6 +46,8 @@ class _SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<_SettingsPage> {
   _SettingsCategory _category = _SettingsCategory.general;
   final _languageFieldKey = GlobalKey<FormFieldState<AppLanguage>>();
+  // Keep the draft and any pending submission when the panel changes parents.
+  final _splitTunnelPanelKey = GlobalKey<_SplitTunnelPanelState>();
   bool _restoringLanguageSelection = false;
   AppController get controller => widget.controller;
 
@@ -133,32 +159,54 @@ class _SettingsPageState extends State<_SettingsPage> {
             subtitle: 'Démarrage et notifications.',
             edgeToEdge: true,
             children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.power_settings_new_outlined),
-                title: Text(context.tr('Lancer avec Windows')),
-                // Linux shows the window if the desktop has no tray host.
-                subtitle: PlatformFeatures.isLinux
-                    ? null
-                    : Text(
-                        context.tr(
-                          'Démarre discrètement près de l’horloge, sans ouvrir la fenêtre.',
+              if (!controller.launchWithWindowsKnown)
+                _UnavailableSetting(
+                  title: 'Lancer avec Windows',
+                  icon: Icons.power_settings_new_outlined,
+                  retry: controller.readingLaunchAtStartup
+                      ? null
+                      : controller.readLaunchAtStartup,
+                )
+              else
+                SwitchListTile(
+                  secondary: const Icon(Icons.power_settings_new_outlined),
+                  title: Text(context.tr('Lancer avec Windows')),
+                  // Linux shows the window if the desktop has no tray host.
+                  subtitle: PlatformFeatures.isLinux
+                      ? null
+                      : Text(
+                          context.tr(
+                            'Démarre discrètement près de l’horloge, sans ouvrir la fenêtre.',
+                          ),
                         ),
-                      ),
-                value: controller.launchWithWindows,
-                onChanged: controller.setLaunchWithWindows,
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_none_outlined),
-                title: Text(context.tr('Notifications Windows')),
-                subtitle: Text(
-                  context.tr(
-                    'Affiche uniquement les connexions, interruptions inattendues et erreurs importantes.',
-                  ),
+                  value: controller.launchWithWindows,
+                  onChanged: controller.setLaunchWithWindows,
                 ),
-                value: controller.windowsNotificationsEnabled,
-                onChanged: controller.setWindowsNotifications,
-              ),
+              const Divider(height: 1),
+              if (!controller.notificationsEnabledKnown)
+                _UnavailableSetting(
+                  title: 'Notifications Windows',
+                  icon: Icons.notifications_none_outlined,
+                  retry:
+                      !controller.isInitialized ||
+                          controller.retryingLaunchPreferences
+                      ? null
+                      : () => controller.retryLaunchPreferences(
+                          notificationsOnly: true,
+                        ),
+                )
+              else
+                SwitchListTile(
+                  secondary: const Icon(Icons.notifications_none_outlined),
+                  title: Text(context.tr('Notifications Windows')),
+                  subtitle: Text(
+                    context.tr(
+                      'Affiche uniquement les connexions, interruptions inattendues et erreurs importantes.',
+                    ),
+                  ),
+                  value: controller.windowsNotificationsEnabled,
+                  onChanged: controller.setWindowsNotifications,
+                ),
               if (controller.experienceSettingsError case final error?)
                 Padding(
                   padding: const EdgeInsets.all(20),
@@ -244,7 +292,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               _AdBlockerSwitch(controller: controller),
             ],
           ),
-          _SplitTunnelPanel(controller: controller),
+          _SplitTunnelPanel(key: _splitTunnelPanelKey, controller: controller),
         ];
 
         final connection = <Widget>[
@@ -254,17 +302,28 @@ class _SettingsPageState extends State<_SettingsPage> {
             subtitle: 'Connexion et reconnexion automatiques.',
             edgeToEdge: true,
             children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.login_outlined),
-                title: Text(context.tr('Connexion au démarrage')),
-                subtitle: Text(
-                  context.tr(
-                    'Se connecte automatiquement au dernier emplacement utilisé.',
+              if (!controller.autoConnectKnown)
+                _UnavailableSetting(
+                  title: 'Connexion au démarrage',
+                  icon: Icons.login_outlined,
+                  retry:
+                      !controller.isInitialized ||
+                          controller.retryingLaunchPreferences
+                      ? null
+                      : controller.retryLaunchPreferences,
+                )
+              else
+                SwitchListTile(
+                  secondary: const Icon(Icons.login_outlined),
+                  title: Text(context.tr('Connexion au démarrage')),
+                  subtitle: Text(
+                    context.tr(
+                      'Se connecte automatiquement au dernier emplacement utilisé.',
+                    ),
                   ),
+                  value: controller.autoConnectOnLaunch,
+                  onChanged: controller.setAutoConnectOnLaunch,
                 ),
-                value: controller.autoConnectOnLaunch,
-                onChanged: controller.setAutoConnectOnLaunch,
-              ),
               const Divider(height: 1),
               SwitchListTile(
                 secondary: const Icon(Icons.sync_outlined),
@@ -684,7 +743,9 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
       edgeToEdge: true,
       children: [
         RadioGroup<VpnProtocolPreference>(
-          groupValue: controller.protocolPreference,
+          groupValue: controller.protocolSelectionPending
+              ? null
+              : controller.protocolPreference,
           onChanged: (value) {
             if (value != null) controller.setProtocolPreference(value);
           },
@@ -792,10 +853,12 @@ class _SettingsSegmentedControl<T> extends StatelessWidget {
       }
       painter.dispose();
       final vertical = constraints.maxWidth < segmentWidth * segments.length;
+      // The parent already stretches the control to the available width.
+      // Keep expansion off on both axes: a retained horizontal expansion
+      // would request infinite height after a switch in a scrolling panel.
       return SegmentedButton<T>(
         showSelectedIcon: showSelectedIcon,
         direction: vertical ? Axis.vertical : Axis.horizontal,
-        expandedInsets: vertical ? null : EdgeInsets.zero,
         segments: segments,
         selected: selected,
         onSelectionChanged: onSelectionChanged,
@@ -888,7 +951,7 @@ class _AdBlockerSwitchState extends State<_AdBlockerSwitch> {
 }
 
 class _SplitTunnelPanel extends StatefulWidget {
-  const _SplitTunnelPanel({required this.controller});
+  const _SplitTunnelPanel({super.key, required this.controller});
 
   final AppController controller;
 
@@ -908,16 +971,26 @@ class _SplitTunnelPanelState extends State<_SplitTunnelPanel> {
     super.dispose();
   }
 
-  void _addRange() {
+  Future<void> _addRange() async {
+    final controller = _controller;
+    final draft = _rangeController.text;
     String? error;
-    final next = _controller.splitTunnel.withAddedRange(
-      _rangeController.text,
+    final next = controller.splitTunnel.withAddedRange(
+      draft,
       error: (value) => error = value,
     );
     setState(() => _rangeError = error);
     if (next == null) return;
-    _rangeController.clear();
-    _controller.setSplitTunnel(next);
+    await controller.setSplitTunnel(next);
+    // A write can be skipped, fail or complete after another edit.
+    if (mounted &&
+        controller == _controller &&
+        _rangeController.text == draft &&
+        controller.splitTunnelSettingsError == null &&
+        controller.splitTunnel.mode == next.mode &&
+        controller.splitTunnel.ranges.contains(next.ranges.last)) {
+      _rangeController.clear();
+    }
   }
 
   @override

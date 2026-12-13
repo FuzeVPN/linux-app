@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
 #
-# Checks the binaries of the interface bundle.
+# Checks the contents and binaries of the release interface bundle.
 #
 # The bundle needs nothing the fuzevpn package does not declare (nfpm
 # computes no shared library dependency):
@@ -31,6 +31,19 @@ if [[ $# -ne 1 || ! -d "$1" ]]; then
     exit 2
 fi
 bundle=$1
+# ldd cannot see the code and data loaded by the Flutter engine at runtime.
+# Check the asset manifest too, since an empty assets tree cannot render.
+for required in fuzevpn-gui fuzevpn_tray.png lib/libflutter_linux_gtk.so \
+                lib/libapp.so data/icudtl.dat data/flutter_assets/AssetManifest.bin; do
+    if [[ ! -f "$bundle/$required" || ! -s "$bundle/$required" ]]; then
+        echo "missing or empty release bundle file: $required" >&2
+        exit 1
+    fi
+done
+if [[ ! -x "$bundle/fuzevpn-gui" ]]; then
+    echo "bundle launcher is not executable: $bundle/fuzevpn-gui" >&2
+    exit 1
+fi
 GLIBC_FLOOR=${GLIBC_FLOOR:-2.34}
 GLIBCXX_FLOOR=${GLIBCXX_FLOOR:-3.4.29}
 CXXABI_FLOOR=${CXXABI_FLOOR:-1.3.13}

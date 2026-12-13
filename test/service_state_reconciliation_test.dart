@@ -68,6 +68,19 @@ class _InstalledOpenVpn extends audit.ProbeOpenVpn {
   Future<bool> isAvailable() async => true;
 }
 
+class _LegacyTransport extends audit.ProbeWireGuard {
+  int reads = 0;
+  final delayed = Completer<StealthTunnelState>();
+
+  @override
+  Future<StealthTunnelState> tunnelTransport() async => switch (++reads) {
+    1 => StealthTunnelState.amneziaWgTunnel,
+    2 => throw PlatformException(code: 'broker_unavailable'),
+    3 => await delayed.future,
+    _ => StealthTunnelState.direct,
+  };
+}
+
 // The switch completes after the service has sampled WireGuard and before
 // the controller reads OpenVPN. The two tunnels are never up together.
 class _SwitchingWireGuard extends audit.ProbeWireGuard {
@@ -163,6 +176,38 @@ void main() {
       for (final channel in [system, wg, ovpn]) {
         messenger.setMockMethodCallHandler(channel, null);
       }
+    }
+  });
+
+  testWidgets('legacy transport retries are scoped to one tunnel', (
+    tester,
+  ) async {
+    final window = _Window();
+    final wg = _LegacyTransport()
+      ..connected = true
+      ..protectionActive = true;
+    final app = audit.makeController(window: window, wg: wg);
+    try {
+      await app.initialize();
+      expect(app.amneziaWgActive, isTrue);
+      await window.announce(ServiceTunnelEvent.connectedElsewhere);
+      await tester.pump();
+      expect(app.amneziaWgActive, isFalse);
+      expect(app.tunnelTransportUnknown, isTrue);
+      // A retry starts at the next health check, and only one runs.
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      expect(wg.reads, 3);
+      await window.announce(ServiceTunnelEvent.connectedElsewhere);
+      await tester.pump();
+      expect(wg.reads, 4);
+      expect(app.tunnelTransportUnknown, isFalse);
+      wg.delayed.complete(StealthTunnelState.amneziaWgTunnel);
+      await tester.pump();
+      expect(app.amneziaWgActive, isFalse);
+      expect(app.stealthActive, isFalse);
+    } finally {
+      app.dispose();
     }
   });
 

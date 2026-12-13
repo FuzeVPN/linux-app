@@ -12,3 +12,5 @@ complete_protocol() {
 
 [[ "$(complete_protocol set protocol)" == "auto wireguard openvpn stealth amneziawg" ]]
 [[ "$(complete_protocol connect --protocol)" == "auto wireguard openvpn" ]]
+[[ "$(complete_protocol split)" == "add remove reset" ]]
+[[ "$(complete_protocol split reset)" == "--confirm" ]]

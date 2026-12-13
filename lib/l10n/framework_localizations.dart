@@ -32,9 +32,12 @@ class _MaterialDelegate extends LocalizationsDelegate<MaterialLocalizations> {
 class _AppMaterialLocalizations extends DefaultMaterialLocalizations {
   _AppMaterialLocalizations(Locale locale)
     : strings = AppStrings.forLanguage(AppLanguageLocale.fromLocale(locale)),
+      openAppDrawerTooltip = frameworkDrawerLabels[locale.languageCode]!,
       editing = frameworkEditingLabels[locale.languageCode]!;
   final AppStrings strings;
   final List<String> editing;
+  @override
+  final String openAppDrawerTooltip;
   @override
   String get cutButtonLabel => editing[0];
   @override

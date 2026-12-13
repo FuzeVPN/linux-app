@@ -112,8 +112,9 @@ class DaemonChannel {
   static Future<void> runConnectionCommand(
     Future<void> Function() action, {
     required void Function() onCancelled,
+    String? Function()? expectedDeviceId,
   }) async {
-    final command = _ConnectionCommand(onCancelled);
+    final command = _ConnectionCommand(onCancelled, expectedDeviceId);
     try {
       await runZoned(action, zoneValues: {_ConnectionCommand: command});
     } finally {
@@ -122,23 +123,65 @@ class DaemonChannel {
     }
   }
 
+  static _ConnectionCommand? get _command {
+    final command = Zone.current[_ConnectionCommand] as _ConnectionCommand?;
+    return command?.onCancelled == null ? null : command;
+  }
+
+  /// Carry a command across a deferred migration or an automatic retry.
+  /// A later timer runs in a new zone and must not silently adopt a newer
+  /// service generation than the one which scheduled it.
+  static String? get currentStopGeneration => _command?._generation;
+  static bool get currentStopGenerationPrepared => _command?._prepared ?? false;
+
+  static bool resumeStopGeneration(
+    String? generation, {
+    bool prepared = false,
+  }) {
+    if (generation == null) return true;
+    final command = _command;
+    if (command == null || command._finished || generation.isEmpty) {
+      return false;
+    }
+    final current = command._generation;
+    if (current != null && current != generation) return false;
+    command._generation = generation;
+    if (prepared) command._prepared = true;
+    return true;
+  }
+
+  /// Read without changing the enclosing command (e.g. after activation).
+  static Future<String?> readStopGeneration() async {
+    final status = await const DaemonChannel(
+      'system',
+    )._call('status', const {'trackStop': true, 'generationOnly': true});
+    return _ConnectionCommand.generationOf(status);
+  }
+
+  /// A user's interruption must not inherit the generation of the command
+  /// being interrupted, even if a callback runs in that command's zone.
+  static Future<void> interruptConnection() async {
+    await const DaemonChannel('wireguard')._call('disconnectAll', null);
+  }
+
+  /// Check the same service generation before side effects outside IPC.
+  static Future<void> validateStopGeneration() async {
+    final command = _command;
+    if (command == null || command._generation == null) return;
+    await command.invoke(const DaemonChannel('system')._call, 'status', null);
+  }
+
   /// Follow stops during enrollment even if this command does not prepare
   /// network protection. A status read never activates a tunnel.
   static Future<void> trackStopWithoutPreparation() async {
-    final command = Zone.current[_ConnectionCommand] as _ConnectionCommand?;
-    if (command == null ||
-        command.onCancelled == null ||
-        command._generation != null) {
-      return;
-    }
+    final command = _command;
+    if (command == null || command._generation != null) return;
     await command.invoke(const DaemonChannel('system')._call, 'status', null);
   }
 
   Future<T?> invokeMethod<T>(String method, [Object? arguments]) async {
-    final command = Zone.current[_ConnectionCommand] as _ConnectionCommand?;
-    if (command != null &&
-        command.onCancelled != null &&
-        (channel == 'wireguard' || channel == 'openvpn')) {
+    final command = _command;
+    if (command != null && (channel == 'wireguard' || channel == 'openvpn')) {
       return await command.invoke(_call, method, arguments) as T?;
     }
     return await _call(method, arguments) as T?;
@@ -268,14 +311,23 @@ class DaemonChannel {
 }
 
 class _ConnectionCommand {
-  _ConnectionCommand(this.onCancelled);
+  _ConnectionCommand(this.onCancelled, this.expectedDeviceId);
 
   void Function()? onCancelled;
+  String? Function()? expectedDeviceId;
   String? _generation;
-  bool _cancelled = false;
+  bool _prepared = false;
+  bool _trackedDisconnect = false;
+  bool _finished = false;
+
+  static String? generationOf(Object? reply) {
+    final value = reply is Map ? reply['stopGeneration'] : null;
+    return value is String && value.isNotEmpty ? value : null;
+  }
 
   void close() {
     onCancelled = null;
+    expectedDeviceId = null;
     _generation = null;
   }
 
@@ -284,45 +336,89 @@ class _ConnectionCommand {
     String method,
     Object? arguments,
   ) async {
+    const deviceMethods = {
+      'prepareIdentityForAccount',
+      'getOrCreatePublicKey',
+      'recreateIdentityForAccount',
+      'getOrCreateCsr',
+      'renewCsr',
+      'deleteProfile',
+      'connect',
+      'importAndConnect',
+    };
     const activations = {
       'connect',
+      'importAndConnect',
       'reconnect',
       'connectStealth',
       'connectAmneziaWG',
-      'importAndConnect',
     };
-    final prepare = method == 'prepareConnection' || method == 'status';
-    final disconnect = method == 'disconnect';
-    if (!prepare && !disconnect && !activations.contains(method)) {
+    final status = method == 'status';
+    final prepare = method == 'prepareConnection';
+    final disconnect = method == 'disconnect' || method == 'disconnectAll';
+    if (!status &&
+        !prepare &&
+        !disconnect &&
+        method != 'suspendForMigration' &&
+        !deviceMethods.contains(method) &&
+        !activations.contains(method)) {
       return call(method, arguments);
     }
-    if (_cancelled) throw PlatformException(code: 'operation_cancelled');
+    if (_finished) throw PlatformException(code: 'operation_cancelled');
     final generation = _generation;
-    if (prepare || (!disconnect && generation != null)) {
+    // The enrollment may have just persisted a new binding. Read it at
+    // dispatch, never from the state before enrollment began.
+    final deviceId = deviceMethods.contains(method)
+        ? expectedDeviceId?.call()
+        : null;
+    // A passive observation belongs to no attempt yet. The service compares
+    // it and claims the new attempt under its lock. Protocol fallbacks and
+    // migration suspensions then use the returned generation unchanged.
+    final claim = prepare && generation != null && !_prepared;
+    if (status || prepare || generation != null || deviceId != null) {
       arguments = {
         if (arguments is Map) ...arguments,
-        if (prepare) 'trackStop': true,
-        'stopGeneration': ?generation,
+        'expectedDeviceId': ?deviceId,
+        if (status || prepare || disconnect) 'trackStop': true,
+        if (status && generation != null) 'generationOnly': true,
+        if (!status) 'stopGeneration': ?generation,
+        if (claim) 'newAttempt': true,
       };
     }
     try {
       final result = await call(method, arguments);
       if (disconnect) {
-        // A protocol switch can deliberately stop the previous tunnel.
-        _generation = null;
-      } else if (prepare) {
-        // Older services return null. Once a generation has been issued,
-        // even a downgrade must not silently start a new attempt.
-        final next = result is Map ? result['stopGeneration'] : null;
-        if (generation != null && generation != next) {
+        // A protocol switch deliberately advances the generation. Accept
+        // only its own reply, never a later observation of another client.
+        final next = generationOf(result);
+        if (generation != null && _trackedDisconnect && next == null) {
           throw PlatformException(code: 'operation_cancelled');
         }
-        if (next is String && next.isNotEmpty) _generation = next;
+        _generation = next;
+        _prepared = false;
+      } else if (status || prepare) {
+        final next = generationOf(result);
+        if (generation != null &&
+            (next == null || (!claim && generation != next))) {
+          throw PlatformException(code: 'operation_cancelled');
+        }
+        if (status && result is Map && result['trackedDisconnect'] == true) {
+          _trackedDisconnect = true;
+        }
+        _generation = next;
+        if (prepare) _prepared = next != null;
+      } else if (activations.contains(method) &&
+          (method != 'reconnect' || result == true)) {
+        // A successful activation consumes the claim. A failed native
+        // attempt (including reconnect=false) may still fall back.
+        _finished = true;
+        _generation = null;
+        _prepared = false;
       }
       return result;
     } on PlatformException catch (error) {
-      if (error.code == 'operation_cancelled' && !_cancelled) {
-        _cancelled = true;
+      if (error.code == 'operation_cancelled' && !_finished) {
+        _finished = true;
         onCancelled?.call();
       }
       rethrow;

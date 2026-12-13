@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -28,6 +29,30 @@ func (a *App) readKey(ctx context.Context, key string) (string, bool, error) {
 
 func (a *App) writeKey(ctx context.Context, key, value string) error {
 	return a.daemon.Call(ctx, "store", "write", map[string]string{"key": key, "value": value}, nil)
+}
+
+// A nil expected value means the key must still be absent. A nil next
+// value removes the device binding. Never fall back to a blind write when
+// talking to an older daemon.
+func (a *App) compareAndSet(ctx context.Context, key string, expected, value *string) (bool, error) {
+	var saved *bool
+	args := map[string]any{
+		"key": key, "expected": expected, "value": value,
+	}
+	if key == "current_device_id" && a.enrollment.generation != "" {
+		args["stopGeneration"] = a.enrollment.generation
+	}
+	err := a.daemon.Call(ctx, "store", "compareAndSet", args, &saved)
+	if hasServiceCode(err, "not_implemented") {
+		return false, fmt.Errorf("update and restart the FuzeVPN service before changing this setting")
+	}
+	if err != nil {
+		return false, err
+	}
+	if saved == nil {
+		return false, ipc.Errorf("broker_protocol_error", "the service did not confirm the change")
+	}
+	return *saved, nil
 }
 
 func (a *App) deleteKey(ctx context.Context, key string) error {
@@ -146,22 +171,85 @@ type splitTunnel struct {
 	LAN     bool     `json:"lan"`
 }
 
+const splitKey = "split_tunnel_settings"
+
+func defaultSplit() splitTunnel {
+	return splitTunnel{Version: 1, Mode: "exclude", Exclude: []string{}, Include: []string{}}
+}
+
 func (a *App) splitTunnel(ctx context.Context) (splitTunnel, error) {
-	s := splitTunnel{Version: 1, Mode: "exclude", Exclude: []string{}, Include: []string{}}
-	raw, ok, err := a.readKey(ctx, "split_tunnel_settings")
+	split, _, err := a.readSplit(ctx)
+	return split, err
+}
+
+// Only an absent key means the defaults. An older client must not replace a
+// newer or unreadable record when the user changes just one setting.
+func (a *App) readSplit(ctx context.Context) (splitTunnel, *string, error) {
+	raw, ok, err := a.readKey(ctx, splitKey)
 	if err != nil || !ok {
-		return s, err
+		return defaultSplit(), nil, err
 	}
-	if json.Unmarshal([]byte(raw), &s) != nil || s.Version != 1 {
-		return splitTunnel{Version: 1, Mode: "exclude", Exclude: []string{}, Include: []string{}}, nil
+	var saved struct {
+		Version int      `json:"v"`
+		Enabled *bool    `json:"enabled"`
+		Mode    string   `json:"mode"`
+		Exclude []string `json:"exclude"`
+		Include []string `json:"include"`
+		LAN     *bool    `json:"lan"`
 	}
-	if s.Exclude == nil {
-		s.Exclude = []string{}
+	invalid := errors.New("unreadable split-tunnel settings. Update FuzeVPN or explicitly clear both lists with fuzevpn split reset --confirm")
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if !json.Valid([]byte(raw)) || decoder.Decode(&saved) != nil || saved.Version != 1 ||
+		saved.Enabled == nil || saved.LAN == nil || (saved.Mode != "exclude" && saved.Mode != "include") {
+		return splitTunnel{}, nil, invalid
 	}
-	if s.Include == nil {
-		s.Include = []string{}
+	for _, list := range [][]string{saved.Exclude, saved.Include} {
+		if list == nil || len(list) > 16 {
+			return splitTunnel{}, nil, invalid
+		}
+		seen := make(map[string]bool)
+		for i, entry := range list {
+			prefix, err := parseSplitRange(entry)
+			if err != nil || seen[prefix] {
+				return splitTunnel{}, nil, invalid
+			}
+			seen[prefix] = true
+			list[i] = prefix
+		}
 	}
-	return s, nil
+	return splitTunnel{
+		Version: saved.Version, Enabled: *saved.Enabled, Mode: saved.Mode,
+		Exclude: saved.Exclude, Include: saved.Include, LAN: *saved.LAN,
+	}, &raw, nil
+}
+
+var errSplitConflict = errors.New("split-tunnel settings changed concurrently. Check fuzevpn settings and try again")
+
+func (a *App) saveSplit(ctx context.Context, expected *string, split splitTunnel) (bool, error) {
+	encoded, err := jsonMarshal(split)
+	if err != nil {
+		return false, err
+	}
+	return a.compareAndSet(ctx, splitKey, expected, &encoded)
+}
+
+// On contention, replay the user's edit against the newly saved record.
+// Bound retries so a busy writer cannot keep the command running forever.
+func (a *App) updateSplit(ctx context.Context, edit func(*splitTunnel) error) (splitTunnel, error) {
+	for range 4 {
+		split, expected, err := a.readSplit(ctx)
+		if err != nil {
+			return splitTunnel{}, err
+		}
+		if err := edit(&split); err != nil {
+			return splitTunnel{}, err
+		}
+		if saved, err := a.saveSplit(ctx, expected, split); saved || err != nil {
+			return split, err
+		}
+	}
+	return splitTunnel{}, errSplitConflict
 }
 
 func (s splitTunnel) effectiveMode() string {
