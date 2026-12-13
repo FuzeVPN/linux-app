@@ -137,7 +137,6 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 		if err != nil || !decode(req.Args, &args) {
 			return nil, profileRejected()
 		}
-		e.forgetRestoredResumeFor(caller)
 		return nil, e.connectOpenVPN(ctx, caller, args, opts)
 	case "reconnect":
 		e.state.RLock()
@@ -167,13 +166,34 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 			return e.ovpnReconnect == cache && e.connections == seen
 		}))
 	case "disconnect":
-		return nil, e.disconnect(ctx, caller, OpenVPN)
+		return e.handleDisconnect(ctx, caller, OpenVPN, req.Args)
 	case "suspendForMigration":
 		return nil, e.suspend(ctx, caller, OpenVPN)
 	case "deleteProfile":
-		e.cancelOperation(caller, false)
+		// A conditional cleanup follows enrollment. It must not abort a
+		// newer operation while waiting to validate its device and generation.
+		if operationGuard(ctx) == nil {
+			e.cancelOperation(caller, false)
+		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
+		if err := e.checkContinuation(ctx); err != nil {
+			return nil, err
+		}
+		// During a switch the stored OpenVPN profile may still belong to
+		// the previous device. A release for the new device cannot remove it.
+		var release struct {
+			Expected *string `json:"expectedDeviceId"`
+		}
+		if decode(req.Args, &release) && release.Expected != nil {
+			id, err := e.ovpnIDs.Load(caller.UID)
+			if err != nil && !errors.Is(err, vault.ErrNotFound) {
+				return nil, errStorage
+			}
+			if err == nil && id.DeviceID != *release.Expected {
+				return nil, errCancelled
+			}
+		}
 		e.stopOpenVPNOwnedLocked(ctx, caller.UID)
 		e.state.Lock()
 		if e.ovpnReconnect != nil && e.ovpnReconnect.uid == caller.UID {
@@ -218,6 +238,9 @@ func (e *Engine) openVPNTraffic(caller ipc.Caller) any {
 func (e *Engine) openVPNCSR(ctx context.Context, caller ipc.Caller, args csrArgs, renew bool) (any, *ipc.Error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.checkContinuation(ctx); err != nil {
+		return nil, err
+	}
 	failed := &ipc.Error{Code: "openvpn_local_identity_failed", Message: "The OpenVPN identity is unavailable."}
 	current, err := e.ovpnIDs.Load(caller.UID)
 	exists := err == nil
@@ -296,6 +319,7 @@ func (e *Engine) openVPNConnectedLocked(cache *ovpnReconnectCache, dco bool) {
 	e.ovpnReconnect = cache
 	e.wgResumeLast = false
 	e.connections++
+	e.attempts.Add(1)
 	e.state.Unlock()
 }
 
@@ -334,6 +358,8 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 			return errNothingToResume
 		}
 		opts = e.resumeOptions(OpenVPN, opts)
+	} else if err := e.forgetRestoredResumeFor(caller); err != nil {
+		return err
 	}
 
 	// A dual-stack activation on a computer where IPv6 is disabled connects

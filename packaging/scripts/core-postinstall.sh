@@ -4,8 +4,9 @@
 #
 # Enabling only creates symbolic links and works without a running systemd
 # (chroot, image build with debootstrap, mkosi, dnf --installroot...), so it
-# is always done on first installation: the service then starts at the first
-# boot. Starting, restarting and reloading need a running systemd.
+# is done on first installation if systemctl is available. If the image
+# lacks the command, remember that first enable for the next configuration.
+# Starting, restarting and reloading need a running systemd.
 set -e
 
 # Test hook (packaging/tests/run.sh): prefix of the paths below. Empty when
@@ -45,7 +46,12 @@ invoke() {
 # Members of this group may control the VPN without a local desktop session
 # (servers, SSH): sudo usermod -aG fuzevpn USER
 if ! getent group fuzevpn >/dev/null 2>&1; then
-    groupadd --system fuzevpn >/dev/null 2>&1 || addgroup --system fuzevpn >/dev/null 2>&1 || true
+    # A concurrent installation may have created it while we tried.
+    if ! groupadd --system fuzevpn >/dev/null 2>&1 &&
+       ! addgroup --system fuzevpn >/dev/null 2>&1 &&
+       ! getent group fuzevpn >/dev/null 2>&1; then
+        echo "fuzevpn-core warning - group fuzevpn is missing. Run 'groupadd --system fuzevpn' as root before adding server or SSH accounts." >&2
+    fi
 fi
 
 # OpenVPN runs under this account, never as root: it parses what the server
@@ -69,15 +75,18 @@ if ! getent passwd fuzevpn-openvpn >/dev/null 2>&1; then
 fi
 
 running=0
-if [ -d "$root/run/systemd/system" ]; then
+if [ -d "$root/run/systemd/system" ] && command -v systemctl >/dev/null 2>&1; then
     running=1
     run_systemd systemctl daemon-reload
 fi
 
 first_install=0
+pending=$root/var/lib/fuzevpn/.enable-pending
 case "$1" in
-    configure) [ -z "$2" ] && first_install=1 ;;
+    configure)
+        if [ -z "$2" ] || [ -e "$pending" ]; then first_install=1; fi ;;
     1) first_install=1 ;;
+    2) [ -e "$pending" ] && first_install=1 ;;
 esac
 # Reinstalled after a removal: enable the service again.
 if [ -e "$root/var/lib/fuzevpn/.package-removed" ]; then
@@ -85,9 +94,22 @@ if [ -e "$root/var/lib/fuzevpn/.package-removed" ]; then
     rm -f "$root/var/lib/fuzevpn/.package-removed"
 fi
 
-if [ "$first_install" = 1 ] && command -v systemctl >/dev/null 2>&1; then
-    run_systemd systemctl enable fuzevpnd-early-boot.service
-    run_systemd systemctl enable fuzevpnd.service
+if [ "$first_install" = 1 ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        run_systemd systemctl enable fuzevpnd-early-boot.service
+        run_systemd systemctl enable fuzevpnd.service
+        # A later upgrade must respect a deliberate disable.
+        rm -f "$pending"
+    else
+        echo "fuzevpn-core warning - systemctl is missing. Install systemd and run 'systemctl enable fuzevpnd-early-boot.service fuzevpnd.service' as root." >&2
+        if (umask 077; mkdir -p "$root/var/lib/fuzevpn" && touch "$pending"); then
+            echo "fuzevpn-core will retry on the next package configuration. Remove /var/lib/fuzevpn/.enable-pending to cancel this retry." >&2
+        else
+            echo "fuzevpn-core warning - could not schedule the retry. Enable the units manually." >&2
+        fi
+    fi
+elif [ -d "$root/run/systemd/system" ] && ! command -v systemctl >/dev/null 2>&1; then
+    echo "fuzevpn-core warning - systemctl is missing. Once restored, run systemctl daemon-reload and systemctl try-restart fuzevpnd.service as root." >&2
 fi
 
 # The APT source of 1.0.0 named the key in /usr/share/keyrings; it now names

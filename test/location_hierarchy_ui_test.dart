@@ -54,6 +54,16 @@ class _HierarchyController extends ConnectionUxController {
   int confirmations = 0;
   bool confirmationRequired = false;
 
+  Set<String>? compatibleIds;
+
+  @override
+  Set<String>? get amneziaWgLocationIds => compatibleIds;
+
+  void updateCapabilities(Set<String> ids) {
+    compatibleIds = ids;
+    notifyListeners();
+  }
+
   @override
   Future<LocationChangePreparation> prepareLocationChange(
     Location target,
@@ -121,7 +131,7 @@ bool _hasFocusWithin(Finder finder) {
   return found;
 }
 
-Future<void> _activateByKeyboard(WidgetTester tester, String key) async {
+Future<void> _focusByKeyboard(WidgetTester tester, String key) async {
   for (var tab = 0; tab < 40 && !_hasFocusWithin(_key(key)); tab++) {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
@@ -131,6 +141,10 @@ Future<void> _activateByKeyboard(WidgetTester tester, String key) async {
     isTrue,
     reason: '$key must accept keyboard focus',
   );
+}
+
+Future<void> _activateByKeyboard(WidgetTester tester, String key) async {
+  await _focusByKeyboard(tester, key);
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
   await tester.pumpAndSettle();
 }
@@ -183,6 +197,77 @@ void main() {
       expect(_key('location-open-city-DE-frankfurt'), findsOneWidget);
     },
   );
+
+  for (final city in [false, true]) {
+    final key = city
+        ? 'location-select-city-DE-frankfurt'
+        : 'location-select-country-DE';
+
+    _HierarchyController directory() => _HierarchyController()
+      ..locations = [_frankfurt1, _frankfurt2]
+      ..selectedLocation = null
+      ..protocolPreference = VpnProtocolPreference.amneziaWg
+      ..compatibleIds = {_frankfurt1.id, _frankfurt2.id};
+
+    testWidgets('$key never redirects an in-flight tap to a new server', (
+      tester,
+    ) async {
+      final controller = directory();
+      await _pump(tester, controller);
+      if (city) await _tap(tester, 'location-open-country-DE');
+      Future<void> tapDuringRefresh(Set<String> ids) async {
+        final gesture = await tester.startGesture(tester.getCenter(_key(key)));
+        await tester.pump(const Duration(milliseconds: 25));
+        controller.updateCapabilities(ids);
+        await tester.pump(const Duration(milliseconds: 25));
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.textContaining('Choisir : Frankfurt 1'), findsOneWidget);
+      await tapDuringRefresh({_frankfurt2.id});
+      expect(find.textContaining('Choisir : Frankfurt 2'), findsOneWidget);
+      expect(controller.requested, isEmpty);
+      await tapDuringRefresh({_frankfurt1.id, _frankfurt2.id});
+      expect(find.textContaining('Choisir : Frankfurt 1'), findsOneWidget);
+      expect(controller.requested, isEmpty);
+      await tapDuringRefresh({_frankfurt1.id});
+      expect(controller.requested, [_frankfurt1]);
+    });
+
+    testWidgets('$key rechecks availability before keyboard activation', (
+      tester,
+    ) async {
+      final controller = directory();
+      await _pump(tester, controller);
+      if (city) await _tap(tester, 'location-open-country-DE');
+      await _focusByKeyboard(tester, key);
+      controller.updateCapabilities({_frankfurt2.id});
+      // Enter is delivered before the new row has been painted.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.requested, isEmpty);
+      await _activateByKeyboard(tester, key);
+      expect(controller.requested, [_frankfurt2]);
+    });
+  }
+
+  testWidgets('a city with a single replacement server needs a fresh tap', (
+    tester,
+  ) async {
+    final controller = _HierarchyController()..locations = [_frankfurt1];
+    await _pump(tester, controller);
+    await _tap(tester, 'location-open-country-DE');
+    const key = 'location-select-city-DE-frankfurt';
+    final gesture = await tester.startGesture(tester.getCenter(_key(key)));
+    controller.publish([_frankfurt2]);
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(controller.requested, isEmpty);
+    await _tap(tester, key);
+    expect(controller.requested, [_frankfurt2]);
+  });
 
   testWidgets(
     'group selection preserves confirmation before changing the active VPN',

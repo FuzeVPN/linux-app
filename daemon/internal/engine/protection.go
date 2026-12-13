@@ -349,6 +349,7 @@ func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol 
 
 	e.state.Lock()
 	previous := e.prot
+	previousResume := e.wgResumeLast
 	previousEndpoints := e.endpoints
 	previousAPI := e.apiAddrs
 	if arming {
@@ -364,21 +365,39 @@ func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol 
 		owner = previous.Owner
 	}
 	e.prot = &protection{Owner: owner, Protocol: protocol, Options: opts, Phase: phase}
+	// Clients prepare again before reconnecting, possibly with new options.
+	// Only the same owner's existing WireGuard protection can carry the
+	// permission to resume across this update.
+	if previous != nil && previous.Protocol == WireGuard && protocol == WireGuard && previous.Owner == owner {
+		e.prot.ResumeWireGuard = previous.ResumeWireGuard
+	} else {
+		e.wgResumeLast = false
+	}
 	if previous == nil || previous.Protocol != protocol {
 		e.endpoints = nil
 	}
 	e.state.Unlock()
-	if err := e.persistProtection(e.prot); err != nil {
-		slog.Warn("protection intent not persisted", "error", err)
-	}
-	if err := e.applyFirewall(ctx); err != nil {
+	rollback := func() {
 		e.state.Lock()
 		e.prot = previous
+		e.wgResumeLast = previousResume
 		e.endpoints = previousEndpoints
 		if arming {
 			e.apiAddrs = previousAPI
 		}
 		e.state.Unlock()
+	}
+	if err := e.persistProtection(e.prot); err != nil {
+		slog.Warn("protection intent not persisted", "error", err)
+		if previous != nil && previous.ResumeWireGuard && !e.prot.ResumeWireGuard {
+			// A protocol switch would still select the previous WireGuard
+			// server when the service restarts.
+			rollback()
+			return errStorage
+		}
+	}
+	if err := e.applyFirewall(ctx); err != nil {
+		rollback()
 		if err := e.persistProtection(previous); err != nil {
 			slog.Warn("protection intent not restored", "error", err)
 		}

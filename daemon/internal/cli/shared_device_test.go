@@ -72,6 +72,7 @@ func TestSharedDeviceEnrollment(t *testing.T) {
 					w.WriteHeader(http.StatusCreated)
 					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1", Address: "10.1.1.2/32"})
 				case "POST /v1/devices/dev-1/profiles/openvpn":
+					w.WriteHeader(http.StatusCreated)
 					_ = json.NewEncoder(w).Encode(issued("cert", longValidity).body)
 				default:
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -250,6 +251,7 @@ func TestAmneziaWGDeviceHintAfterSignIn(t *testing.T) {
 		{"old service", "fresh"},
 		{"lookup unavailable", ""},
 		{"restore failed", ""},
+		{"hint replaced", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, app := connectingDaemon(t, &portalProbe{})
@@ -264,12 +266,16 @@ func TestAmneziaWGDeviceHintAfterSignIn(t *testing.T) {
 						return nil, &ipc.Error{Code: "invalid_argument"}
 					case "access_token":
 						return "classic-session", nil
+					case "current_device_id":
+						if id := d.get(arg.Key); id != "" {
+							return id, nil
+						}
 					}
 					return nil, nil
 				})
 			}
 			if tc.name == "restore failed" {
-				d.handle("store.write", func(raw json.RawMessage) (any, *ipc.Error) {
+				d.handle("store.compareAndSet", func(raw json.RawMessage) (any, *ipc.Error) {
 					var arg struct{ Key string }
 					_ = json.Unmarshal(raw, &arg)
 					if arg.Key == "current_device_id" {
@@ -290,6 +296,9 @@ func TestAmneziaWGDeviceHintAfterSignIn(t *testing.T) {
 						_, _ = io.WriteString(w, `{"limit":5,"devices":[{"device_id":"dev-1","kind":"vpn","profiles":[{"protocol":"unknown","status":"active"}]}]}`)
 					case "lookup unavailable":
 						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					case "hint replaced":
+						d.set("amneziawg_device_id", "dev-2")
+						sharedDeviceList(w, dualStackLocation.ID, false)
 					case "old service":
 						t.Error("device lookup without a hint")
 					default:

@@ -369,10 +369,12 @@ class _DeviceRow extends StatelessWidget {
   }
 }
 
-String _localizedDeviceName(BuildContext context, VpnDevice device) =>
-    device.name == 'Appareil sans nom'
-    ? context.tr('Appareil sans nom')
-    : device.name;
+String _localizedDeviceName(BuildContext context, VpnDevice device) {
+  final name = device.name.trim();
+  return name.isEmpty || name == 'Appareil sans nom'
+      ? context.tr('Appareil sans nom')
+      : name;
+}
 
 // Two computers running the same Linux distribution usually share a name.
 // Keep the same distinguishing information in the list and the confirmation.
@@ -395,7 +397,7 @@ String _deviceDetails(
   }
   final location = device.location?.displayName;
   if (location != null && location.isNotEmpty) parts.add(location);
-  if (duplicates.isNotEmpty) {
+  if (name == context.tr('Appareil sans nom') || duplicates.isNotEmpty) {
     final id = device.deviceId.characters;
     var length = math.min(6, id.length);
     var suffix = id.takeLast(length).toString();
@@ -415,6 +417,12 @@ Future<void> _confirmRevocation(
 ) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final userId = controller.profile?.userId;
+  if (!await controller.verifyDeviceBinding() ||
+      !context.mounted ||
+      controller.profile?.userId != userId ||
+      !controller.devices.any((item) => item.deviceId == device.deviceId)) {
+    return;
+  }
   final isCurrentDevice = controller.isCurrentDevice(device);
   final details = _deviceDetails(context, controller, device);
   final confirmed = await showDialog<bool>(
@@ -466,13 +474,20 @@ Future<void> _confirmRevocation(
   if (confirmed != true ||
       !navigator.mounted ||
       userId == null ||
+      controller.profile?.userId != userId ||
+      !await controller.verifyDeviceBinding() ||
+      !navigator.mounted ||
       controller.profile?.userId != userId) {
     return;
   }
   final target = controller.devices
       .where((item) => item.deviceId == device.deviceId)
       .firstOrNull;
-  if (target == null || controller.isCurrentDevice(target) != isCurrentDevice) {
+  if (target == null) return;
+  if (controller.isCurrentDevice(target) != isCurrentDevice) {
+    if (context.mounted) {
+      await _confirmRevocation(context, controller, target);
+    }
     return;
   }
   final result = await controller.revokeDevice(target);

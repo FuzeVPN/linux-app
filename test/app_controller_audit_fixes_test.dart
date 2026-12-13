@@ -437,6 +437,27 @@ void main() {
       },
     );
 
+    test('migration selection and retry deadline survive a restart', () async {
+      final until = DateTime.utc(2027, 1, 1, 10, 5);
+      await SecureStore().saveLocationMigration(
+        StoredLocationMigration(
+          migrationId: 'move-1',
+          deviceId: 'device-1',
+          targetLocationId: 'next',
+          userId: 'account-1',
+          selectionAtStart: 'previous',
+          retryNotBefore: until,
+        ),
+      );
+      final recovered = await SecureStore().locationMigration();
+      expect(recovered?.selectionAtStart, 'previous');
+      expect(recovered?.retryNotBefore, until);
+      await SecureStore().saveLocationMigration(_marker);
+      final replaced = await SecureStore().locationMigration();
+      expect(replaced?.selectionAtStart, isNull);
+      expect(replaced?.retryNotBefore, isNull);
+    });
+
     test('failed replacement preserves the complete previous record', () async {
       final store = SecureStore();
       await store.saveLocationMigration(_marker);

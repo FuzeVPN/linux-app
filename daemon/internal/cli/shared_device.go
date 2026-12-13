@@ -38,7 +38,7 @@ func (a *App) currentDevice(ctx context.Context, client *api.Client, current str
 	if err != nil {
 		return api.Device{}, err
 	}
-	if err := a.confirmDevice(ctx, current); err != nil {
+	if err := a.checkAttempt(ctx); err != nil {
 		return api.Device{}, err
 	}
 	d := list.Find(id)
@@ -46,7 +46,16 @@ func (a *App) currentDevice(ctx context.Context, client *api.Client, current str
 		if d.Kind != "vpn" || !d.HasActiveProfile("amneziawg") {
 			return api.Device{}, nil
 		}
-		if err := a.writeKey(ctx, "current_device_id", id); err != nil {
+		// The hint itself may have been replaced while loading the list.
+		// Do not turn an obsolete hint into a new current-device binding.
+		latest, err := a.optionalDeviceKey(ctx, "amneziawg_device_id")
+		if err != nil {
+			return api.Device{}, err
+		}
+		if latest != id {
+			return api.Device{}, errDeviceChanged
+		}
+		if err := a.replaceDevice(ctx, id); err != nil {
 			return api.Device{}, err
 		}
 		return d, nil
@@ -75,7 +84,7 @@ func (a *App) confirmDevice(ctx context.Context, expected string) error {
 		return err
 	}
 	if current != expected {
-		return errors.New("the current device changed during registration")
+		return errDeviceChanged
 	}
 	return nil
 }
@@ -93,7 +102,7 @@ func (a *App) enrollSharedDevice(ctx context.Context, client *api.Client, me api
 		if err := client.MigrateDevice(ctx, id, device.Location.ID, target.ID); err != nil {
 			return api.DeviceConfiguration{}, nil, err
 		}
-		if err := a.confirmDevice(ctx, id); err != nil {
+		if err := a.checkAttempt(ctx); err != nil {
 			return api.DeviceConfiguration{}, nil, err
 		}
 	}
@@ -101,7 +110,8 @@ func (a *App) enrollSharedDevice(ctx context.Context, client *api.Client, me api
 		// OpenVPN accepts the logical device directly and has its own CSR.
 		return api.DeviceConfiguration{DeviceID: id}, nil, nil
 	}
-	account := map[string]string{"accountId": me.UserID}
+	account := a.profileArgs()
+	account["accountId"] = me.UserID
 	if err := a.daemon.Call(ctx, "wireguard", "prepareIdentityForAccount", account, nil); err != nil {
 		return api.DeviceConfiguration{}, nil, err
 	}
@@ -116,21 +126,24 @@ func (a *App) enrollSharedDevice(ctx context.Context, client *api.Client, me api
 		if err := a.daemon.Call(ctx, "wireguard", "getOrCreatePublicKey", account, &publicKey); err != nil {
 			return api.DeviceConfiguration{}, nil, err
 		}
+		if err := a.checkAttempt(ctx); err != nil {
+			return api.DeviceConfiguration{}, nil, err
+		}
 		cfg, err := client.AttachWireGuardProfile(ctx, id, publicKey, families)
+		if guardErr := a.checkAttempt(ctx); guardErr != nil {
+			return api.DeviceConfiguration{}, nil, guardErr
+		}
 		if err == nil {
-			return cfg, families, a.confirmDevice(ctx, id)
+			return cfg, families, nil
 		}
 		var refusal *api.Error
-		if !errors.As(err, &refusal) || refusal.RetryAfter > 0 {
+		if !errors.As(err, &refusal) || refusal.Incomplete || refusal.RetryAfter > 0 {
 			return api.DeviceConfiguration{}, nil, err
 		}
 		switch {
 		case len(families) > 0 && ipv6Unavailable(err):
 			families = nil
 		case refusal.Status == http.StatusConflict && refusal.Code == "device_identity_revoked" && !a.enrollment.recreated:
-			if err := a.confirmDevice(ctx, id); err != nil {
-				return api.DeviceConfiguration{}, nil, err
-			}
 			a.enrollment.recreated = true
 			if err := a.daemon.Call(ctx, "wireguard", "recreateIdentityForAccount", account, nil); err != nil {
 				return api.DeviceConfiguration{}, nil, err

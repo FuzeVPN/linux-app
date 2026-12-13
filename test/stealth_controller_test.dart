@@ -910,6 +910,36 @@ void main() {
       expect(app.protocolPreference, VpnProtocolPreference.automatic);
     });
 
+    for (final code in [
+      'key_unavailable',
+      'storage_failure',
+      'permission_denied',
+      'broker_unavailable',
+      'operation_cancelled',
+      'unknown_failure',
+    ]) {
+      test('aucun repli après une erreur locale WireGuard $code', () async {
+        final h = _Harness()..wireGuard.directFailure = code;
+        final app = automatic(h);
+        await app.quickConnect();
+        expect(h.wireGuard.connectCalls, 1);
+        expect(h.openVpn.importCalls, 0);
+        expect(h.wireGuard.stealthCalls, isEmpty);
+        expect(app.errorMessage, isNotEmpty);
+      });
+
+      test('aucun repli après une erreur locale OpenVPN $code', () async {
+        final h = _Harness()
+          ..wireGuard.directFailure = 'tunnel_handshake_timeout'
+          ..openVpn.importFailure = code;
+        final app = automatic(h);
+        await app.quickConnect();
+        expect(h.openVpn.importCalls, 1);
+        expect(h.wireGuard.stealthCalls, isEmpty);
+        expect(app.errorMessage, isNotEmpty);
+      });
+    }
+
     test('WireGuard puis Stealth sans OpenVPN sur l’emplacement', () async {
       final harness = _Harness();
       harness.wireGuard.directFailure = 'tunnel_handshake_timeout';
@@ -1146,6 +1176,11 @@ void main() {
         expect(app.vpnStatus, VpnStatus.error);
         expect(app.requiresExplicitDisconnect, isTrue);
         expect(app.errorMessage, contains('ne peut pas être confirmé'));
+        // A pending automatic retry must not override this explicit stop
+        // requirement, even after the whole retry window has elapsed.
+        await tester.pump(const Duration(seconds: 100));
+        expect(harness.wireGuard.reconnectCalls, 1);
+        expect(harness.wireGuard.stealthCalls, hasLength(1));
       }
       app.dispose();
     });

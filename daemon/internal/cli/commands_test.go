@@ -189,8 +189,8 @@ func TestLANChangesOnlyLAN(t *testing.T) {
 	}{{false, "exclude"}, {false, "include"}, {true, "include"}, {true, "exclude"}} {
 		_, app := startFakeDaemon(t)
 		want := splitTunnel{Version: 1, Enabled: tc.enabled, Mode: tc.mode, Exclude: []string{"10.1.0.0/16"}, Include: []string{"10.2.0.0/16"}}
-		if err := app.saveSplit(context.Background(), want); err != nil {
-			t.Fatal(err)
+		if saved, err := app.saveSplit(context.Background(), nil, want); err != nil || !saved {
+			t.Fatalf("seed settings: saved=%v, error=%v", saved, err)
 		}
 		for _, enable := range []bool{true, false} {
 			app.Out.(*strings.Builder).Reset()

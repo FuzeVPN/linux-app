@@ -1,0 +1,10 @@
+[
+  {"name":"dual", "status":201, "protocol":"openvpn", "dualRequested":true, "dualReturned":true, "ok":true},
+  {"name":"accepted", "status":202, "protocol":"openvpn", "dualRequested":true, "dualReturned":true, "ok":false},
+  {"name":"unexpected_status", "status":200, "protocol":"openvpn", "dualRequested":true, "dualReturned":true, "ok":false},
+  {"name":"wrong_protocol", "status":201, "protocol":"wireguard", "dualRequested":true, "dualReturned":true, "ok":false},
+  {"name":"missing_protocol", "status":201, "protocol":"", "dualRequested":true, "dualReturned":true, "ok":false},
+  {"name":"missing_ipv6", "status":201, "protocol":"openvpn", "dualRequested":true, "dualReturned":false, "ok":false},
+  {"name":"ipv4", "status":201, "protocol":"openvpn", "dualRequested":false, "dualReturned":false, "ok":true},
+  {"name":"existing_dual", "status":201, "protocol":"openvpn", "dualRequested":false, "dualReturned":true, "ok":true}
+]

@@ -42,6 +42,8 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   // Keep the active page and its form state when the sidebar becomes a drawer.
   final _contentKey = GlobalKey();
+  final _shortcutFocus = FocusNode();
+  int _searchRequest = 0;
   _SignInRequest? get _signInRequest => _activeSignInRequests[controller];
   bool _authenticationGateScheduled = false;
   bool _resumeConnectionAfterSignIn = false;
@@ -59,6 +61,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (controller.section != AppSection.locations) _searchRequest = 0;
     if (oldWidget.controller != controller) {
       oldWidget.controller.removeListener(_handleControllerChanged);
       controller.addListener(_handleControllerChanged);
@@ -69,58 +72,53 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     controller.removeListener(_handleControllerChanged);
+    _shortcutFocus.dispose();
     super.dispose();
+  }
+
+  void _navigateByKeyboard(AppSection section) {
+    // On leaving a button, don't let focus traversal implicitly choose a
+    // different action (for instance Help) for a following Enter key.
+    if (section != controller.section) _shortcutFocus.requestFocus();
+    controller.selectSection(section);
   }
 
   void _handleControllerChanged() => _scheduleAuthenticationGate();
 
-  bool get _needsAuthenticationGate =>
-      mounted &&
-      controller.isInitialized &&
-      controller.profile == null &&
-      !controller.savedSessionVerificationPending &&
-      !controller.runtimeVerificationPending &&
-      !controller.requiresExplicitDisconnect &&
-      !controller.runtimeOwnedByAnotherUser &&
-      !controller.isConnectionBusy;
-
   void _scheduleAuthenticationGate() {
-    if (!_needsAuthenticationGate) return;
+    if (!mounted || !_requiresSignIn(controller)) {
+      _resumeConnectionAfterSignIn = false;
+      return;
+    }
     _resumeConnectionAfterSignIn |= controller.takeSignInConnectionRequest();
     if (_signInRequest case final request?) {
-      request.merge(
-        resumeConnection: _resumeConnectionAfterSignIn,
-        authenticationRequired: true,
-      );
+      request.resumeConnection |= _resumeConnectionAfterSignIn;
       _resumeConnectionAfterSignIn = false;
       return;
     }
     if (_authenticationGateScheduled) return;
     _authenticationGateScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Startup or a stop requested inside Quit may make sign-in mandatory.
+      // Keep Quit reachable and recheck the account and tunnel on cancellation.
+      while (mounted) {
+        final exit = pendingAppExit(controller);
+        if (exit == null) break;
+        if (await exit) {
+          _authenticationGateScheduled = false;
+          return;
+        }
+      }
       _authenticationGateScheduled = false;
-      if (!_needsAuthenticationGate) {
-        if (_signInRequest == null) _resumeConnectionAfterSignIn = false;
+      if (!mounted) return;
+      if (!_requiresSignIn(controller)) {
+        _resumeConnectionAfterSignIn = false;
         return;
       }
-      await _openSignInDialog(authenticationRequired: true);
-    });
-  }
-
-  Future<void> _openSignInDialog({
-    bool resumeConnection = false,
-    bool authenticationRequired = false,
-  }) {
-    if (!mounted) return Future.value();
-    resumeConnection |= _resumeConnectionAfterSignIn;
-    _resumeConnectionAfterSignIn = false;
-    return _showSignInDialog(
-      context,
-      controller,
-      resumeConnection: resumeConnection,
-      authenticationRequired: authenticationRequired,
-    ).whenComplete(() {
-      if (mounted) _scheduleAuthenticationGate();
+      final resume = _resumeConnectionAfterSignIn;
+      _resumeConnectionAfterSignIn = false;
+      await _showSignInDialog(context, controller, resumeConnection: resume);
+      _scheduleAuthenticationGate();
     });
   }
 
@@ -171,15 +169,18 @@ class _AppShellState extends State<AppShell> {
     shell = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
-            controller.selectSection(AppSection.connection),
+            _navigateByKeyboard(AppSection.connection),
         const SingleActivator(LogicalKeyboardKey.digit2, control: true): () =>
-            controller.selectSection(AppSection.locations),
+            _navigateByKeyboard(AppSection.locations),
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
-            controller.selectSection(AppSection.settings),
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-            controller.selectSection(AppSection.locations),
+            _navigateByKeyboard(AppSection.settings),
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+          _searchRequest++;
+          _navigateByKeyboard(AppSection.locations);
+        },
       },
       child: Focus(
+        focusNode: _shortcutFocus,
         autofocus: true,
         skipTraversal: true,
         child: FocusTraversalGroup(child: shell),
@@ -221,7 +222,11 @@ class _AppShellState extends State<AppShell> {
           // scroll away instead of shrinking that viewport or overflowing.
           SizedBox(
             height: constraints.maxHeight,
-            child: _Content(key: _contentKey, controller: controller),
+            child: _Content(
+              key: _contentKey,
+              controller: controller,
+              searchRequest: _searchRequest,
+            ),
           ),
         ],
       ),
@@ -429,7 +434,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   _NavItem(
                     section: AppSection.help,
-                    label: 'Diagnostic',
+                    label: _helpLabel,
                     icon: Icons.help_outline,
                     controller: controller,
                     compact: compact,
@@ -685,12 +690,35 @@ class _AccountBlockState extends State<_AccountBlock> {
 }
 
 class _Content extends StatelessWidget {
-  const _Content({super.key, required this.controller});
+  const _Content({
+    super.key,
+    required this.controller,
+    required this.searchRequest,
+  });
 
   final AppController controller;
+  final int searchRequest;
+
+  // Keep the fade, but remove a departing page from all input paths on the
+  // first frame, even when several pages are still fading at the same time.
+  static Widget _page(Widget child, {required bool active}) => IgnorePointer(
+    key: child.key,
+    ignoring: !active,
+    child: ExcludeSemantics(
+      excluding: !active,
+      child: ExcludeFocus(excluding: !active, child: child),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
+    layoutBuilder: (current, previous) => Stack(
+      alignment: Alignment.center,
+      children: [
+        for (final page in previous) _page(page, active: false),
+        if (current != null) _page(current, active: true),
+      ],
+    ),
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 180),
@@ -702,6 +730,7 @@ class _Content extends StatelessWidget {
       AppSection.locations => _LocationsPage(
         key: const ValueKey('locations'),
         controller: controller,
+        searchRequest: searchRequest,
       ),
       AppSection.devices => DevicesPage(
         key: const ValueKey('devices'),
@@ -758,7 +787,11 @@ class _PageLayout extends StatelessWidget {
                   : MainAxisAlignment.start,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _PageHeading(title: title, subtitle: subtitle, action: action),
+                _PageHeading(
+                  title: title,
+                  subtitle: subtitle == null ? null : context.tr(subtitle!),
+                  action: action,
+                ),
                 const SizedBox(height: 20),
                 child,
               ],
@@ -776,6 +809,8 @@ class _PageHeading extends StatelessWidget {
   const _PageHeading({required this.title, this.subtitle, this.action});
 
   final String title;
+
+  /// Already localized, including any dynamic server names.
   final String? subtitle;
   final Widget? action;
 
@@ -805,7 +840,7 @@ class _PageHeading extends StatelessWidget {
                 if (subtitle != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    context.tr(subtitle!),
+                    subtitle!,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1046,9 +1081,14 @@ Future<void> _requestLocationChange(
   AppController controller,
   Location target,
 ) async {
-  if (controller.isConnectionBusy) return;
+  if (controller.section != AppSection.locations ||
+      controller.isConnectionBusy) {
+    return;
+  }
+  final revision = controller.tunnelRevision;
+  final accountId = controller.profile?.userId;
   final preparation = await controller.prepareLocationChange(target);
-  if (!context.mounted) return;
+  if (!context.mounted || controller.section != AppSection.locations) return;
   switch (preparation) {
     case LocationChangePreparation.selectedLocally:
     case LocationChangePreparation.alreadyOnTarget:
@@ -1081,30 +1121,65 @@ Future<void> _requestLocationChange(
       );
       return;
     case LocationChangePreparation.confirmationRequired:
+      bool current() =>
+          controller.section == AppSection.locations &&
+          !controller.isConnectionBusy &&
+          revision == controller.tunnelRevision &&
+          accountId == controller.profile?.userId &&
+          controller.isPreparedTargetCurrent(target);
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          scrollable: true,
-          title: Text(context.tr('Changer de serveur ?')),
-          content: Text(
-            context.tr(
-              'Souhaitez-vous vraiment changer de serveur ? Votre connexion VPN sera interrompue pendant le changement, puis rétablie automatiquement.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(context.tr('Annuler')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(context.tr('Changer de serveur')),
-            ),
-          ],
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final valid = current();
+            return AlertDialog(
+              scrollable: true,
+              title: Text(context.tr('Changer de serveur ?')),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    target.displayName,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    context.tr(
+                      valid
+                          ? 'Souhaitez-vous vraiment changer de serveur ? Votre connexion VPN sera interrompue pendant le changement, puis rétablie automatiquement.'
+                          : 'Le changement de serveur ne peut pas être poursuivi. Actualisez les emplacements puis réessayez.',
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: Text(context.tr('Annuler')),
+                ),
+                FilledButton(
+                  onPressed: valid
+                      ? () => Navigator.of(dialogContext).pop(current())
+                      : null,
+                  child: Text(context.tr('Changer de serveur')),
+                ),
+              ],
+            );
+          },
         ),
       );
-      if (confirmed == true && context.mounted) {
+      if (confirmed == true && context.mounted && current()) {
         await controller.confirmPreparedLocationChange();
+        final error = controller.locationMigrationError;
+        if (context.mounted &&
+            controller.section == AppSection.locations &&
+            error != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(context.tr(error))));
+        }
       }
       return;
   }
@@ -1144,19 +1219,23 @@ class _NoticeCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.messageLocalized = false,
     this.detail,
     this.actionLabel,
     this.onAction,
+    this.showDisabledAction = false,
   });
 
   final IconData icon;
   final String title;
   final String message;
+  final bool messageLocalized;
 
   /// Already translated text shown under [message].
   final String? detail;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool showDisabledAction;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1173,7 +1252,7 @@ class _NoticeCard extends StatelessWidget {
                       1,
                       MediaQuery.textScalerOf(context).scale(14) / 14,
                     );
-            final action = onAction == null
+            final action = onAction == null && !showDisabledAction
                 ? null
                 : OutlinedButton(
                     onPressed: onAction,
@@ -1198,7 +1277,7 @@ class _NoticeCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        context.tr(message),
+                        messageLocalized ? message : context.tr(message),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -1264,7 +1343,9 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
       // the app sends a new one with its own session instead.
       DeviceEnrollmentIssueKind.emailVerificationRequired => (
         'Renvoyer l’e-mail',
-        controller.resendVerificationEmail,
+        controller.canResendVerificationEmail
+            ? controller.resendVerificationEmail
+            : null,
       ),
       DeviceEnrollmentIssueKind.subscriptionRequired => (
         'Mon compte',
@@ -1333,6 +1414,8 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
                 ),
       actionLabel: action.$1,
       onAction: action.$2,
+      showDisabledAction:
+          issue.kind == DeviceEnrollmentIssueKind.emailVerificationRequired,
     );
   }
 }
@@ -1388,7 +1471,9 @@ _ConnectionState _connectionState(
   VpnStatus.error => _ConnectionState(
     label: context.tr('Connexion impossible'),
     description: context.tr(
-      'La connexion nécessite votre attention. Consultez le diagnostic.',
+      PlatformFeatures.diagnosticReports
+          ? 'La connexion nécessite votre attention. Consultez le diagnostic.'
+          : 'Revenez dans quelques instants ou contactez l’assistance.',
     ),
     icon: Icons.error_outline,
     color: Theme.of(context).colorScheme.error,
@@ -1559,7 +1644,10 @@ Future<void> _requestConnection(
 ) async {
   // The service can change the state after pointer-down, even before Flutter
   // paints another frame. Never turn that gesture into a different command.
-  if (_connectionAction(controller) != intent) return;
+  if (controller.section != AppSection.connection ||
+      _connectionAction(controller) != intent) {
+    return;
+  }
   if (controller.isConnectionBusy && !controller.canCancelConnection) return;
   switch (intent) {
     case _ConnectionAction.retryRuntime:
@@ -1580,6 +1668,33 @@ Future<void> _requestConnection(
   }
 }
 
+// The shared account can change while the panel or its confirmation is
+// open. Remove only the stale route, even when another dialog covers it.
+Future<T?> _showAccountDialog<T>({
+  required BuildContext context,
+  required AppController controller,
+  required String userId,
+  required WidgetBuilder builder,
+}) => showDialog<T>(
+  context: context,
+  // A resize can rebuild the route before the account change is published.
+  builder: (_) => LayoutBuilder(
+    builder: (_, _) => ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        if (controller.profile?.userId == userId) return builder(context);
+        final route = ModalRoute.of<T>(context);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (route != null && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
+        });
+        return const SizedBox.shrink();
+      },
+    ),
+  ),
+);
+
 Future<void> _openAccountDestination(
   BuildContext context,
   AppController controller,
@@ -1596,13 +1711,12 @@ Future<void> _openAccountDestination(
     return;
   }
   final navigator = Navigator.of(context, rootNavigator: true);
-  final action = await showDialog<String>(
+  final action = await _showAccountDialog<String>(
     context: context,
-    builder: (dialogContext) => _AccountDialog(
-      controller: controller,
-      userId: profile.userId,
-      email: profile.email,
-    ),
+    controller: controller,
+    userId: profile.userId,
+    builder: (dialogContext) =>
+        _AccountDialog(controller: controller, userId: profile.userId),
   );
   if (!navigator.mounted) return;
   if (action == 'quit') {
@@ -1610,8 +1724,10 @@ Future<void> _openAccountDestination(
   } else if (action == 'signOut') {
     if (controller.profile?.userId != profile.userId) return;
     if (controller.requiresExplicitDisconnect || controller.isConnectionBusy) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await _showAccountDialog<bool>(
         context: navigator.context,
+        controller: controller,
+        userId: profile.userId,
         builder: (dialogContext) => AlertDialog(
           scrollable: true,
           title: Text(dialogContext.tr('Se déconnecter du compte ?')),
@@ -1635,27 +1751,22 @@ Future<void> _openAccountDestination(
       if (confirmed != true || !navigator.mounted) return;
     }
     if (controller.profile?.userId != profile.userId) return;
-    await controller.signOut();
+    final failure = await controller.signOutAccount(profile.userId);
     if (navigator.mounted &&
-        controller.profile != null &&
-        controller.errorMessage != null) {
-      ScaffoldMessenger.of(navigator.context).showSnackBar(
-        SnackBar(content: Text(navigator.context.tr(controller.errorMessage!))),
-      );
+        controller.profile?.userId == profile.userId &&
+        failure != null) {
+      ScaffoldMessenger.of(
+        navigator.context,
+      ).showSnackBar(SnackBar(content: Text(navigator.context.tr(failure))));
     }
   }
 }
 
 class _AccountDialog extends StatefulWidget {
-  const _AccountDialog({
-    required this.controller,
-    required this.userId,
-    required this.email,
-  });
+  const _AccountDialog({required this.controller, required this.userId});
 
   final AppController controller;
   final String userId;
-  final String email;
 
   @override
   State<_AccountDialog> createState() => _AccountDialogState();
@@ -1683,89 +1794,87 @@ class _AccountDialogState extends State<_AccountDialog> {
   @override
   Widget build(BuildContext context) {
     final dialogContext = context;
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (context, _) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.account_circle_outlined, size: 25),
-            const SizedBox(width: 12),
-            Expanded(child: Text(context.tr('Mon compte'))),
-          ],
-        ),
-        content: SizedBox(
-          width: 440,
-          child: Scrollbar(
+    if (widget.controller.profile?.userId != widget.userId) {
+      return const SizedBox.shrink();
+    }
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.account_circle_outlined, size: 25),
+          const SizedBox(width: 12),
+          Expanded(child: Text(context.tr('Mon compte'))),
+        ],
+      ),
+      content: SizedBox(
+        width: 440,
+        child: Scrollbar(
+          controller: accountScrollController,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
             controller: accountScrollController,
-            thumbVisibility: true,
-            child: SingleChildScrollView(
-              controller: accountScrollController,
-              padding: const EdgeInsetsDirectional.only(end: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(
-                        dialogContext,
-                      ).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: SelectableText(
-                      widget.email,
-                      style: Theme.of(dialogContext).textTheme.bodyLarge
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      dialogContext,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  const SizedBox(height: 16),
-                  _AccountSubscriptionPanel(
-                    controller: widget.controller,
-                    accountIsCurrent:
-                        widget.controller.profile?.userId == widget.userId,
+                  child: SelectableText(
+                    widget.controller.profile!.email,
+                    style: Theme.of(dialogContext).textTheme.bodyLarge
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        _openWebsite(context, BrandConfig.portalDashboard),
-                    icon: const Icon(Icons.open_in_new),
-                    label: Text(context.tr('Gérer mon abonnement sur le Web')),
+                ),
+                const SizedBox(height: 16),
+                _AccountSubscriptionPanel(
+                  controller: widget.controller,
+                  accountIsCurrent:
+                      widget.controller.profile?.userId == widget.userId,
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      _openWebsite(context, BrandConfig.portalDashboard),
+                  icon: const Icon(Icons.open_in_new),
+                  label: Text(context.tr('Gérer mon abonnement sur le Web')),
+                ),
+                const SizedBox(height: 12),
+                const Divider(),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(dialogContext).colorScheme.error,
+                    foregroundColor: Theme.of(
+                      dialogContext,
+                    ).colorScheme.onError,
                   ),
-                  const SizedBox(height: 12),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Theme.of(
-                        dialogContext,
-                      ).colorScheme.error,
-                      foregroundColor: Theme.of(
-                        dialogContext,
-                      ).colorScheme.onError,
-                    ),
-                    onPressed: () => Navigator.pop(dialogContext, 'signOut'),
-                    icon: const Icon(Icons.logout),
-                    label: Text(context.tr('Se déconnecter du compte')),
-                  ),
-                  const SizedBox(height: 4),
-                  TextButton.icon(
-                    onPressed: () => Navigator.pop(dialogContext, 'quit'),
-                    icon: const Icon(Icons.power_settings_new),
-                    label: Text(context.tr('Quitter FuzeVPN')),
-                  ),
-                ],
-              ),
+                  onPressed: () => Navigator.pop(dialogContext, 'signOut'),
+                  icon: const Icon(Icons.logout),
+                  label: Text(context.tr('Se déconnecter du compte')),
+                ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: () => Navigator.pop(dialogContext, 'quit'),
+                  icon: const Icon(Icons.power_settings_new),
+                  label: Text(context.tr('Quitter FuzeVPN')),
+                ),
+              ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(context.tr('Fermer')),
-          ),
-        ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(context.tr('Fermer')),
+        ),
+      ],
     );
   }
 }
@@ -1846,33 +1955,31 @@ Future<void> _showNodeUnavailableDialog(
 
 final _activeSignInRequests = Expando<_SignInRequest>();
 
+// The same condition controls presentation, the modal barrier and the
+// actions inside an already open form. A new tunnel must expose Disconnect.
+bool _requiresSignIn(AppController controller) =>
+    controller.isInitialized &&
+    controller.profile == null &&
+    !controller.savedSessionVerificationPending &&
+    !controller.runtimeVerificationPending &&
+    !controller.requiresExplicitDisconnect &&
+    !controller.runtimeOwnedByAnotherUser &&
+    !controller.isConnectionBusy;
+
 Future<void> _showSignInDialog(
   BuildContext context,
   AppController controller, {
   bool resumeConnection = false,
-  bool authenticationRequired = false,
 }) {
+  if (pendingAppExit(controller) != null) return Future.value();
   if (controller.savedSessionVerificationPending) {
     return controller.retrySavedSessionVerification();
   }
-  authenticationRequired |=
-      controller.isInitialized &&
-      controller.profile == null &&
-      !controller.runtimeVerificationPending &&
-      !controller.requiresExplicitDisconnect &&
-      !controller.runtimeOwnedByAnotherUser &&
-      !controller.isConnectionBusy;
   if (_activeSignInRequests[controller] case final request?) {
-    request.merge(
-      resumeConnection: resumeConnection,
-      authenticationRequired: authenticationRequired,
-    );
+    request.resumeConnection |= resumeConnection;
     return request.completion;
   }
-  final request = _SignInRequest(
-    resumeConnection: resumeConnection,
-    authenticationRequired: authenticationRequired,
-  );
+  final request = _SignInRequest(resumeConnection: resumeConnection);
   _activeSignInRequests[controller] = request;
   return request.completion = _presentSignInDialog(
     context,
@@ -1921,26 +2028,11 @@ Future<void> _presentSignInDialog(
   }
 }
 
-class _SignInRequest extends ChangeNotifier {
-  _SignInRequest({
-    required this.resumeConnection,
-    required this.authenticationRequired,
-  });
+class _SignInRequest {
+  _SignInRequest({required this.resumeConnection});
 
   bool resumeConnection;
-  bool authenticationRequired;
   late Future<void> completion;
-
-  void merge({
-    required bool resumeConnection,
-    required bool authenticationRequired,
-  }) {
-    this.resumeConnection |= resumeConnection;
-    if (authenticationRequired && !this.authenticationRequired) {
-      this.authenticationRequired = true;
-      notifyListeners();
-    }
-  }
 }
 
 class _SignInRoute extends DialogRoute<bool> {
@@ -1950,16 +2042,7 @@ class _SignInRoute extends DialogRoute<bool> {
     required this.request,
     required super.themes,
   }) : appController = controller,
-       super(
-         builder: (_) => ListenableBuilder(
-           listenable: request,
-           builder: (_, _) => _SignInDialog(
-             controller: controller,
-             authenticationRequired: request.authenticationRequired,
-           ),
-         ),
-       ) {
-    request.addListener(changedInternalState);
+       super(builder: (_) => _SignInDialog(controller: controller)) {
     appController.addListener(_onControllerChanged);
   }
 
@@ -1980,25 +2063,19 @@ class _SignInRoute extends DialogRoute<bool> {
 
   @override
   bool get barrierDismissible =>
-      !request.authenticationRequired && !appController.browserSignInBusy;
+      !_requiresSignIn(appController) && !appController.browserSignInBusy;
 
   @override
   void dispose() {
-    request.removeListener(changedInternalState);
     appController.removeListener(_onControllerChanged);
-    request.dispose();
     super.dispose();
   }
 }
 
 class _SignInDialog extends StatefulWidget {
-  const _SignInDialog({
-    required this.controller,
-    required this.authenticationRequired,
-  });
+  const _SignInDialog({required this.controller});
 
   final AppController controller;
-  final bool authenticationRequired;
 
   @override
   State<_SignInDialog> createState() => _SignInDialogState();
@@ -2144,10 +2221,11 @@ class _SignInDialogState extends State<_SignInDialog> {
 
   Widget _buildDialog(BuildContext context) {
     final busy = _isSubmitting || _browserActive;
+    final authenticationRequired = _requiresSignIn(widget.controller);
     final compact = MediaQuery.sizeOf(context).height < 700;
     final sectionGap = compact ? 12.0 : 18.0;
     return PopScope(
-      canPop: !widget.authenticationRequired && !busy,
+      canPop: !authenticationRequired && !busy,
       child: AlertDialog(
         scrollable: true,
         titlePadding: compact ? const EdgeInsets.fromLTRB(24, 20, 24, 0) : null,
@@ -2353,7 +2431,7 @@ class _SignInDialogState extends State<_SignInDialog> {
                 : () => requestAppExit(context, widget.controller),
             child: Text(context.tr('Quitter FuzeVPN')),
           ),
-          if (!widget.authenticationRequired && !_browserActive)
+          if (!authenticationRequired && !_browserActive)
             TextButton(
               onPressed: _isSubmitting
                   ? null

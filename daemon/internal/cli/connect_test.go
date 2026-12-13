@@ -47,6 +47,7 @@ func startFakeDaemon(t *testing.T) (*fakeDaemon, *App) {
 	}
 	t.Cleanup(func() { listener.Close() })
 	d := &fakeDaemon{store: map[string]string{}, handlers: map[string]func(json.RawMessage) (any, *ipc.Error){}}
+	d.handle("store.compareAndSet", d.compareAndSet)
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -76,6 +77,28 @@ func (d *fakeDaemon) set(key, value string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.store[key] = value
+}
+
+func (d *fakeDaemon) compareAndSet(raw json.RawMessage) (any, *ipc.Error) {
+	var arg struct {
+		Key             string
+		Expected, Value *string
+	}
+	if json.Unmarshal(raw, &arg) != nil {
+		return nil, ipc.Errorf("invalid_argument", "invalid conditional write")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	current, ok := d.store[arg.Key]
+	if ok != (arg.Expected != nil) || ok && *arg.Expected != current {
+		return false, nil
+	}
+	if arg.Value == nil {
+		delete(d.store, arg.Key)
+	} else {
+		d.store[arg.Key] = *arg.Value
+	}
+	return true, nil
 }
 
 func (d *fakeDaemon) called(name string) bool {
@@ -177,6 +200,7 @@ func (f *familyAPI) start(t *testing.T, path string, ok any) *api.Client {
 			_, _ = w.Write([]byte(`{"error":"ipv6_unavailable"}`))
 			return
 		}
+		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(ok)
 	}))
 	t.Cleanup(srv.Close)
@@ -309,7 +333,7 @@ func TestOpenVPNActivationFallsBackToIPv4WhenIPv6IsUnavailable(t *testing.T) {
 	d, app := startFakeDaemon(t)
 	d.handle("openvpn.getOrCreateCsr", func(json.RawMessage) (any, *ipc.Error) { return "csr", nil })
 	var fake familyAPI
-	client := fake.start(t, "/v1/devices/dev-1/profiles/openvpn", api.OpenVPNActivation{DeviceID: "dev-1", IPFamilies: []string{"ipv4"}})
+	client := fake.start(t, "/v1/devices/dev-1/profiles/openvpn", issued("cert", longValidity).body)
 	activation, err := app.openVPNActivation(context.Background(), client, map[string]string{"accountId": "u1", "deviceId": "dev-1"}, dualStack, false)
 	if err != nil || activation.DeviceID != "dev-1" {
 		t.Fatalf("got %+v %v", activation, err)

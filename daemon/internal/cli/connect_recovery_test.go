@@ -68,8 +68,8 @@ func TestConnectRequiresConfirmedChoices(t *testing.T) {
 func TestConnectRejectsEmptyQueriesBeforeReadingTheStore(t *testing.T) {
 	for _, args := range [][]string{{""}, {"  "}, {"--protocol="}, {"paris", "--protocol", ""}} {
 		d, app := startFakeDaemon(t)
-		if err := app.connect(t.Context(), args); err == nil || d.called("store.read") {
-			t.Errorf("args %q: err=%v, read store=%v", args, err, d.called("store.read"))
+		if err := app.connect(t.Context(), args); err == nil || d.called("store.read") || d.called("system.status") {
+			t.Errorf("args %q: err=%v, read store=%v, status=%v", args, err, d.called("store.read"), d.called("system.status"))
 		}
 	}
 	if _, ok := matchLocation([]api.Location{dualStackLocation}, "  ", nil); ok {
@@ -121,7 +121,7 @@ func TestConnectStopsAfterCommonFailure(t *testing.T) {
 				return nil, nil
 			})
 			if failure == "storage_failure" {
-				d.handle("store.write", func(raw json.RawMessage) (any, *ipc.Error) {
+				d.handle("store.compareAndSet", func(raw json.RawMessage) (any, *ipc.Error) {
 					var arg struct{ Key string }
 					_ = json.Unmarshal(raw, &arg)
 					if arg.Key == "current_device_id" {
@@ -187,6 +187,55 @@ func TestTruncatedRateLimitStopsAutomaticFallback(t *testing.T) {
 	}
 	if posts.Load() != 1 || d.called("openvpn.prepareConnection") {
 		t.Fatalf("registrations=%d, OpenVPN=%v", posts.Load(), d.called("openvpn.prepareConnection"))
+	}
+}
+
+func TestRegistrationRefusalIsNotRetriedWithOpenVPN(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, code string
+		short      bool
+	}{
+		{409, `{"error":"device_exists"}`, "device_exists", false},
+		{409, `{"error":"manual_configuration_managed"}`, "manual_configuration_managed", false},
+		{409, `{"error":"location_migration_pending"}`, "location_migration_pending", false},
+		{409, `{"error":"location_migration_blocked"}`, "location_migration_blocked", false},
+		{409, `{"error":"new_conflict"}`, "new_conflict", false},
+		{201, `{`, "invalid_api_response", false},
+		{201, `{"device_id":"dev-1"}`, "invalid_api_response", true},
+		{202, `{"device_id":"dev-1"}`, "invalid_api_response", false},
+		{503, `{"error":"node_unavailable"}`, "node_unavailable", true},
+		{503, `{"error":"node_unavailable"}`, "node_unavailable", false},
+	} {
+		t.Run(fmt.Sprintf("%d_%s_short=%t", tc.status, tc.code, tc.short), func(t *testing.T) {
+			d, app := connectingDaemon(t, &portalProbe{})
+			var posts atomic.Int32
+			connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/devices" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				posts.Add(1)
+				if tc.short {
+					w.Header().Set("Content-Length", "128")
+				}
+				if tc.status == 503 {
+					w.Header().Set("Retry-After", "90")
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
+			var failure *api.Error
+			if !errors.As(err, &failure) || failure.Status != tc.status || failure.Code != tc.code {
+				t.Fatalf("wrong API error: %v", err)
+			}
+			if tc.status == 503 && (failure.RetryAfter != 90*time.Second || !strings.Contains(describe(err), "Retry in 90 s.")) {
+				t.Fatalf("lost delay: %s", describe(err))
+			}
+			if posts.Load() != 1 || d.called("openvpn.prepareConnection") || d.called("wireguard.connect") {
+				t.Fatalf("refused registration replayed or used, posts=%d", posts.Load())
+			}
+		})
 	}
 }
 
@@ -284,6 +333,7 @@ func TestStopGenerationFollowsRegistrationAndFallback(t *testing.T) {
 					if stop == "during profile" {
 						stopped.Store(true)
 					}
+					w.WriteHeader(http.StatusCreated)
 					_ = json.NewEncoder(w).Encode(issued("cert", longValidity).body)
 				default:
 					t.Errorf("unexpected request %s", r.URL)
@@ -348,14 +398,6 @@ func TestRevokedDeviceStartsFreshAndIsRecreatedOnceAcrossProtocols(t *testing.T)
 	var identities, attempts atomic.Int32
 	d.handle("wireguard.recreateIdentityForAccount", func(json.RawMessage) (any, *ipc.Error) {
 		identities.Add(1)
-		return nil, nil
-	})
-	d.handle("store.delete", func(arg json.RawMessage) (any, *ipc.Error) {
-		var key struct{ Key string }
-		_ = json.Unmarshal(arg, &key)
-		d.mu.Lock()
-		delete(d.store, key.Key)
-		d.mu.Unlock()
 		return nil, nil
 	})
 	d.handle("wireguard.connect", func(json.RawMessage) (any, *ipc.Error) {
@@ -427,7 +469,13 @@ func TestOpenVPNPendingContract(t *testing.T) {
 					_ = json.NewEncoder(w).Encode(map[string]string{"error": "openvpn_operation_pending"})
 					return
 				}
-				_ = json.NewEncoder(w).Encode(api.OpenVPNActivation{DeviceID: "dev-1"})
+				activation := issued("cert", longValidity).body.(api.OpenVPNActivation)
+				if c.ipv6 {
+					activation.IPFamilies = dualStack
+					activation.Addresses = append(activation.Addresses, "fd00::2/128")
+				}
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(activation)
 			}))
 			defer server.Close()
 			client := api.New("token", "test", nil)
@@ -507,5 +555,58 @@ func TestPendingRenewalSurvivesALaterTransientError(t *testing.T) {
 	_, err := app.openVPNProfile(t.Context(), client, "dev-1", "csr", nil, true)
 	if !api.IsCode(err, "unavailable") || canKeepOpenVPNActivation(err) || calls.Load() != 2 {
 		t.Fatalf("a later transient error hid a stored renewal: got %v after %d calls", err, calls.Load())
+	}
+}
+
+func TestIncompleteOpenVPNRenewalDoesNotImportOldActivation(t *testing.T) {
+	for _, tc := range []struct {
+		status      int
+		body, delay string
+	}{
+		{409, `{"error":"openvpn_operation_pending"}`, "90"},
+		{409, `{"error":"openvpn_operation_pending"}`, ""},
+		{409, `{"error":"openvpn_operation_pend`, "90"},
+		{409, `{"error":"openvpn_renewal_expired"}`, ""},
+		{201, `{"device_id":"dev-1"`, ""},
+	} {
+		t.Run(fmt.Sprintf("%d_delay=%s", tc.status, tc.delay), func(t *testing.T) {
+			h := newOpenVPNHarness(t, nil).withIdentity(false)
+			var renewals atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/devices":
+					legacyDeviceList(w, "dev-1")
+				case "POST /v1/devices":
+					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1"})
+				case "POST /v1/devices/dev-1/profiles/openvpn":
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(issued("old-cert", time.Hour).body)
+				case "POST /v1/devices/dev-1/profiles/openvpn/renew":
+					renewals.Add(1)
+					w.Header().Set("Content-Length", "128")
+					if tc.delay != "" {
+						w.Header().Set("Retry-After", tc.delay)
+					}
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			h.client.BaseURL = server.URL
+			err := h.connect(t)
+			var failure *api.Error
+			if !errors.As(err, &failure) || failure.Status != tc.status || canKeepOpenVPNActivation(err) {
+				t.Fatalf("ambiguous response lost: %v", err)
+			}
+			if tc.delay != "" && failure.RetryAfter != 90*time.Second {
+				t.Fatal("lost Retry-After")
+			}
+			if renewals.Load() != 1 || h.d.called("openvpn.importAndConnect") || h.d.called("openvpn.deleteProfile") {
+				t.Fatalf("unexpected activation after %d renewal requests", renewals.Load())
+			}
+		})
 	}
 }

@@ -19,6 +19,75 @@ import (
 //go:embed testdata/location_protocols.json
 var locationProtocols []byte
 
+// Shared with test/openvpn_contract_test.dart.
+//
+//go:embed testdata/openvpn_activation.json
+var openVPNActivations []byte
+
+func TestOpenVPNActivationContract(t *testing.T) {
+	var cases []struct {
+		Name, Protocol                  string
+		Status                          int
+		DualRequested, DualReturned, OK bool
+	}
+	if err := json.Unmarshal(openVPNActivations, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("read activation cases: %v", err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			activation := OpenVPNActivation{
+				DeviceID: "device", Protocol: tc.Protocol, Address: "10.8.0.2/32",
+				Addresses: []string{"10.8.0.2/32"}, IPFamilies: []string{"ipv4"},
+			}
+			if tc.DualReturned {
+				activation.Addresses = append(activation.Addresses, "fd00::2/128")
+				activation.IPFamilies = append(activation.IPFamilies, "ipv6")
+			}
+			var requested []string
+			if tc.DualRequested {
+				requested = []string{"ipv4", "ipv6"}
+			}
+			c, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.Status)
+				_ = json.NewEncoder(w).Encode(activation)
+			})
+			for _, renew := range []bool{false, true} {
+				got, err := c.OpenVPNProfile(t.Context(), "device", "csr", requested, renew)
+				if tc.OK {
+					if err != nil || got.DeviceID != "device" {
+						t.Errorf("renew=%t: valid activation lost: %v", renew, err)
+					}
+				} else if !IsCode(err, "invalid_api_response") || got.DeviceID != "" {
+					t.Errorf("renew=%t: unexpected device=%q, err=%v", renew, got.DeviceID, err)
+				}
+			}
+		})
+	}
+}
+
+func TestOpenVPNActivationFamilies(t *testing.T) {
+	const v4, v6 = "10.8.0.2/32", "fd00::2/128"
+	both := []string{"ipv4", "ipv6"}
+	for _, tc := range []struct {
+		addresses, families, requested []string
+		ok                             bool
+	}{
+		{nil, nil, nil, true},
+		{nil, nil, both, false},
+		{[]string{v4, v6}, both, both, true},
+		{[]string{v4}, both, both, false},
+		{[]string{v4, v4}, both, both, false},
+		{[]string{v4, v6}, []string{"ipv6", "ipv4"}, nil, false},
+		{[]string{v4, v6}, []string{"ipv4"}, nil, false},
+		{[]string{v6}, []string{"ipv4"}, nil, false},
+	} {
+		a := OpenVPNActivation{Address: v4, Addresses: tc.addresses, IPFamilies: tc.families}
+		if a.matchesFamilies(tc.requested) != tc.ok {
+			t.Errorf("addresses=%v families=%v request=%v, want %t", tc.addresses, tc.families, tc.requested, tc.ok)
+		}
+	}
+}
+
 func TestLocationProtocolContract(t *testing.T) {
 	var cases []struct {
 		Location

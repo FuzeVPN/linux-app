@@ -37,6 +37,14 @@ de marque exigible de chaque binaire et ne sont pas vérifiées.
 perdait une de ces propriétés, la construction des paquets s'arrêterait en
 le nommant.
 
+Avant le paquetage, `packaging/check-bundle.sh` vérifie également que le
+lanceur est exécutable et que les bibliothèques Flutter, les données ICU,
+le manifeste des ressources et l'icône de notification sont présents et
+non vides. Après installation, la CI vérifie la cible de
+`/usr/bin/fuzevpn-gui` et les ressources installées. Sous Ubuntu 24.04,
+elle lance cette commande dans Xvfb et attend que la fenêtre ait affiché
+sa première image.
+
 Sur RHEL, AlmaLinux et Rocky 9, `libayatana-appindicator3` (interface) et
 `openvpn` viennent d'EPEL, à activer avant l'installation :
 
@@ -53,13 +61,34 @@ le dépôt et sa clé sont ajoutés (`/etc/apt/sources.list.d/fuzevpn.sources` e
 `/etc/apt/keyrings/fuzevpn-archive-keyring.gpg`, ou
 `/etc/yum.repos.d/fuzevpn.repo` et `/etc/pki/rpm-gpg/RPM-GPG-KEY-fuzevpn`).
 La source et sa clé sont des fichiers de configuration, conservés lors des
-mises à jour. L'activation ne fait que créer des liens : elle a lieu aussi
-sans systemd en marche (chroot, construction d'image), et le service démarre
-alors au premier démarrage de la machine. Il n'est démarré tout de suite que
+mises à jour. Si le paquet signale que le groupe `fuzevpn` manque toujours,
+le créer avec `sudo groupadd --system fuzevpn` avant d'y ajouter des comptes.
+
+L'activation crée les liens de démarrage avec `systemctl`, y compris dans
+un chroot ou une image où systemd est arrêté. Le service démarre alors
+au premier démarrage de la machine. Il n'est démarré tout de suite que
 si systemd tourne (sous Debian, par `deb-systemd-invoke`, qui respecte
 `policy-rc.d`). Si le rechargement, l'activation ou le démarrage échoue,
 le paquet reste installé et affiche la commande en échec. Vérifier
 `systemctl status fuzevpnd.service` et `journalctl -u fuzevpnd.service`.
+
+Si `systemctl` manque à la première installation, le paquet le signale et
+crée le marqueur `/var/lib/fuzevpn/.enable-pending`. Le marqueur déclenche
+un nouvel essai à la prochaine configuration du paquet avec l'outil présent.
+Le premier démarrage de la machine ne suffit pas à déclencher cet essai.
+Si le marqueur n'a pas pu être écrit ou pour préparer l'image avant ce
+démarrage, installer systemd puis exécuter
+`systemctl enable fuzevpnd-early-boot.service fuzevpnd.service` dans l'image
+en tant que root. Supprimer le marqueur s'il existe après cette activation
+manuelle ou pour annuler l'essai différé.
+
+### Mise à jour et reprise du tunnel
+
+Sur un poste avec interface graphique, mettre à jour ensemble `fuzevpn`
+et `fuzevpn-core` (service et CLI). Sur un serveur sans interface, seul
+`fuzevpn-core` est nécessaire. Si l'ancien service tourne encore, les
+clients peuvent refuser de modifier les plages du tunnel fractionné ou la
+liaison d'un appareil, faute de pouvoir vérifier la valeur à remplacer.
 
 Une mise à jour redémarre le service s'il était en cours d'exécution. Une
 unité désactivée par l'administrateur le reste. Le redémarrage interrompt
@@ -72,9 +101,18 @@ protocole et peut prendre plus de quelques secondes.
 - **OpenVPN** — Le service ne reprend pas ce tunnel seul. Pour qu'une
   reconnexion automatique soit tentée, laisser l'interface en cours
   d'exécution avec « Reconnexion automatique » activée. La reconnexion
-  nécessite l'accès à l'API. Si l'interface a été quittée, si l'option
+  nécessite un compte chargé et l'accès à l'API. Si le kill switch est
+  resté armé, l'interface doit aussi pouvoir confirmer que le serveur
+  sélectionné est celui du tunnel interrompu et qu'aucune migration
+  n'est en cours. Si l'interface a été quittée, si l'option
   est désactivée ou si seule la commande est utilisée, vérifier
   `fuzevpn status` et relancer au besoin `fuzevpn connect --protocol openvpn`.
+
+Après la mise à jour, `fuzevpn version` affiche la version de la CLI puis
+celle du service s'il répond. Si la seconde ligne manque ou indique
+l'ancienne version, vérifier `systemctl status fuzevpnd.service` et le
+journal. Une fois la reprise terminée, quitter puis rouvrir l'interface
+si elle était restée ouverte, pour charger la nouvelle version.
 
 Voir le [fonctionnement de la reprise](architecture.md#démarrage-arrêt-et-connexion-au-démarrage).
 Pour vérifier une mise à jour sur une machine de test avec systemd, comparer
@@ -83,8 +121,13 @@ protocole. Répéter avec l'interface ouverte puis quittée, dans les deux cas
 avec la reconnexion activée puis désactivée. Désactiver la connexion au
 démarrage pour distinguer la reprise du tunnel d'une nouvelle connexion.
 
+### Désinstallation et comptes système
+
 La désinstallation arrête le service si systemd tourne, désactive les unités
-et retire les règles réseau. Dans un chroot ou sur une autre racine (`dpkg --root`,
+et retire les règles réseau. Un échec de l'arrêt, de la désactivation ou du
+rechargement de systemd affiche la commande et son diagnostic, sans interrompre
+le retrait. Le refus explicite de `policy-rc.d` est respecté.
+Dans un chroot ou sur une autre racine (`dpkg --root`,
 `dnf --installroot`, construction d'image), les règles réseau sont celles du
 système en marche : le retrait n'y touche pas et efface seulement la
 protection enregistrée dans cette racine.
@@ -493,14 +536,34 @@ d'un contenu légitime, et la marche à suivre est celle d'une
 script, comparer les fichiers de `apt/pool` et de `rpm/` du bucket aux
 `SHA256SUMS` signés des releases GitHub.
 
-Publication manuelle équivalente. `dist` ne doit contenir que les paquets de
-la version à publier : `tools/build-packages.sh` n'efface pas les
-constructions précédentes, et le script s'arrête sur un `.deb` plus ancien
-que la version de l'index (« did not enter the APT index ») :
+### Publication manuelle
+
+Préparer un répertoire `dist` qui ne contient que les paquets de la version
+à publier. `tools/build-packages.sh`
+conserve les constructions précédentes. Avant l'import, le script de
+publication refuse plusieurs fichiers d'un même paquet pour une même
+architecture et un même format. Il refuse aussi un `.deb` plus ancien
+que la version de l'index (« did not enter the APT index »).
+
+Pour chaque architecture APT qui propose l'interface, le dépôt final doit
+contenir la version exacte de `fuzevpn-core` demandée par `fuzevpn`. Publier
+les deux paquets ensemble quand cette version change. Un dépôt qui ne
+propose que le service accepte toujours les lots du service seul. En cas
+d'incompatibilité, le script s'arrête avant le remplacement de l'index et
+avant tout envoi.
+
+Pour préparer aussi les fichiers de la release, indiquer un répertoire
+vide ou inexistant dans `RELEASE_DIR`. Le script y copie les paquets du
+lot depuis les dépôts vérifiés, compare la liste des fichiers à celle
+attendue puis produit `SHA256SUMS` et `SHA256SUMS.asc`. Une version déjà
+publiée conserve ses fichiers d'origine, même si la nouvelle compilation
+diffère. Pour livrer une modification, incrémenter la version ou la
+révision du paquet. Définir la variable d'environnement `GPG_KEY_ID`
+avec l'empreinte de la clé de signature avant de lancer ces commandes.
 
 ```sh
-rclone sync r2:fuzevpn-repo ./repo
-GPG_KEY_ID=<empreinte> UPLOAD=r2:fuzevpn-repo tools/publish-repos.sh dist ./repo
+rclone sync r2:fuzevpn-repo ./repo &&
+  RELEASE_DIR=./release UPLOAD=r2:fuzevpn-repo tools/publish-repos.sh dist ./repo
 ```
 
 ## Avant la première version

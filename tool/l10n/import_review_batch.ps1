@@ -5,6 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
+$protectedTerms = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'protected_terms.txt') -Encoding UTF8
 $batch = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 $code = $batch.locale
 $appPath = Join-Path $root "lib/l10n/catalogs/$code.json"
@@ -31,8 +32,10 @@ foreach($entry in $batch.entries) {
   if((Tokens $entry.target) -cne (Tokens $entry.source)){throw "Placeholder mismatch $code / $($entry.id)"}
   if($entry.target.Contains([char]0xFFFD)){throw "Invalid UTF-8 $code / $($entry.id)"}
   if($code -ne 'fr' -and $entry.source.Length -gt 45 -and $entry.target -ceq $entry.source){throw "Untranslated sentence $code / $($entry.id)"}
-  foreach($brand in @('FuzeVPN','OpenVPN','WireGuard','Windows')) {
-    if($entry.source.Contains($brand) -and -not $entry.target.Contains($brand)){throw "Lost product name $brand / $code / $($entry.id)"}
+  foreach ($term in $protectedTerms) {
+    if ($entry.source.Contains($term) -ne $entry.target.Contains($term)) {
+      throw "Changed protected term $term / $code / $($entry.id)"
+    }
   }
   $sourceTags=([regex]::Matches($entry.source,'<[^>]+>')|ForEach-Object Value)-join '|'
   $targetTags=([regex]::Matches($entry.target,'<[^>]+>')|ForEach-Object Value)-join '|'

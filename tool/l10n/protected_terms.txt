@@ -1,0 +1,17 @@
+AmneziaWG
+FuzeVPN
+Linux
+OpenVPN
+Stealth
+Windows
+WireGuard
+DNS
+IPv4
+IPv6
+TCP
+UDP
+Wi-Fi
+sudo fuzevpn disconnect
+sudo systemctl start fuzevpnd
+sudo systemctl stop fuzevpnd
+sudo fuzevpnd --recover-network

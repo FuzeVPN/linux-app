@@ -80,6 +80,9 @@ const localeCodes = [
 void main(List<String> args) {
   final check = args.contains('--check');
   final source = readCatalog('source');
+  final protectedTerms = File(
+    'tool/l10n/protected_terms.txt',
+  ).readAsLinesSync();
   final catalogs = <String, Map<String, String>>{};
   var incomplete = false;
   for (final code in localeCodes) {
@@ -94,8 +97,16 @@ void main(List<String> args) {
       if (entry.value.contains('\uFFFD')) {
         throw FormatException('$code: invalid Unicode for ${entry.key}');
       }
-      if (placeholders(entry.value) != placeholders(source[entry.key]!)) {
+      final original = source[entry.key]!;
+      if (placeholders(entry.value) != placeholders(original)) {
         throw FormatException('$code: placeholders differ for ${entry.key}');
+      }
+      for (final term in protectedTerms) {
+        if (original.contains(term) != entry.value.contains(term)) {
+          throw FormatException(
+            '$code: changed protected term $term for ${entry.key}',
+          );
+        }
       }
     }
     final missing = source.keys

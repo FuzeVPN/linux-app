@@ -15,7 +15,7 @@ import 'vpn_notification_policy.dart';
 import 'window_bridge.dart';
 
 /// What the menu's connection item does, as decided when that menu was built.
-enum _ConnectionItemIntent { connect, stop, retryVerification }
+enum _ConnectionItemIntent { connect, stop, retryVerification, retryAccount }
 
 class TrayController with tray.TrayListener, WidgetsBindingObserver {
   TrayController(
@@ -30,8 +30,10 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   bool _isReady = false;
   bool _listening = false;
   int _generation = 0;
+  int _connectionClick = 0;
   Future<void> _menuRefreshQueue = Future<void>.value();
   VpnStatus _previousStatus = VpnStatus.disconnected;
+  bool _statusUnconfirmed = false;
   // The intent of the connection item in the menu Windows currently holds.
   // A click acts on it, never on a toggle evaluated at click time: a menu
   // that went stale can then neither start nor stop the VPN the wrong way.
@@ -49,6 +51,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     tray.trayManager.addListener(this);
     _controller.addListener(_onControllerChanged);
     _previousStatus = _controller.vpnStatus;
+    _statusUnconfirmed = _controller.tunnelStatusUnconfirmed;
     try {
       // A stable StatusNotifierItem Id keeps the user's tray settings
       // across launches on Linux; the title names the entry and describes
@@ -118,14 +121,22 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   void _notifyForImportantStatusChange() {
     final previous = _previousStatus;
     final current = _controller.vpnStatus;
-    _previousStatus = current;
-    if (!_isReady) return;
+    final wasUnconfirmed = _statusUnconfirmed;
+    _statusUnconfirmed = _controller.tunnelStatusUnconfirmed;
+    // Keep the last definite observation so a real loss after a failed
+    // read is still reported, but a successful read isn't a new connection.
+    if (!_statusUnconfirmed) _previousStatus = current;
+    // Desktop notifications use the window channel, independent of the icon.
+    if (!_listening) return;
     if (_controller.runtimeVerificationPending) return;
     final event = vpnNotificationEventFor(
       previous: previous,
       current: current,
       initialized: _controller.isInitialized,
       enabled: _controller.windowsNotificationsEnabled,
+      explicitStopRequested: _controller.explicitStopRequested,
+      unconfirmed: _statusUnconfirmed,
+      wasUnconfirmed: wasUnconfirmed,
     );
     if (event == null) return;
     final language = _controller.language == AppLanguage.system
@@ -134,6 +145,28 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
           )
         : _controller.language;
     final strings = AppStrings.forLanguage(language);
+    if (event == VpnNotificationEvent.stopRefused) {
+      unawaited(
+        _window.showNotification(
+          title: BrandConfig.appName,
+          message: strings.text(
+            'Le tunnel VPN est toujours actif. Réessayez la déconnexion.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (event == VpnNotificationEvent.statusUnknown) {
+      unawaited(
+        _window.showNotification(
+          title: strings.text('État VPN inconnu'),
+          message: strings.text(
+            'L’état du VPN ne peut pas être confirmé pour le moment. Réessayez dans quelques instants.',
+          ),
+        ),
+      );
+      return;
+    }
     if (event == VpnNotificationEvent.connected) {
       final location = _controller.locations
           .where((item) => item.id == _controller.tunnelLocationId)
@@ -205,6 +238,9 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
         ? _ConnectionItemIntent.retryVerification
         : stops
         ? _ConnectionItemIntent.stop
+        : _controller.savedSessionVerificationPending ||
+              _controller.isVerifyingSavedSession
+        ? _ConnectionItemIntent.retryAccount
         : _ConnectionItemIntent.connect;
     // The unknown state keeps its passive retry and adds the explicit stop.
     final offersForcedStop =
@@ -219,7 +255,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     final strings = AppStrings.forLanguage(trayLanguage);
     // The startup resume runs before the controller is initialized: its
     // live state is shown, as in the window.
-    final status = verificationPending
+    final status = verificationPending || _controller.tunnelStatusUnconfirmed
         ? strings.text('État VPN inconnu')
         : !(_controller.isInitialized ||
               _controller.isConnectionCommandRunning ||
@@ -247,7 +283,8 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
       tray.MenuItem(
         key: 'connection',
         label: switch (intent) {
-          _ConnectionItemIntent.retryVerification => strings.text('Réessayer'),
+          _ConnectionItemIntent.retryVerification ||
+          _ConnectionItemIntent.retryAccount => strings.text('Réessayer'),
           _ConnectionItemIntent.stop => strings.text('Déconnecter'),
           _ConnectionItemIntent.connect =>
             signedIn
@@ -256,6 +293,8 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
         },
         disabled:
             (isBusy && !canCancel) ||
+            (intent == _ConnectionItemIntent.retryAccount &&
+                !_controller.canRetrySavedSessionVerification) ||
             (_controller.runtimeOwnedByAnotherUser && !ownerAway),
       ),
       if (offersForcedStop)
@@ -373,17 +412,38 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   }
 
   Future<void> _handleConnection(_ConnectionItemIntent intent) async {
+    final generation = _generation;
+    final click = ++_connectionClick;
+    final revision = _controller.tunnelRevision;
     await _show(AppSection.connection);
+    // Presenting the window can outlive a whole stop / connect cycle.
+    // Even when the menu looks identical again the old click has expired.
+    if (generation != _generation ||
+        click != _connectionClick ||
+        revision != _controller.tunnelRevision) {
+      return;
+    }
     switch (intent) {
       case _ConnectionItemIntent.stop:
         await _controller.disconnectVpn();
       case _ConnectionItemIntent.retryVerification:
         // Passive, and a no-op once the state is known again.
         await _controller.retryRuntimeVerification();
+      case _ConnectionItemIntent.retryAccount:
+        if (!_controller.canRetrySavedSessionVerification ||
+            _controller.requiresExplicitDisconnect) {
+          return;
+        }
+        await _controller.retrySavedSessionVerification();
       case _ConnectionItemIntent.connect:
         // Meanwhile a tunnel came up or a protection was retained: an item
         // that offered to connect never disconnects.
-        if (_controller.requiresExplicitDisconnect) return;
+        if (_controller.requiresExplicitDisconnect ||
+            _controller.savedSessionVerificationPending ||
+            _controller.isVerifyingSavedSession ||
+            _controller.runtimeVerificationPending) {
+          return;
+        }
         await _controller.quickConnect();
     }
   }

@@ -1,5 +1,17 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.13)
+
+# Set the Flutter default before project() can cache a system prefix. A
+# failed compiler or GTK check must leave a retry targeting the same bundle.
+# Respect an explicit -DCMAKE_INSTALL_PREFIX or environment override.
+set(BUILD_BUNDLE_DIR "${CMAKE_BINARY_DIR}/bundle")
+if(NOT DEFINED CMAKE_INSTALL_PREFIX)
+  if(NOT "$ENV{CMAKE_INSTALL_PREFIX}" STREQUAL "")
+    set(CMAKE_INSTALL_PREFIX "$ENV{CMAKE_INSTALL_PREFIX}" CACHE PATH "Install directory")
+  else()
+    set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "Install directory")
+  endif()
+endif()
 project(runner LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
@@ -116,13 +128,6 @@ include(flutter/generated_plugins.cmake)
 
 
 # === Installation ===
-# By default, "installing" just makes a relocatable bundle in the build
-# directory.
-set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
-endif()
-
 # Start with a clean build bundle directory every time.
 install(CODE "
   file(REMOVE_RECURSE \"${BUILD_BUNDLE_DIR}/\")

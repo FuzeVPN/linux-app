@@ -100,6 +100,7 @@ class ProbeStore extends SecureStore with NoStealthStore {
   bool killSwitchSetting = true;
   bool failClearDevice = false;
   bool selectionWriteStarted = false;
+  String? _selection = source.id;
   Completer<void>? selectionGate;
   @override
   Future<String?> token() async => 'audit-synthetic-token';
@@ -132,11 +133,12 @@ class ProbeStore extends SecureStore with NoStealthStore {
   @override
   Future<void> saveRecentLocationIds(Iterable<String> values) async {}
   @override
-  Future<String?> selectedLocation() async => source.id;
+  Future<String?> selectedLocation() async => _selection;
   @override
   Future<void> saveSelectedLocation(String value) async {
     selectionWriteStarted = true;
     await selectionGate?.future;
+    _selection = value;
   }
 
   @override

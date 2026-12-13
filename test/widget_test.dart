@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -626,6 +628,7 @@ void main() {
     await tester.enterText(field, '192.168.1.5/24');
     await tester.tap(add);
     await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     expect(find.text(SplitTunnelRange.reservedError), findsNothing);
     expect(controller.splitTunnel.excludedRanges.map((range) => range.cidr), [
       '192.168.1.0/24',
@@ -663,6 +666,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.splitTunnel.excludedRanges, isEmpty);
   });
+
+  testWidgets(
+    'conserve le brouillon de plage au redimensionnement et après un échec',
+    (tester) async {
+      final controller = _DelayedSplitTunnelController()
+        ..locations = locations
+        ..isLoadingLocations = false
+        ..section = AppSection.settings
+        ..splitTunnel = SplitTunnelSettings.disabled.copyWith(enabled: true);
+      await pumpApp(tester, controller, size: const Size(1280, 900));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-category-privacy')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('split-tunnel-range-field'));
+      final add = find.byKey(const ValueKey('split-tunnel-add'));
+      String draft() => tester.widget<TextField>(field).controller!.text;
+      const first = '192.0.2.0/24';
+      const second = '198.51.100.0/24';
+      await tester.ensureVisible(field);
+      await tester.enterText(field, first);
+      tester.view.physicalSize = const Size(1100, 900);
+      await tester.pumpAndSettle();
+      expect(draft(), first);
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pump();
+      expect(draft(), first);
+      controller.saved.complete(false);
+      await tester.pumpAndSettle();
+      expect(controller.splitTunnel.ranges, isEmpty);
+      expect(controller.splitTunnelSettingsError, isNotNull);
+      expect(draft(), first);
+
+      controller.saved = Completer<bool>();
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pump();
+      await tester.enterText(field, second);
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      controller.saved.complete(true);
+      await tester.pumpAndSettle();
+      expect(controller.splitTunnel.ranges.single.cidr, first);
+      expect(draft(), second);
+    },
+  );
 
   testWidgets(
     'garde la déconnexion disponible pendant le blocage fail-closed',
@@ -766,6 +815,22 @@ void main() {
       semantics.dispose();
     },
   );
+}
+
+class _DelayedSplitTunnelController extends TestController {
+  var saved = Completer<bool>();
+
+  @override
+  Future<void> setSplitTunnel(SplitTunnelSettings value) async {
+    if (await saved.future) {
+      splitTunnelSettingsError = null;
+      await super.setSplitTunnel(value);
+    } else {
+      splitTunnelSettingsError =
+          'Le tunnel fractionné n’a pas pu être enregistré.';
+      notifyListeners();
+    }
+  }
 }
 
 class TestController extends AppController {
