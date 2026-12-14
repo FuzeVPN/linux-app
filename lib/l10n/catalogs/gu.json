@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN સર્વરે કનેક્શનની પુષ્ટિ કરી નથી, અને આ કમ્પ્યુટરની ઘડિયાળ સાચો સમય બતાવતી હોય તેવું લાગતું નથી. ઘડિયાળને સિંક્રનાઇઝ થવા દેવા VPN ડિસ્કનેક્ટ કરો, અથવા તારીખ અને સમય સુધારો, પછી ફરી કનેક્ટ કરો.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "સુરક્ષા દૂર કરી શકાઈ નથી: નેટવર્ક અવરોધિત રહે છે. સેવા ફરી પ્રયાસ કરી રહી છે; જો અવરોધ ચાલુ રહે, તો “sudo systemctl stop fuzevpnd” વડે સેવા બંધ કરો, પછી “sudo fuzevpnd --recover-network” ચલાવો.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "આ કમ્પ્યુટરના બીજા ખાતાએ VPN રોકી રાખ્યું છે, જેનું હવે કોઈ સક્રિય સત્ર નથી. “ડિસ્કનેક્ટ કરો” તેને મુક્ત કરે છે.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "સાબિત થયેલો અને અત્યંત સુરક્ષિત પ્રોટોકોલ, મોટા ભાગનાં નેટવર્ક સાથે સુસંગત.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN ને સામાન્ય વેબ ટ્રાફિક તરીકે દર્શાવીને સેન્સરશિપ અને અવરોધોને ટાળે છે. ઝડપ મર્યાદિત: ફક્ત વિકલ્પ તરીકે ઉપયોગ કરો.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "ભરોસાપાત્ર પસંદગી. વીસ વર્ષથી વધુ સમયથી પરખાયેલો પ્રોટોકોલ, ઘણી વખત ઑડિટ થયેલો અને તેની વિશ્વસનીયતા માટે જાણીતો.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "છેલ્લા ઉપાય તરીકે, બધા VPN ને બ્લૉક કરતા નેટવર્ક્સ માટે. અન્ય પ્રોટોકોલ કરતાં ધીમો: બીજો કોઈ પ્રોટોકોલ કનેક્ટ ન થાય ત્યારે જ તેનો ઉપયોગ કરો.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "તમારા માટે પસંદ કરે છે: પહેલાં WireGuard, પછી OpenVPN, અને કનેક્શન અવરોધિત રહે તો Stealth.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ઇન્ટરનેટ કનેક્શન નથી. તમારું Wi-Fi અથવા નેટવર્ક કેબલ તપાસો, પછી ફરી પ્રયાસ કરો.",
   "Hors ligne": "ઑફલાઇન",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG નો ઉપયોગ કરવા માટે FuzeVPN અપડેટ જરૂરી છે.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG હમણાં ઉપલબ્ધ નથી.",
   "Changer de compte interrompt la connexion VPN en cours.": "એકાઉન્ટ બદલવાથી હાલનું VPN કનેક્શન તૂટી જશે.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "ભલામણ કરેલ. સૌથી સરળ પસંદગી: કોઈ પણ સેટિંગ વિના ઝડપી અને વિશ્વસનીય કનેક્શન, VPN અવરોધતાં નેટવર્ક પર પણ.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "સૌથી ઝડપી. ઊંચી ઝડપ અને ન્યૂનતમ વિલંબ, સ્ટ્રીમિંગ, ગેમિંગ અને રોજિંદા ઉપયોગ માટે આદર્શ.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "અવરોધ-વિરોધી છદ્મવેશ સાથે WireGuardની ઝડપ, જેથી સામાન્ય VPN અવરોધતાં નેટવર્કમાંથી પણ પસાર થઈ શકાય."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "ભલામણ કરેલ. FuzeVPN સૌથી ઝડપી કનેક્શનનો ઉપયોગ કરે છે અને તમારું નેટવર્ક તેને બ્લૉક કરે તો જ પ્રોટોકોલ બદલે છે. તમારે કંઈ પણ સેટ કરવાની જરૂર નથી.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "સૌથી ઝડપી. લગભગ તાત્કાલિક કનેક્શન અને ઊંચી સ્પીડ, આધુનિક એન્ક્રિપ્શન સાથે: રોજિંદા ઉપયોગ, સ્ટ્રીમિંગ અને ગેમિંગ માટે યોગ્ય પસંદગી.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "WireGuard ને બ્લૉક કરતા નેટવર્ક્સ માટે. બીજી કોઈ રીતે કનેક્ટ ન થઈ શકાય તો જ આ પસંદ કરો: તેમાં સ્પ્લિટ ટનલિંગ ઉપલબ્ધ નથી."
 }

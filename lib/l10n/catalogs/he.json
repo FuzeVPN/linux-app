@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "שרת ה-VPN לא אישר את החיבור, ונראה שהשעון של המחשב הזה אינו מכוון. יש לנתק את ה-VPN כדי לאפשר לשעון להסתנכרן, או לתקן את התאריך והשעה, ואז להתחבר מחדש.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "לא ניתן היה להסיר את ההגנה: הרשת נשארת חסומה. השירות מנסה שוב; אם החסימה נמשכת, יש לעצור את השירות באמצעות “sudo systemctl stop fuzevpnd” ולאחר מכן להריץ “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "חשבון אחר במחשב הזה מחזיק ב-VPN, ואין לו עוד הפעלה פעילה. “ניתוק” משחרר אותו.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "פרוטוקול מוכח ומאובטח מאוד, תואם לרוב הרשתות.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "עוקף צנזורה וחסימות על ידי הסוואת ה-VPN כתעבורת אינטרנט רגילה. מהירות מוגבלת: יש להשתמש בו כגיבוי בלבד.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "הבחירה הבטוחה. פרוטוקול שהוכיח את עצמו כבר יותר מעשרים שנה, שעבר ביקורות אבטחה מספר פעמים וידוע באמינותו.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "כמוצא אחרון, לרשתות שחוסמות כל VPN. איטי יותר משאר הפרוטוקולים: יש להשתמש בו רק אם אף פרוטוקול אחר לא מתחבר.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "בוחר עבורך: קודם WireGuard, אחר כך OpenVPN, ולבסוף Stealth אם החיבור עדיין חסום.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "אין חיבור לאינטרנט. יש לבדוק את ה-Wi-Fi או את כבל הרשת ולנסות שוב.",
   "Hors ligne": "לא מקוון",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "נדרש עדכון של FuzeVPN כדי להשתמש ב-AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG אינו זמין כרגע.",
   "Changer de compte interrompt la connexion VPN en cours.": "החלפת החשבון תנתק את חיבור ה־VPN הנוכחי.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "מומלץ. הבחירה הפשוטה ביותר: חיבור מהיר ואמין ללא שום הגדרה, גם ברשתות שחוסמות VPN.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "המהיר ביותר. מהירות גבוהה והשהיה מינימלית, אידיאלי לסטרימינג, למשחקים ולשימוש יומיומי.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "המהירות של WireGuard עם הסוואה נגד חסימות, כדי לעבור ברשתות שחוסמות VPN רגילים."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "מומלץ. FuzeVPN משתמש בחיבור המהיר ביותר ומחליף פרוטוקול רק אם הרשת שלך חוסמת אותו. אין צורך להגדיר דבר.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "המהיר ביותר. התחברות כמעט מיידית ומהירויות גבוהות, עם הצפנה מודרנית: הבחירה הנכונה לשימוש יומיומי, לסטרימינג ולמשחקים.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "לרשתות שחוסמות את WireGuard. יש לבחור בו רק אם לא ניתן להתחבר בדרך אחרת: Split Tunneling אינו זמין בו."
 }

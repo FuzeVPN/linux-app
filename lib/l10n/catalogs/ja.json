@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPNサーバーが接続を確認しませんでした。また、このコンピューターの時計が正しくないようです。VPNを切断して時計を同期させるか、日付と時刻を修正してから、再接続してください。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "保護を解除できませんでした。ネットワークはブロックされたままです。サービスが再試行しています。ブロックが続く場合は、「sudo systemctl stop fuzevpnd」でサービスを停止してから、「sudo fuzevpnd --recover-network」を実行してください。",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "このコンピューターの別のアカウントがVPNを保持していますが、そのアカウントにはアクティブなセッションがありません。「切断」で解放できます。",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "実績があり安全性の高いプロトコルで、ほとんどのネットワークで使用できます。",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPNを通常のWebトラフィックに見せかけて、検閲やブロックを回避します。速度が制限されるため、予備の手段としてのみ使用してください。",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "安心の定番。20年以上の実績を持ち、複数回の監査を経た、信頼性の高さで定評のあるプロトコルです。",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "すべての VPN がブロックされるネットワーク向けの最終手段。ほかのプロトコルより低速なため、ほかのどのプロトコルでも接続できない場合にのみ使用してください。",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自動で選択します：まずWireGuard、次にOpenVPN、それでも接続がブロックされる場合はStealthを使用します。",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "インターネットに接続されていません。Wi-Fiまたはネットワークケーブルを確認して、もう一度お試しください。",
   "Hors ligne": "オフライン",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWGを使用するには、FuzeVPNの更新が必要です。",
   "AmneziaWG n’est pas disponible pour le moment.": "現在、AmneziaWGは利用できません。",
   "Changer de compte interrompt la connexion VPN en cours.": "アカウントを切り替えると、現在の VPN 接続が切断されます。",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "おすすめ。最も手軽な選択肢です。設定不要で、VPNがブロックされるネットワークでも高速で安定した接続を実現します。",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "最速。高速通信と最小限の遅延で、ストリーミングやゲーム、普段使いに最適です。",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuardの速さに、ブロックを回避する偽装を加えました。一般的なVPNがブロックされるネットワークでも通過できます。"
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "推奨。FuzeVPN が最も高速な接続を使用し、お使いのネットワークでその接続がブロックされている場合にのみプロトコルを切り替えます。設定は不要です。",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "最速。ほぼ瞬時に接続でき、通信速度も高速です。最新の暗号化技術を採用しており、普段使いにも、ストリーミングやゲームにも最適です。",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "WireGuard がブロックされるネットワーク向け。ほかの方法で接続できない場合にのみ選択してください。このプロトコルではスプリットトンネリングを利用できません。"
 }

@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "د VPN سرور اړیکه تایید نه کړه، او داسې ښکاري چې د دې کمپیوټر ساعت سم وخت نه ښيي. VPN پرې کړئ ترڅو ساعت همغږی شي، یا نېټه او وخت سم کړئ، بیا بیا وصل شئ.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ساتنه لرې نه شوه: شبکه لا هم بنده ده. خدمت بیا هڅه کوي؛ که بندښت دوام وکړي، خدمت د “sudo systemctl stop fuzevpnd” په مرسته ودروئ، بیا “sudo fuzevpnd --recover-network” وچلوئ.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "د دې کمپیوټر بل حساب VPN نیولی دی، او نور یې فعاله غونډه نشته. “اتصال پرې کړئ” یې خلاصوي.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "ازمول شوی او ډېر خوندي پروتوکول، له ډېرو شبکو سره مطابقت لري.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN د عادي وېب ټرافیک په بڼه ښيي او په دې توګه سانسور او بندیزونه تېروي. محدود سرعت: یوازې د بدیل په توګه یې وکاروئ.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "ډاډمن انتخاب. یو پروتوکول چې له شلو کلونو زیات وخت راهیسې ازمول شوی، څو ځله پلټل شوی او د خپل باوري والي له امله پېژندل شوی دی.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "د وروستۍ چارې په توګه، د هغو شبکو لپاره چې ټول VPNونه بندوي. له نورو پروتوکولونو ورو دی: یوازې هغه وخت یې وکاروئ چې بل هېڅ پروتوکول وصل نه شي.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ستاسو لپاره ټاکي: لومړی WireGuard، بیا OpenVPN، او که اتصال لا هم بند وي نو Stealth.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "انټرنېټ اتصال نشته. خپل Wi-Fi یا د شبکې کېبل وګورئ، بیا هڅه وکړئ.",
   "Hors ligne": "آفلاین",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "د AmneziaWG کارولو لپاره د FuzeVPN تازه کول اړین دي.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG اوس مهال شتون نه لري.",
   "Changer de compte interrompt la connexion VPN en cours.": "د حساب بدلول د VPN اوسنۍ اړیکه پرې کوي.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "سپارښتل شوی. تر ټولو اسانه انتخاب: پرته له کومې تنظیمې چټکه او باوري اړیکه، حتی په هغو شبکو کې چې VPN بندوي.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "تر ټولو چټک. لوړ سرعت او لږ ځنډ، د سټریمینګ، لوبو او ورځنۍ کارونې لپاره غوره.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "د WireGuard سرعت د بندیز ضد پټولو سره، ترڅو له هغو شبکو هم تېر شي چې عادي VPN بندوي."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "سپارښتل شوی. FuzeVPN تر ټولو چټک اتصال کاروي او پروتوکول یوازې هغه وخت بدلوي چې ستاسو شبکه یې بند کړي. تاسو ته د هېڅ شي د تنظیمولو اړتیا نشته.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "تر ټولو چټک. نږدې سمدستي اتصال او لوړ سرعت، له عصري کوډ کولو سره: د ورځني کارونې، سټریمینګ او لوبو لپاره سم انتخاب.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "د هغو شبکو لپاره چې WireGuard بندوي. یوازې هغه وخت یې وټاکئ چې اتصال په بله لاره ناکام شي: په دې کې split tunneling شتون نه لري."
 }

@@ -768,7 +768,7 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                 VpnProtocolPreference.automatic,
                 context.tr('Automatique'),
                 linux
-                    ? 'Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.'
+                    ? 'Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.'
                     : stealthOffered
                     ? 'Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.'
                     : 'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.',
@@ -777,20 +777,20 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
               tile(
                 VpnProtocolPreference.wireGuard,
                 'WireGuard',
-                'Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.',
+                'Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.',
               ),
               const Divider(height: 1),
               tile(
                 VpnProtocolPreference.openVpn,
                 'OpenVPN',
-                'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
+                'La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.',
               ),
               if (linux || controller.amneziaWgOffered) ...[
                 const Divider(height: 1),
                 tile(
                   VpnProtocolPreference.amneziaWg,
                   'AmneziaWG',
-                  'La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.',
+                  'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.',
                 ),
                 if (amneziaWgNote != null) note(amneziaWgNote),
               ],
@@ -799,7 +799,7 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                 tile(
                   VpnProtocolPreference.stealth,
                   AppLocalizations.of(context).strings.stealthModeName,
-                  'Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.',
+                  'En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.',
                 ),
                 if (stealthNote != null) note(stealthNote),
               ],

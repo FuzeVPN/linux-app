@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 服务器未确认连接，而且此计算机的时钟似乎不准确。请断开 VPN 以便时钟同步，或校正日期和时间，然后重新连接。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "无法解除保护：网络仍被阻止。服务正在重试；如果阻止持续，请先使用“sudo systemctl stop fuzevpnd”停止服务，然后运行“sudo fuzevpnd --recover-network”。",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此计算机上的另一个账户占用着 VPN，但该账户已没有活动会话。“断开连接”可以释放它。",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "久经考验、安全性高的协议，兼容大多数网络。",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "将 VPN 伪装成普通网页流量，以绕过审查和封锁。速度有限：仅作为备用方案使用。",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "稳妥之选。历经二十多年考验的协议，曾多次接受审计，以可靠性著称。",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "作为最后手段，适用于屏蔽所有 VPN 的网络。速度比其他协议慢，仅在其他协议均无法连接时使用。",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自动为您选择：先尝试 WireGuard，再尝试 OpenVPN，如果连接仍被阻止，则使用 Stealth。",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "没有互联网连接。请检查 Wi-Fi 或网线，然后重试。",
   "Hors ligne": "离线",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "需要更新 FuzeVPN 才能使用 AmneziaWG。",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG 暂时不可用。",
   "Changer de compte interrompt la connexion VPN en cours.": "切换账户会中断当前的 VPN 连接。",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "推荐。最简单的选择：无需任何设置，即使在封锁 VPN 的网络中也能快速、稳定地连接。",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "速度最快。高速率、低延迟，适合流媒体、游戏和日常使用。",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuard 的速度加上防封锁伪装，可穿过封锁普通 VPN 的网络。"
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "推荐。FuzeVPN 会使用最快的连接，仅在您的网络屏蔽该连接时才切换协议。您无需进行任何设置。",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "速度最快。连接几乎瞬间完成，传输速率高，并采用现代加密技术：日常使用、观看流媒体和玩游戏的理想之选。",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "适用于屏蔽 WireGuard 的网络。仅在其他方式均无法连接时选用。此协议不支持分离隧道。"
 }

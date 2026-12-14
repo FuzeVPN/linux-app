@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "ເຊີບເວີ VPN ບໍ່ໄດ້ຢືນຢັນການເຊື່ອມຕໍ່, ແລະ ໂມງຂອງຄອມພິວເຕີນີ້ເບິ່ງຄືບໍ່ຖືກເວລາ. ຕັດການເຊື່ອມຕໍ່ VPN ເພື່ອໃຫ້ໂມງຊິ້ງເວລາ, ຫຼື ແກ້ໄຂວັນທີ ແລະ ເວລາ, ແລ້ວເຊື່ອມຕໍ່ຄືນ.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ບໍ່ສາມາດຍົກເລີກການປ້ອງກັນໄດ້: ເຄືອຂ່າຍຍັງຖືກບລັອກຢູ່. ບໍລິການກຳລັງລອງໃໝ່; ຖ້າການບລັອກຍັງສືບຕໍ່, ໃຫ້ຢຸດບໍລິການດ້ວຍ “sudo systemctl stop fuzevpnd” ແລ້ວແລ່ນ “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "ບັນຊີອື່ນໃນຄອມພິວເຕີນີ້ກຳລັງຖື VPN ໄວ້, ແລະ ບັນຊີນັ້ນບໍ່ມີເຊດຊັນທີ່ໃຊ້ງານຢູ່ອີກແລ້ວ. “ຕັດການເຊື່ອມຕໍ່” ຈະປົດປ່ອຍມັນ.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "ໂປຣໂຕຄໍທີ່ພິສູດແລ້ວ ແລະ ປອດໄພສູງ, ໃຊ້ໄດ້ກັບເຄືອຂ່າຍສ່ວນໃຫຍ່.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "ຂ້າມການເຊັນເຊີ ແລະ ການບລັອກ ໂດຍເຮັດໃຫ້ VPN ເບິ່ງຄືການຮັບສົ່ງຂໍ້ມູນເວັບທົ່ວໄປ. ຄວາມໄວຈຳກັດ: ໃຊ້ເປັນທາງສຳຮອງເທົ່ານັ້ນ.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "ທາງເລືອກທີ່ໝັ້ນໃຈໄດ້. ໂປໂຕຄອນທີ່ຜ່ານການພິສູດມາຫຼາຍກວ່າຊາວປີ, ໄດ້ຮັບການກວດສອບຫຼາຍຄັ້ງ ແລະ ເປັນທີ່ຍອມຮັບໃນດ້ານຄວາມໜ້າເຊື່ອຖື.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "ທາງເລືອກສຸດທ້າຍ ສຳລັບເຄືອຂ່າຍທີ່ປິດກັ້ນ VPN ທັງໝົດ. ຊ້າກວ່າໂປໂຕຄອນອື່ນໆ: ໃຊ້ສະເພາະເມື່ອບໍ່ມີໂປໂຕຄອນອື່ນໃດເຊື່ອມຕໍ່ໄດ້ເທົ່ານັ້ນ.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ເລືອກໃຫ້ທ່ານ: WireGuard ກ່ອນ, ຈາກນັ້ນ OpenVPN, ແລ້ວ Stealth ຖ້າການເຊື່ອມຕໍ່ຍັງຖືກບລັອກ.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "ບໍ່ມີການເຊື່ອມຕໍ່ອິນເຕີເນັດ. ກວດສອບ Wi-Fi ຫຼື ສາຍເຄືອຂ່າຍ ແລ້ວລອງອີກຄັ້ງ.",
   "Hors ligne": "ອອບລາຍ",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ຕ້ອງອັບເດດ FuzeVPN ເພື່ອໃຊ້ AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ບໍ່ພ້ອມໃຊ້ໃນຂະນະນີ້.",
   "Changer de compte interrompt la connexion VPN en cours.": "ການປ່ຽນບັນຊີຈະຕັດການເຊື່ອມຕໍ່ VPN ປັດຈຸບັນ.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "ແນະນຳ. ທາງເລືອກທີ່ງ່າຍທີ່ສຸດ: ການເຊື່ອມຕໍ່ທີ່ໄວ ແລະ ເຊື່ອຖືໄດ້ ໂດຍບໍ່ຕ້ອງຕັ້ງຄ່າຫຍັງ, ແມ່ນແຕ່ໃນເຄືອຂ່າຍທີ່ບລັອກ VPN.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "ໄວທີ່ສຸດ. ຄວາມໄວສູງ ແລະ ຄວາມໜ່ວງຕ່ຳສຸດ, ເໝາະສຳລັບການສະຕຣີມ, ການຫຼິ້ນເກມ ແລະ ການໃຊ້ປະຈຳວັນ.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "ຄວາມໄວຂອງ WireGuard ພ້ອມການອຳພາງຕ້ານການບລັອກ, ເພື່ອຜ່ານເຄືອຂ່າຍທີ່ບລັອກ VPN ທົ່ວໄປ."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "ແນະນຳ. FuzeVPN ຈະໃຊ້ການເຊື່ອມຕໍ່ທີ່ໄວທີ່ສຸດ ແລະ ຈະປ່ຽນໂປໂຕຄອນສະເພາະເມື່ອເຄືອຂ່າຍຂອງທ່ານປິດກັ້ນການເຊື່ອມຕໍ່ນັ້ນເທົ່ານັ້ນ. ທ່ານບໍ່ຈຳເປັນຕ້ອງຕັ້ງຄ່າຫຍັງເລີຍ.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "ໄວທີ່ສຸດ. ເຊື່ອມຕໍ່ໄດ້ເກືອບທັນທີ ແລະ ມີຄວາມໄວສູງ ພ້ອມການເຂົ້າລະຫັດທີ່ທັນສະໄໝ: ເປັນຕົວເລືອກທີ່ເໝາະສົມສຳລັບການໃຊ້ງານປະຈຳວັນ, ການສະຕຣີມ ແລະ ການຫຼິ້ນເກມ.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "ສຳລັບເຄືອຂ່າຍທີ່ປິດກັ້ນ WireGuard. ເລືອກໃຊ້ສະເພາະເມື່ອບໍ່ສາມາດເຊື່ອມຕໍ່ດ້ວຍວິທີອື່ນໄດ້ເທົ່ານັ້ນ: ໂປໂຕຄອນນີ້ບໍ່ຮອງຮັບ split tunneling."
 }

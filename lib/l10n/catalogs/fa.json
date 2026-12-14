@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "سرور VPN اتصال را تأیید نکرد و به نظر می‌رسد ساعت این رایانه درست تنظیم نیست. اتصال VPN را قطع کنید تا ساعت همگام شود، یا تاریخ و ساعت را اصلاح کنید، سپس دوباره وصل شوید.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "محافظت برداشته نشد: شبکه همچنان مسدود است. سرویس دوباره تلاش می‌کند؛ اگر مسدودی ادامه یافت، سرویس را با “sudo systemctl stop fuzevpnd” متوقف کنید، سپس “sudo fuzevpnd --recover-network” را اجرا کنید.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "حساب دیگری در این رایانه VPN را در اختیار دارد که دیگر نشست فعالی ندارد. “قطع اتصال” آن را آزاد می‌کند.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "پروتکلی آزموده و بسیار امن که با بیشتر شبکه‌ها سازگار است.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "با نمایش VPN به‌صورت ترافیک عادی وب، سانسور و مسدودسازی‌ها را دور می‌زند. سرعت محدود است: فقط به‌عنوان گزینهٔ پشتیبان استفاده کنید.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "انتخاب مطمئن. پروتکلی که بیش از بیست سال آزموده شده، بارها ممیزی شده و به قابلیت اطمینان شهرت دارد.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "به‌عنوان آخرین راه‌حل، برای شبکه‌هایی که همهٔ VPNها را مسدود می‌کنند. کندتر از پروتکل‌های دیگر است: فقط وقتی از آن استفاده کنید که هیچ پروتکل دیگری وصل نشود.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "به‌جای شما انتخاب می‌کند: ابتدا WireGuard، سپس OpenVPN و اگر اتصال همچنان مسدود بماند، Stealth.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "اتصال اینترنت وجود ندارد. Wi-Fi یا کابل شبکهٔ خود را بررسی کنید و دوباره تلاش کنید.",
   "Hors ligne": "آفلاین",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "برای استفاده از AmneziaWG باید FuzeVPN را به‌روزرسانی کنید.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG در حال حاضر در دسترس نیست.",
   "Changer de compte interrompt la connexion VPN en cours.": "تغییر حساب، اتصال فعلی VPN را قطع می‌کند.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "پیشنهادی. ساده‌ترین انتخاب: اتصالی سریع و مطمئن بدون هیچ تنظیمی، حتی در شبکه‌هایی که VPN را مسدود می‌کنند.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "سریع‌ترین. سرعت بالا و کمترین تأخیر، ایده‌آل برای استریم، بازی و استفادهٔ روزانه.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "سرعت WireGuard همراه با استتار ضدمسدودسازی، برای عبور از شبکه‌هایی که VPNهای معمولی را مسدود می‌کنند."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "پیشنهادی. FuzeVPN از سریع‌ترین اتصال استفاده می‌کند و فقط وقتی شبکهٔ شما آن را مسدود کند، پروتکل را تغییر می‌دهد. نیازی به تنظیم چیزی ندارید.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "سریع‌ترین. اتصال تقریباً فوری و سرعت بالا، همراه با رمزگذاری مدرن: انتخابی مناسب برای استفادهٔ روزمره، استریم و بازی.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "برای شبکه‌هایی که WireGuard را مسدود می‌کنند. فقط وقتی آن را انتخاب کنید که اتصال به روش دیگری برقرار نشود: اسپلیت تانلینگ با این پروتکل در دسترس نیست."
 }

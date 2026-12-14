@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN сервер није потврдио везу, а сат овог рачунара изгледа не показује тачно време. Прекините VPN везу да би се сат могао синхронизовати или исправите датум и време, а затим се поново повежите.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Заштиту није било могуће уклонити: мрежа остаје блокирана. Услуга покушава поново; ако блокада потраје, зауставите услугу командом „sudo systemctl stop fuzevpnd“, а затим покрените „sudo fuzevpnd --recover-network“.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN држи други налог на овом рачунару, који више нема активну сесију. „Прекини везу“ га ослобађа.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Проверен и веома безбедан протокол, компатибилан са већином мрежа.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Заобилази цензуру и блокаде тако што VPN приказује као уобичајени веб саобраћај. Ограничена брзина: користите само као резервну опцију.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "Сигуран избор. Протокол проверен током више од двадесет година, више пута ревидиран и познат по својој поузданости.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "Као последње решење, за мреже које блокирају све VPN-ове. Спорији од других протокола: користите га само ако се ниједан други не повеже.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Бира уместо вас: прво WireGuard, затим OpenVPN, а онда Stealth ако веза остане блокирана.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "Нема интернет везе. Проверите Wi-Fi или мрежни кабл, па покушајте поново.",
   "Hors ligne": "Ван мреже",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "За коришћење протокола AmneziaWG потребно је ажурирање апликације FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG тренутно није доступан.",
   "Changer de compte interrompt la connexion VPN en cours.": "Промена налога прекида тренутну VPN везу.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Препоручено. Најједноставнији избор: брза и поуздана веза без икаквих подешавања, чак и на мрежама које блокирају VPN.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Најбржи. Велика брзина и минимално кашњење, идеалан за стриминг, игре и свакодневну употребу.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Брзина WireGuard-а уз прикривање против блокирања, за пролаз кроз мреже које блокирају обичне VPN-ове."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "Препоручено. FuzeVPN користи најбржу везу и мења протокол само ако је ваша мрежа блокира. Не морате ништа да подешавате.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "Најбржи. Скоро тренутно повезивање и велике брзине, уз савремено шифровање: прави избор за свакодневну употребу, стриминг и игре.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "За мреже које блокирају WireGuard. Изаберите га само ако повезивање иначе не успева: подељено тунелирање уз њега није доступно."
 }

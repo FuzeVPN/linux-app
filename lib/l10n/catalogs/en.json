@@ -900,8 +900,8 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "The VPN server did not confirm the connection, and this computer’s clock seems to be wrong. Disconnect the VPN to let the clock synchronize, or correct the date and time, then reconnect.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "The protection could not be removed: the network stays blocked. The service is retrying; if the block lasts, stop the service with “sudo systemctl stop fuzevpnd”, then run “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "The VPN is held by another account on this computer that no longer has an active session. “Disconnect” releases it.",
-  "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Proven, highly secure protocol that works on most networks.",
-  "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Bypasses censorship and blocking by disguising the VPN as ordinary web traffic. Limited speed: use only as a fallback.",
+  "La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.": "The safe bet. A protocol proven over more than twenty years, audited multiple times and known for its reliability.",
+  "En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.": "As a last resort, for networks that block all VPNs. Slower than the other protocols: only use it if none of the others will connect.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Chooses for you: WireGuard first, then OpenVPN, then Stealth if the connection is still blocked.",
   "Aucune connexion Internet. Vérifiez votre Wi-Fi ou votre câble réseau, puis réessayez.": "No internet connection. Check your Wi-Fi or network cable, then try again.",
   "Hors ligne": "Offline",
@@ -919,7 +919,7 @@
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "A FuzeVPN update is required to use AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG is not available right now.",
   "Changer de compte interrompt la connexion VPN en cours.": "Switching accounts interrupts the current VPN connection.",
-  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Recommended. The simplest choice: a fast, reliable connection with no setup, even on networks that block VPNs.",
-  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "The fastest. High speeds and minimal latency, ideal for streaming, gaming and everyday use.",
-  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "The speed of WireGuard with anti-blocking camouflage, to get through networks that block regular VPNs."
+  "Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.": "Recommended. FuzeVPN uses the fastest connection and only switches protocols if your network blocks that connection. There’s nothing for you to set up.",
+  "Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.": "The fastest. Near-instant connections and high speeds with modern encryption: the right choice for everyday use, streaming and gaming.",
+  "Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.": "For networks that block WireGuard. Only choose it if you can’t connect otherwise: split tunneling isn’t available with it."
 }

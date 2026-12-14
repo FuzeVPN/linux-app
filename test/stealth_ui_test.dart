@@ -14,15 +14,15 @@ const _automaticWithStealth =
 const _automaticWithoutStealth =
     'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.';
 const _linuxAutomatic =
-    'Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.';
+    'Recommandé. FuzeVPN utilise la connexion la plus rapide et ne change de protocole que si votre réseau la bloque. Vous n’avez rien à régler.';
 const _wireGuardDescription =
-    'Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.';
+    'Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.';
 const _amneziaWgDescription =
-    'La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.';
+    'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.';
 const _openVpnDescription =
-    'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.';
+    'La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.';
 const _stealthDescription =
-    'Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.';
+    'En dernier recours, pour les réseaux qui bloquent tous les VPN. Plus lent que les autres protocoles : à utiliser seulement si aucun autre ne se connecte.';
 const _engineOutdatedNote =
     'Une mise à jour de FuzeVPN est nécessaire pour utiliser le mode Stealth.';
 const _unavailableNote =
