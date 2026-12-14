@@ -2105,6 +2105,13 @@ l'unité ne le contient pas :
   nouveau fichier par-dessus l'ancien) ; les dossiers restent protégés. Tout
   `/etc` en lecture seule demande que `resolv.conf` soit écrit autrement
   (par un service du système, ou par un auxiliaire hors du bac à sable).
+  Sous SELinux (Fedora, EL), `shadow`, `gshadow` et `selinux` restent en
+  écriture : la politique interdit à systemd de monter un chemin par-dessus
+  ces fichiers (`avc: denied { mounton }`), et le service ne démarrerait
+  pas. Ils ne sont donc pas dans l'unité :
+  `/usr/lib/systemd/system-generators/fuzevpnd-generator` les ajoute au
+  démarrage et à chaque `daemon-reload`, seulement quand `selinuxfs` n'est
+  pas monté (aucune politique chargée).
 - `CAP_SYS_MODULE` et les appels `@module` restent, pour `modprobe`. Le
   retrait est préparé mais pas activé, faute d'avoir pu le prouver sur un
   système où les modules ne sont pas chargés :

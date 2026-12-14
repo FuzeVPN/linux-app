@@ -309,6 +309,7 @@ jobs:
           done
           test -f /usr/lib/systemd/system/fuzevpnd.service
           test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
+          test -x /usr/lib/systemd/system-generators/fuzevpnd-generator
           test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
           test -f /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
           if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
