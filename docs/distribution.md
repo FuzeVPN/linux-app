@@ -589,14 +589,22 @@ rclone sync r2:fuzevpn-repo ./repo &&
   RELEASE_DIR=./release UPLOAD=r2:fuzevpn-repo tools/publish-repos.sh dist ./repo
 ```
 
-## Avant la première version
+## Avant chaque version
 
-1. Choisir l'URL du dépôt (par défaut `https://repo.fuzevpn.com`) et créer le
-   bucket et l'enregistrement DNS.
-2. Créer la clé de signature et versionner sa partie publique.
-3. Renseigner le mainteneur des paquets (`MAINTAINER`, adresse de contact
-   publique).
-4. Créer le dépôt GitHub (par exemple `FuzeVPN/linux-app`), les secrets,
-   l'environnement `release` et ses protections (« Publication »).
-5. Tester les paquets sur une machine réelle (voir
-   [développement](developpement.md#ce-que-les-tests-ne-couvrent-pas)).
+La mise en service est faite depuis la version 1.0.0 (1er décembre 2026) :
+dépôt `https://repo.fuzevpn.com`, clé de signature (empreinte
+`ECC0 FD21 BF3C 5232 E433  8FF8 CE12 DD18 A51B 8D05`, partie publique dans
+`packaging/repo/`), mainteneur `FuzeVPN <support@fuzevpn.com>`, dépôt GitHub
+`FuzeVPN/linux-app` avec ses secrets, l'environnement `release` et ses
+protections (« Publication »).
+
+Pour chaque version :
+
+1. Passer la version dans `pubspec.yaml` (`X.Y.Z+N`, `N` augmenté de 1) et
+   dans `lib/brand_config.dart`, sur `main`.
+2. Vérifier les protections (commandes de « Publication »).
+3. Pousser l'étiquette annotée `vX.Y.Z` sur ce commit.
+4. Faire les [parcours manuels](developpement.md#ce-que-les-tests-ne-couvrent-pas)
+   sur les paquets de cette étiquette (machine réelle ou VM, avec un compte
+   de test).
+5. Approuver ensuite le job `publish` de l'environnement `release`.
