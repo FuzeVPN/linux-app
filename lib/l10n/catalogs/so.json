@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Server-ka VPN ma xaqiijin xiriirka, saacadda kombiyuutarkanna uma muuqato inay sax tahay. Ka jar VPN-ka si saacaddu isu waafajiso, ama sax taariikhda iyo waqtiga, kadibna dib u xiriir.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ilaalinta lama saari karin: shabakaddu weli way xiran tahay. Adeeggu wuu isku dayayaa mar kale; haddii xannibaaddu sii socoto, ku jooji adeegga “sudo systemctl stop fuzevpnd”, kadibna socodsii “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ka waxaa haysta akoon kale oo kombiyuutarkan ku jira, kaas oo aan hadda lahayn fadhi firfircoon. “Goy xiriirka” ayaa sii daaya.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Degdeg oo ammaan ah. Lagu talinayaa isticmaalka maalinlaha ah.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Borotokool la tijaabiyay oo aad u ammaan ah, lana jaanqaada shabakadaha intooda badan.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Waxay ka gudubtaa faafreebka iyo xannibaadaha iyadoo VPN-ka u ekeysiisa taraafik Web oo caadi ah. Xawaare xaddidan: u isticmaal kayd ahaan oo keliya.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Adiga ayay kuu doorataa: marka hore WireGuard, kadib OpenVPN, kadibna Stealth haddii xiriirku sii xirnaado.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Server-ka AmneziaWG ma xaqiijin xiriirka. Shabakaddani waxay xannibi kartaa UDP: dooro goob kale ama borotokool kale.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Si loo isticmaalo AmneziaWG, waxaa loo baahan yahay cusboonaysiin FuzeVPN ah.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG hadda lama heli karo.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard leh xirmooyin la qariyay si ay ugu adkaystaan xannibaadda VPN. Xiriir UDP oo toos ah oo server-ka lala sameeyo.",
   "Changer de compte interrompt la connexion VPN en cours.": "Beddelidda koontadu waxay jaraysaa isku xirka VPN ee hadda.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Waxay isku daydaa WireGuard, ka dib AmneziaWG, ugu dambaynna Stealth oo ku jira seerfarka la doortay.",
-  "Sélection manuelle uniquement.": "Gacanta oo keliya ayaa lagu dooran karaa."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Waa lagu talinayaa. Doorashada ugu fudud: xiriir degdeg ah oo la isku halleyn karo oo aan wax dejin ah u baahnayn, xataa shabakadaha xannibaya VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Kan ugu degdegsan. Xawaare sare iyo dib-u-dhac aad u yar, ku habboon daawashada tooska ah, ciyaaraha iyo isticmaalka maalinlaha ah.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Xawaaraha WireGuard oo leh qarin ka hortagta xannibaadda, si looga gudbo shabakadaha xannibaya VPN-yada caadiga ah."
 }

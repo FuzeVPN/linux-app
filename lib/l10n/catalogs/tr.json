@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN sunucusu bağlantıyı onaylamadı ve bu bilgisayarın saati doğru görünmüyor. Saatin eşitlenmesi için VPN bağlantısını kesin veya tarihi ve saati düzeltin, ardından yeniden bağlanın.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Koruma kaldırılamadı: ağ engelli kalıyor. Hizmet yeniden deniyor; engel sürerse hizmeti “sudo systemctl stop fuzevpnd” ile durdurun, ardından “sudo fuzevpnd --recover-network” komutunu çalıştırın.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN bu bilgisayardaki başka bir hesap tarafından tutuluyor ve bu hesabın artık etkin bir oturumu yok. “Bağlantıyı kes” onu serbest bırakır.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Hızlı ve güvenli. Günlük kullanım için önerilir.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Kendini kanıtlamış, çok güvenli ve çoğu ağla uyumlu bir protokol.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN’i sıradan web trafiği gibi göstererek sansürü ve engellemeleri aşar. Hız sınırlıdır: yalnızca yedek olarak kullanın.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Sizin için seçer: önce WireGuard, sonra OpenVPN, bağlantı hâlâ engelliyse Stealth.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG sunucusu bağlantıyı onaylamadı. Bu ağ UDP’yi engelliyor olabilir: başka bir konum veya başka bir protokol seçin.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG’yi kullanmak için FuzeVPN’in güncellenmesi gerekiyor.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG şu anda kullanılamıyor.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "Paketleri VPN engellemesine karşı koyacak şekilde gizlenmiş WireGuard. Sunucuya doğrudan UDP bağlantısı.",
   "Changer de compte interrompt la connexion VPN en cours.": "Hesap değiştirmek mevcut VPN bağlantısını keser.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Seçilen sunucuda önce WireGuard, ardından AmneziaWG ve son olarak Stealth denenir.",
-  "Sélection manuelle uniquement.": "Yalnızca elle seçilebilir."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Önerilir. En basit seçenek: hiçbir ayar gerektirmeyen hızlı ve güvenilir bir bağlantı, VPN’leri engelleyen ağlarda bile.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "En hızlısı. Yüksek hız ve minimum gecikme; yayın, oyun ve günlük kullanım için ideal.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuard hızı ve engellemeye karşı kamuflaj; sıradan VPN’leri engelleyen ağlardan geçmek için."
 }

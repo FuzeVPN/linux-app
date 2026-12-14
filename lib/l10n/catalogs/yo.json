@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Olupèsè VPN kò fìdí ìsopọ̀ náà múlẹ̀, ó sì dàbí pé aago kọ̀ǹpútà yìí kò bá àkókò mu. Ge ìsopọ̀ VPN kí aago lè ṣe ìmúṣiṣẹ́pọ̀, tàbí ṣàtúnṣe ọjọ́ àti àkókò, lẹ́yìn náà tún so pọ̀.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "A kò lè mú ààbò kúrò: nẹ́tíwọ́ọ̀kì ṣì wà ní dídínà. Iṣẹ́ náà ń gbìyànjú lẹ́ẹ̀kan sí i; bí ìdínà bá ń bá a lọ, dá iṣẹ́ náà dúró pẹ̀lú “sudo systemctl stop fuzevpnd”, lẹ́yìn náà ṣiṣẹ́ “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Àkọọ́lẹ̀ mìíràn lórí kọ̀ǹpútà yìí ló di VPN mú, kò sì ní ìgbà tó ń ṣiṣẹ́ mọ́. “Gé ìsopọ̀” yóò tú u sílẹ̀.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Ó yára, ó sì ní ààbò. A dámọ̀ràn rẹ̀ fún lílò ojoojúmọ́.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Ìlànà tí a ti dánwò tí ó sì ní ààbò gidigidi, tí ó bá ọ̀pọ̀ nẹ́tíwọ́ọ̀kì mu.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Ó ń yẹra fún ìfòfindè àti ìdínà nípa mímú kí VPN dàbí ìrìnnà Wẹ́ẹ̀bù lásán. Ìyára kò pọ̀: lò ó fún ìgbà pàjáwìrì nìkan.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ó ń yàn fún ọ: WireGuard ní àkọ́kọ́, lẹ́yìn náà OpenVPN, lẹ́yìn náà Stealth bí ìsopọ̀ bá ṣì wà ní dídínà.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Olupèsè AmneziaWG kò fìdí ìsopọ̀ náà múlẹ̀. Ó ṣeé ṣe kí nẹ́tíwọ́ọ̀kì yìí máa dí UDP: yan ibòmíràn tàbí ìlànà mìíràn.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ó nílò ìmúdójúìwọ̀n FuzeVPN láti lo AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG kò sí ní báyìí.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard tí a para àwọn àpò dátà rẹ̀ dà láti kojú ìdínà VPN. Ìsopọ̀ UDP tààrà sí olupèsè.",
   "Changer de compte interrompt la connexion VPN en cours.": "Yíyí àkọọ́lẹ̀ padà yóò gé ìsopọ̀ VPN tó ń ṣiṣẹ́ lọ́wọ́.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Ó ń gbìyànjú WireGuard lákọ̀ọ́kọ́, lẹ́yìn náà AmneziaWG, níkẹyìn Stealth lórí sáfà tí a yàn.",
-  "Sélection manuelle uniquement.": "O lè fi ọwọ́ yan èyí nìkan."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "A dámọ̀ràn rẹ̀. Àṣàyàn tó rọrùn jùlọ: ìsopọ̀ tó yára tí ó sì ṣeé gbẹ́kẹ̀lé láìsí ètò kankan, kódà lórí àwọn nẹ́tíwọ́ọ̀kì tó ń dínà VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Èyí tó yára jùlọ. Iyára gíga àti ìdádúró tó kéré jùlọ, ó dára fún wíwo fídíò lórí ayélujára, eré àti lílò ojoojúmọ́.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Iyára WireGuard pẹ̀lú ìparadà tó ń kojú ìdínà, láti kọjá àwọn nẹ́tíwọ́ọ̀kì tó ń dínà àwọn VPN lásán."
 }

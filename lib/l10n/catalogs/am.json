@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "የ VPN አገልጋዩ ግንኙነቱን አላረጋገጠም፣ እና የዚህ ኮምፒውተር ሰዓት ትክክል አይመስልም። ሰዓቱ እንዲመሳሰል VPN ን ያላቅቁ፣ ወይም ቀኑን እና ሰዓቱን ያስተካክሉ፣ ከዚያ እንደገና ያገናኙ።",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ጥበቃው ሊወገድ አልቻለም፦ አውታረ መረቡ እንደታገደ ነው። አገልግሎቱ እንደገና እየሞከረ ነው፤ እገዳው ከቀጠለ አገልግሎቱን በ “sudo systemctl stop fuzevpnd” ያቁሙ፣ ከዚያ “sudo fuzevpnd --recover-network” ን ያሂዱ።",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ን በዚህ ኮምፒውተር ላይ ያለ ሌላ መለያ ይዞታል፤ ያ መለያ ከእንግዲህ ንቁ ክፍለ ጊዜ የለውም። “ግንኙነት አቋርጥ” ይለቀዋል።",
-  "Rapide et sécurisé. Recommandé au quotidien.": "ፈጣን እና ደህንነቱ የተጠበቀ። ለዕለት ተዕለት አጠቃቀም ይመከራል።",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "የተረጋገጠ እና በጣም ደህንነቱ የተጠበቀ ፕሮቶኮል፣ ከአብዛኞቹ አውታረ መረቦች ጋር ተኳሃኝ።",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN ን እንደ ተራ የድር ትራፊክ በማስመሰል ሳንሱርን እና እገዳዎችን ያልፋል። ፍጥነቱ ውስን ነው፦ እንደ መጠባበቂያ ብቻ ይጠቀሙበት።",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "ለእርስዎ ይመርጣል፦ መጀመሪያ WireGuard፣ ከዚያ OpenVPN፣ ግንኙነቱ አሁንም ከታገደ Stealth።",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "የ AmneziaWG አገልጋዩ ግንኙነቱን አላረጋገጠም። ይህ አውታረ መረብ UDP ን እያገደ ሊሆን ይችላል፦ ሌላ አካባቢ ወይም ሌላ ፕሮቶኮል ይምረጡ።",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG ን ለመጠቀም የ FuzeVPN ዝማኔ ያስፈልጋል።",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG በአሁኑ ጊዜ አይገኝም።",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "የ VPN እገዳን ለመቋቋም እሽጎቹ የተሸሸጉበት WireGuard። ከአገልጋዩ ጋር ቀጥተኛ የ UDP ግንኙነት።",
   "Changer de compte interrompt la connexion VPN en cours.": "መለያ መቀየር የአሁኑን የVPN ግንኙነት ያቋርጣል።",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "በተመረጠው አገልጋይ ላይ መጀመሪያ WireGuard፣ ከዚያ AmneziaWG፣ በመጨረሻም Stealth ይሞክራል።",
-  "Sélection manuelle uniquement.": "በእጅ ብቻ ይመረጣል።"
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "የሚመከር። በጣም ቀላሉ ምርጫ፦ ምንም ቅንብር ሳያስፈልግ ፈጣን እና አስተማማኝ ግንኙነት፣ VPNን በሚያግዱ አውታረ መረቦች ላይም ጭምር።",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "በጣም ፈጣኑ። ከፍተኛ ፍጥነት እና አነስተኛ መዘግየት፣ ለስርጭት፣ ለጨዋታ እና ለዕለት ተዕለት አጠቃቀም ተስማሚ።",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "የWireGuard ፍጥነት ከእገዳ መከላከያ ሽፋን ጋር፣ መደበኛ VPNዎችን የሚያግዱ አውታረ መረቦችን ለማለፍ።"
 }

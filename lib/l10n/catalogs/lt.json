@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN serveris nepatvirtino ryšio, o šio kompiuterio laikrodis, atrodo, rodo netikslų laiką. Atjunkite VPN, kad laikrodis galėtų susisinchronizuoti, arba pataisykite datą ir laiką, tada vėl prisijunkite.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Apsaugos pašalinti nepavyko: tinklas lieka užblokuotas. Tarnyba bando dar kartą; jei blokavimas tęsiasi, sustabdykite tarnybą komanda „sudo systemctl stop fuzevpnd“, tada paleiskite „sudo fuzevpnd --recover-network“.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN laiko kita šio kompiuterio paskyra, kuri nebeturi aktyvaus seanso. „Atsijungti“ jį atlaisvina.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Greitas ir saugus. Rekomenduojamas kasdien.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Patikrintas ir labai saugus protokolas, suderinamas su daugeliu tinklų.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Apeina cenzūrą ir blokavimą, užmaskuodamas VPN kaip įprastą žiniatinklio srautą. Ribotas greitis: naudokite tik kaip atsarginį variantą.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Parenka už jus: pirmiausia WireGuard, tada OpenVPN, o jei ryšys vis dar blokuojamas – Stealth.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG serveris nepatvirtino ryšio. Šis tinklas gali blokuoti UDP: pasirinkite kitą vietą arba kitą protokolą.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Norint naudoti AmneziaWG, reikia atnaujinti FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG šiuo metu nepasiekiamas.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard su užmaskuotais paketais, kad atsilaikytų prieš VPN blokavimą. Tiesioginis UDP ryšys su serveriu.",
   "Changer de compte interrompt la connexion VPN en cours.": "Pakeitus paskyrą dabartinis VPN ryšys nutrūks.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Pasirinktame serveryje pirmiausia bando „WireGuard“, tada „AmneziaWG“ ir galiausiai „Stealth“.",
-  "Sélection manuelle uniquement.": "Galima pasirinkti tik rankiniu būdu."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Rekomenduojama. Paprasčiausias pasirinkimas: greitas ir patikimas ryšys be jokių nustatymų, net tinkluose, kurie blokuoja VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Greičiausias. Didelė sparta ir minimali delsa, idealiai tinka srautiniam turiniui, žaidimams ir kasdieniam naudojimui.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuard sparta su maskuote nuo blokavimo, kad pavyktų prasibrauti per tinklus, blokuojančius įprastus VPN."
 }

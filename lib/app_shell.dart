@@ -234,9 +234,19 @@ class _AppShellState extends State<AppShell> {
   );
 
   Widget _savedSessionNotice() {
-    if (!controller.savedSessionVerificationPending) {
+    if (!controller.showsSavedSessionNotice) {
       return const SizedBox.shrink();
     }
+    // Try again is always offered, greyed while a check or a VPN operation
+    // runs. While the VPN state is unknown it checks that state first, which
+    // then verifies the session, as the primary action does.
+    final VoidCallback? retry = controller.canRetrySavedSessionVerification
+        ? controller.retrySavedSessionVerification
+        : controller.runtimeVerificationPending &&
+              controller.isInitialized &&
+              !controller.isConnectionBusy
+        ? controller.retryRuntimeVerification
+        : null;
     return Padding(
       key: const ValueKey('saved-session-verification-notice'),
       padding: const EdgeInsets.all(16),
@@ -250,9 +260,8 @@ class _AppShellState extends State<AppShell> {
             context.tr(message),
         ].join('\n'),
         actionLabel: 'Réessayer',
-        onAction: controller.canRetrySavedSessionVerification
-            ? controller.retrySavedSessionVerification
-            : null,
+        onAction: retry,
+        showDisabledAction: true,
       ),
     );
   }
