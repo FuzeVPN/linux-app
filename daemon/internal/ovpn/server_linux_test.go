@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,7 +48,8 @@ import (
 // CAP_NET_ADMIN only, from its start to its last reconnection; and every
 // packet of its transport carries the mark of the profile, also on the
 // socket it recreates at each restart: an nftables rule drops any other
-// packet to the server, as the kill switch does.
+// packet to the server. With data channel offload, the data packets that
+// the kernel sends are the exception (see markedTransportOnly).
 func TestClientAgainstLocalServer(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root, in a network namespace of its own (unshare -n)")
@@ -156,12 +158,29 @@ func TestClientAgainstLocalServer(t *testing.T) {
 			t.Fatalf("server: %v", err)
 		}
 	}
+	// stopServer lets OpenVPN remove its interface: with data channel
+	// offload, the interface of a killed server stays, holds the UDP port,
+	// and the next server cannot bind it.
 	stopServer := func() {
-		if server != nil && server.Process != nil {
-			_ = server.Process.Kill()
-			_ = server.Wait()
-			server = nil
+		stopping := server
+		if stopping == nil || stopping.Process == nil {
+			return
 		}
+		server = nil
+		_ = stopping.Process.Signal(syscall.SIGTERM)
+		done := make(chan struct{})
+		go func() {
+			_ = stopping.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			_ = stopping.Process.Kill()
+			<-done
+		}
+		// What a killed server left behind; usually nothing.
+		_ = exec.Command("nsenter", inServer("ip", "link", "del", "fvt-srv")...).Run()
 	}
 	t.Cleanup(stopServer)
 	defer func() {
@@ -194,19 +213,7 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	socket := filepath.Join(runDir, "management.sock")
 	config = strings.Replace(config, "management "+profile.ManagementSocket+" unix", "management "+socket+" unix", 1)
 	// Only marked packets reach the server.
-	rules := fmt.Sprintf(`table inet fvtmark {
-	chain output {
-		type filter hook output priority 0; policy accept;
-		ip daddr 203.0.113.10 udp dport %d meta mark != 0x%x counter drop
-	}
-}
-`, Port, profile.Mark)
-	nft := exec.Command("nft", "-f", "-")
-	nft.Stdin = strings.NewReader(rules)
-	if out, err := nft.CombinedOutput(); err != nil {
-		t.Fatalf("nft: %v: %s", err, out)
-	}
-	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fvtmark").Run() })
+	markedTransportOnly(t, profile.Mark)
 	// The rule does drop: an unmarked datagram to the server is refused.
 	if probe, err := net.Dial("udp4", fmt.Sprintf("203.0.113.10:%d", Port)); err != nil {
 		t.Fatal(err)
@@ -321,7 +328,9 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	}
 
 	// The server restarts with another subnet: OpenVPN reconnects with the
-	// new address, which the service must check again.
+	// new address, which the service must check again. With data channel
+	// offload, OpenVPN 2.6.14 misses this second timeout, and the service
+	// restarts it (offloadPeerGone).
 	stopServer()
 	startServer(changedConfig)
 	status = waitStatus(t, proc, 90*time.Second, "reconnection with changed options", func(s Status) bool {
@@ -331,6 +340,13 @@ func TestClientAgainstLocalServer(t *testing.T) {
 		t.Fatalf("addresses after the change %+v", status.Addresses)
 	}
 	confined("after two reconnections")
+	// Without offload OpenVPN sends every packet itself, from sockets that
+	// carry the mark, the ones recreated at each restart included.
+	if unmarked := unmarkedDataPackets(t); dataChannelOffload() {
+		t.Logf("data channel offload: %d data packets sent by the kernel without the mark", unmarked)
+	} else if unmarked != 0 {
+		t.Errorf("%d data packets reached the server without the mark", unmarked)
+	}
 	// The service, which is root, still stops a process of another account.
 	client := proc.cmd.Process.Pid
 	if err := proc.Stop(5 * time.Second); err != nil {
@@ -356,6 +372,61 @@ func waitLog(proc *Process, timeout time.Duration, fragments ...string) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return true
+}
+
+// markedTransportOnly drops the packets to the test server (203.0.113.10)
+// that do not carry mark, as a kill switch that trusts the mark would. With
+// data channel offload the kernel sends the data packets itself, without the
+// mark of the socket, and the kill switch of the service allows the server
+// address and port for OpenVPN instead (EndpointsMarked in package
+// firewall): unmarked data packets (P_DATA_V2, opcode 9 in the first byte
+// after the UDP header) are let through and counted, see
+// unmarkedDataPackets. Control packets, sent by OpenVPN, must carry the mark
+// in every mode.
+func markedTransportOnly(t *testing.T, mark uint32) {
+	t.Helper()
+	rules := fmt.Sprintf(`table inet fvtmark {
+	counter unmarked_data {
+	}
+	chain output {
+		type filter hook output priority 0; policy accept;
+		ip daddr 203.0.113.10 udp dport %[1]d meta mark != 0x%[2]x @th,64,8 & 0xf8 == 0x48 counter name "unmarked_data" accept
+		ip daddr 203.0.113.10 udp dport %[1]d meta mark != 0x%[2]x counter drop
+	}
+}
+`, Port, mark)
+	nft := exec.Command("nft", "-f", "-")
+	nft.Stdin = strings.NewReader(rules)
+	if out, err := nft.CombinedOutput(); err != nil {
+		t.Fatalf("nft: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fvtmark").Run() })
+}
+
+// unmarkedDataPackets is the number of data packets that reached the test
+// server without the mark since markedTransportOnly.
+func unmarkedDataPackets(t *testing.T) int {
+	t.Helper()
+	out, err := exec.Command("nft", "list", "counter", "inet", "fvtmark", "unmarked_data").CombinedOutput()
+	if err != nil {
+		t.Fatalf("nft list counter: %v: %s", err, out)
+	}
+	m := regexp.MustCompile(`packets ([0-9]+)`).FindSubmatch(out)
+	if m == nil {
+		t.Fatalf("nft list counter: %s", out)
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// dataChannelOffload reports whether the OpenVPN interface is a DCO device
+// (ovpn-dco-v2, or ovpn from Linux 6.16), as the engine tells them apart.
+func dataChannelOffload() bool {
+	kind := netconf.LinkKind(InterfaceName)
+	return kind == "ovpn-dco" || kind == "ovpn"
 }
 
 // logContains reports whether one line of the client output contains every
@@ -604,19 +675,7 @@ func TestConfinedClientConnectsInOneNamespace(t *testing.T) {
 	socket := filepath.Join(runDir, "management.sock")
 	config = strings.Replace(config, "management "+profile.ManagementSocket+" unix", "management "+socket+" unix", 1)
 	// Only marked packets reach the server.
-	rules := fmt.Sprintf(`table inet fvtmark {
-	chain output {
-		type filter hook output priority 0; policy accept;
-		ip daddr 203.0.113.10 udp dport %d meta mark != 0x%x counter drop
-	}
-}
-`, Port, profile.Mark)
-	nft := exec.Command("nft", "-f", "-")
-	nft.Stdin = strings.NewReader(rules)
-	if out, err := nft.CombinedOutput(); err != nil {
-		t.Fatalf("nft: %v: %s", err, out)
-	}
-	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fvtmark").Run() })
+	markedTransportOnly(t, profile.Mark)
 
 	proc, err := Start(ctx, runDir, config, socket)
 	if err != nil {

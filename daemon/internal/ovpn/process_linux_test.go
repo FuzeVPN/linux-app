@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -115,6 +116,71 @@ func TestManagementTracksEachConnection(t *testing.T) {
 	if status := p.Snapshot(); status.Connections != 2 || status.Addresses.IPv4 != netip.MustParseAddr("10.8.0.60") {
 		t.Fatalf("repeated CONNECTED state counted: %+v", status)
 	}
+}
+
+// A CONNECTED OpenVPN whose offloaded peer the kernel dropped is restarted
+// once the peer has been missing for a few seconds, once per connection. A
+// missing peer reported while reconnecting, or reports far apart, restart
+// nothing.
+func TestMissingOffloadPeerRestartsOpenVPN(t *testing.T) {
+	p, server, commands := testProcess(t)
+	var clock atomic.Int64
+	p.mu.Lock()
+	p.now = func() time.Time { return time.Unix(clock.Load(), 0) }
+	p.mu.Unlock()
+	missing := func(at int64) {
+		t.Helper()
+		clock.Store(at)
+		p.classifyLog("2026-12-14 05:41:42 dco_get_peer_stats: netlink reports object not found, ovpn-dco unloaded?")
+		p.classifyLog("2026-12-14 05:41:42 dco_get_peer_stats: failed to send netlink message: No such file or directory (-2)")
+	}
+	nothingSent := func(when string) {
+		t.Helper()
+		select {
+		case command := <-commands:
+			t.Fatalf("%s: %q sent", when, command)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	restarted := func(when string) {
+		t.Helper()
+		select {
+		case command := <-commands:
+			if command != "signal SIGUSR1" {
+				t.Fatalf("%s: %q sent", when, command)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: OpenVPN not restarted", when)
+		}
+	}
+
+	send(t, server, ">STATE:1700000000,WAIT,,,,,,,")
+	waitStatus(t, p, 2*time.Second, "waiting", func(Status) bool { return p.State() == "WAIT" })
+	for at := int64(0); at <= 6; at++ {
+		missing(at)
+	}
+	nothingSent("not connected")
+
+	send(t, server, ">STATE:1700000010,CONNECTED,SUCCESS,10.8.0.2,203.0.113.10,1194,,,")
+	waitStatus(t, p, 2*time.Second, "connected", func(s Status) bool { return s.Connected })
+	missing(10)
+	missing(20)
+	missing(21)
+	missing(22)
+	nothingSent("missing for two seconds")
+	missing(23)
+	restarted("missing for three seconds")
+	missing(24)
+	missing(30)
+	nothingSent("restart already asked")
+
+	send(t, server, ">STATE:1700000040,RECONNECTING,SIGUSR1,,,,,,")
+	send(t, server, ">STATE:1700000041,CONNECTED,SUCCESS,10.8.0.2,203.0.113.10,1194,,,")
+	waitStatus(t, p, 2*time.Second, "connected again", func(s Status) bool { return s.Connected && s.Connections == 2 })
+	for at := int64(50); at <= 53; at++ {
+		missing(at)
+	}
+	restarted("missing again after the next connection")
 }
 
 func waitCounters(t *testing.T, p *Process) (uint64, uint64, bool) {
