@@ -1904,6 +1904,14 @@ lancement il charge `ovpn` (Linux 6.16+) ou `ovpn-dco-v2` (paquet
 le mode TUN classique. `fuzevpn status` indique `openvpn (DCO)` ou
 `openvpn (TUN)`.
 
+Avec DCO, le module noyau gère le délai `ping-restart` : il retire le pair,
+et OpenVPN doit alors redémarrer. Après un premier redémarrage qui a gardé
+l'interface (`persist-tun`), OpenVPN 2.6.14 avec `ovpn-dco` 0.0+git20231103
+(Debian 12) ne le voit plus : il reste `CONNECTED` sans tunnel. Quand OpenVPN
+signale pendant 3 secondes que le pair n'existe plus (`dco_get_peer_stats`,
+à chaque relevé des compteurs), le service lui envoie `signal SIGUSR1`, une
+fois par état `CONNECTED`.
+
 Le chargement d'un module noyau (`modprobe` pour le module DCO à chaque
 connexion OpenVPN, et pour `wireguard` quand la création de l'interface
 échoue) a lieu sous le verrou du moteur : il est borné. Un module que le
