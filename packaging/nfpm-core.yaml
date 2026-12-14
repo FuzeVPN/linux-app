@@ -50,11 +50,19 @@ contents:
   - src: packaging/systemd/fuzevpnd-early-boot.service
     dst: /usr/lib/systemd/system/fuzevpnd-early-boot.service
     file_info: {mode: 0644}
-  # Adds the read-only paths that SELinux forbids systemd to mount over,
-  # only where no SELinux policy is loaded (see the file).
+  # Adds the read-only paths that the SELinux policy of Fedora and EL
+  # forbids systemd to mount over, each one only where the loaded policy
+  # allows the mount, or where no policy is loaded (see the file).
   - src: packaging/systemd/fuzevpnd-generator
     dst: /usr/lib/systemd/system-generators/fuzevpnd-generator
     file_info: {mode: 0755}
+  # SELinux module that allows those mounts, and only them. Installed into
+  # the policy by core-postinstall.sh where SELinux is configured, removed
+  # by core-postremove.sh once this file is gone.
+  - src: packaging/selinux/fuzevpnd.cil
+    dst: /usr/share/selinux/packages/fuzevpnd.cil
+    packager: rpm
+    file_info: {mode: 0644}
   # Update repository: APT. The source and the key it names (Signed-By) are
   # both conffiles: a remove without purge keeps both, so `apt update` keeps
   # working; a purge removes both.
