@@ -761,6 +761,10 @@ func nobodyBinary(t *testing.T) string {
 	if err := os.WriteFile(path, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The umask may have removed the execute bits of other accounts.
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 

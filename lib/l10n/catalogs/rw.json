@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Seriveri ya VPN ntiyemeje ukwihuza, kandi bigaragara ko isaha y'iyi mudasobwa itari ku gihe nyacyo. Hagarika VPN kugira ngo isaha ihuze igihe, cyangwa ukosore itariki n'isaha, hanyuma wongere wihuze.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Uburinzi ntibwashoboye gukurwaho: urusobe rukomeje gufungwa. Serivisi irongera igerageza; niba ifungwa rikomeje, hagarika serivisi ukoresheje “sudo systemctl stop fuzevpnd”, hanyuma koresha “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN ifashwe n'indi konti y'iyi mudasobwa itagifite isomo rikora. “Hagarika VPN” irayirekura.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Yihuta kandi irinzwe. Irasabwa gukoreshwa buri munsi.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Porotokole yageragejwe kandi irinzwe cyane, ikorana n'insobe nyinshi.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Irenga igenzura n'ibibuza, igatuma VPN isa n'urujya n'uruza rusanzwe rwa Web. Umuvuduko ni muke: ikoreshwe gusa nk'ingoboka.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Iguhitiramo: WireGuard mbere, hanyuma OpenVPN, hanyuma Stealth niba ukwihuza gukomeje gufungwa.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Seriveri ya AmneziaWG ntiyemeje ukwihuza. Birashoboka ko uru rusobe ruri gufunga UDP: hitamo ahandi hantu cyangwa indi porotokole.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kugira ngo ukoreshe AmneziaWG, ugomba kuvugurura FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ntiboneka muri iki gihe.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ifite udupaki twahinduriwe isura kugira ngo tunanire ifungwa rya VPN. Ukwihuza kwa UDP kujya kuri seriveri mu buryo butaziguye.",
   "Changer de compte interrompt la connexion VPN en cours.": "Guhindura konti bihagarika ihuriro rya VPN ririho ubu.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Igerageza WireGuard mbere, hanyuma AmneziaWG, igasoza na Stealth kuri seriveri wahisemo.",
-  "Sélection manuelle uniquement.": "Uyihitamo ubwawe gusa."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Birasabwa. Amahitamo yoroshye kurusha ayandi: ukwihuza kwihuta kandi kwizewe nta gutunganya na kumwe, ndetse no ku nsobe zifunga VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Byihuta kurusha ibindi. Umuvuduko wo hejuru no gutinda guke cyane, bikwiriye kureba amashusho kuri murandasi, imikino no gukoresha buri munsi.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Umuvuduko wa WireGuard hamwe no kwihisha kurwanya ifungwa, kugira ngo unyure mu nsobe zifunga VPN zisanzwe."
 }

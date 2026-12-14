@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Serverul VPN nu a confirmat conexiunea, iar ceasul acestui computer nu pare să indice ora corectă. Deconectați VPN-ul pentru a lăsa ceasul să se sincronizeze sau corectați data și ora, apoi reconectați-vă.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Protecția nu a putut fi eliminată: rețeaua rămâne blocată. Serviciul reîncearcă; dacă blocarea persistă, opriți serviciul cu „sudo systemctl stop fuzevpnd”, apoi rulați „sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN-ul este reținut de un alt cont de pe acest computer, care nu mai are o sesiune activă. „Deconectați” îl eliberează.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Rapid și sigur. Recomandat pentru uzul zilnic.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Protocol verificat și foarte sigur, compatibil cu majoritatea rețelelor.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Ocolește cenzura și blocările făcând VPN-ul să pară trafic web obișnuit. Viteză limitată: folosiți-l doar ca soluție de rezervă.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Alege în locul dvs.: mai întâi WireGuard, apoi OpenVPN, apoi Stealth dacă conexiunea rămâne blocată.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Serverul AmneziaWG nu a confirmat conexiunea. Este posibil ca această rețea să blocheze UDP: alegeți altă locație sau alt protocol.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Este necesară o actualizare FuzeVPN pentru a utiliza AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG nu este disponibil momentan.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard cu pachete deghizate pentru a rezista blocării VPN-urilor. Conexiune UDP directă la server.",
   "Changer de compte interrompt la connexion VPN en cours.": "Schimbarea contului întrerupe conexiunea VPN curentă.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Încearcă mai întâi WireGuard, apoi AmneziaWG și în final Stealth pe serverul ales.",
-  "Sélection manuelle uniquement.": "Doar selecție manuală."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Recomandat. Cea mai simplă alegere: o conexiune rapidă și fiabilă, fără nicio setare, chiar și în rețelele care blochează VPN-urile.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Cel mai rapid. Viteză mare și latență minimă, ideal pentru streaming, jocuri și uzul zilnic.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Viteza WireGuard cu un camuflaj anti-blocare, pentru a trece prin rețelele care blochează VPN-urile obișnuite."
 }

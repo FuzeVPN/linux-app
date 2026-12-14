@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN सर्भरले जडान पुष्टि गरेन, र यस कम्प्युटरको घडी सही समयमा छैन जस्तो देखिन्छ। घडीलाई सिङ्क्रोनाइज हुन दिन VPN विच्छेद गर्नुहोस्, वा मिति र समय मिलाउनुहोस्, त्यसपछि पुनः जडान गर्नुहोस्।",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "सुरक्षा हटाउन सकिएन: नेटवर्क अवरुद्ध नै छ। सेवाले पुनः प्रयास गरिरहेको छ; अवरोध जारी रहेमा “sudo systemctl stop fuzevpnd” बाट सेवा रोक्नुहोस्, त्यसपछि “sudo fuzevpnd --recover-network” चलाउनुहोस्।",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "यस कम्प्युटरको अर्को खाताले VPN समातिरहेको छ, जसको अब कुनै सक्रिय सत्र छैन। “विच्छेद गर्नुहोस्” ले यसलाई मुक्त गर्छ।",
-  "Rapide et sécurisé. Recommandé au quotidien.": "छिटो र सुरक्षित। दैनिक प्रयोगका लागि सिफारिस गरिएको।",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "परीक्षित र अत्यन्त सुरक्षित प्रोटोकल, धेरैजसो नेटवर्कसँग मिल्ने।",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPN लाई सामान्य वेब ट्राफिकजस्तो देखाएर सेन्सरसिप र अवरोधहरू छल्छ। गति सीमित छ: ब्याकअपका रूपमा मात्र प्रयोग गर्नुहोस्।",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "तपाईंका लागि छनोट गर्छ: पहिले WireGuard, त्यसपछि OpenVPN, अनि जडान अझै अवरुद्ध भए Stealth।",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG सर्भरले जडान पुष्टि गरेन। यो नेटवर्कले UDP अवरुद्ध गरिरहेको हुन सक्छ: अर्को स्थान वा अर्को प्रोटोकल छान्नुहोस्।",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWG प्रयोग गर्न FuzeVPN अद्यावधिक गर्नुपर्छ।",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG अहिले उपलब्ध छैन।",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPN अवरोधको प्रतिरोध गर्न प्याकेटहरूलाई भेष बदलिएको WireGuard। सर्भरमा सिधा UDP जडान।",
   "Changer de compte interrompt la connexion VPN en cours.": "खाता परिवर्तन गर्दा हालको VPN जडान विच्छेद हुनेछ।",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "चयन गरिएको सर्भरमा पहिले WireGuard, त्यसपछि AmneziaWG र अन्त्यमा Stealth प्रयास गर्छ।",
-  "Sélection manuelle uniquement.": "म्यानुअल रूपमा मात्र चयन गर्न सकिन्छ।"
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "सिफारिस गरिएको। सबैभन्दा सजिलो विकल्प: कुनै सेटिङ बिना छिटो र भरपर्दो जडान, VPN अवरोध गर्ने नेटवर्कहरूमा पनि।",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "सबैभन्दा छिटो। उच्च गति र न्यूनतम ढिलाइ, स्ट्रिमिङ, गेमिङ र दैनिक प्रयोगका लागि उत्तम।",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuard को गतिसँगै अवरोध-विरोधी भेष, ताकि सामान्य VPN अवरोध गर्ने नेटवर्कहरू पनि पार गर्न सकियोस्।"
 }

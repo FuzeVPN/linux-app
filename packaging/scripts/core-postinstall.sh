@@ -1,6 +1,7 @@
 #!/bin/sh
 # fuzevpn-core: enable the service on first installation, restart it on
-# upgrade. Works for dpkg ("configure" [old-version]) and rpm (1 or 2).
+# upgrade, install the SELinux module of the RPM package where SELinux is
+# configured. Works for dpkg ("configure" [old-version]) and rpm (1 or 2).
 #
 # Enabling only creates symbolic links and works without a running systemd
 # (chroot, image build with debootstrap, mkosi, dnf --installroot...), so it
@@ -72,6 +73,42 @@ if ! getent passwd fuzevpn-openvpn >/dev/null 2>&1; then
         --shell /usr/sbin/nologin --comment "FuzeVPN OpenVPN client" fuzevpn-openvpn >/dev/null 2>&1 ||
         adduser --system --group --no-create-home --home /nonexistent \
             --shell /usr/sbin/nologin fuzevpn-openvpn >/dev/null 2>&1 || true
+fi
+
+# SELinux (Fedora, EL): the policy forbids systemd to mount over
+# /etc/shadow, /etc/gshadow and /etc/selinux, which fuzevpnd.service makes
+# read-only. The module of the RPM package allows these mounts, and only
+# them; the generator of the package adds the three paths to the service
+# only where the loaded policy allows them. So the module is installed
+# before the daemon-reload below, which runs the generator again. It is
+# skipped when the same module is already there: rebuilding the policy takes
+# seconds and hundreds of megabytes. Installed wherever SELinux is
+# configured, even disabled, as the selinux-policy macros do; loaded at once
+# on a running system, at the next boot elsewhere (image build). If it
+# cannot be installed, the service starts as before, these three paths
+# writable.
+selinux_module=$root/usr/share/selinux/packages/fuzevpnd.cil
+if [ -f "$selinux_module" ] && [ -f "$root/etc/selinux/config" ] && command -v semodule >/dev/null 2>&1; then
+    # semodule gives the SHA-256 of a CIL module as installed.
+    sum=$(sha256sum <"$selinux_module" 2>/dev/null) || sum=unknown
+    sum=${sum%% *}
+    if ! semodule --list-modules=full --checksum 2>/dev/null |
+        grep -Eq "^200 +fuzevpnd +cil +sha256:$sum( |\$)"; then
+        no_reload=
+        [ -d "$root/run/systemd/system" ] || no_reload=-n
+        # shellcheck disable=SC2086 # empty or one word
+        if output=$(semodule $no_reload -X 200 -i "$selinux_module" 2>&1); then
+            :
+        else
+            status=$?
+            {
+                echo "fuzevpn-core warning - the SELinux module fuzevpnd could not be installed (semodule exit $status)."
+                [ -z "$output" ] || printf '%s\n' "$output"
+                echo "fuzevpnd still starts, but /etc/shadow, /etc/gshadow and /etc/selinux stay writable to it."
+                echo "To retry: semodule -X 200 -i /usr/share/selinux/packages/fuzevpnd.cil, then systemctl daemon-reload and systemctl restart fuzevpnd.service."
+            } >&2
+        fi
+    fi
 fi
 
 running=0

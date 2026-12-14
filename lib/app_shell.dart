@@ -4,13 +4,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'app_controller.dart';
 import 'app_exit.dart';
 import 'app_theme.dart';
 import 'brand_config.dart';
 import 'core/amneziawg_models.dart';
+import 'core/external_browser.dart';
 import 'core/location_directory.dart';
 import 'core/models.dart';
 import 'core/platform_features.dart';
@@ -234,9 +234,19 @@ class _AppShellState extends State<AppShell> {
   );
 
   Widget _savedSessionNotice() {
-    if (!controller.savedSessionVerificationPending) {
+    if (!controller.showsSavedSessionNotice) {
       return const SizedBox.shrink();
     }
+    // Try again is always offered, greyed while a check or a VPN operation
+    // runs. While the VPN state is unknown it checks that state first, which
+    // then verifies the session, as the primary action does.
+    final VoidCallback? retry = controller.canRetrySavedSessionVerification
+        ? controller.retrySavedSessionVerification
+        : controller.runtimeVerificationPending &&
+              controller.isInitialized &&
+              !controller.isConnectionBusy
+        ? controller.retryRuntimeVerification
+        : null;
     return Padding(
       key: const ValueKey('saved-session-verification-notice'),
       padding: const EdgeInsets.all(16),
@@ -250,9 +260,8 @@ class _AppShellState extends State<AppShell> {
             context.tr(message),
         ].join('\n'),
         actionLabel: 'Réessayer',
-        onAction: controller.canRetrySavedSessionVerification
-            ? controller.retrySavedSessionVerification
-            : null,
+        onAction: retry,
+        showDisabledAction: true,
       ),
     );
   }
@@ -2475,6 +2484,13 @@ class _SignInDialogState extends State<_SignInDialog> {
         : _browserCommitting
         ? 'Finalisation de la connexion…'
         : 'Connexion dans le navigateur';
+    // The wait for the browser lasts up to ten minutes, while the user is
+    // elsewhere: a still icon then. An indeterminate indicator makes the
+    // interface draw a new frame continuously for as long as it is shown,
+    // which costs memory and processor time under software rendering (a
+    // virtual machine without 3D acceleration), next to a browser starting.
+    final waitingInBrowser =
+        status == BrowserSignInStatus.waitingForBrowser && !_browserCommitting;
     return Container(
       key: const ValueKey('sign-in-browser-waiting'),
       padding: const EdgeInsets.all(20),
@@ -2489,10 +2505,17 @@ class _SignInDialogState extends State<_SignInDialog> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: waitingInBrowser
+                    ? Icon(
+                        Icons.open_in_browser_outlined,
+                        key: const ValueKey('sign-in-browser-waiting-icon'),
+                        size: 20,
+                        color: scheme.primary,
+                      )
+                    : const CircularProgressIndicator(strokeWidth: 2),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2560,7 +2583,7 @@ class _SignInDialogState extends State<_SignInDialog> {
 Future<void> _openWebsite(BuildContext context, Uri url) async {
   var opened = false;
   try {
-    opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    opened = await ExternalBrowser().open(url);
   } on PlatformException {
     // ShellExecute can report a policy/access error instead of returning false.
   }
