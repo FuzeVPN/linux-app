@@ -538,6 +538,14 @@ type bootRun struct {
 	// each attempt; only that goroutine touches these fields of an
 	// autoconnect run (saveResumeLocked reads them for a resume only).
 	unverified bool
+	// connect, when set, makes one attempt instead of bootConnect with args
+	// and opts: the recovery of a lost tunnel, which may be an OpenVPN one
+	// (recovery.go).
+	connect func(ctx context.Context, caller ipc.Caller) *ipc.Error
+	// still, when set, tells under the engine lock whether the run still has
+	// something to bring back: a recovery ends when the configuration it
+	// replays was forgotten or replaced.
+	still func() bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -550,6 +558,22 @@ type bootRun struct {
 	// disconnecting must not come back, with its kill switch, at the next
 	// start.
 	stopped atomic.Bool
+}
+
+// resumable reports whether Shutdown records the run, while it has not
+// connected yet, for the next start of the service: a resume, or the
+// recovery of a lost WireGuard tunnel. An OpenVPN recovery is not, as an
+// OpenVPN connection is not.
+func (run *bootRun) resumable() bool {
+	return run.kind == bootResume || (run.kind == bootRecover && run.args.ServerPublicKey != "")
+}
+
+// subject names the run in the journal.
+func (run *bootRun) subject() string {
+	if run.kind == bootRecover {
+		return "tunnel recovery"
+	}
+	return "boot connection"
 }
 
 // bootSharedMethods change the VPN that every account shares. Another
@@ -637,8 +661,14 @@ func (e *Engine) clearBoot(run *bootRun) {
 
 // startBootConnection runs once from Restore. ownerHint is the owner of a
 // restored kill switch; another account's boot connection never replaces it.
-func (e *Engine) startBootConnection(ctx context.Context, ownerHint uint32) {
+//
+// interrupted is the account whose WireGuard connection the previous run of
+// the service left without stopping (interruptedOwner), if any.
+func (e *Engine) startBootConnection(ctx context.Context, ownerHint uint32, interrupted *uint32) {
 	if intent := e.takeResumeIntent(); intent != nil && e.startResume(ctx, intent, ownerHint) {
+		return
+	}
+	if interrupted != nil && e.resumeInterrupted(ctx, *interrupted, ownerHint) {
 		return
 	}
 	e.autoConnect(ctx, ownerHint)
@@ -751,7 +781,19 @@ func (e *Engine) runBoot(run *bootRun) {
 	// The options of a protection in place win over those of the record
 	// (armedOptions).
 	ctx := withArmedOptions(withOperationGuard(run.ctx, func() *ipc.Error { return e.bootStillWanted(run) }))
+	if run.kind == bootRecover {
+		ctx = context.WithValue(ctx, recoveringKey{}, true)
+	}
 	caller := ipc.Caller{UID: run.uid}
+	connect := run.connect
+	if connect == nil {
+		// args and opts are read at each attempt: an autoconnect run reads
+		// its record again while its account is unverified.
+		connect = func(ctx context.Context, caller ipc.Caller) *ipc.Error {
+			return bootConnect(e, ctx, caller, run.args, run.opts)
+		}
+	}
+	subject := run.subject()
 	delay := bootRetryFirst
 	// failure is the cause of the last failed attempt: the same one again is
 	// not worth a line of the journal every five minutes for as long as it
@@ -774,21 +816,21 @@ func (e *Engine) runBoot(run *bootRun) {
 			delay = min(delay*2, bootRetryMax)
 			continue
 		}
-		err := bootConnect(e, ctx, caller, run.args, run.opts)
+		err := connect(ctx, caller)
 		if bootAttempted != nil {
 			bootAttempted(err)
 		}
 		switch {
 		case err == nil:
 			run.settled.Store(true)
-			slog.Info("boot connection established", "kind", string(run.kind), "attempt", attempt)
+			slog.Info(subject+" established", "kind", string(run.kind), "attempt", attempt)
 			return
-		case run.ctx.Err() != nil || err.Code == errBootSuperseded.Code || err.Code == errShuttingDown.Code:
-			slog.Info("boot connection stopped: a client or the service took over", "kind", string(run.kind))
+		case run.ctx.Err() != nil || err.Code == errBootSuperseded.Code || err.Code == errShuttingDown.Code || err == errNothingToResume:
+			slog.Info(subject+" stopped: a client or the service took over", "kind", string(run.kind))
 			return
 		case err.Code == errOwnedByAnotherUser.Code:
 			run.settled.Store(true)
-			slog.Info("boot connection stopped: another account controls the VPN", "kind", string(run.kind))
+			slog.Info(subject+" stopped: another account controls the VPN", "kind", string(run.kind))
 			return
 		case err.Code == errKeyUnavailable.Code && e.bootAccountUnverified(run.uid):
 			// The identity was not readable because the vault cannot verify
@@ -807,11 +849,12 @@ func (e *Engine) runBoot(run *bootRun) {
 			// network may accept it. The attempts go on, and the protection
 			// an earlier attempt armed stays: giving up here would let any
 			// network that announces such a subnet lift the kill switch.
-		case err.Code == errInvalidConfig.Code || err.Code == errKeyUnavailable.Code || err.Code == errStealthExpired.Code:
+		case err.Code == errInvalidConfig.Code || err.Code == errKeyUnavailable.Code || err.Code == errStealthExpired.Code || err.Code == errProfileRejected:
 			// Expired Stealth entries never come back: only a client can
-			// ask the API for new ones.
+			// ask the API for new ones. Likewise for an OpenVPN profile the
+			// service refuses, or whose key the account no longer holds.
 			run.settled.Store(true)
-			slog.Warn("boot connection abandoned", "kind", string(run.kind), "code", err.Code)
+			slog.Warn(subject+" abandoned", "kind", string(run.kind), "code", err.Code)
 			e.releaseBootProtection(run)
 			return
 		}
@@ -821,19 +864,19 @@ func (e *Engine) runBoot(run *bootRun) {
 		}
 		switch {
 		case cause == failure:
-			slog.Debug("boot connection attempt failed again", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
+			slog.Debug(subject+" attempt failed again", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
 		case err.Code == errClockUnsynchronized.Code:
 			// The clock may synchronize meanwhile (the protection lets the
 			// time daemons reach servers given by address): the attempts
 			// go on.
-			slog.Warn("boot connection attempt failed: the server did not confirm the handshake and the clock seems wrong",
+			slog.Warn(subject+" attempt failed: the server did not confirm the handshake and the clock seems wrong",
 				"kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
 		case err == errNetworkConflict:
-			slog.Warn("boot connection attempt failed: a tunnel address lies in a local network of this computer, or the name of the server resolves to a DNS server of the VPN; "+
+			slog.Warn(subject+" attempt failed: a tunnel address lies in a local network of this computer, or the name of the server resolves to a DNS server of the VPN; "+
 				"the attempts go on, and an armed protection keeps blocking until a disconnect",
 				"kind", string(run.kind), "attempt", attempt, "retry_in", delay.String())
 		default:
-			slog.Info("boot connection attempt failed", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
+			slog.Info(subject+" attempt failed", "kind", string(run.kind), "attempt", attempt, "code", err.Code, "retry_in", delay.String())
 		}
 		failure = cause
 		if !e.bootPause(run, wake, delay) {
@@ -887,6 +930,9 @@ func (e *Engine) bootAccountUnverified(uid uint32) bool {
 // bootStillWanted runs under the engine lock before each attempt.
 func (e *Engine) bootStillWanted(run *bootRun) *ipc.Error {
 	if run.ctx.Err() != nil {
+		return errBootSuperseded
+	}
+	if run.still != nil && !run.still() {
 		return errBootSuperseded
 	}
 	e.state.RLock()
@@ -1018,7 +1064,7 @@ func (e *Engine) saveResumeLocked(ctx context.Context, run *bootRun) {
 	}
 	openVPN := e.ovpnProc != nil
 	e.state.RUnlock()
-	if intent == nil && run != nil && run.kind == bootResume && !run.settled.Load() && !run.stopped.Load() {
+	if intent == nil && run != nil && run.resumable() && !run.settled.Load() && !run.stopped.Load() {
 		intent = &resumeIntent{UID: run.uid, Name: run.name, Source: run.source, AccountID: run.account, PublicKey: run.publicKey, Args: run.args, Options: run.opts}
 	}
 	if intent == nil {
@@ -1118,6 +1164,97 @@ func (e *Engine) startResume(ctx context.Context, intent *resumeIntent, ownerHin
 	return true
 }
 
+// A service that ended without Shutdown.
+//
+// Killed or crashed, the service writes no resume record, and systemd starts
+// it again. The kill switch is restored from protection.json, and the window
+// reconnects when it is open (reconnect resumes wireguard-last.json). Without
+// it, the computer stayed blocked. The protection record therefore names the
+// boot during which its WireGuard connection was last made (ResumeBoot), and
+// Shutdown clears it: a start that still finds the current boot there
+// resumes that connection itself, as after a restart of the service. OpenVPN
+// is not resumed, here either: its tls-crypt-v2 client key is never written
+// to disk.
+
+// interruptedOwner returns the account whose WireGuard connection was wanted
+// when the previous run of the service ended without Shutdown during this
+// boot, or nil. It reads the record itself: one without a kill switch is not
+// restored, yet its connection is resumed too.
+func (e *Engine) interruptedOwner() *uint32 {
+	data, err := os.ReadFile(e.protectionPath())
+	if err != nil {
+		return nil
+	}
+	var saved protection
+	if json.Unmarshal(data, &saved) != nil || saved.Protocol != WireGuard || !saved.ResumeWireGuard || saved.Owner == ownerAnyone {
+		return nil
+	}
+	if boot := currentBootID(); boot == "" || saved.ResumeBoot != boot {
+		return nil
+	}
+	return &saved.Owner
+}
+
+// endResumeBootLocked ends, during Shutdown, the resumption reserved to a
+// service that ended without it: after a Shutdown only the resume record
+// decides. The engine lock is held.
+func (e *Engine) endResumeBootLocked() {
+	p := e.prot
+	if p == nil || p.ResumeBoot == "" {
+		return
+	}
+	updated := *p
+	updated.ResumeBoot = ""
+	if err := e.persistProtection(&updated); err != nil {
+		slog.Warn("WireGuard resumption state not saved", "error", err)
+		return
+	}
+	e.state.Lock()
+	p.ResumeBoot = ""
+	e.state.Unlock()
+}
+
+// resumeInterrupted starts reconnecting the last WireGuard configuration of
+// uid after a run of the service that ended without Shutdown. It reports
+// false when there is nothing to resume: the account turned the automatic
+// reconnection off, its record or identity is not readable now, or the
+// restored kill switch belongs to another account.
+func (e *Engine) resumeInterrupted(ctx context.Context, uid, ownerHint uint32) bool {
+	e.state.RLock()
+	restored := e.prot != nil
+	e.state.RUnlock()
+	if restored && ownerHint != uid {
+		return false
+	}
+	var last lastWireGuard
+	if ready, _ := e.loadBootConnection(uid, &last); !ready {
+		return false
+	}
+	if !recoveryWanted(last.Args.AutoReconnect) {
+		slog.Info("interrupted connection not resumed: automatic reconnection is off for this connection", "uid", uid)
+		return false
+	}
+	account := e.checkBootAccount(ctx, uid, "", "", false)
+	if account.verdict != bootAllowed {
+		slog.Warn("interrupted connection not resumed", "uid", uid, "reason", account.reason)
+		return false
+	}
+	id, err := e.idsFor(last.Args).Load(uid)
+	if err != nil {
+		return false
+	}
+	public, err := id.PublicKey()
+	if err != nil {
+		return false
+	}
+	slog.Info("resuming the connection interrupted when the service ended without stopping", "uid", uid)
+	e.launchBoot(ctx, &bootRun{
+		kind: bootResume, uid: uid, name: account.name, source: account.source, account: last.AccountID, publicKey: public,
+		args: last.Args, opts: last.Options, restored: restored,
+	})
+	return true
+}
+
 // adoptOrphanProtection makes a restored kill switch whose owner account no
 // longer exists releasable by any authorized account. Only a certain absence
 // counts: an account that getent does not find may belong to a directory
@@ -1134,6 +1271,7 @@ func (e *Engine) adoptOrphanProtection(ctx context.Context, saved *protection) {
 	e.state.Lock()
 	saved.Owner = ownerAnyone
 	saved.ResumeWireGuard = false
+	saved.ResumeBoot = ""
 	e.wgResumeLast = false
 	e.state.Unlock()
 	if err := e.persistProtection(saved); err != nil {

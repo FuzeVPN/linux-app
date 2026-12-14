@@ -153,6 +153,11 @@ func TestWatchdogSamplesTheHandshake(t *testing.T) {
 	saved := sampleHandshake
 	sampleHandshake = func(tunnel *wg.Tunnel) { sampled = append(sampled, tunnel) }
 	t.Cleanup(func() { sampleHandshake = saved })
+	// The tunnel below is a value without an interface: it is not one
+	// whose interface another program removed.
+	savedGone := tunnelLinkGone
+	tunnelLinkGone = func(string) bool { return false }
+	t.Cleanup(func() { tunnelLinkGone = savedGone })
 	w := watchdogState{tick: 1}
 	e.watchdogPass(context.Background(), &w)
 	if len(sampled) != 0 {

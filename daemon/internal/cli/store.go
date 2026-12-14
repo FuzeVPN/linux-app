@@ -275,6 +275,9 @@ func protectionArgs(sec security, split splitTunnel) map[string]any {
 		"killSwitch":       sec.KillSwitch,
 		"dnsProtection":    sec.DNSProtection,
 		"webRtcProtection": sec.WebRTCProtection,
+		// Read by the service with a connection: whether it brings the
+		// tunnel back by itself once it is lost.
+		"autoReconnect": sec.AutoReconnect,
 	}
 	switch mode := split.effectiveMode(); mode {
 	case "exclude":

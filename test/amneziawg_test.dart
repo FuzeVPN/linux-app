@@ -406,6 +406,7 @@ void main() {
           'killSwitch': true,
           'dnsProtection': true,
           'webRtcProtection': false,
+          'autoReconnect': true,
           ...SplitTunnelSettings.disabled.channelArguments,
           'amneziawg': {
             'protocolVersion': '3.1',

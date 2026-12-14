@@ -24,6 +24,15 @@ class OpenVpnBridge {
     _webRtcProtection = webRtcProtection;
   }
 
+  bool _automaticReconnect = true;
+
+  /// The automatic reconnection setting, sent with each connection: the
+  /// service brings a lost tunnel back by itself, also once this window is
+  /// closed, unless the setting is off.
+  void configureAutomaticReconnect(bool enabled) {
+    _automaticReconnect = enabled;
+  }
+
   /// Split-tunnel arguments sent with both prepare and connect calls.
   Map<String, Object> _splitTunnel = const {};
 
@@ -110,6 +119,7 @@ class OpenVpnBridge {
         'killSwitch': _killSwitch,
         'dnsProtection': _dnsProtection,
         'webRtcProtection': _webRtcProtection,
+        'autoReconnect': _automaticReconnect,
         ..._splitTunnel,
       });
 

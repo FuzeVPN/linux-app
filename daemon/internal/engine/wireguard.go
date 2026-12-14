@@ -75,6 +75,11 @@ type wgConnectArgs struct {
 	// AmneziaWG, set only by wireguard.connectAmneziaWG, runs the tunnel on
 	// the AmneziaWG engine with its own key pair (amneziawg.go).
 	AmneziaWG *amneziaArgs `json:"amneziawg,omitempty"`
+	// AutoReconnect is the automatic reconnection setting of the account
+	// when it connected: false keeps the service from replaying this
+	// connection by itself once the tunnel is lost (recovery.go). Absent
+	// from a client that predates it, which means on.
+	AutoReconnect *bool `json:"autoReconnect,omitempty"`
 }
 
 type wgPlan struct {
@@ -1101,7 +1106,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	if result != nil {
 		slog.Info("WireGuard goes through the Stealth engine", "entry", result.EntryID, "transport", result.Transport)
 	}
-	e.events.publishFor("tunnelConnected", caller)
+	e.announceConnected(ctx, caller)
 	return result, nil
 }
 
@@ -1274,6 +1279,7 @@ func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 	e.state.Lock()
 	e.wgReconnect = cache
 	e.wgResumeLast = false
+	e.tunnelLost = false
 	e.connections++
 	e.attempts.Add(1)
 	e.state.Unlock()
@@ -1317,9 +1323,16 @@ func (e *Engine) connectedSince(seen uint64) bool {
 // eligible after a restart.
 func (e *Engine) setWireGuardResumeLocked(allow bool) *ipc.Error {
 	p := e.prot
-	if p != nil && p.Protocol == WireGuard && p.ResumeWireGuard != allow {
+	// The boot goes with the permission: a service that starts during the
+	// same boot without a Shutdown in between resumes this connection.
+	boot := ""
+	if allow {
+		boot = currentBootID()
+	}
+	if p != nil && p.Protocol == WireGuard && (p.ResumeWireGuard != allow || p.ResumeBoot != boot) {
 		updated := *p
 		updated.ResumeWireGuard = allow
+		updated.ResumeBoot = boot
 		if err := e.persistProtection(&updated); err != nil {
 			slog.Warn("WireGuard resumption state not saved", "error", err)
 			return errStorage
@@ -1328,6 +1341,7 @@ func (e *Engine) setWireGuardResumeLocked(allow bool) *ipc.Error {
 	e.state.Lock()
 	if p != nil && p.Protocol == WireGuard {
 		p.ResumeWireGuard = allow
+		p.ResumeBoot = boot
 	}
 	e.wgResumeLast = false
 	e.state.Unlock()

@@ -87,6 +87,7 @@ void main() {
         'killSwitch': true,
         'dnsProtection': false,
         'webRtcProtection': true,
+        'autoReconnect': true,
         ...SplitTunnelSettings.disabled.channelArguments,
       });
     });

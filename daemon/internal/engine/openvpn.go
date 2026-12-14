@@ -41,6 +41,8 @@ type ovpnActivationArgs struct {
 	ServerName          string   `json:"serverName"`
 	RemoteCertTLSServer bool     `json:"remoteCertTlsServer"`
 	Ciphers             []string `json:"ciphers"`
+	// AutoReconnect: as for WireGuard (wgConnectArgs).
+	AutoReconnect *bool `json:"autoReconnect,omitempty"`
 }
 
 type ovpnReconnectCache struct {
@@ -56,8 +58,10 @@ var (
 	ovpnLoadModule = ovpn.LoadDCOModule
 )
 
+const errProfileRejected = "openvpn_profile_rejected"
+
 func profileRejected() *ipc.Error {
-	return &ipc.Error{Code: "openvpn_profile_rejected", Message: "The OpenVPN profile is invalid."}
+	return &ipc.Error{Code: errProfileRejected, Message: "The OpenVPN profile is invalid."}
 }
 
 // validate mirrors ConnectLocked of the Windows client. A DNS server must
@@ -318,6 +322,7 @@ func (e *Engine) openVPNConnectedLocked(cache *ovpnReconnectCache, dco bool) {
 	e.ovpnDCO = dco
 	e.ovpnReconnect = cache
 	e.wgResumeLast = false
+	e.tunnelLost = false
 	e.connections++
 	e.attempts.Add(1)
 	e.state.Unlock()
@@ -511,7 +516,7 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 	}
 	e.openVPNConnectedLocked(&ovpnReconnectCache{uid: caller.UID, args: args, opts: opts}, dco)
 	slog.Info("OpenVPN connected", "dco", dco, "dco_module", module, "interface_kind", kind, "ipv6", ipv6)
-	e.events.publishFor("tunnelConnected", caller)
+	e.announceConnected(ctx, caller)
 	go e.superviseOpenVPN(ovpnSession{proc: proc, expected: expected, dns: dns}, connected.Connections)
 	return nil
 }
@@ -714,6 +719,11 @@ func (e *Engine) reviseOpenVPN(s ovpnSession, configured uint64) (uint64, bool) 
 		slog.Warn("OpenVPN tunnel removed, protection kept: "+reason, args...)
 		e.stopOpenVPNLocked()
 		e.lowerToPreparedLocked(ctx)
+		// Not replayed by the service: the same activation would end the
+		// same way. The status tells that the connection was lost.
+		e.state.Lock()
+		e.tunnelLost = true
+		e.state.Unlock()
 		return configured, false
 	}
 	switch action {

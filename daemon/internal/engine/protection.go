@@ -370,6 +370,7 @@ func (e *Engine) prepareLocked(ctx context.Context, caller ipc.Caller, protocol 
 	// permission to resume across this update.
 	if previous != nil && previous.Protocol == WireGuard && protocol == WireGuard && previous.Owner == owner {
 		e.prot.ResumeWireGuard = previous.ResumeWireGuard
+		e.prot.ResumeBoot = previous.ResumeBoot
 	} else {
 		e.wgResumeLast = false
 	}
@@ -478,6 +479,7 @@ func (e *Engine) releaseLocked(ctx context.Context) *ipc.Error {
 	e.wgReconnect = nil
 	e.ovpnReconnect = nil
 	e.wgResumeLast = false
+	e.tunnelLost = false
 	e.state.Unlock()
 	// Through applyFirewall (fwMu): an apply already in flight cannot
 	// reinstall the table after this removal.

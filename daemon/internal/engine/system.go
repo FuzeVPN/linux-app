@@ -239,6 +239,7 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	}
 	ovpnProc := e.ovpnProc
 	dco := e.ovpnDCO
+	lost := e.tunnelLost
 	e.state.RUnlock()
 	result := map[string]any{
 		"protection": nil,
@@ -251,6 +252,13 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 		// place when it started (Restore): the traffic was not blocked
 		// between the start of the network and that of the service.
 		"killSwitchGapAtStart": e.killSwitchGap.Load(),
+		// The service is bringing the connection of the caller back by
+		// itself (connection at startup, resumption after a restart,
+		// recovery of a lost tunnel).
+		"reconnecting": e.reconnecting(caller),
+		// A tunnel went away without a request and no connection replaced
+		// it yet. Told to the account that holds the protection only.
+		"connectionLost": false,
 	}
 	if s, err := e.readSettings(); err == nil {
 		result["autoConnect"] = s.autoConnectEnabledFor(caller.UID)
@@ -267,6 +275,7 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 			"ownerAway":          view.ownerAway,
 			"enforced":           view.enforced,
 		}
+		result["connectionLost"] = lost && !view.ownedByAnotherUser
 	}
 	switch {
 	case wgUp:

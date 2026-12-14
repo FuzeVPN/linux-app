@@ -437,6 +437,11 @@ type daemonState struct {
 	// service was not in place when it started, so the traffic was not
 	// blocked between the start of the network and that of the service.
 	KillSwitchGapAtStart bool `json:"killSwitchGapAtStart"`
+	// Reconnecting: the service is bringing the connection of this account
+	// back by itself. ConnectionLost: the tunnel went away without a
+	// request and nothing replaced it yet. Absent from an earlier service.
+	Reconnecting   bool `json:"reconnecting"`
+	ConnectionLost bool `json:"connectionLost"`
 }
 
 // Explicit nulls mean there is no tunnel or protection. Missing fields
@@ -570,6 +575,24 @@ func (p *protectionState) afterFailure() string {
 	return "The protection stays armed. `fuzevpn disconnect` restores the normal connection."
 }
 
+// interruption tells, while no tunnel is connected, that the service is
+// bringing the connection back by itself, or that the connection was lost
+// and what to do: nothing else says so when no window is open.
+func (s *daemonState) interruption() string {
+	if s.Tunnel != nil && s.Tunnel.Connected {
+		return ""
+	}
+	switch {
+	case s.Reconnecting && s.ConnectionLost:
+		return "lost; the service is reconnecting by itself (fuzevpn connect starts a new connection now, fuzevpn disconnect gives up)"
+	case s.Reconnecting:
+		return "the service is reconnecting by itself (fuzevpn connect starts a new connection now, fuzevpn disconnect gives up)"
+	case s.ConnectionLost:
+		return "lost and not reconnected by the service: run fuzevpn connect to reconnect, or fuzevpn disconnect to restore the normal connection"
+	}
+	return ""
+}
+
 func (a *App) status(ctx context.Context) error {
 	status, err := a.daemonStatus(ctx)
 	if err != nil {
@@ -600,6 +623,9 @@ func (a *App) status(ctx context.Context) error {
 	}
 	if status.KillSwitchGapAtStart {
 		fmt.Fprintln(w, "Boot:\tthe kill switch was not in place when the service started: the traffic was not blocked until then. Check: systemctl status fuzevpnd-early-boot")
+	}
+	if line := status.interruption(); line != "" {
+		fmt.Fprintf(w, "Connection:\t%s\n", line)
 	}
 	// system.status does not identify the active location. Both clients
 	// can change the preference before a switch succeeds.

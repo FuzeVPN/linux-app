@@ -2339,6 +2339,64 @@ nouvelle opération, puis retire tunnels, routes et DNS (un kill switch armé
 reste, en phase `prepared`). Il attend enfin ses tâches de fond, qui
 abandonnent sans rien réinstaller.
 
+### Tunnel perdu : reprise par le service
+
+Le service rétablit lui-même un tunnel perdu, que la fenêtre soit ouverte
+ou non : sans elle, l'utilisateur de la ligne de commande restait bloqué
+par le kill switch jusqu'à une commande de sa part. Deux pertes sont
+reconnues par le chien de garde :
+
+- l'interface WireGuard a disparu (supprimée par un autre programme) : le
+  tunnel est retiré, la protection revient en phase `prepared` ;
+- le processus OpenVPN s'est terminé sans qu'un client l'ait demandé.
+
+La reprise rejoue la dernière connexion réussie, gardée en mémoire avec ses
+options, par les mêmes tentatives que la connexion au démarrage : la
+première aussitôt, la suivante 10 s après un échec, puis un délai doublé
+jusqu'à 5 min, et sans attendre lors d'un changement de réseau ou d'une
+sortie de veille. Elle ne lève jamais la protection en place et garde ses
+options : tant qu'aucun tunnel n'est remonté, le kill switch bloque le
+trafic. Elle cède devant tout client, comme la connexion au démarrage :
+une connexion, une déconnexion ou une préparation demandée par la fenêtre
+ou par `fuzevpn` l'arrête, et la condition est vérifiée de nouveau sous le
+verrou du moteur avant chaque tentative. La fenêtre ouverte garde donc sa
+propre reconnexion automatique ; ce que le service rétablit seul lui
+parvient par `statusChanged`, jamais par `tunnelConnected`, dont elle ne
+connaîtrait pas l'emplacement.
+
+La reprise suit le réglage de reconnexion automatique du compte. Les
+clients l'envoient avec chaque connexion (`autoReconnect`, arguments de
+`wireguard.connect`, `connectStealth`, `connectAmneziaWG` et
+`openvpn.importAndConnect`) ; absent, il vaut activé. Désactivé, le service
+ne tente rien et la protection reste en place. La valeur est celle de la
+connexion en cours : un réglage modifié ensuite s'applique à la connexion
+suivante. Une clé WireGuard devenue illisible, un profil OpenVPN refusé ou
+des entrées Stealth expirées mettent fin à la reprise, sans retirer la
+protection.
+
+`system.status` dit où en est l'appelant : `reconnecting` quand le service
+tente de rétablir la connexion pour son compte (reprise, connexion au
+démarrage ou reprise après redémarrage), `connectionLost` quand le tunnel de
+la protection qu'il détient a été perdu et n'est pas remonté. `fuzevpn
+status` en tire la ligne `Connection:` : le service reconnecte seul
+(`fuzevpn connect` lance une nouvelle connexion tout de suite, `fuzevpn
+disconnect` abandonne), ou bien la connexion est perdue et le service ne la
+rétablira pas, et il faut `fuzevpn connect` pour reconnecter ou `fuzevpn
+disconnect` pour retrouver le réseau normal.
+
+Un service tué (`SIGKILL`, plantage) reprend de même la connexion WireGuard
+qu'il laissait : `protection.json` porte l'identifiant du démarrage du
+système pendant lequel la reprise est permise (`resume_boot`). Relancé par
+systemd pendant ce même démarrage, le service relit `wireguard-last.json`
+du compte, vérifie le compte et relance les tentatives, avec ou sans kill
+switch restauré. Un arrêt normal efface cet identifiant : après un
+redémarrage du service demandé par l'administrateur ou un redémarrage de
+l'ordinateur, seuls `resume.json` et la connexion au démarrage décident,
+comme avant. Une déconnexion explicite l'efface aussi. Une reprise WireGuard
+en cours à l'arrêt du service est inscrite dans `resume.json`. OpenVPN n'est
+pas repris après la mort du service : son profil n'est pas rejouable sans
+client.
+
 ## Différences avec Windows
 
 | Sujet | Linux |

@@ -6630,6 +6630,8 @@ class AppController extends ChangeNotifier {
     );
     _wireguard.configureSplitTunnel(splitTunnel);
     _openVpn.configureSplitTunnel(splitTunnel);
+    _wireguard.configureAutomaticReconnect(automaticReconnectEnabled);
+    _openVpn.configureAutomaticReconnect(automaticReconnectEnabled);
   }
 
   Future<bool> _prepareConnectionNetworkProtection(

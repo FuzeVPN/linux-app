@@ -1034,6 +1034,14 @@ func LinkExists(name string) bool {
 	return err == nil
 }
 
+// LinkGone reports whether no interface is named name. A failed lookup is
+// not an absence: the caller would remove a tunnel that still exists.
+func LinkGone(name string) bool {
+	_, err := netlink.LinkByName(name)
+	var notFound netlink.LinkNotFoundError
+	return errors.As(err, &notFound)
+}
+
 // LinkCounters returns the received and transmitted byte counters of name.
 func LinkCounters(name string) (rx, tx uint64, err error) {
 	link, err := netlink.LinkByName(name)

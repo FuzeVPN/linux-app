@@ -78,6 +78,12 @@ type protection struct {
 	// connected and saved the configuration. Preparing WireGuard alone
 	// (including a record from an older service) never grants it.
 	ResumeWireGuard bool `json:"resume_wireguard,omitempty"`
+	// ResumeBoot is the boot during which ResumeWireGuard was granted, and
+	// is cleared by Shutdown. A service that starts and still finds it for
+	// the current boot knows that the previous run ended without Shutdown
+	// (killed, crashed) while that connection was wanted, and resumes it
+	// (resumeInterrupted).
+	ResumeBoot string `json:"resume_boot,omitempty"`
 	// Phase is not persisted as "tunnel": after a restart only the prepared
 	// baseline exists.
 	Phase firewall.Phase `json:"-"`
@@ -202,6 +208,11 @@ type Engine struct {
 	// released, a connection succeeds or a client asks for a new one
 	// (lastWireGuardFor).
 	wgResumeLast bool
+	// tunnelLost is set when a tunnel went away without a request (the
+	// watchdog found its interface or its process gone) and until a
+	// connection succeeds or the protection is released. The status
+	// reports it (connectionLost).
+	tunnelLost bool
 	// connections counts the connections that succeeded, of either
 	// protocol. A reconnection reads it with its cache and compares it again
 	// under the engine lock: a connection of the other protocol leaves that
@@ -316,6 +327,8 @@ func (e *Engine) Restore(ctx context.Context) {
 	if presentErr == nil {
 		e.fwPresent.Store(present)
 	}
+	// Read before anything below rewrites or removes the record.
+	interrupted := e.interruptedOwner()
 	saved, _ := e.savedProtection()
 	if saved != nil {
 		// The kill switch first, before the cleanup and the lookups below,
@@ -360,14 +373,14 @@ func (e *Engine) Restore(ctx context.Context) {
 		// The owner changes nothing in the table restored above: it only
 		// names the account of the API exception, which has no address yet.
 		e.adoptOrphanProtection(ctx, saved)
-		e.startBootConnection(ctx, saved.Owner)
+		e.startBootConnection(ctx, saved.Owner, interrupted)
 		return
 	}
 	_ = e.persistProtection(nil)
 	if err := e.applyFirewall(ctx); err != nil {
 		slog.Warn("firewall cleanup failed", "error", err)
 	}
-	e.startBootConnection(ctx, 0)
+	e.startBootConnection(ctx, 0, interrupted)
 }
 
 // RestoreEarlyBoot applies the blocking baseline of an armed kill switch,
@@ -409,6 +422,7 @@ func (e *Engine) shutdownLocked(run *bootRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	e.saveResumeLocked(ctx, run)
+	e.endResumeBootLocked()
 	e.stopWireGuardLocked()
 	e.stopOpenVPNLocked()
 	if err := e.dns.Revert(); err != nil {
@@ -772,6 +786,20 @@ func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
 		slog.Warn("OpenVPN exited; tunnel removed, protection kept")
 		e.stopOpenVPNLocked()
 		e.lowerToPreparedLocked(ctx)
+		e.tunnelLostLocked(ctx, OpenVPN)
+	}
+	// Another program deleted the WireGuard interface (ip link del, a
+	// network manager): its routes went with it and nothing brings them
+	// back. Read again under the lock: the tunnel sampled above may have
+	// been replaced meanwhile.
+	e.state.RLock()
+	tunnel = e.wgTunnel
+	e.state.RUnlock()
+	if tunnel != nil && tunnelLinkGone(wg.InterfaceName) {
+		slog.Warn("WireGuard interface removed by another program; tunnel removed, protection kept")
+		e.stopWireGuardLocked()
+		e.lowerToPreparedLocked(ctx)
+		e.tunnelLostLocked(ctx, WireGuard)
 	}
 	e.state.RLock()
 	active := e.prot != nil
