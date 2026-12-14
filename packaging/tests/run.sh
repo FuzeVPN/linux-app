@@ -48,6 +48,20 @@ fi
 EOF
     chmod +x "$work/bin/$name"
 done
+# semodule lists the modules of $work/semodule-list ("PRIORITY NAME LANG
+# [CHECKSUM]" lines) and otherwise only logs, or fails as listed.
+cat >"$work/bin/semodule" <<EOF
+#!/bin/sh
+echo "semodule \$*" >>"$work/calls"
+case "\$1" in
+    --list-modules=*) $(command -v cat) "$work/semodule-list" 2>/dev/null; exit 0 ;;
+esac
+if grep -Fxq -e semodule -e "semodule \$*" "$work/failing" 2>/dev/null; then
+    echo "semodule: simulated failure" >&2
+    exit 1
+fi
+EOF
+chmod +x "$work/bin/semodule"
 # getent finds every entry, except those the test listed in $work/missing
 # ("passwd fuzevpn-openvpn").
 cat >"$work/bin/getent" <<EOF
@@ -67,7 +81,7 @@ EOF
 
 # The only real commands the maintainer scripts may find in PATH: nothing of
 # the host (its own systemctl or deb-systemd-invoke) is ever run.
-for name in rm mkdir touch mv chmod cmp grep; do
+for name in rm mkdir touch mv chmod cmp grep sha256sum; do
     ln -s "$(command -v "$name")" "$work/bin/$name"
 done
 shell=$(command -v sh)
@@ -356,6 +370,87 @@ echo "deb http://deb.debian.org/debian bookworm main" >"$root/etc/apt/sources.li
 run_script core-postinstall.sh "$root" 1 configure 1.0.0 2>"$work/err"
 check "postinst warns about nothing without a conflicting entry" test ! -s "$work/err"
 
+# SELinux module of the RPM package: installed where SELinux is configured,
+# before the daemon-reload that runs the generator again, and only when the
+# same module is not already there.
+selinux_cil=/usr/share/selinux/packages/fuzevpnd.cil
+selinux_root() {
+    local root
+    root=$(new_root "$1" "$2")
+    mkdir -p "$root/etc/selinux" "$root${selinux_cil%/*}"
+    echo 'SELINUX=enforcing' >"$root/etc/selinux/config"
+    cp packaging/selinux/fuzevpnd.cil "$root$selinux_cil"
+    echo "$root"
+}
+selinux_sum=$(sha256sum <packaging/selinux/fuzevpnd.cil)
+selinux_sum=${selinux_sum%% *}
+root=$(selinux_root selinux-first running)
+run_script core-postinstall.sh "$root" 0 1 2>"$work/err"
+expect_calls "rpm %post 1 with SELinux: the module before the daemon-reload" "semodule --list-modules=full --checksum
+semodule -X 200 -i $root$selinux_cil
+systemctl daemon-reload
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service
+systemctl start fuzevpnd.service"
+check "installing the SELinux module is quiet" test ! -s "$work/err"
+root=$(selinux_root selinux-image offline)
+run_script core-postinstall.sh "$root" 0 1
+expect_calls "image build with SELinux: the module is not loaded into the running kernel" "semodule --list-modules=full --checksum
+semodule -n -X 200 -i $root$selinux_cil
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service"
+# The checksum semodule prints for a CIL module is its SHA-256.
+printf 'cil 100 base pp\n200 fuzevpnd                  cil          sha256:%s \n' "$selinux_sum" >"$work/semodule-list"
+root=$(selinux_root selinux-same running)
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "rpm %post 2: the same module is not installed again" "semodule --list-modules=full --checksum
+systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+printf '200 fuzevpnd                  cil          sha256:%s \n' "${selinux_sum//?/0}" >"$work/semodule-list"
+root=$(selinux_root selinux-changed running)
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "rpm %post 2: a changed module replaces the old one" "semodule --list-modules=full --checksum
+semodule -X 200 -i $root$selinux_cil
+systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+# The same module installed by an administrator, at another priority, does
+# not count: the package keeps its own at 200.
+printf '400 fuzevpnd                  cil          sha256:%s \n' "$selinux_sum" >"$work/semodule-list"
+root=$(selinux_root selinux-local running)
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "rpm %post 2: a module of the administrator does not replace the package's" "semodule --list-modules=full --checksum
+semodule -X 200 -i $root$selinux_cil
+systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+rm -f "$work/semodule-list"
+# A failure is said, with the way to retry, and changes nothing else.
+echo semodule >"$work/failing"
+root=$(selinux_root selinux-failing running)
+status=0
+run_script core-postinstall.sh "$root" 0 1 2>"$work/err" || status=$?
+check "postinst succeeds when the SELinux module cannot be installed" test "$status" = 0
+expect_calls "postinst goes on when the SELinux module cannot be installed" "semodule --list-modules=full --checksum
+semodule -X 200 -i $root$selinux_cil
+systemctl daemon-reload
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service
+systemctl start fuzevpnd.service"
+check "postinst says the SELinux module is missing" grep -q 'SELinux module fuzevpnd could not be installed (semodule exit 1)' "$work/err"
+check "postinst shows the error of semodule" grep -q 'semodule: simulated failure' "$work/err"
+check "postinst gives the command that installs the SELinux module" grep -Fq "semodule -X 200 -i $selinux_cil" "$work/err"
+rm -f "$work/failing"
+# Nothing without SELinux configured, nor without the module (deb).
+root=$(selinux_root selinux-unconfigured running)
+rm "$root/etc/selinux/config"
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "rpm %post 2 without SELinux configured: no semodule" "systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+root=$(selinux_root selinux-deb running)
+rm "$root$selinux_cil"
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "postinst without the module file (deb): no semodule" "systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+
 # --- core-preinstall.sh ------------------------------------------------------
 
 # The 1.0.0 APT source: as packaged, and as the 1.0.0 instructions wrote it
@@ -545,6 +640,67 @@ root=$(state_root postrm-purge)
 run_script core-postremove.sh "$root" 1 purge
 check "postrm purge removes the state" test ! -e "$root/var/lib/fuzevpn"
 
+# The SELinux module leaves with its file, before the daemon-reload: erase,
+# or downgrade to a version without it. An upgrade keeps it.
+printf 'cil 100 base pp\n200 fuzevpnd                  cil\n' >"$work/semodule-list"
+root=$(selinux_root postrm-selinux-erase running)
+rm "$root$selinux_cil"
+run_script core-postremove.sh "$root" 0 0 2>"$work/err"
+expect_calls "rpm %postun 0: the SELinux module is removed before the daemon-reload" "semodule --list-modules=full
+semodule -X 200 -r fuzevpnd
+systemctl daemon-reload"
+check "removing the SELinux module is quiet" test ! -s "$work/err"
+root=$(selinux_root postrm-selinux-upgrade running)
+run_script core-postremove.sh "$root" 0 1
+expect_calls "rpm %postun 1, the new version has the module: kept" "systemctl daemon-reload"
+root=$(selinux_root postrm-selinux-downgrade running)
+rm "$root$selinux_cil"
+run_script core-postremove.sh "$root" 0 1
+expect_calls "rpm %postun 1, the new version has no module: removed" "semodule --list-modules=full
+semodule -X 200 -r fuzevpnd
+systemctl daemon-reload"
+root=$(selinux_root postrm-selinux-image offline)
+rm "$root$selinux_cil"
+run_script core-postremove.sh "$root" 0 0
+expect_calls "rpm %postun 0 in an image: the module is removed from the store only" "semodule --list-modules=full
+semodule -n -X 200 -r fuzevpnd"
+echo 'semodule -X 200 -r fuzevpnd' >"$work/failing"
+root=$(selinux_root postrm-selinux-failing running)
+rm "$root$selinux_cil"
+status=0
+run_script core-postremove.sh "$root" 0 0 2>"$work/err" || status=$?
+check "postrm succeeds when the SELinux module cannot be removed" test "$status" = 0
+check "postrm says the SELinux module is still there" grep -q 'SELinux module fuzevpnd could not be removed (semodule exit 1)' "$work/err"
+check "postrm gives the command that removes the SELinux module" grep -Fq 'semodule -X 200 -r fuzevpnd' "$work/err"
+expect_calls "postrm reloads systemd after a failed module removal" "semodule --list-modules=full
+semodule -X 200 -r fuzevpnd
+systemctl daemon-reload"
+rm -f "$work/failing"
+# Only the module of the package: none, or one of the administrator at
+# another priority, is left alone.
+printf '400 fuzevpnd                  cil\n' >"$work/semodule-list"
+root=$(selinux_root postrm-selinux-local running)
+rm "$root$selinux_cil"
+run_script core-postremove.sh "$root" 0 0
+expect_calls "rpm %postun 0 leaves a module of the administrator" "semodule --list-modules=full
+systemctl daemon-reload"
+rm -f "$work/semodule-list"
+root=$(selinux_root postrm-selinux-absent running)
+rm "$root$selinux_cil"
+run_script core-postremove.sh "$root" 0 0
+expect_calls "rpm %postun 0 without the module installed" "semodule --list-modules=full
+systemctl daemon-reload"
+
+# The file, its name and its rules.
+check "the SELinux module is installed by the RPM package only" \
+    bash -c "grep -A3 -x '  - src: packaging/selinux/fuzevpnd.cil' packaging/nfpm-core.yaml | grep -qx '    dst: $selinux_cil' &&
+        grep -A3 -x '  - src: packaging/selinux/fuzevpnd.cil' packaging/nfpm-core.yaml | grep -qx '    packager: rpm'"
+check "the scripts install and remove the module the package installs" \
+    bash -c "grep -q 'root$selinux_cil' packaging/scripts/core-postinstall.sh && grep -q 'root$selinux_cil' packaging/scripts/core-postremove.sh"
+check "the SELinux module allows exactly the mounts of the read-only paths" \
+    test "$(grep -v '^;' packaging/selinux/fuzevpnd.cil | grep -v '^$')" = "(allow init_t shadow_t (file (mounton)))
+(allow init_t selinux_config_t (dir (mounton)))"
+
 # --- Repository files and manual instructions -------------------------------
 
 sed "s|@REPO_URL@|$repo_url|g" packaging/repo/fuzevpn.sources.in >"$work/fuzevpn.sources"
@@ -620,9 +776,16 @@ check "unit: read-only paths are set" test -n "$read_only"
 check "unit: every read-only path is optional and under /etc" \
     bash -c '! grep -Evq "^-/etc/[a-zA-Z0-9._/-]*[a-zA-Z0-9]\$" <<<"$1"' _ "$read_only"
 check "unit: resolv.conf is not read-only" bash -c '! grep -q resolv <<<"$1"' _ "$read_only"
-for path in sudoers sudoers.d systemd cron.d pam.d polkit-1 shadow passwd ld.so.preload modprobe.d \
-    alternatives ld.so.cache sudo.conf tmpfiles.d fstab default sysconfig NetworkManager apparmor.d selinux; do
+for path in sudoers sudoers.d systemd cron.d pam.d polkit-1 passwd group ld.so.preload modprobe.d \
+    alternatives ld.so.cache sudo.conf tmpfiles.d fstab default sysconfig NetworkManager apparmor.d; do
     check "unit: /etc/$path is read-only" grep -qx -- "-/etc/$path" <<<"$read_only"
+done
+# The SELinux policy of Fedora and EL forbids systemd to mount over these
+# unless the module of the RPM package is loaded: with them in the unit, the
+# service would not start there without it (226/NAMESPACE). The generator
+# adds each one where systemd may mount over it.
+for path in shadow gshadow selinux; do
+    check "unit: /etc/$path is left to the generator" bash -c '! grep -qx -- "$1" <<<"$2"' _ "-/etc/$path" "$read_only"
 done
 check "unit: no home directory, one writable path" \
     bash -c "grep -qx 'ProtectSystem=strict' $unit && grep -qx 'ProtectHome=yes' $unit && [ \"\$(grep -c '^ReadWritePaths=' $unit)\" = 1 ]"
@@ -645,6 +808,162 @@ check "unit: one bounding set" test "$(grep -c '^CapabilityBoundingSet=' "$unit"
 check "unit: no executable gains privileges (confined OpenVPN)" directive 'NoNewPrivileges=yes'
 check "unit: the calls that change the account are allowed" bash -c "grep -q '^SystemCallFilter=@system-service ' $unit"
 check "unit: no ambient capability for the service itself" bash -c "! grep -q '^AmbientCapabilities=' $unit"
+
+# --- systemd generator -------------------------------------------------------
+
+generator=packaging/systemd/fuzevpnd-generator
+check "generator: installed where systemd runs generators, executable" \
+    bash -c "grep -A2 -x '  - src: $generator' packaging/nfpm-core.yaml | grep -qx '    dst: /usr/lib/systemd/system-generators/fuzevpnd-generator' &&
+        grep -A2 -x '  - src: $generator' packaging/nfpm-core.yaml | grep -qx '    file_info: {mode: 0755}'"
+check "generator: POSIX shell" bash -c "head -1 $generator | grep -qx '#!/bin/sh'"
+# generate NAME MOUNTS: runs the generator against a root whose
+# /proc/self/mounts holds MOUNTS (absent when "-"). Prints the read-only
+# paths it added, one per line.
+generate() {
+    local root=$work/generator/$1
+    mkdir -p "$root/proc/self" "$root/out"
+    [[ "$2" == - ]] || printf '%s' "$2" >"$root/proc/self/mounts"
+    if ! FUZEVPN_PKG_ROOT=$root sh "$generator" "$root/out" "$root/out" "$root/out"; then
+        echo "generator failed"
+        return
+    fi
+    if [[ -d "$root/out/fuzevpnd.service.d" ]]; then
+        cat "$root/out/fuzevpnd.service.d"/*.conf | grep '^ReadOnlyPaths=' | sed 's/^ReadOnlyPaths=//' | tr ' ' '\n'
+    fi
+}
+mounts='sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+/dev/vda1 / ext4 rw,relatime 0 0
+'
+generated=$(generate plain "$mounts" || true)
+check "generator: without SELinux, adds exactly shadow, gshadow and selinux" \
+    test "$generated" = "$(printf '%s\n' -/etc/shadow -/etc/gshadow -/etc/selinux)"
+check "generator: the drop-in is a [Service] section" \
+    grep -qx '\[Service\]' "$work/generator/plain/out/fuzevpnd.service.d/50-security-files.conf"
+selinux_mounts="${mounts}selinuxfs /sys/fs/selinux selinuxfs rw,nosuid,noexec,relatime 0 0
+"
+check "generator: SELinux policy loaded but unreadable, adds nothing" \
+    test -z "$(generate selinux "$selinux_mounts")"
+check "generator: /proc/self/mounts unreadable, adds nothing" test -z "$(generate absent -)"
+check "generator: /proc/self/mounts empty, adds nothing" test -z "$(generate empty '')"
+check "generator: without arguments, fails" bash -c "! sh $generator 2>/dev/null"
+
+# Under SELinux, a path is added where the loaded policy lets PID 1 mount
+# over it. A fake selinuxfs: the class files, and an "access" file that is a
+# regular file holding the expected request then the reply. The generator
+# writes its request over the first bytes and reads the reply after them,
+# as from the kernel: the file is unchanged when the request was the
+# expected one. A fake stat gives the labels of $root/labels.
+mkdir -p "$work/generator-bin"
+cat >"$work/generator-bin/stat" <<'EOF'
+#!/bin/sh
+[ "$1 $2 $3 $4" = "-L -c %C --" ] || exit 3
+label=$(awk -v path="${5#"$FUZEVPN_PKG_ROOT"}" '$1 == path { print $2 }' "$FUZEVPN_PKG_ROOT/labels")
+[ -n "$label" ] || exit 1
+echo "$label"
+EOF
+chmod +x "$work/generator-bin/stat"
+# selinux_case NAME "PATH LABEL"... : a root where the paths exist with these
+# labels, PID 1 runs as system_u:system_r:init_t:s0, the classes file and dir
+# are 6 and 7, mounton their 18th permission.
+selinux_case() {
+    local root=$work/generator/$1 path label class spec
+    shift
+    mkdir -p "$root/proc/self" "$root/proc/1/attr" "$root/out" "$root/etc"
+    printf '%s' "$selinux_mounts" >"$root/proc/self/mounts"
+    printf 'system_u:system_r:init_t:s0\0' >"$root/proc/1/attr/current"
+    for class in file:6 dir:7; do
+        mkdir -p "$root/sys/fs/selinux/class/${class%:*}/perms"
+        echo "${class#*:}" >"$root/sys/fs/selinux/class/${class%:*}/index"
+        echo 18 >"$root/sys/fs/selinux/class/${class%:*}/perms/mounton"
+    done
+    : >"$root/labels"
+    for spec in "$@"; do
+        path=${spec%% *} label=${spec#* }
+        if [[ "$path" == /etc/selinux ]]; then mkdir -p "$root$path"; else touch "$root$path"; fi
+        echo "$path $label" >>"$root/labels"
+    done
+    echo "$root"
+}
+# answer ROOT REQUEST REPLY: what the fake kernel expects and answers.
+answer() { printf '%s%s' "$2" "$3" >"$1/sys/fs/selinux/access"; }
+# generated_in ROOT: runs the generator there, prints the paths it added.
+generated_in() {
+    if ! FUZEVPN_PKG_ROOT=$1 PATH="$work/generator-bin:$PATH" sh "$generator" "$1/out" "$1/out" "$1/out"; then
+        echo "generator failed"
+        return
+    fi
+    if [[ -d "$1/out/fuzevpnd.service.d" ]]; then
+        cat "$1/out/fuzevpnd.service.d"/*.conf | grep '^ReadOnlyPaths=' | sed 's/^ReadOnlyPaths=//' | tr ' ' '\n'
+    fi
+}
+init=system_u:system_r:init_t:s0
+mounton='20190 ffffffff 0 fff7ffac 2 0'
+no_mounton='190 ffffffff 0 fff7ffac 1 0'
+
+root=$(selinux_case shadow '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+check "generator, SELinux: a file the policy lets init mount over is added" \
+    test "$(generated_in "$root")" = -/etc/shadow
+check "generator, SELinux: asks for the context of PID 1, the label of the file, class file" \
+    test "$(cat "$root/sys/fs/selinux/access")" = "$init system_u:object_r:shadow_t:s0 6$mounton"
+root=$(selinux_case config '/etc/selinux system_u:object_r:selinux_config_t:s0')
+answer "$root" "$init system_u:object_r:selinux_config_t:s0 7" "$mounton"
+check "generator, SELinux: a directory the policy lets init mount over is added" \
+    test "$(generated_in "$root")" = -/etc/selinux
+check "generator, SELinux: asks with class dir for a directory" \
+    test "$(cat "$root/sys/fs/selinux/access")" = "$init system_u:object_r:selinux_config_t:s0 7$mounton"
+root=$(selinux_case refused '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$no_mounton"
+check "generator, SELinux: refused by the policy, adds nothing" test -z "$(generated_in "$root")"
+check "generator, SELinux: refused by the policy, writes no drop-in" test ! -e "$root/out/fuzevpnd.service.d"
+# All three, in the order of the unit; the same label everywhere and both
+# classes 6 here, so that the one fake answer serves every request.
+three=('/etc/shadow system_u:object_r:test_t:s0' '/etc/gshadow system_u:object_r:test_t:s0' '/etc/selinux system_u:object_r:test_t:s0')
+root=$(selinux_case all "${three[@]}")
+echo 6 >"$root/sys/fs/selinux/class/dir/index"
+answer "$root" "$init system_u:object_r:test_t:s0 6" "$mounton"
+check "generator, SELinux: every path the policy allows, in order" \
+    test "$(generated_in "$root")" = "$(printf '%s\n' -/etc/shadow -/etc/gshadow -/etc/selinux)"
+# Each path on its own decision: mounton is another permission for dir here.
+root=$(selinux_case some "${three[@]}")
+echo 6 >"$root/sys/fs/selinux/class/dir/index"
+echo 2 >"$root/sys/fs/selinux/class/dir/perms/mounton"
+answer "$root" "$init system_u:object_r:test_t:s0 6" "$mounton"
+check "generator, SELinux: only the paths the policy allows" \
+    test "$(generated_in "$root")" = "$(printf '%s\n' -/etc/shadow -/etc/gshadow)"
+# In doubt, nothing.
+root=$(selinux_case no-label '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+: >"$root/labels"
+check "generator, SELinux: label unreadable, adds nothing" test -z "$(generated_in "$root")"
+root=$(selinux_case no-init '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+rm "$root/proc/1/attr/current"
+check "generator, SELinux: context of PID 1 unreadable, adds nothing" test -z "$(generated_in "$root")"
+root=$(selinux_case bad-init '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+printf 'system_u:system_r:init_t:s0 x\0' >"$root/proc/1/attr/current"
+check "generator, SELinux: context of PID 1 malformed, adds nothing" test -z "$(generated_in "$root")"
+root=$(selinux_case bad-reply '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" 'denied'
+check "generator, SELinux: unreadable reply, adds nothing" test -z "$(generated_in "$root")"
+root=$(selinux_case no-class '/etc/shadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+rm "$root/sys/fs/selinux/class/file/perms/mounton"
+check "generator, SELinux: permission unknown to the policy, adds nothing" test -z "$(generated_in "$root")"
+root=$(selinux_case no-access '/etc/shadow system_u:object_r:shadow_t:s0')
+check "generator, SELinux: no access file, adds nothing" test -z "$(generated_in "$root")"
+check "generator, SELinux: no access file, creates none" test ! -e "$root/sys/fs/selinux/access"
+root=$(selinux_case gshadow-only '/etc/gshadow system_u:object_r:shadow_t:s0')
+answer "$root" "$init system_u:object_r:shadow_t:s0 6" "$mounton"
+check "generator, SELinux: a path absent here is left out, the others kept" \
+    test "$(generated_in "$root")" = -/etc/gshadow
+# Unit and generator together: the same rules as the unit alone.
+check "unit and generator: every read-only path is optional and under /etc" \
+    bash -c '! grep -Evq "^-/etc/[a-zA-Z0-9._/-]*[a-zA-Z0-9]\$" <<<"$1"' _ "$generated"
+check "unit and generator: no path twice" \
+    test -z "$(printf '%s\n%s\n' "$read_only" "$generated" | sort | uniq -d)"
 
 # --- check-bundle.sh ---------------------------------------------------------
 

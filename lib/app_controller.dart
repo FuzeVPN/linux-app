@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'brand_config.dart';
 import 'core/amneziawg_models.dart';
@@ -22,6 +21,7 @@ import 'core/diagnostics_controller.dart';
 import 'core/diagnostics_models.dart';
 import 'core/diagnostics_support.dart';
 import 'core/dns_filter.dart';
+import 'core/external_browser.dart';
 import 'core/local_diagnostic_trace.dart';
 import 'core/location_directory.dart';
 import 'core/models.dart';
@@ -161,9 +161,7 @@ class AppController extends ChangeNotifier {
        _openVpn = openVpn ?? OpenVpnBridge(),
        _window = window ?? const WindowBridge(),
        _browserAuth = browserAuth ?? BrowserAuth(),
-       _browserLauncher =
-           browserLauncher ??
-           ((url) => launchUrl(url, mode: LaunchMode.externalApplication)),
+       _browserLauncher = browserLauncher ?? ExternalBrowser().open,
        updates = updates ?? WindowsUpdateController(),
        _now = now ?? DateTime.now,
        _elapsed =
@@ -1266,6 +1264,8 @@ class AppController extends ChangeNotifier {
   static const _connectivityCycleRestartLimit = 5;
   bool _sessionValidationPending = false;
   bool _sessionStorageUnavailable = false;
+  // The code of the failure that left the saved session unread.
+  String? _sessionStorageFailureCode;
   String? _savedSessionVerificationErrorMessage;
   bool _sessionRecoveryInProgress = false;
   Timer? _savedSessionVerificationTimer;
@@ -1274,6 +1274,20 @@ class AppController extends ChangeNotifier {
   bool get savedSessionVerificationPending =>
       _sessionValidationPending || _sessionStorageUnavailable;
   bool get sessionStorageUnavailable => _sessionStorageUnavailable;
+
+  /// Linux keeps the saved session in fuzevpnd: while the service is not
+  /// running, whether any session is saved at all is unknown. The session
+  /// is read again once the service answers ([retryRuntimeVerification]).
+  bool get savedSessionAwaitsService =>
+      _sessionStorageUnavailable &&
+      PlatformFeatures.isLinux &&
+      _sessionStorageFailureCode == 'broker_unavailable';
+
+  /// The account notice says a saved session is retained: not while the
+  /// service that keeps it is not running, which the unknown VPN state and
+  /// its remedy already report.
+  bool get showsSavedSessionNotice =>
+      savedSessionVerificationPending && !savedSessionAwaitsService;
   bool get isVerifyingSavedSession => _sessionRecoveryInProgress;
   String? get savedSessionVerificationErrorMessage =>
       _savedSessionVerificationErrorMessage;
@@ -4402,6 +4416,9 @@ class AppController extends ChangeNotifier {
         // saved. Keep the value on disk and offer passive verification only.
         _sessionStorageUnavailable = true;
         _sessionValidationPending = true;
+        _sessionStorageFailureCode = error is PlatformException
+            ? error.code
+            : null;
         // On Linux the store answers through fuzevpnd, whose refusal is an
         // authorization to obtain, not an unreadable session.
         _savedSessionVerificationErrorMessage =
@@ -4844,9 +4861,23 @@ class AppController extends ChangeNotifier {
     }
     await _loadOpenVpnRuntime();
     if (_disposed || epoch != _sessionEpoch) return;
-    if (_sessionValidationPending) {
+    // On Linux fuzevpnd also keeps the chosen location and protocol: a
+    // service that was not running could not answer for them either.
+    if (_connectionPreferencesPending) {
+      await _readConnectionPreferences();
+      if (_disposed || epoch != _sessionEpoch) return;
+    }
+    final recovering = _sessionValidationPending;
+    if (recovering) {
       await _recoverSavedSession(allowAutoConnect: false);
-    } else if (!requiresExplicitDisconnect) {
+      if (_disposed || epoch != _sessionEpoch) return;
+    }
+    // A recovered account has read the catalogue. Without one (none saved,
+    // or one still unverified), the catalogue deferred with the VPN state
+    // is read now, as at startup.
+    final catalogueRead =
+        recovering && profile != null && !savedSessionVerificationPending;
+    if (!catalogueRead && !requiresExplicitDisconnect) {
       final saved = await _safe(_store.selectedLocation());
       if (!_disposed && epoch == _sessionEpoch) await refreshLocations(saved);
     }

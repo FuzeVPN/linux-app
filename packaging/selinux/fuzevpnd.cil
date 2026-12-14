@@ -1,0 +1,17 @@
+; SPDX-License-Identifier: MPL-2.0
+;
+; SELinux policy module of fuzevpn-core (RPM), installed as
+; /usr/share/selinux/packages/fuzevpnd.cil and loaded by the package scripts
+; (semodule -X 200 -i), removed with the package.
+;
+; fuzevpnd.service makes /etc/shadow, /etc/gshadow and /etc/selinux
+; read-only (ReadOnlyPaths=): systemd (init_t) mounts each one over itself
+; in the mount namespace of the service. The policy of Fedora and EL lets
+; init_t mount over every file type except the security ones, and these
+; three are: shadow_t and selinux_config_t. These two rules allow that mount
+; and nothing else; init_t can already relabel any file and start any
+; program, so it gains no access it could not take before.
+; /usr/lib/systemd/system-generators/fuzevpnd-generator adds the three paths
+; to the service only where the loaded policy allows the mount.
+(allow init_t shadow_t (file (mounton)))
+(allow init_t selinux_config_t (dir (mounton)))

@@ -154,7 +154,9 @@ fichiers et au lancement d'OpenVPN sous son compte (`CAP_SETUID`,
 de fichiers en lecture seule sauf `/etc` (remplacement de `resolv.conf` ;
 dans `/etc`, ce qui donne root à qui l'écrit est en lecture seule :
 `sudoers`, `pam.d`, `polkit-1`, `systemd`, `cron.*`, `passwd`, `shadow`,
-`modprobe.d`, `ssh`, sources APT et DNF...), `/var/lib/fuzevpn`
+`modprobe.d`, `ssh`, sources APT et DNF... ; sous SELinux, `shadow`,
+`gshadow` et `selinux` ne le sont qu'avec le module SELinux du paquet RPM,
+voir plus bas), `/var/lib/fuzevpn`
 et `/run/fuzevpn`, seul périphérique `/dev/net/tun`, familles de sockets
 UNIX, IPv4, IPv6 et netlink, filtre d'appels système `@system-service
 @module` plus `adjtimex` (lecture de l'état de synchronisation de l'horloge ;
@@ -179,6 +181,22 @@ reste à faire et pourquoi est dans
 Sur une machine partagée, n'ajoutez au groupe `fuzevpn` que des comptes à
 qui vous confieriez l'administration du réseau.
 
+Sous SELinux (Fedora, EL), le paquet RPM installe aussi le module SELinux
+`fuzevpnd` (`semodule -X 200 -i /usr/share/selinux/packages/fuzevpnd.cil`,
+quelques secondes à la première installation et quand le module change).
+Il permet seulement à systemd de monter `/etc/shadow`, `/etc/gshadow` et
+`/etc/selinux` en lecture seule dans le bac à sable du service, ce que la
+politique d'origine refuse. Le générateur de l'unité
+(`/usr/lib/systemd/system-generators/fuzevpnd-generator`) n'ajoute ces
+chemins que là où la politique chargée le permet : `systemctl show -p
+DropInPaths fuzevpnd` nomme alors `50-security-files.conf`, et
+`semodule -l | grep -x fuzevpnd` dit si le module est installé. Si le
+module manque (`semodule` absent ou en échec, ce que l'installation
+signale), le service démarre quand même, ces trois chemins en écriture.
+Pour retirer le module à la main : `sudo semodule -X 200 -r fuzevpnd && sudo
+systemctl daemon-reload` ; sans le `daemon-reload`, le prochain redémarrage
+du service échoue (`226/NAMESPACE`). La désinstallation du paquet le retire.
+
 `tools/unit-sandbox-test.sh` relance sur une machine donnée les essais du
 confinement d'OpenVPN et de `/etc` dans des unités transitoires qui portent
 les directives de l'unité ; à faire sur chaque distribution visée avant une
@@ -193,7 +211,8 @@ Ce qui reste après la désinstallation :
 - `apt remove` garde la source APT et sa clé (`apt update` continue donc de
   fonctionner) ainsi que `/var/lib/fuzevpn` ; `apt purge` efface la source,
   la clé et tout `/var/lib/fuzevpn`.
-- `dnf remove` (ou `rpm -e`) retire la source et la clé, et efface les
+- `dnf remove` (ou `rpm -e`) retire la source, la clé et le module SELinux
+  `fuzevpnd`, et efface les
   données de tous les comptes sous `/var/lib/fuzevpn/users`, dont les
   sessions, les clés privées WireGuard, AmneziaWG et OpenVPN, les profils
   en cache, les entrées furtives et la mémoire du réseau. Il garde les

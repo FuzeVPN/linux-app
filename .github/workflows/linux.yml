@@ -309,10 +309,12 @@ jobs:
           done
           test -f /usr/lib/systemd/system/fuzevpnd.service
           test -f /usr/lib/systemd/system/fuzevpnd-early-boot.service
+          test -x /usr/lib/systemd/system-generators/fuzevpnd-generator
           test -f /usr/share/applications/com.fuzevpn.FuzeVPN.desktop
           test -f /usr/share/metainfo/com.fuzevpn.FuzeVPN.metainfo.xml
           if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
           if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
+          if [ -d /etc/yum.repos.d ]; then test -f /usr/share/selinux/packages/fuzevpnd.cil; fi
           # A missing library or symbol version of this distribution. ldd
           # reports both on stdout and may still exit 0; bash -e ignores a
           # failed "!" pipeline, so the check fails the step explicitly.

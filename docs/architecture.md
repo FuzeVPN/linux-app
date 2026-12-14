@@ -1904,6 +1904,14 @@ lancement il charge `ovpn` (Linux 6.16+) ou `ovpn-dco-v2` (paquet
 le mode TUN classique. `fuzevpn status` indique `openvpn (DCO)` ou
 `openvpn (TUN)`.
 
+Avec DCO, le module noyau gère le délai `ping-restart` : il retire le pair,
+et OpenVPN doit alors redémarrer. Après un premier redémarrage qui a gardé
+l'interface (`persist-tun`), OpenVPN 2.6.14 avec `ovpn-dco` 0.0+git20231103
+(Debian 12) ne le voit plus : il reste `CONNECTED` sans tunnel. Quand OpenVPN
+signale pendant 3 secondes que le pair n'existe plus (`dco_get_peer_stats`,
+à chaque relevé des compteurs), le service lui envoie `signal SIGUSR1`, une
+fois par état `CONNECTED`.
+
 Le chargement d'un module noyau (`modprobe` pour le module DCO à chaque
 connexion OpenVPN, et pour `wireguard` quand la création de l'interface
 échoue) a lieu sous le verrou du moteur : il est borné. Un module que le
@@ -2105,6 +2113,54 @@ l'unité ne le contient pas :
   nouveau fichier par-dessus l'ancien) ; les dossiers restent protégés. Tout
   `/etc` en lecture seule demande que `resolv.conf` soit écrit autrement
   (par un service du système, ou par un auxiliaire hors du bac à sable).
+  Sous SELinux (Fedora, EL), la politique interdit à systemd (`init_t`) de
+  monter un chemin par-dessus `shadow`, `gshadow` (`shadow_t`) et `selinux`
+  (`selinux_config_t`), des types de sécurité : `avc: denied { mounton }`,
+  et le service ne démarrerait pas (`226/NAMESPACE`). Ces trois chemins ne
+  sont donc pas dans l'unité :
+  `/usr/lib/systemd/system-generators/fuzevpnd-generator` les ajoute au
+  démarrage et à chaque `daemon-reload`, chacun seulement là où systemd peut
+  monter par-dessus. Sans politique chargée (`selinuxfs` non monté), les
+  trois. Sinon, ceux que la politique chargée autorise : le générateur pose
+  la question au noyau pour le contexte du PID 1 et l'étiquette actuelle du
+  chemin (fichier `access` de `selinuxfs`, comme `security_compute_av` de
+  libselinux), ce qui ne laisse aucune trace d'audit et donne la même
+  réponse en mode permissif et en mode strict. Dans le doute, le chemin est
+  laissé de côté et le service démarre.
+
+  Le paquet RPM livre pour cela le module SELinux `fuzevpnd`
+  (`/usr/share/selinux/packages/fuzevpnd.cil`), qui autorise ces montages et
+  rien d'autre :
+
+  ```
+  (allow init_t shadow_t (file (mounton)))
+  (allow init_t selinux_config_t (dir (mounton)))
+  ```
+
+  Ce sont les deux seuls refus relevés sur Rocky 9 (politique 38.1, mode
+  permissif, les trois chemins en lecture seule). `init_t` peut déjà changer
+  l'étiquette de n'importe quel fichier (`relabelfrom`, `relabelto` sur
+  tous les types) et lancer n'importe quel programme : il n'y gagne aucun
+  accès qu'il ne pouvait déjà prendre. `core-postinstall.sh` l'installe
+  (`semodule -X 200 -i`, la priorité des modules livrés par des paquets)
+  avant le `daemon-reload`, partout où SELinux est configuré
+  (`/etc/selinux/config`), même désactivé, comme les macros de
+  `selinux-policy` ; il passe son tour quand le même module est déjà là
+  (`semodule --checksum` donne le SHA-256 du fichier), car reconstruire la
+  politique prend plusieurs secondes et des centaines de mégaoctets.
+  `core-postremove.sh` le retire quand son fichier a disparu
+  (désinstallation, ou retour à une version qui ne l'a pas). Si `semodule`
+  manque ou échoue, l'installation continue avec un avertissement, le
+  générateur n'ajoute rien et le service démarre, ces trois chemins en
+  écriture. Un module retiré à la main (`semodule -r fuzevpnd`) ne compte
+  qu'au `daemon-reload` suivant : d'ici là, un redémarrage du service
+  échoue (`226/NAMESPACE`).
+
+  Voies écartées : tout `/etc` en lecture seule (il faut d'abord écrire
+  `resolv.conf` autrement, voir plus haut) ; un domaine SELinux propre au
+  service, qui tourne aujourd'hui en `unconfined_service_t` (une politique
+  complète à écrire et à suivre) ; une autre étiquette pour ces fichiers
+  (les outils du système et `restorecon` la défont).
 - `CAP_SYS_MODULE` et les appels `@module` restent, pour `modprobe`. Le
   retrait est préparé mais pas activé, faute d'avoir pu le prouver sur un
   système où les modules ne sont pas chargés :

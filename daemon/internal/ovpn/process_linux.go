@@ -176,6 +176,15 @@ type Process struct {
 	log          []string
 	// account is the account the process runs as; nil: that of the service.
 	account *Account
+	// The kernel peer of a CONNECTED OpenVPN that uses data channel offload
+	// has been reported missing since peerGoneSince, last at peerGoneLast;
+	// restartAsked: the restart has been asked (see offloadPeerGone). Reset
+	// at each change of state.
+	peerGoneSince time.Time
+	peerGoneLast  time.Time
+	restartAsked  bool
+	// now is time.Now, replaced by tests.
+	now func() time.Time
 }
 
 // launch starts OpenVPN under account, in a run directory that holds nothing
@@ -415,6 +424,9 @@ func (p *Process) drainOutput(r io.Reader) {
 // profile itself make OpenVPN exit before its management socket answers,
 // which Start reports.
 func (p *Process) classifyLog(line string) {
+	if strings.Contains(line, "dco_get_peer_stats") && strings.Contains(line, "object not found") {
+		p.offloadPeerGone()
+	}
 	code := ""
 	switch {
 	case strings.Contains(line, "[PUSH-OPTIONS]"):
@@ -461,6 +473,47 @@ func (p *Process) classifyLog(line string) {
 	p.mu.Unlock()
 	if recorded {
 		p.notify()
+	}
+}
+
+// peerGoneRestart is how long a CONNECTED OpenVPN may go on without its
+// kernel peer before the service restarts it; peerGoneGap is the longest
+// pause between two reports of the missing peer that still continues the
+// same outage (OpenVPN polls the counters every second, "bytecount 1").
+const (
+	peerGoneRestart = 3 * time.Second
+	peerGoneGap     = 3 * time.Second
+)
+
+// offloadPeerGone handles OpenVPN reporting, when it polls the counters,
+// that the data channel offload module no longer has its peer. The module
+// removes the peer when the keepalive timeout expires, and OpenVPN is meant
+// to restart then, as for ping-restart. After a first restart that kept the
+// interface (persist-tun), OpenVPN 2.6.14 with ovpn-dco 0.0+git20231103
+// (Debian 12) misses it: it stays CONNECTED without a tunnel and never
+// reconnects. Once the peer has been missing for peerGoneRestart, the
+// service asks OpenVPN for that restart itself, once per CONNECTED state.
+func (p *Process) offloadPeerGone() {
+	p.mu.Lock()
+	now := time.Now()
+	if p.now != nil {
+		now = p.now()
+	}
+	restart := false
+	switch {
+	case p.state != "CONNECTED" || p.restartAsked:
+	case p.peerGoneSince.IsZero() || now.Sub(p.peerGoneLast) > peerGoneGap:
+		p.peerGoneSince = now
+	case now.Sub(p.peerGoneSince) >= peerGoneRestart:
+		p.restartAsked = true
+		restart = true
+	}
+	p.peerGoneLast = now
+	p.mu.Unlock()
+	if restart {
+		slog.Warn("OpenVPN stays connected although the kernel has dropped its peer: restarting it")
+		// Not from the reader of OpenVPN's output, which must never wait.
+		go func() { _ = p.command("signal SIGUSR1") }()
 	}
 }
 
@@ -538,6 +591,9 @@ func (p *Process) readManagement() {
 				p.mu.Lock()
 				previous := p.state
 				p.state = fields[1]
+				if previous != p.state {
+					p.peerGoneSince, p.peerGoneLast, p.restartAsked = time.Time{}, time.Time{}, false
+				}
 				if fields[1] == "CONNECTED" {
 					// time,CONNECTED,detail,local tunnel IPv4,remote,
 					// remote port,local,local port,local tunnel IPv6

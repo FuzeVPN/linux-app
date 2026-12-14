@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN-сервер не підтвердив з’єднання, а годинник цього комп’ютера, схоже, показує неправильний час. Від’єднайте VPN, щоб годинник міг синхронізуватися, або виправте дату й час, а потім під’єднайтеся знову.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Не вдалося зняти захист: мережа залишається заблокованою. Служба повторює спроби; якщо блокування триває, зупиніть службу командою «sudo systemctl stop fuzevpnd», потім виконайте «sudo fuzevpnd --recover-network».",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN утримує інший обліковий запис цього комп’ютера, який більше не має активного сеансу. «Відключити» звільняє його.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Швидко й безпечно. Рекомендовано для щоденного використання.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Перевірений і дуже надійний протокол, сумісний із більшістю мереж.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Обходить цензуру та блокування, маскуючи VPN під звичайний вебтрафік. Швидкість обмежена: використовуйте лише як резервний варіант.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Вибирає за вас: спочатку WireGuard, потім OpenVPN, а якщо підключення й далі заблоковане — Stealth.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Сервер AmneziaWG не підтвердив з’єднання. Можливо, ця мережа блокує UDP: виберіть інше розташування або інший протокол.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Щоб використовувати AmneziaWG, потрібно оновити FuzeVPN.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG наразі недоступний.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, пакети якого замасковано, щоб протистояти блокуванню VPN. Пряме з’єднання із сервером через UDP.",
   "Changer de compte interrompt la connexion VPN en cours.": "Зміна облікового запису перерве поточне VPN-з’єднання.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "На вибраному сервері спершу пробує WireGuard, потім AmneziaWG і насамкінець Stealth.",
-  "Sélection manuelle uniquement.": "Лише ручний вибір."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Рекомендовано. Найпростіший вибір: швидке й надійне з’єднання без жодних налаштувань, навіть у мережах, які блокують VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Найшвидший. Висока швидкість і мінімальна затримка — ідеально для стримінгу, ігор і щоденного використання.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Швидкість WireGuard із маскуванням від блокувань, щоб проходити крізь мережі, які блокують звичайні VPN."
 }

@@ -3,11 +3,12 @@
 #
 # Runs a test binary of the service, then a few checks of /etc, inside
 # transient systemd units that carry the sandbox directives of
-# packaging/systemd/fuzevpnd.service, in a private network namespace. It
-# shows on a given distribution that what the service does still works under
-# the unit as packaged: starting OpenVPN under its account, connecting it,
-# stopping it, replacing a file of /etc, and that the paths the unit makes
-# read-only are.
+# packaging/systemd/fuzevpnd.service, with the read-only paths that
+# packaging/systemd/fuzevpnd-generator adds on this system, in a private
+# network namespace. It shows on a given distribution that what the service
+# does still works under the unit as packaged: starting OpenVPN under its
+# account, connecting it, stopping it, replacing a file of /etc, and that the
+# paths the unit makes read-only are. The generator must sit next to the unit.
 #
 #   cd daemon && go test -c -o /tmp/ovpn.test ./internal/ovpn
 #   sudo bash tools/unit-sandbox-test.sh /tmp/ovpn.test \
@@ -40,7 +41,23 @@ trap 'rm -rf "$work"' EXIT
 chmod 755 "$work"
 cp "$binary" "$work/test"
 chmod 755 "$work/test"
+# Under SELinux systemd may not run a file of /dev/shm: the copy gets the
+# type of /usr/sbin/fuzevpnd, and runs in the domain of the service.
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+    chcon -t bin_t "$work/test"
+fi
 tr -d '\r' <"$unit" >"$work/unit"
+# The read-only paths that the generator adds on this system, as systemd
+# would: all three without SELinux; under SELinux, those the loaded policy
+# lets PID 1 mount over (all three once the module of the RPM package is
+# loaded, none without it).
+mkdir "$work/generated"
+sh "$(dirname "$unit")/fuzevpnd-generator" "$work/generated" "$work/generated" "$work/generated"
+for dropin in "$work/generated/fuzevpnd.service.d"/*.conf; do
+    [ -e "$dropin" ] || continue
+    echo "drop-in of the generator: $(grep '^ReadOnlyPaths=' "$dropin")"
+    tr -d '\r' <"$dropin" >>"$work/unit"
+done
 
 keys='CapabilityBoundingSet|NoNewPrivileges|ProtectSystem|ReadWritePaths|ReadOnlyPaths|ProtectHome|PrivateTmp|DevicePolicy|DeviceAllow|ProtectKernelTunables|ProtectKernelLogs|ProtectControlGroups|ProtectHostname|ProtectKernelModules|RestrictNamespaces|RestrictAddressFamilies|SystemCallFilter|SystemCallErrorNumber|SystemCallArchitectures|RestrictRealtime|LockPersonality|RestrictSUIDSGID|UMask'
 properties=()
@@ -59,10 +76,13 @@ if [ -n "$left" ]; then
 fi
 
 status=0
+# The units write to a pipe ("| cat"), never to a file of the caller: under
+# SELinux (Fedora, EL) systemd may not write to such a file, and systemd-run
+# --pipe then fails with "Connection timed out".
 echo "== test binary inside the sandbox"
 systemd-run --unit="fuzevpn-sandbox-test-$$-tests" --wait --collect --pipe --quiet \
     -p PrivateNetwork=yes "${properties[@]}" \
-    "$work/test" -test.v -test.count=1 -test.run "$pattern" >"$work/log" 2>&1 || status=1
+    "$work/test" -test.v -test.count=1 -test.run "$pattern" 2>&1 | cat >"$work/log" || status=1
 grep -E '^ *--- (PASS|FAIL|SKIP)|^(FAIL|panic|ok)|_test.go:[0-9]+:' "$work/log" || true
 if ! grep -q '^ *--- PASS' "$work/log" || grep -q '^ *--- SKIP' "$work/log"; then
     echo "$0: a test was skipped, or none passed" >&2
@@ -113,7 +133,7 @@ exit $bad
 EOF
 echo "== /etc inside the sandbox"
 systemd-run --unit="fuzevpn-sandbox-test-$$-etc" --wait --collect --pipe --quiet \
-    -p PrivateNetwork=yes "${properties[@]}" /bin/sh "$work/etc.sh" "$work/unit" || status=1
+    -p PrivateNetwork=yes "${properties[@]}" /bin/sh "$work/etc.sh" "$work/unit" 2>&1 | cat || status=1
 
 if [ "$(systemctl list-units --all --no-legend "fuzevpn-sandbox-test-$$-*" | wc -l)" != 0 ]; then
     echo "$0: a transient unit is still there" >&2

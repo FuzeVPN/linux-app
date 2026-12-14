@@ -315,6 +315,11 @@ func TestRunDirIsNeverALink(t *testing.T) {
 	if err := os.Mkdir(elsewhere, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Mkdir is subject to the umask (0077 under some test runners): the
+	// check below needs the mode it set.
+	if err := os.Chmod(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(dir, "openvpn")
 	if err := os.Symlink(elsewhere, link); err != nil {
 		t.Fatal(err)
