@@ -250,21 +250,19 @@ static void my_application_activate(GApplication* application) {
     }
   }
 #endif
+  GtkWidget* title_bar = nullptr;
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
     gtk_header_bar_set_title(header_bar, "FuzeVPN");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+    title_bar = GTK_WIDGET(header_bar);
   } else {
     gtk_window_set_title(window, "FuzeVPN");
   }
   gtk_window_set_icon_name(window, APPLICATION_ID);
   gtk_window_set_default_size(window, 1120, 780);
-  GdkGeometry geometry = {};
-  geometry.min_width = 360;
-  geometry.min_height = 560;
-  gtk_window_set_geometry_hints(window, nullptr, &geometry, GDK_HINT_MIN_SIZE);
   g_signal_connect(window, "delete-event", G_CALLBACK(window_delete_cb), self);
   watch_status_notifier_hosts(self);
 
@@ -276,6 +274,17 @@ static void my_application_activate(GApplication* application) {
   GdkRGBA background_color;
   gdk_rgba_parse(&background_color, "#101418");
   fl_view_set_background_color(view, &background_color);
+  // The window stops at 360 x 560, its own title bar included. Not with
+  // gtk_window_set_geometry_hints: with client-side decorations on Wayland,
+  // GTK 3 takes the shadow around the window out of those values, and the
+  // window stopped at 308 x 508. GTK keeps every window at least as large as
+  // its content asks, on every backend.
+  gint title_height = 0;
+  if (title_bar != nullptr) {
+    gtk_widget_get_preferred_height(title_bar, &title_height, nullptr);
+  }
+  gtk_widget_set_size_request(GTK_WIDGET(view), 360,
+                              MAX(560 - title_height, 1));
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 

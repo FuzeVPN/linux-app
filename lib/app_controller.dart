@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'brand_config.dart';
 import 'core/amneziawg_models.dart';
@@ -22,6 +21,7 @@ import 'core/diagnostics_controller.dart';
 import 'core/diagnostics_models.dart';
 import 'core/diagnostics_support.dart';
 import 'core/dns_filter.dart';
+import 'core/external_browser.dart';
 import 'core/local_diagnostic_trace.dart';
 import 'core/location_directory.dart';
 import 'core/models.dart';
@@ -161,9 +161,7 @@ class AppController extends ChangeNotifier {
        _openVpn = openVpn ?? OpenVpnBridge(),
        _window = window ?? const WindowBridge(),
        _browserAuth = browserAuth ?? BrowserAuth(),
-       _browserLauncher =
-           browserLauncher ??
-           ((url) => launchUrl(url, mode: LaunchMode.externalApplication)),
+       _browserLauncher = browserLauncher ?? ExternalBrowser().open,
        updates = updates ?? WindowsUpdateController(),
        _now = now ?? DateTime.now,
        _elapsed =

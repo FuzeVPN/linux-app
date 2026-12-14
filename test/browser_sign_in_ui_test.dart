@@ -264,6 +264,41 @@ void main() {
     await _close(tester, controller);
   });
 
+  testWidgets('the wait in the browser draws no frame', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final controller = _BrowserUiController();
+    await _openSignIn(tester, controller);
+    await _tap(tester, _browserStart);
+    final spinner = find.descendant(
+      of: find.byKey(_browserWaiting),
+      matching: find.byType(CircularProgressIndicator),
+    );
+    // Up to ten minutes in the browser: a still icon, and the interface
+    // settles instead of drawing a frame continuously.
+    expect(controller.browserSignInStatus, BrowserSignInStatus.waitingForBrowser);
+    expect(spinner, findsNothing);
+    expect(
+      find.byKey(const ValueKey('sign-in-browser-waiting-icon')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    // The short steps around it keep their progress indicator.
+    controller.setPhase(BrowserSignInStatus.openingBrowser);
+    await tester.pump();
+    expect(spinner, findsOneWidget);
+    controller.setPhase(BrowserSignInStatus.completingSignIn);
+    await tester.pump();
+    expect(spinner, findsOneWidget);
+    controller.setPhase(BrowserSignInStatus.waitingForBrowser);
+    await tester.pump();
+    expect(spinner, findsNothing);
+    await _tap(tester, _browserCancel);
+    await _close(tester, controller);
+  });
+
   testWidgets('finalization cannot be cancelled and success closes the route', (
     tester,
   ) async {
