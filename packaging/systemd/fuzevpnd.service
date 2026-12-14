@@ -77,9 +77,12 @@ ReadWritePaths=/etc
 # a single file is protected only until an administration tool replaces it
 # (useradd and visudo rename a new file over the old one); the directories
 # stay protected. /etc/shadow, /etc/gshadow and /etc/selinux are added by
-# /usr/lib/systemd/system-generators/fuzevpnd-generator, only where no
-# SELinux policy is loaded: the policy of Fedora and EL forbids systemd to
-# mount over them, and the service would not start.
+# /usr/lib/systemd/system-generators/fuzevpnd-generator, each one only where
+# systemd may mount over it: the policy of Fedora and EL forbids that mount
+# unless the SELinux module of the RPM package is loaded
+# (/usr/share/selinux/packages/fuzevpnd.cil), and with these paths here the
+# service would not start without it. Where no SELinux policy is loaded,
+# all three are added.
 ReadOnlyPaths=-/etc/sudoers -/etc/sudoers.d -/etc/pam.d -/etc/security -/etc/polkit-1
 ReadOnlyPaths=-/etc/systemd -/etc/init.d -/etc/udev -/etc/dbus-1 -/etc/xdg/autostart
 ReadOnlyPaths=-/etc/crontab -/etc/anacrontab -/etc/cron.d -/etc/cron.hourly -/etc/cron.daily -/etc/cron.weekly -/etc/cron.monthly

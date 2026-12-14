@@ -9,16 +9,28 @@
 # whoever writes them (ReadOnlyPaths=): systemd mounts each one over itself
 # when the service starts. The SELinux policy of Fedora and EL forbids that
 # mount on files of security types: shadow_t (/etc/shadow, /etc/gshadow) and
-# selinux_config_t (/etc/selinux). The service would then never start
-# (status=226/NAMESPACE, avc: denied { mounton }), so these three paths are
-# added here, and only where no SELinux policy can refuse the mount.
+# selinux_config_t (/etc/selinux). With these three paths in the unit, the
+# service would never start there (status=226/NAMESPACE, avc: denied
+# { mounton }). They are added here instead, each one only where systemd may
+# mount over it:
 #
-# A policy is loaded through selinuxfs, which stays mounted afterwards: the
-# paths are left out whenever selinuxfs is mounted, enforcing or permissive
-# (setenforce can switch between them at any time, without a new run of
-# this generator). A kernel that enables SELinux but where no policy was
-# loaded and selinuxfs is not mounted (WSL, for one) refuses nothing and
-# keeps the paths. In doubt, the paths are left out: the service must start.
+# - No SELinux policy loaded (selinuxfs is not mounted): all three. A kernel
+#   that enables SELinux but where no policy was loaded and selinuxfs is not
+#   mounted (WSL, for one) refuses nothing.
+# - A policy loaded: each path that the policy lets systemd mount over, as
+#   it is labeled now. The kernel computes the decision for the context of
+#   PID 1, which does the mount (selinuxfs "access", as security_compute_av
+#   of libselinux does): no audit record, and the same answer in enforcing
+#   and permissive mode, so a path is never added only because permissive
+#   mode would let the mount pass (setenforce can switch modes at any time
+#   without a new run of this generator). The RPM package installs a policy
+#   module that allows these mounts and nothing else
+#   (/usr/share/selinux/packages/fuzevpnd.cil); without it, nothing is added.
+#
+# A policy changed afterwards is taken into account at the next run: after
+# removing that module by hand, run systemctl daemon-reload before the
+# service starts again. In doubt, a path is left out: the service must
+# start.
 set -u
 
 dir=${1:-}
@@ -30,15 +42,77 @@ fi
 root=${FUZEVPN_PKG_ROOT:-}
 
 mounts=$(cat "$root/proc/self/mounts" 2>/dev/null) || exit 0
-case $mounts in
-    '' | *selinuxfs*) exit 0 ;;
-esac
+[ -n "$mounts" ] || exit 0
+selinuxfs=
+while read -r _ point fstype _; do
+    if [ "$fstype" = selinuxfs ]; then
+        selinuxfs=$root$point
+        break
+    fi
+done <<EOF
+$mounts
+EOF
+
+# number FILE: the decimal number FILE holds, or failure.
+number() {
+    value=$(cat "$1" 2>/dev/null) || return 1
+    case $value in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "$value"
+}
+
+# context TEXT: whether TEXT reads as a security context (user:role:type and
+# the level when the policy has one), nothing else.
+context() {
+    case $1 in
+        *[!A-Za-z0-9_.:,-]*) return 1 ;;
+        *:*:*) return 0 ;;
+    esac
+    return 1
+}
+
+# may_mount PATH: whether the loaded policy lets $source mount over PATH.
+may_mount() {
+    if [ -d "$root$1" ]; then class=dir; else class=file; fi
+    # The file systemd mounts over: the one a link points to.
+    label=$(stat -L -c %C -- "$root$1" 2>/dev/null) || return 1
+    context "$label" || return 1
+    index=$(number "$selinuxfs/class/$class/index") || return 1
+    bit=$(number "$selinuxfs/class/$class/perms/mounton") || return 1
+    [ "$bit" -ge 1 ] && [ "$bit" -le 32 ] || return 1
+    [ -e "$selinuxfs/access" ] || return 1
+    # One request per open, answered on the same descriptor: "allowed
+    # decided auditallow auditdeny seqno flags", in hexadecimal.
+    reply=
+    { printf '%s %s %s' "$source" "$label" "$index" >&3 && read -r reply <&3; } 2>/dev/null 3<>"$selinuxfs/access"
+    allowed=${reply%% *}
+    case $allowed in
+        '' | *[!0-9a-f]* | ?????????*) return 1 ;;
+    esac
+    [ $((0x$allowed & (1 << (bit - 1)))) -ne 0 ]
+}
+
+paths=
+if [ -z "$selinuxfs" ]; then
+    paths=' -/etc/shadow -/etc/gshadow -/etc/selinux'
+else
+    # The context of PID 1 ends with a NUL byte.
+    source=$(tr -d '\0' 2>/dev/null <"$root/proc/1/attr/current") || exit 0
+    context "$source" || exit 0
+    for path in /etc/shadow /etc/gshadow /etc/selinux; do
+        if may_mount "$path"; then
+            paths="$paths -$path"
+        fi
+    done
+fi
+[ -n "$paths" ] || exit 0
 
 mkdir -p "$dir/fuzevpnd.service.d" || exit 0
-cat >"$dir/fuzevpnd.service.d/50-security-files.conf" <<'EOF' || exit 0
-# Written by /usr/lib/systemd/system-generators/fuzevpnd-generator because
-# no SELinux policy is loaded. See that file and fuzevpnd.service.
+cat >"$dir/fuzevpnd.service.d/50-security-files.conf" <<EOF || exit 0
+# Written by /usr/lib/systemd/system-generators/fuzevpnd-generator: the
+# paths that systemd may mount over here. See that file and fuzevpnd.service.
 [Service]
-ReadOnlyPaths=-/etc/shadow -/etc/gshadow -/etc/selinux
+ReadOnlyPaths=${paths# }
 EOF
 exit 0

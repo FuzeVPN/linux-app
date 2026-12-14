@@ -48,7 +48,9 @@ if command -v selinuxenabled >/dev/null && selinuxenabled; then
 fi
 tr -d '\r' <"$unit" >"$work/unit"
 # The read-only paths that the generator adds on this system, as systemd
-# would (nothing under SELinux).
+# would: all three without SELinux; under SELinux, those the loaded policy
+# lets PID 1 mount over (all three once the module of the RPM package is
+# loaded, none without it).
 mkdir "$work/generated"
 sh "$(dirname "$unit")/fuzevpnd-generator" "$work/generated" "$work/generated" "$work/generated"
 for dropin in "$work/generated/fuzevpnd.service.d"/*.conf; do
