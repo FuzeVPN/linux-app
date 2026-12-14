@@ -330,7 +330,9 @@ class _LocationsPageState extends State<_LocationsPage> {
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(72),
-                child: CircularProgressIndicator(),
+                // Its own layer: each turn of the indicator would otherwise
+                // draw the whole page again.
+                child: RepaintBoundary(child: CircularProgressIndicator()),
               ),
             )
           : !controller.apiReachable &&

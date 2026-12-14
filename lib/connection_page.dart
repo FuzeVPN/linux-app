@@ -560,11 +560,21 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      if (widget.controller.connectedAt != null) setState(() {});
       // Counters are read every 2 seconds, only while this page shows a
-      // connected tunnel.
+      // connected tunnel. The connection time counts in _ConnectionDuration:
+      // building this summary again lays out and draws the whole page.
       if (timer.tick.isOdd) unawaited(_refreshTraffic());
     });
+  }
+
+  // What the page shows of the counters, null when it shows none.
+  (String, String)? _trafficLabels(TrafficStatistics? traffic) {
+    if (traffic == null) return null;
+    final locale = Localizations.localeOf(context);
+    return (
+      formatByteCount(traffic.received, locale, context.tr),
+      formatByteCount(traffic.sent, locale, context.tr),
+    );
   }
 
   Future<void> _refreshTraffic() async {
@@ -579,6 +589,11 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
       if (!mounted ||
           controller.tunnelRevision != revision ||
           controller.vpnStatus != VpnStatus.connected) {
+        return;
+      }
+      // Counters that read the same need no new frame.
+      if (_trafficLabels(traffic) == _trafficLabels(_traffic)) {
+        _traffic = traffic;
         return;
       }
       setState(() => _traffic = traffic);
@@ -729,11 +744,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
                 value: protocol,
               ),
               if (connected && controller.connectedAt != null)
-                _ConnectionDetail(
-                  icon: Icons.schedule_outlined,
-                  label: context.tr('Durée de connexion'),
-                  value: _formatDuration(controller.connectedDuration),
-                ),
+                _ConnectionDuration(controller: controller),
               if (traffic != null) ...[
                 _ConnectionDetail(
                   key: const ValueKey('connection-traffic-received'),
@@ -764,17 +775,89 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
   }
 }
 
+// The connection time is the only part of the page that changes while
+// nothing happens. It counts here, keeps the place of its value and paints in
+// a layer of its own: a new second draws these few characters again instead
+// of the whole page, which matters when the interface is rendered in software
+// (a virtual machine without 3D acceleration).
+class _ConnectionDuration extends StatefulWidget {
+  const _ConnectionDuration({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_ConnectionDuration> createState() => _ConnectionDurationState();
+}
+
+class _ConnectionDurationState extends State<_ConnectionDuration> {
+  Timer? _timer;
+  late final ValueNotifier<String> _value = ValueNotifier(_read());
+
+  String _read() => _formatDuration(widget.controller.connectedDuration);
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final value = _read();
+      // A longer value (the hours appear) needs a larger place.
+      if (value.length != _value.value.length) setState(() {});
+      _value.value = value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _value.dispose();
+    super.dispose();
+  }
+
+  Widget _line(BuildContext context, String value) => _ConnectionDetail(
+    icon: Icons.schedule_outlined,
+    label: context.tr('Durée de connexion'),
+    value: value,
+    tabularFigures: true,
+  );
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      // Laid out and never shown. Its digits all have the same width, so it
+      // has the size of every value of that length: the line shown above it
+      // keeps that size whatever the time.
+      IndexedStack(
+        index: null,
+        children: [
+          _line(context, _value.value.replaceAll(RegExp('[0-9]'), '0')),
+        ],
+      ),
+      Positioned.fill(
+        child: _OwnLayer(
+          child: ValueListenableBuilder<String>(
+            valueListenable: _value,
+            builder: (context, value, _) => _line(context, value),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class _ConnectionDetail extends StatelessWidget {
   const _ConnectionDetail({
     super.key,
     required this.icon,
     required this.label,
     required this.value,
+    this.tabularFigures = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final bool tabularFigures;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -794,6 +877,9 @@ class _ConnectionDetail extends StatelessWidget {
               .replaceAll('{value}', value),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontFeatures: tabularFigures
+                ? const [FontFeature.tabularFigures()]
+                : null,
           ),
         ),
       ),

@@ -259,7 +259,9 @@ class _ExitDialogState extends State<_ExitDialog> {
             ),
             if (stopping || otherBusy) ...[
               const SizedBox(height: 20),
-              const LinearProgressIndicator(),
+              // Its own layer: the moving bar would otherwise draw the
+              // whole dialog again on every frame.
+              const RepaintBoundary(child: LinearProgressIndicator()),
             ],
           ],
         ),

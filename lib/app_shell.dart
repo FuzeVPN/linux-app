@@ -812,6 +812,23 @@ class _PageLayout extends StatelessWidget {
   );
 }
 
+/// Keeps what changes inside [child] from laying out and drawing what is
+/// around it. [child] must fill a place of fixed size.
+///
+/// A RepaintBoundary alone is not enough below a LayoutBuilder: a widget that
+/// rebuilds there lays that builder out again, and everything laid out again
+/// is drawn again, up to the whole page. The builder added here takes those
+/// rebuilds for itself, and with a fixed size its layout stops here.
+class _OwnLayer extends StatelessWidget {
+  const _OwnLayer({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: LayoutBuilder(builder: (context, _) => child));
+}
+
 /// Page title behind the signal accent bar, shared by every page. [action]
 /// sits beside the title when it fits and below it otherwise.
 class _PageHeading extends StatelessWidget {
@@ -2454,10 +2471,14 @@ class _SignInDialogState extends State<_SignInDialog> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_isSubmitting) ...[
+                    // Its own layer: each turn of the indicator would
+                    // otherwise draw the whole window again.
                     const SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: RepaintBoundary(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -2489,6 +2510,8 @@ class _SignInDialogState extends State<_SignInDialog> {
     // interface draw a new frame continuously for as long as it is shown,
     // which costs memory and processor time under software rendering (a
     // virtual machine without 3D acceleration), next to a browser starting.
+    // The short steps keep theirs, in a layer of its own so that each turn
+    // draws the indicator again and not the dialog.
     final waitingInBrowser =
         status == BrowserSignInStatus.waitingForBrowser && !_browserCommitting;
     return Container(
@@ -2515,7 +2538,9 @@ class _SignInDialogState extends State<_SignInDialog> {
                         size: 20,
                         color: scheme.primary,
                       )
-                    : const CircularProgressIndicator(strokeWidth: 2),
+                    : const RepaintBoundary(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -36,10 +36,12 @@ class DevicesPage extends StatelessWidget {
               },
             )
           : controller.isLoadingDevices
+          // Its own layer: each turn of the indicator would otherwise draw
+          // the whole page again.
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(72),
-                child: CircularProgressIndicator(),
+                child: RepaintBoundary(child: CircularProgressIndicator()),
               ),
             )
           : _DeviceList(controller: controller),
@@ -302,7 +304,9 @@ class _DeviceRow extends StatelessWidget {
           ? const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: _OwnLayer(
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
             )
           : const Icon(Icons.delete_outline, size: 18),
       label: Text(context.tr(isRevoking ? 'Retrait…' : 'Retirer l’appareil')),
