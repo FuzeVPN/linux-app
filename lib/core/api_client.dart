@@ -286,7 +286,12 @@ class ApiClient {
     Future<Uint8List?> Function(Uint8List, String)? verifyApiCertificate,
     DateTime Function()? retryAfterClock,
     this.windowsUpdateClock,
+    Duration addressFallbackDelay = const Duration(seconds: 3),
+    Future<List<InternetAddress>> Function(String host)? lookupApiHost,
   }) : assert(connectionTimeout > Duration.zero),
+       assert(addressFallbackDelay > Duration.zero),
+       _addressFallbackDelay = addressFallbackDelay,
+       _lookupApiHost = lookupApiHost ?? InternetAddress.lookup,
        assert(requestTimeout > Duration.zero),
        assert(maxResponseBytes > 0),
        _client = client ?? HttpClient(context: securityContext),
@@ -333,6 +338,8 @@ class ApiClient {
           resolve: _resolvedAddresses,
           context: _securityContext,
           timeout: connectionTimeout,
+          fallbackDelay: _addressFallbackDelay,
+          lookupHost: _lookupApiHost,
           onFailure: invalidateBootstrapCache,
           recoverTlsTrust: _verifyApiCertificate == null
               ? null
@@ -362,6 +369,14 @@ class ApiClient {
   Future<SecurityContext?>? _tlsTrustRecovery;
   bool _closed = false;
   Future<List<String>> Function()? _resolveApiAddresses;
+
+  /// How long an address of the API may take to connect and complete its
+  /// TLS handshake before the next one is tried.
+  final Duration _addressFallbackDelay;
+
+  /// The system resolver, for the addresses of the API while nothing blocks
+  /// it.
+  final Future<List<InternetAddress>> Function(String host) _lookupApiHost;
   Future<List<InternetAddress>>? _addressResolution;
   Stopwatch? _addressAge;
   int _addressGeneration = 0;
@@ -1820,6 +1835,8 @@ class _ResolvedApiConnection {
     required this.resolve,
     required this.context,
     required this.timeout,
+    required this.fallbackDelay,
+    required this.lookupHost,
     required this.onFailure,
     this.recoverTlsTrust,
   });
@@ -1828,6 +1845,14 @@ class _ResolvedApiConnection {
   final Future<List<InternetAddress>> Function() resolve;
   final SecurityContext? context;
   final Duration timeout;
+
+  /// The delay an address gets, unless it is the last one, before the next
+  /// address is tried: a network may accept a TCP connection it cannot
+  /// carry (an IPv6 route announced without a way out), and the handshake
+  /// then never gets an answer although the next address, usually the IPv4
+  /// one, would answer at once.
+  final Duration fallbackDelay;
+  final Future<List<InternetAddress>> Function(String host) lookupHost;
   final void Function() onFailure;
   final Future<SecurityContext?> Function(Uint8List)? recoverTlsTrust;
   bool _cancelled = false;
@@ -1887,8 +1912,26 @@ class _ResolvedApiConnection {
       );
       _checkCancelled();
       Object? lastError;
-      for (final address
-          in addresses.isEmpty ? <Object>[uri.host] : addresses) {
+      var candidates = <Object>[...addresses];
+      if (candidates.isEmpty) {
+        // Nothing blocks DNS: the addresses of the system resolver, in its
+        // order of preference, so that each one can be tried in turn. The
+        // name itself is left to the socket when the lookup fails, which
+        // then reports the failure as before.
+        try {
+          candidates = [...await lookupHost(uri.host).timeout(timeout)];
+        } catch (_) {
+          candidates = [];
+        }
+        _checkCancelled();
+        if (candidates.isEmpty) candidates = [uri.host];
+      }
+      for (var index = 0; index < candidates.length; index++) {
+        final address = candidates[index];
+        final patience =
+            index == candidates.length - 1 || fallbackDelay > timeout
+            ? timeout
+            : fallbackDelay;
         var retryAddress = false;
         do {
           retryAddress = false;
@@ -1913,7 +1956,7 @@ class _ResolvedApiConnection {
             );
             _task = await RawSocket.startConnect(address, uri.port);
             _checkCancelled();
-            _transport = await _task!.socket.timeout(timeout);
+            _transport = await _task!.socket.timeout(patience);
             DiagnosticLog.record(
               area: 'api_transport',
               event: 'tcp_completed',
@@ -1964,7 +2007,7 @@ class _ResolvedApiConnection {
                 }
               }, onError: (Object _, StackTrace _) {}),
             );
-            final secure = await handshake.timeout(timeout);
+            final secure = await handshake.timeout(patience);
             DiagnosticLog.record(
               area: 'api_transport',
               event: 'tls_completed',

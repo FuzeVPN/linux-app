@@ -199,37 +199,43 @@ type Client struct {
 	Renew func(ctx context.Context, rejected string) (string, error)
 
 	http *http.Client
+	// tlsConfig is the TLS configuration of the connections to the API.
+	tlsConfig *tls.Config
 }
+
+// Delays of a connection to the API. Variables for the tests.
+var (
+	// handshakeTimeout bounds the TLS handshake on one address.
+	handshakeTimeout = 10 * time.Second
+	// handshakeStagger is how long an address may take to complete its
+	// TLS handshake before the next one is tried beside it.
+	handshakeStagger = 1500 * time.Millisecond
+)
+
+// lookupHost resolves the API host with the system resolver. A variable for
+// the tests.
+var lookupHost = net.DefaultResolver.LookupHost
 
 // New returns a client.
 func New(token, userAgent string, resolve func(ctx context.Context) ([]string, error)) *Client {
 	c := &Client{BaseURL: BaseURL, Token: token, UserAgent: userAgent, Resolve: resolve}
+	// The protocols are offered here: the transport only adds them to a
+	// handshake it makes itself.
+	c.tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	transport := &http.Transport{
-		Proxy:               nil,
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: 10 * time.Second,
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+		Proxy:             nil,
+		ForceAttemptHTTP2: true,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			// Only the API host is ever dialled.
-			if err := c.checkDialAddress(address); err != nil {
-				return nil, err
-			}
-			if c.Resolve == nil {
-				return dialer.DialContext(ctx, network, address)
-			}
-			addrs, err := c.Resolve(ctx)
+			_, port, targets, err := c.dialTargets(ctx, address)
 			if err != nil {
 				return nil, err
 			}
-			if len(addrs) == 0 {
+			if len(targets) == 0 {
 				return dialer.DialContext(ctx, network, address)
 			}
-			_, port, _ := net.SplitHostPort(address)
 			var lastErr error
-			for _, addr := range addrs {
-				// TLS still verifies the original host name (SNI and
-				// certificate); only the address comes from the service.
+			for _, addr := range targets {
 				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(addr, port))
 				if err == nil {
 					return conn, nil
@@ -238,9 +244,152 @@ func New(token, userAgent string, resolve func(ctx context.Context) ([]string, e
 			}
 			return nil, lastErr
 		},
+		DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, port, targets, err := c.dialTargets(ctx, address)
+			if err != nil {
+				return nil, err
+			}
+			if len(targets) == 0 {
+				// Nothing blocks DNS: the addresses of the system resolver,
+				// in its order of preference.
+				if targets, err = lookupHost(ctx, host); err != nil {
+					return nil, err
+				}
+			}
+			return c.dialFirstTLS(ctx, dialer, network, host, port, targets)
+		},
 	}
 	c.http = &http.Client{Transport: transport, Timeout: 60 * time.Second, CheckRedirect: errRedirect}
 	return c
+}
+
+// dialTargets checks that address is the API and returns its host and port
+// and the addresses the service gives for it while the FuzeVPN protection
+// blocks the system resolver (none when normal DNS is safe).
+func (c *Client) dialTargets(ctx context.Context, address string) (host, port string, targets []string, err error) {
+	// Only the API host is ever dialled.
+	if err := c.checkDialAddress(address); err != nil {
+		return "", "", nil, err
+	}
+	if host, port, err = net.SplitHostPort(address); err != nil {
+		return "", "", nil, err
+	}
+	if c.Resolve == nil {
+		return host, port, nil, nil
+	}
+	targets, err = c.Resolve(ctx)
+	return host, port, targets, err
+}
+
+// handshakeTimeoutError is a TLS handshake that did not complete in time.
+// It names the address, which tells an IPv6 route without a way out from an
+// API that does not answer at all.
+type handshakeTimeoutError struct{ address string }
+
+func (e handshakeTimeoutError) Error() string { return "TLS handshake timeout with " + e.address }
+func (handshakeTimeoutError) Timeout() bool   { return true }
+func (handshakeTimeoutError) Temporary() bool { return true }
+
+// dialFirstTLS connects to the API on the first of targets that completes
+// its TLS handshake, and returns that connection.
+//
+// A network may accept a TCP connection it cannot carry: an IPv6 route
+// announced without a way out, a gateway that answers for the destination.
+// The connection opens, and the handshake never gets an answer. The dialer
+// of the standard library falls back to the next address only while the TCP
+// connection is not established, so the request used to wait for the whole
+// handshake delay on that address and fail, although the next one, usually
+// the IPv4 address, answered. Here the next address is tried beside the
+// current one as soon as that one fails, or after handshakeStagger without
+// a completed handshake; an address that answers at once is used alone.
+//
+// TLS verifies host on every address (SNI and certificate): only the
+// address comes from the service or the resolver.
+func (c *Client) dialFirstTLS(ctx context.Context, dialer *net.Dialer, network, host, port string, targets []string) (net.Conn, error) {
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("no address for the API")
+	}
+	config := c.tlsConfig.Clone()
+	config.ServerName = host
+	// Ends the attempts still running once one of them has won, or when
+	// the caller gives up.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type attempt struct {
+		conn net.Conn
+		err  error
+	}
+	// Room for every attempt: none blocks after the result is known.
+	results := make(chan attempt, len(targets))
+	start := func(target string) {
+		go func() {
+			address := net.JoinHostPort(target, port)
+			raw, err := dialer.DialContext(ctx, network, address)
+			if err != nil {
+				results <- attempt{err: err}
+				return
+			}
+			conn := tls.Client(raw, config)
+			handshake, done := context.WithTimeout(ctx, handshakeTimeout)
+			err = conn.HandshakeContext(handshake)
+			timedOut := handshake.Err() == context.DeadlineExceeded
+			done()
+			if err != nil {
+				raw.Close()
+				if timedOut {
+					err = handshakeTimeoutError{address: address}
+				}
+				results <- attempt{err: err}
+				return
+			}
+			results <- attempt{conn: conn}
+		}()
+	}
+	start(targets[0])
+	next, running := 1, 1
+	stagger := time.NewTimer(handshakeStagger)
+	defer stagger.Stop()
+	var firstErr error
+	for running > 0 {
+		var beside <-chan time.Time
+		if next < len(targets) {
+			beside = stagger.C
+		}
+		select {
+		case result := <-results:
+			running--
+			if result.err == nil {
+				if running > 0 {
+					// Close what the attempts still running may bring.
+					go func(left int) {
+						for ; left > 0; left-- {
+							if late := <-results; late.conn != nil {
+								late.conn.Close()
+							}
+						}
+					}(running)
+				}
+				return result.conn, nil
+			}
+			if firstErr == nil {
+				firstErr = result.err
+			}
+			if next < len(targets) {
+				start(targets[next])
+				next++
+				running++
+				stagger.Reset(handshakeStagger)
+			}
+		case <-beside:
+			start(targets[next])
+			next++
+			running++
+			stagger.Reset(handshakeStagger)
+		}
+	}
+	// The failure of the preferred address, as before; the attempts all
+	// ended, on their own delay or with ctx.
+	return nil, firstErr
 }
 
 // checkDialAddress refuses any host and port other than those of BaseURL.

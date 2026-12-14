@@ -1156,6 +1156,33 @@ directe trahirait ce choix sur un réseau qui la bloque. `fuzevpn status`
 affiche `wireguard (stealth)` quand le tunnel passe par le moteur
 (`"transport": "stealth"` de `system.status`).
 
+### Adresses de l'API essayées l'une après l'autre
+
+Un réseau peut accepter une connexion TCP qu'il ne sait pas acheminer : une
+route IPv6 annoncée sans sortie réelle, une passerelle qui répond à la
+place de la destination. La connexion s'ouvre, puis la poignée de main TLS
+ne reçoit jamais de réponse. Le repli habituel vers l'adresse suivante ne
+joue que tant que la connexion TCP n'est pas établie : la requête attendait
+alors tout le délai de la poignée de main (10 s) sur cette adresse et
+échouait (`TLS handshake timeout`), alors que l'adresse suivante, en
+général l'adresse IPv4, répondait.
+
+Les deux clients mènent donc eux-mêmes la poignée de main, adresse par
+adresse, que les adresses viennent du service (`resolveApiAddresses`) ou du
+résolveur du système quand rien ne bloque le DNS, dans leur ordre de
+préférence. TLS vérifie toujours le nom de l'API (SNI et certificat), quelle
+que soit l'adresse.
+
+- `fuzevpn` essaie l'adresse suivante à côté de la précédente dès que
+  celle-ci échoue, ou après 1,5 s sans poignée de main terminée ; la
+  première adresse qui termine sa poignée de main sert, les autres
+  tentatives sont fermées. Une adresse qui répond aussitôt est donc seule
+  contactée. Quand aucune ne répond, l'erreur est celle de la première et
+  nomme l'adresse (`TLS handshake timeout with ADRESSE:443`).
+- La fenêtre essaie les adresses l'une après l'autre : chacune dispose de
+  3 s pour la connexion TCP puis pour la poignée de main, la dernière du
+  délai de connexion entier (10 s).
+
 ## Routage
 
 Table dédiée et règles de politique, sans toucher à la route par défaut de
