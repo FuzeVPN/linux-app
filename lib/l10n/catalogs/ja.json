@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPNサーバーが接続を確認しませんでした。また、このコンピューターの時計が正しくないようです。VPNを切断して時計を同期させるか、日付と時刻を修正してから、再接続してください。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "保護を解除できませんでした。ネットワークはブロックされたままです。サービスが再試行しています。ブロックが続く場合は、「sudo systemctl stop fuzevpnd」でサービスを停止してから、「sudo fuzevpnd --recover-network」を実行してください。",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "このコンピューターの別のアカウントがVPNを保持していますが、そのアカウントにはアクティブなセッションがありません。「切断」で解放できます。",
-  "Rapide et sécurisé. Recommandé au quotidien.": "高速で安全。普段使いにおすすめです。",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "実績があり安全性の高いプロトコルで、ほとんどのネットワークで使用できます。",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "VPNを通常のWebトラフィックに見せかけて、検閲やブロックを回避します。速度が制限されるため、予備の手段としてのみ使用してください。",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自動で選択します：まずWireGuard、次にOpenVPN、それでも接続がブロックされる場合はStealthを使用します。",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWGサーバーが接続を確認しませんでした。このネットワークがUDPをブロックしている可能性があります。別の場所または別のプロトコルを選択してください。",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "AmneziaWGを使用するには、FuzeVPNの更新が必要です。",
   "AmneziaWG n’est pas disponible pour le moment.": "現在、AmneziaWGは利用できません。",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "VPNのブロックに対抗するため、パケットを偽装したWireGuardです。サーバーにUDPで直接接続します。",
   "Changer de compte interrompt la connexion VPN en cours.": "アカウントを切り替えると、現在の VPN 接続が切断されます。",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "選択したサーバーで WireGuard、AmneziaWG、Stealth の順に接続を試みます。",
-  "Sélection manuelle uniquement.": "手動でのみ選択できます。"
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "おすすめ。最も手軽な選択肢です。設定不要で、VPNがブロックされるネットワークでも高速で安定した接続を実現します。",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "最速。高速通信と最小限の遅延で、ストリーミングやゲーム、普段使いに最適です。",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuardの速さに、ブロックを回避する偽装を加えました。一般的なVPNがブロックされるネットワークでも通過できます。"
 }

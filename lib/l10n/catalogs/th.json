@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "เซิร์ฟเวอร์ VPN ไม่ได้ยืนยันการเชื่อมต่อ และนาฬิกาของคอมพิวเตอร์เครื่องนี้ดูเหมือนจะไม่ตรงเวลา ตัดการเชื่อมต่อ VPN เพื่อให้นาฬิกาซิงค์เวลา หรือแก้ไขวันที่และเวลา แล้วเชื่อมต่ออีกครั้ง",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "ไม่สามารถยกเลิกการป้องกันได้ เครือข่ายยังคงถูกบล็อก บริการกำลังลองอีกครั้ง หากการบล็อกยังคงอยู่ ให้หยุดบริการด้วย “sudo systemctl stop fuzevpnd” แล้วเรียกใช้ “sudo fuzevpnd --recover-network”",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "บัญชีอื่นในคอมพิวเตอร์เครื่องนี้กำลังถือครอง VPN อยู่ และบัญชีนั้นไม่มีเซสชันที่ใช้งานอยู่แล้ว “ตัดการเชื่อมต่อ” จะปลดปล่อย VPN นี้",
-  "Rapide et sécurisé. Recommandé au quotidien.": "รวดเร็วและปลอดภัย แนะนำสำหรับการใช้งานประจำวัน",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "โปรโตคอลที่ผ่านการพิสูจน์แล้วและปลอดภัยสูง ใช้งานได้กับเครือข่ายส่วนใหญ่",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "หลบเลี่ยงการเซ็นเซอร์และการบล็อกโดยอำพราง VPN ให้ดูเหมือนการรับส่งข้อมูลเว็บทั่วไป ความเร็วจำกัด: ใช้เป็นทางสำรองเท่านั้น",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "เลือกให้คุณ: WireGuard ก่อน จากนั้น OpenVPN แล้วจึงใช้ Stealth หากการเชื่อมต่อยังถูกบล็อก",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "เซิร์ฟเวอร์ AmneziaWG ไม่ได้ยืนยันการเชื่อมต่อ เครือข่ายนี้อาจบล็อก UDP อยู่ เลือกตำแหน่งอื่นหรือโปรโตคอลอื่น",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "ต้องอัปเดต FuzeVPN เพื่อใช้ AmneziaWG",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ไม่พร้อมใช้งานในขณะนี้",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard ที่อำพรางแพ็กเก็ตเพื่อต้านทานการบล็อก VPN เชื่อมต่อ UDP กับเซิร์ฟเวอร์โดยตรง",
   "Changer de compte interrompt la connexion VPN en cours.": "การสลับบัญชีจะตัดการเชื่อมต่อ VPN ปัจจุบัน",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "ลองใช้ WireGuard ตามด้วย AmneziaWG และ Stealth ตามลำดับบนเซิร์ฟเวอร์ที่เลือก",
-  "Sélection manuelle uniquement.": "เลือกด้วยตนเองเท่านั้น"
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "แนะนำ ตัวเลือกที่ง่ายที่สุด: การเชื่อมต่อที่รวดเร็วและเสถียรโดยไม่ต้องตั้งค่าใด ๆ แม้บนเครือข่ายที่บล็อก VPN",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "เร็วที่สุด ความเร็วสูงและความหน่วงต่ำ เหมาะสำหรับสตรีมมิง เล่นเกม และการใช้งานประจำวัน",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "ความเร็วของ WireGuard พร้อมการอำพรางป้องกันการบล็อก เพื่อผ่านเครือข่ายที่บล็อก VPN ทั่วไป"
 }

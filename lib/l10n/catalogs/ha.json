@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Sabar VPN ba ta tabbatar da haɗin ba, kuma da alama agogon wannan kwamfuta ba daidai yake ba. Cire haɗin VPN don agogo ya daidaita kansa, ko gyara kwanan wata da lokaci, sannan ka sake haɗawa.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Ba a iya cire kariyar ba: hanyar sadarwa tana nan a toshe. Sabis ɗin yana sake gwadawa; idan toshewar ta ci gaba, dakatar da sabis ɗin da “sudo systemctl stop fuzevpnd”, sannan gudanar da “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Wani asusu na wannan kwamfuta yana riƙe da VPN, kuma ba shi da zama mai aiki yanzu. “Katse haɗi” yana sakin sa.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Mai sauri kuma amintacce. Ana ba da shawarar sa don amfanin yau da kullum.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Ƙa'ida da aka tabbatar kuma mai tsaro sosai, wadda ke aiki da yawancin hanyoyin sadarwa.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Yana ƙetare takunkumi da toshewa ta hanyar sa VPN ya yi kama da zirga-zirgar yanar gizo ta yau da kullum. Saurin yana da iyaka: yi amfani da shi a matsayin madadin kawai.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Yana zaɓa maka: da farko WireGuard, sannan OpenVPN, sannan Stealth idan haɗin ya ci gaba da kasancewa a toshe.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Sabar AmneziaWG ba ta tabbatar da haɗin ba. Wataƙila wannan hanyar sadarwa tana toshe UDP: zaɓi wani wuri ko wata ƙa'ida.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Ana buƙatar sabunta FuzeVPN don amfani da AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG ba ya samuwa a yanzu.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard wanda aka ɓad da kamannin fakitinsa don jure toshewar VPN. Haɗin UDP kai tsaye zuwa sabar.",
   "Changer de compte interrompt la connexion VPN en cours.": "Sauya asusu zai katse haɗin VPN na yanzu.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Yana gwada WireGuard, sannan AmneziaWG, a ƙarshe Stealth a sabar da aka zaɓa.",
-  "Sélection manuelle uniquement.": "Sai ka zaɓa da kanka."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Ana ba da shawara. Zaɓi mafi sauƙi: haɗi mai sauri kuma abin dogaro ba tare da wani saiti ba, har ma a hanyoyin sadarwa da ke toshe VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Mafi sauri. Gudu mai yawa da ƙarancin jinkiri, ya dace da kallo kai tsaye, wasanni da amfanin yau da kullum.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Saurin WireGuard tare da ɓad da kama mai hana toshewa, don wucewa ta hanyoyin sadarwa da ke toshe VPN na yau da kullum."
 }

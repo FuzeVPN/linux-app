@@ -13,7 +13,12 @@ const _automaticWithStealth =
     'Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.';
 const _automaticWithoutStealth =
     'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.';
-const _wireGuardDescription = 'Rapide et sécurisé. Recommandé au quotidien.';
+const _linuxAutomatic =
+    'Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.';
+const _wireGuardDescription =
+    'Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.';
+const _amneziaWgDescription =
+    'La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.';
 const _openVpnDescription =
     'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.';
 const _stealthDescription =
@@ -123,8 +128,8 @@ void main() {
       const expected = [
         VpnProtocolPreference.automatic,
         VpnProtocolPreference.wireGuard,
-        VpnProtocolPreference.amneziaWg,
         VpnProtocolPreference.openVpn,
+        VpnProtocolPreference.amneziaWg,
         VpnProtocolPreference.stealth,
       ];
       final group = find.byType(RadioGroup<VpnProtocolPreference>);
@@ -148,18 +153,18 @@ void main() {
         expect(tiles.map((t) => (t.title! as Text).data), [
           'Automatique',
           'WireGuard',
-          'AmneziaWG',
           'OpenVPN',
+          'AmneziaWG',
           'Furtif',
         ]);
-        expect(
-          (tiles.first.subtitle! as Text).data,
-          'Essaie WireGuard, puis AmneziaWG, puis Furtif sur le serveur choisi.',
-        );
-        expect(
-          (tiles.elementAt(3).subtitle! as Text).data,
-          'Sélection manuelle uniquement.',
-        );
+        // Each choice says what it brings.
+        expect(tiles.map((t) => (t.subtitle! as Text).data), [
+          _linuxAutomatic,
+          _wireGuardDescription,
+          _openVpnDescription,
+          _amneziaWgDescription,
+          _stealthDescription,
+        ]);
       }
       for (final choice in expected.skip(1)) {
         await tester.ensureVisible(_tile(choice));
@@ -197,18 +202,23 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    test('every language names the same automatic sequence', () {
+    test('every language sells automatic without listing the protocols', () {
       for (final language in AppLanguage.values) {
         final strings = AppStrings.forLanguage(language);
-        final hint = strings.text(
-          'Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.',
-        );
+        final hint = strings.text(_linuxAutomatic);
+        for (final protocol in [
+          'WireGuard',
+          'OpenVPN',
+          'AmneziaWG',
+          strings.stealthModeName,
+        ]) {
+          expect(hint, isNot(contains(protocol)), reason: language.name);
+        }
         expect(
-          hint,
-          matches('WireGuard.*AmneziaWG.*${strings.stealthModeName}'),
+          strings.text(_amneziaWgDescription),
+          contains('WireGuard'),
           reason: language.name,
         );
-        expect(hint, isNot(contains('OpenVPN')), reason: language.name);
       }
       final fr = AppStrings.forLanguage(AppLanguage.french);
       expect(fr.text('Activation sur Stealth 1…'), 'Activation sur Stealth 1…');

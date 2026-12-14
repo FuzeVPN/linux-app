@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Máy chủ VPN không xác nhận kết nối, và đồng hồ của máy tính này có vẻ không đúng giờ. Hãy ngắt kết nối VPN để đồng hồ được đồng bộ, hoặc chỉnh lại ngày và giờ, rồi kết nối lại.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Không thể gỡ bảo vệ: mạng vẫn bị chặn. Dịch vụ đang thử lại; nếu tình trạng chặn kéo dài, hãy dừng dịch vụ bằng “sudo systemctl stop fuzevpnd”, rồi chạy “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN đang bị một tài khoản khác trên máy tính này giữ, và tài khoản đó không còn phiên hoạt động nào. “Ngắt kết nối” sẽ giải phóng VPN.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Nhanh và an toàn. Khuyên dùng hằng ngày.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Giao thức đã được kiểm chứng và rất an toàn, tương thích với hầu hết các mạng.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Vượt kiểm duyệt và chặn bằng cách ngụy trang VPN thành lưu lượng web thông thường. Tốc độ bị giới hạn: chỉ dùng làm phương án dự phòng.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Tự chọn cho bạn: WireGuard trước, sau đó OpenVPN, rồi Stealth nếu kết nối vẫn bị chặn.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Máy chủ AmneziaWG không xác nhận kết nối. Mạng này có thể đang chặn UDP: hãy chọn vị trí khác hoặc giao thức khác.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Cần cập nhật FuzeVPN để sử dụng AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Hiện AmneziaWG không khả dụng.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard với các gói tin được ngụy trang để chống lại việc chặn VPN. Kết nối UDP trực tiếp đến máy chủ.",
   "Changer de compte interrompt la connexion VPN en cours.": "Việc chuyển tài khoản sẽ ngắt kết nối VPN hiện tại.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Thử WireGuard, sau đó AmneziaWG và cuối cùng là Stealth trên máy chủ đã chọn.",
-  "Sélection manuelle uniquement.": "Chỉ có thể chọn thủ công."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Khuyên dùng. Lựa chọn đơn giản nhất: kết nối nhanh và ổn định, không cần cài đặt gì, ngay cả trên các mạng chặn VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Nhanh nhất. Tốc độ cao và độ trễ tối thiểu, lý tưởng để xem trực tuyến, chơi game và sử dụng hằng ngày.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Tốc độ của WireGuard cùng lớp ngụy trang chống chặn, giúp vượt qua các mạng chặn VPN thông thường."
 }
