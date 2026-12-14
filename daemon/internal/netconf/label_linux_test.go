@@ -118,28 +118,37 @@ func TestContextThatCannotBeKeptDoesNotStopTheDNS(t *testing.T) {
 	}
 }
 
-// On a system under SELinux, as root: the real contexts.
-func TestFileReplacementKeepsTheSELinuxContextOnThisSystem(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("needs root to set a SELinux context")
-	}
-	if _, err := os.Stat("/sys/fs/selinux/enforce"); err != nil {
-		t.Skip("SELinux is not enabled")
-	}
+// The real calls on this system: the SELinux context where SELinux is
+// enabled and the test runs as root, otherwise an attribute of the user
+// namespace, which takes the same path through the replacement.
+func TestFileReplacementKeepsTheContextOnThisSystem(t *testing.T) {
 	d := testDNS(t, networkA, newFakeResolved())
-	if err := unix.Lsetxattr(d.resolvPath, selinuxAttr, []byte(netConfLabel), 0); err != nil {
-		t.Skipf("the test file cannot get the context of resolv.conf: %v", err)
+	value := netConfLabel
+	if os.Geteuid() != 0 || unix.Lsetxattr(d.resolvPath, labelAttr, []byte(value), 0) != nil {
+		old := labelAttr
+		t.Cleanup(func() { labelAttr = old })
+		labelAttr, value = "user.fuzevpn-test", "kept"
+		if err := unix.Lsetxattr(d.resolvPath, labelAttr, []byte(value), 0); err != nil {
+			t.Skipf("no extended attributes on this file system: %v", err)
+		}
 	}
 	check := func(step string) {
 		t.Helper()
-		if got := strings.TrimRight(string(lgetLabel(d.resolvPath)), "\x00"); got != netConfLabel {
-			t.Fatalf("%s: context %q, want %q", step, got, netConfLabel)
+		if got := strings.TrimRight(string(lgetLabel(d.resolvPath)), "\x00"); got != value {
+			t.Fatalf("%s: %s = %q, want %q", step, labelAttr, got, value)
 		}
 	}
 	if err := d.Apply("fuzevpn-wg", testServers); err != nil {
 		t.Fatal(err)
 	}
 	check("connected")
+	if err := os.WriteFile(d.resolvPath, []byte(networkB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Maintain() {
+		t.Fatal("Maintain did not put the VPN servers back")
+	}
+	check("maintained")
 	if err := d.Revert(); err != nil {
 		t.Fatal(err)
 	}

@@ -12,8 +12,9 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
 
-// selinuxAttr holds the SELinux context of a file.
-const selinuxAttr = "security.selinux"
+// labelAttr holds the SELinux context of a file. Tests may use another
+// attribute where SELinux is not enabled.
+var labelAttr = "security.selinux"
 
 // Under SELinux a file the service creates in /etc gets the type of the
 // directory, etc_t, not the type of the file it replaces: resolv.conf is
@@ -26,10 +27,10 @@ const selinuxAttr = "security.selinux"
 var (
 	fileLabel    = lgetLabel
 	setFileLabel = func(f *os.File, label []byte) error {
-		return unix.Fsetxattr(int(f.Fd()), selinuxAttr, label, 0)
+		return unix.Fsetxattr(int(f.Fd()), labelAttr, label, 0)
 	}
 	setLinkLabel = func(path string, label []byte) error {
-		return unix.Lsetxattr(path, selinuxAttr, label, 0)
+		return unix.Lsetxattr(path, labelAttr, label, 0)
 	}
 )
 
@@ -38,7 +39,7 @@ var (
 func lgetLabel(path string) []byte {
 	buf := make([]byte, 256)
 	for {
-		n, err := unix.Lgetxattr(path, selinuxAttr, buf)
+		n, err := unix.Lgetxattr(path, labelAttr, buf)
 		if errors.Is(err, unix.ERANGE) && len(buf) < 4096 {
 			buf = make([]byte, 2*len(buf))
 			continue
