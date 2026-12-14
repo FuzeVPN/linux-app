@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "VPN 服务器未确认连接，而且此计算机的时钟似乎不准确。请断开 VPN 以便时钟同步，或校正日期和时间，然后重新连接。",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "无法解除保护：网络仍被阻止。服务正在重试；如果阻止持续，请先使用“sudo systemctl stop fuzevpnd”停止服务，然后运行“sudo fuzevpnd --recover-network”。",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "此计算机上的另一个账户占用着 VPN，但该账户已没有活动会话。“断开连接”可以释放它。",
-  "Rapide et sécurisé. Recommandé au quotidien.": "快速安全，推荐日常使用。",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "久经考验、安全性高的协议，兼容大多数网络。",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "将 VPN 伪装成普通网页流量，以绕过审查和封锁。速度有限：仅作为备用方案使用。",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "自动为您选择：先尝试 WireGuard，再尝试 OpenVPN，如果连接仍被阻止，则使用 Stealth。",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "AmneziaWG 服务器未确认连接。此网络可能正在阻止 UDP：请选择其他位置或其他协议。",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "需要更新 FuzeVPN 才能使用 AmneziaWG。",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG 暂时不可用。",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "经过数据包伪装、可抵御 VPN 封锁的 WireGuard。通过 UDP 直接连接服务器。",
   "Changer de compte interrompt la connexion VPN en cours.": "切换账户会中断当前的 VPN 连接。",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "在所选服务器上依次尝试 WireGuard、AmneziaWG 和 Stealth。",
-  "Sélection manuelle uniquement.": "仅可手动选择。"
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "推荐。最简单的选择：无需任何设置，即使在封锁 VPN 的网络中也能快速、稳定地连接。",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "速度最快。高速率、低延迟，适合流媒体、游戏和日常使用。",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "WireGuard 的速度加上防封锁伪装，可穿过封锁普通 VPN 的网络。"
 }

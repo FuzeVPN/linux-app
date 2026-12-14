@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Ο διακομιστής VPN δεν επιβεβαίωσε τη σύνδεση και το ρολόι αυτού του υπολογιστή δεν φαίνεται να δείχνει σωστή ώρα. Αποσυνδέστε το VPN για να συγχρονιστεί το ρολόι ή διορθώστε την ημερομηνία και την ώρα και, στη συνέχεια, συνδεθείτε ξανά.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Δεν ήταν δυνατή η κατάργηση της προστασίας: το δίκτυο παραμένει αποκλεισμένο. Η υπηρεσία δοκιμάζει ξανά· αν ο αποκλεισμός συνεχιστεί, σταματήστε την υπηρεσία με «sudo systemctl stop fuzevpnd» και, στη συνέχεια, εκτελέστε «sudo fuzevpnd --recover-network».",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "Το VPN το κρατά άλλος λογαριασμός αυτού του υπολογιστή, ο οποίος δεν έχει πλέον ενεργή περίοδο λειτουργίας. Η «Αποσύνδεση» το απελευθερώνει.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Γρήγορο και ασφαλές. Συνιστάται για καθημερινή χρήση.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Δοκιμασμένο και πολύ ασφαλές πρωτόκολλο, συμβατό με τα περισσότερα δίκτυα.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Παρακάμπτει τη λογοκρισία και τους αποκλεισμούς, κάνοντας το VPN να μοιάζει με συνηθισμένη κίνηση Web. Περιορισμένη ταχύτητα: χρησιμοποιήστε το μόνο ως εφεδρική λύση.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Επιλέγει για εσάς: πρώτα WireGuard, μετά OpenVPN και, αν η σύνδεση παραμένει αποκλεισμένη, Stealth.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Ο διακομιστής AmneziaWG δεν επιβεβαίωσε τη σύνδεση. Αυτό το δίκτυο ίσως αποκλείει το UDP: επιλέξτε άλλη τοποθεσία ή άλλο πρωτόκολλο.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Απαιτείται ενημέρωση του FuzeVPN για τη χρήση του AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "Το AmneziaWG δεν είναι διαθέσιμο αυτήν τη στιγμή.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard με πακέτα μεταμφιεσμένα ώστε να αντέχουν στον αποκλεισμό των VPN. Άμεση σύνδεση UDP με τον διακομιστή.",
   "Changer de compte interrompt la connexion VPN en cours.": "Η αλλαγή λογαριασμού διακόπτει την τρέχουσα σύνδεση VPN.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Δοκιμάζει στον επιλεγμένο διακομιστή πρώτα το WireGuard, μετά το AmneziaWG και τέλος το Stealth.",
-  "Sélection manuelle uniquement.": "Μόνο χειροκίνητη επιλογή."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Συνιστάται. Η πιο απλή επιλογή: γρήγορη και αξιόπιστη σύνδεση χωρίς καμία ρύθμιση, ακόμη και σε δίκτυα που αποκλείουν τα VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Το πιο γρήγορο. Υψηλή ταχύτητα και ελάχιστη καθυστέρηση, ιδανικό για streaming, παιχνίδια και καθημερινή χρήση.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Η ταχύτητα του WireGuard με καμουφλάζ κατά του αποκλεισμού, για να περνά από δίκτυα που αποκλείουν τα συνηθισμένα VPN."
 }

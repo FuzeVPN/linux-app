@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "Pelayan VPN tidak mengesahkan sambungan, dan jam komputer ini nampaknya tidak tepat. Putuskan VPN supaya jam dapat disegerakkan, atau betulkan tarikh dan masa, kemudian sambung semula.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "Perlindungan tidak dapat dialih keluar: rangkaian kekal disekat. Perkhidmatan sedang mencuba semula; jika sekatan berterusan, hentikan perkhidmatan dengan “sudo systemctl stop fuzevpnd”, kemudian jalankan “sudo fuzevpnd --recover-network”.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "VPN dipegang oleh akaun lain pada komputer ini yang tidak lagi mempunyai sesi aktif. “Putuskan sambungan” akan melepaskannya.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Pantas dan selamat. Disyorkan untuk kegunaan harian.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Protokol yang terbukti dan sangat selamat, serasi dengan kebanyakan rangkaian.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Memintas penapisan dan sekatan dengan menyamarkan VPN sebagai trafik Web biasa. Kelajuan terhad: gunakan sebagai sandaran sahaja.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Memilih untuk anda: WireGuard dahulu, kemudian OpenVPN, kemudian Stealth jika sambungan masih disekat.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Pelayan AmneziaWG tidak mengesahkan sambungan. Rangkaian ini mungkin menyekat UDP: pilih lokasi lain atau protokol lain.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Kemas kini FuzeVPN diperlukan untuk menggunakan AmneziaWG.",
   "AmneziaWG n’est pas disponible pour le moment.": "AmneziaWG tidak tersedia buat masa ini.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard dengan paket yang disamarkan untuk menahan sekatan VPN. Sambungan UDP terus ke pelayan.",
   "Changer de compte interrompt la connexion VPN en cours.": "Menukar akaun akan memutuskan sambungan VPN semasa.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "Mencuba WireGuard dahulu, kemudian AmneziaWG dan akhirnya Stealth pada pelayan yang dipilih.",
-  "Sélection manuelle uniquement.": "Pilihan manual sahaja."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Disyorkan. Pilihan paling mudah: sambungan pantas dan boleh dipercayai tanpa sebarang tetapan, walaupun pada rangkaian yang menyekat VPN.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "Paling pantas. Kelajuan tinggi dan kependaman minimum, sesuai untuk penstriman, permainan dan kegunaan harian.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "Kelajuan WireGuard dengan penyamaran anti-sekatan, untuk menembusi rangkaian yang menyekat VPN biasa."
 }

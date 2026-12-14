@@ -746,15 +746,6 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
     );
-    final amneziaWg = [
-      const Divider(height: 1),
-      tile(
-        VpnProtocolPreference.amneziaWg,
-        'AmneziaWG',
-        'WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.',
-      ),
-      if (amneziaWgNote != null) note(amneziaWgNote),
-    ];
     return _SettingsPanel(
       icon: Icons.tune_outlined,
       title: 'Protocole VPN',
@@ -770,12 +761,14 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
           },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            // Automatic, WireGuard, OpenVPN, AmneziaWG, then Stealth: each
+            // description says what the choice brings, not how it works.
             children: [
               tile(
                 VpnProtocolPreference.automatic,
                 context.tr('Automatique'),
                 linux
-                    ? 'Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.'
+                    ? 'Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.'
                     : stealthOffered
                     ? 'Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.'
                     : 'WireGuard est prioritaire. OpenVPN est essayé une seule fois si WireGuard ne peut pas démarrer.',
@@ -784,17 +777,23 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
               tile(
                 VpnProtocolPreference.wireGuard,
                 'WireGuard',
-                'Rapide et sécurisé. Recommandé au quotidien.',
+                'Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.',
               ),
-              if (linux) ...amneziaWg,
               const Divider(height: 1),
               tile(
                 VpnProtocolPreference.openVpn,
                 'OpenVPN',
-                linux
-                    ? 'Sélection manuelle uniquement.'
-                    : 'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
+                'Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.',
               ),
+              if (linux || controller.amneziaWgOffered) ...[
+                const Divider(height: 1),
+                tile(
+                  VpnProtocolPreference.amneziaWg,
+                  'AmneziaWG',
+                  'La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.',
+                ),
+                if (amneziaWgNote != null) note(amneziaWgNote),
+              ],
               if (stealthShown) ...[
                 const Divider(height: 1),
                 tile(
@@ -804,7 +803,6 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                 ),
                 if (stealthNote != null) note(stealthNote),
               ],
-              if (!linux && controller.amneziaWgOffered) ...amneziaWg,
             ],
           ),
         ),

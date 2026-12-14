@@ -901,7 +901,6 @@
   "Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.": "A VPN-kiszolgáló nem erősítette meg a kapcsolatot, és a számítógép órája nem tűnik pontosnak. Bontsa a VPN-kapcsolatot, hogy az óra szinkronizálódhasson, vagy állítsa be a dátumot és az időt, majd csatlakozzon újra.",
   "La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».": "A védelmet nem sikerült eltávolítani: a hálózat blokkolva marad. A szolgáltatás újrapróbálkozik; ha a blokkolás tartós, állítsa le a szolgáltatást a „sudo systemctl stop fuzevpnd” paranccsal, majd futtassa a „sudo fuzevpnd --recover-network” parancsot.",
   "Le VPN est retenu par un autre compte de cet ordinateur, qui n’a plus de session active. « Déconnecter » le libère.": "A VPN-t a számítógép egy másik fiókja tartja lefoglalva, amelynek már nincs aktív munkamenete. A „Leválasztás” felszabadítja.",
-  "Rapide et sécurisé. Recommandé au quotidien.": "Gyors és biztonságos. Mindennapi használatra ajánlott.",
   "Protocole éprouvé et très sécurisé, compatible avec la plupart des réseaux.": "Bevált, nagyon biztonságos protokoll, amely a legtöbb hálózattal kompatibilis.",
   "Contourne la censure et les blocages en faisant passer le VPN pour du trafic Web ordinaire. Débit limité : à utiliser en secours uniquement.": "Megkerüli a cenzúrát és a blokkolásokat azáltal, hogy a VPN-t hétköznapi webes forgalomnak álcázza. Korlátozott sebesség: csak tartalékként használja.",
   "Choisit pour vous : WireGuard d’abord, puis OpenVPN, puis Stealth si la connexion reste bloquée.": "Ön helyett választ: először WireGuard, majd OpenVPN, végül Stealth, ha a kapcsolat továbbra is blokkolva van.",
@@ -920,8 +919,8 @@
   "Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.": "Az AmneziaWG-kiszolgáló nem erősítette meg a kapcsolatot. Lehet, hogy ez a hálózat blokkolja az UDP-t: válasszon másik helyet vagy másik protokollt.",
   "Une mise à jour de FuzeVPN est nécessaire pour utiliser AmneziaWG.": "Az AmneziaWG használatához frissíteni kell a FuzeVPN-t.",
   "AmneziaWG n’est pas disponible pour le moment.": "Az AmneziaWG jelenleg nem érhető el.",
-  "WireGuard dont les paquets sont déguisés pour résister au blocage des VPN. Connexion UDP directe au serveur.": "WireGuard, amelynek csomagjai álcázva vannak, hogy ellenálljanak a VPN-blokkolásnak. Közvetlen UDP-kapcsolat a kiszolgálóval.",
   "Changer de compte interrompt la connexion VPN en cours.": "A fiókváltás megszakítja a jelenlegi VPN-kapcsolatot.",
-  "Essaie WireGuard, puis AmneziaWG, puis Stealth sur le serveur choisi.": "A kiválasztott szerveren először a WireGuard, majd az AmneziaWG, végül a Stealth protokollt próbálja ki.",
-  "Sélection manuelle uniquement.": "Csak kézzel választható ki."
+  "Recommandé. Le choix le plus simple : une connexion rapide et fiable, sans aucun réglage, même sur les réseaux qui bloquent les VPN.": "Ajánlott. A legegyszerűbb választás: gyors és megbízható kapcsolat bármilyen beállítás nélkül, még a VPN-eket blokkoló hálózatokon is.",
+  "Le plus rapide. Débit élevé et latence minimale, idéal pour le streaming, le jeu et le quotidien.": "A leggyorsabb. Nagy sebesség és minimális késleltetés, ideális streaminghez, játékhoz és mindennapi használatra.",
+  "La vitesse de WireGuard avec un camouflage anti-blocage, pour passer sur les réseaux qui bloquent les VPN classiques.": "A WireGuard sebessége blokkolás elleni álcázással, hogy átjusson a hagyományos VPN-eket blokkoló hálózatokon."
 }
