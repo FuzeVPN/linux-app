@@ -440,9 +440,12 @@ void main() {
     // The service lets the owner reach the API under its own protection.
     expect(controller.profile, isNotNull);
     expect(controller.locations, isNotEmpty);
+    // Nothing was resumed and no reconnection was tried: the text is the
+    // one this state has when the window only observes it, never a failed
+    // automatic reconnection (left by a failed `fuzevpn connect`, too).
     expect(
       controller.errorMessage,
-      'La reconnexion automatique a échoué. Le kill switch bloque toujours le trafic réseau.',
+      'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.',
     );
     expect(controller.canRetryConnection, isTrue);
 

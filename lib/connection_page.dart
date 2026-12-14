@@ -130,6 +130,13 @@ class _ConnectionPage extends StatelessWidget {
                   ? null
                   : () => controller.selectSection(AppSection.help),
             ),
+            if (_retriesUnderKillSwitch(controller))
+              TextButton.icon(
+                key: const ValueKey('retry-under-kill-switch'),
+                icon: const Icon(Icons.refresh),
+                onPressed: controller.retryConnection,
+                label: Text(context.tr('Réessayer')),
+              ),
           ],
         ],
       ),
@@ -153,6 +160,15 @@ bool _showsSubscriptionRequiredHero(AppController controller) =>
     !controller.isConnectionBusy &&
     controller.deviceEnrollmentIssue?.kind ==
         DeviceEnrollmentIssueKind.subscriptionRequired;
+
+// Under a retained kill switch the main button only disconnects. The notice
+// offers the same connection again, the traffic blocked until the tunnel is
+// up: after a service restart that keeps no OpenVPN tunnel, or a failed
+// connection from the command line.
+bool _retriesUnderKillSwitch(AppController controller) =>
+    controller.vpnStatus == VpnStatus.blocked &&
+    !_isConnectionProgressMessage(controller) &&
+    controller.canRetryConnection;
 
 // These legacy controller messages describe pending work, not a failed action.
 // Do not infer this from `blocked`: an actual failure can also retain protection.

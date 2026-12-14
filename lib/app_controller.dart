@@ -7560,10 +7560,15 @@ class AppController extends ChangeNotifier {
             connectedAt = null;
             errorMessage = !_retainedProtectionBlocksTraffic
                 ? _partialProtectionMessage
+                // Nothing was resumed, and nothing was tried: the service
+                // keeps no OpenVPN tunnel across its restart, and a tunnel
+                // this window did not start (from the command line, before
+                // the window opened) is not rebuilt on its own. The text is
+                // the one this state has when the window only observes it.
                 // Retry rebuilds the tunnel from the account, under the
                 // same kill switch, once the account is loaded.
                 : _apiReachableUnderRetainedProtection
-                ? 'La reconnexion automatique a échoué. Le kill switch bloque toujours le trafic réseau.'
+                ? 'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.'
                 : 'La configuration locale de reprise est indisponible. Le kill switch bloque toujours le trafic réseau. Déconnectez-vous avant de réessayer.';
             return;
           }

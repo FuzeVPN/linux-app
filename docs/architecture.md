@@ -337,7 +337,12 @@ Sous une protection retenue de son compte (après un redémarrage du service,
 par exemple), l'interface du propriétaire charge quand même son compte et
 les emplacements, l'API restant joignable pour lui à travers la protection :
 « Réessayer » reconstruit alors le tunnel sans lever le kill switch, au lieu
-d'imposer une déconnexion.
+d'imposer une déconnexion. Quand la reconnexion automatique ne peut rien
+reconstruire seule (tunnel ouvert par la CLI ou avant l'ouverture de la
+fenêtre, emplacement non confirmé, migration en cours), aucune tentative n'a
+lieu : l'interface dit que la connexion s'est interrompue et que le kill
+switch bloque toujours le trafic, sans parler d'une reconnexion échouée, et
+affiche « Réessayer » sous ce message.
 
 La sortie de veille vient de logind (`PrepareForSleep(false)`), suivie sur une
 connexion D-Bus propre à cette surveillance. Seul un signal émis par le
@@ -2250,6 +2255,8 @@ seul compte, sans client :
   peut demander une nouvelle activation à l'API après le redémarrage.
   Sous protection persistante, elle exige un compte chargé, un serveur
   confirmé identique à la sélection et aucune migration en cours.
+  Sinon, elle dit que la connexion s'est interrompue sous le kill switch
+  et propose « Réessayer » (voir [Protocole local](#protocole-local)).
   Une déconnexion explicite annule la reprise.
 - sinon, la connexion au démarrage (`fuzevpn set autoconnect on`) du compte
   qui l'a activée, avec sa dernière configuration WireGuard

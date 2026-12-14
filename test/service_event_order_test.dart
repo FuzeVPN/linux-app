@@ -622,6 +622,54 @@ void main() {
     }
   }
 
+  // rocky9, I2: the service keeps no OpenVPN tunnel across its restart, and
+  // this window does not rebuild one it did not start, at a location it
+  // cannot confirm. Nothing was tried: the text says the connection was
+  // interrupted, never that an automatic reconnection failed, and Retry
+  // rebuilds it under the same kill switch.
+  testWidgets('EV8 a command-line OpenVPN tunnel lost in a restart is shown '
+      'as interrupted, and Retry keeps the kill switch', (tester) async {
+    s = _Service()..install(tester);
+    win = _Window();
+    api = _Api();
+    app = AppController(
+      api: api,
+      store: f.ProbeStore()..killSwitchSetting = true,
+      window: win,
+    );
+    try {
+      await app.initialize();
+      expect(app.automaticReconnectEnabled, isTrue);
+      app.protocolPreference = VpnProtocolPreference.openVpn;
+      s.tunnel = s.owner = 'openvpn';
+      await win.send(ServiceTunnelEvent.connectedElsewhere);
+      expect(app.activeProtocol, VpnProtocol.openVpn);
+      expect(app.tunnelLocationId, isNull);
+      s.actions.clear();
+      s.tunnel = null;
+      s.generation = 'next-service:0';
+      s.cached = false;
+      await win.send(ServiceTunnelEvent.restarted);
+      for (var i = 0; i < 35; i++) {
+        await tester.pump(const Duration(seconds: 4));
+      }
+      expect(api.profiles, 0);
+      expect(app.vpnStatus, VpnStatus.blocked);
+      expect(
+        app.errorMessage,
+        'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.',
+      );
+      expect(app.canRetryConnection, isTrue);
+
+      await app.retryConnection();
+      expect(app.activeProtocol, VpnProtocol.openVpn);
+      expect(api.profiles, 1);
+      expect(s.actions.where((call) => call.startsWith('stop ')), isEmpty);
+    } finally {
+      app.dispose();
+    }
+  });
+
   for (final stopped in [false, true]) {
     testWidgets(
       'EV8 restart after explicit stop=$stopped or disabled recovery',

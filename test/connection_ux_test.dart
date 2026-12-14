@@ -59,6 +59,13 @@ class ConnectionUxController extends AppController {
   }
 }
 
+class _RetryUxController extends ConnectionUxController {
+  int retries = 0;
+
+  @override
+  Future<void> retryConnection() async => retries++;
+}
+
 void main() {
   testWidgets('both progress notices fit the normal window without scrolling', (
     tester,
@@ -126,6 +133,43 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Diagnostic'));
     await tester.pumpAndSettle();
     expect(app.section, AppSection.help);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    app.dispose();
+  });
+
+  testWidgets('a kill switch left with nothing to resume offers a retry that '
+      'keeps it, and help', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1080, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    // A service restart keeps no OpenVPN tunnel, and a tunnel from the
+    // command line is not rebuilt on its own.
+    final app = _RetryUxController()
+      ..activeProtocol = null
+      ..vpnStatus = VpnStatus.blocked
+      ..errorMessage =
+          'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.';
+    await tester.pumpWidget(FuzeVpnApp(controller: app));
+    await tester.pumpAndSettle();
+    expect(find.text('À vérifier'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Diagnostic').hitTestable(),
+      findsOneWidget,
+    );
+    final retry = find.byKey(const ValueKey('retry-under-kill-switch'));
+    expect(retry.hitTestable(), findsOneWidget);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(app.retries, 1);
+
+    // Nothing to retry while a tunnel is still shown.
+    app
+      ..activeProtocol = VpnProtocol.openVpn
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(retry, findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     app.dispose();
