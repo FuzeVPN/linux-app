@@ -25,8 +25,11 @@ class _Preferences extends f.ProbeStore {
   @override
   Future<void> saveSelectedLocation(String value) async => choice = value;
 
+  int protocolReads = 0;
+
   @override
   Future<String?> vpnProtocol() async {
+    protocolReads++;
     if (protocolUnavailable) throw StateError('unavailable');
     return protocol;
   }
@@ -96,6 +99,19 @@ class _Paused extends f.ProbeWireGuard {
     await proceed.future;
     await super.prepareNetworkProtection();
   }
+}
+
+/// The service announces a preference another client wrote; here the test
+/// hands the announcement over as the connectivity loop would.
+class _Announcing extends f.ProbeWindow {
+  Future<void> Function()? preferencesListener;
+
+  @override
+  void setServicePreferencesHandler(Future<void> Function()? handler) {
+    preferencesListener = handler;
+  }
+
+  Future<void> announcePreferences() => preferencesListener!();
 }
 
 const _open = Location(
@@ -328,6 +344,165 @@ void main() {
     expect(app.protocolPreference, VpnProtocolPreference.openVpn);
     expect(app.activeProtocol, VpnProtocol.openVpn);
     expect(wg.connectCalls, 0);
+  });
+
+  group('a preference written by another client is announced', () {
+    late _Preferences store;
+    late _Announcing window;
+    late f.ProbeWireGuard wg;
+
+    Future<AppController> start({List<Location>? list}) async {
+      store = _Preferences()..choice = f.source.id;
+      window = _Announcing();
+      wg = f.ProbeWireGuard();
+      final api = _Directory();
+      if (list != null) api.list = list;
+      final app = f.makeController(
+        api: api,
+        store: store,
+        window: window,
+        wg: wg,
+      );
+      addTearDown(app.dispose);
+      await app.initialize();
+      expect(app.protocolPreference, VpnProtocolPreference.wireGuard);
+      expect(app.selectedLocation?.id, f.source.id);
+      expect(window.preferencesListener, isNotNull);
+      return app;
+    }
+
+    test('the window shows the stored protocol and location without any '
+        'action here, and connects nothing', () async {
+      final app = await start();
+      var notifications = 0;
+      app.addListener(() => notifications++);
+
+      // `fuzevpn set protocol auto` in a terminal.
+      store.protocol = 'auto';
+      await window.announcePreferences();
+      expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      expect(notifications, greaterThan(0));
+
+      store.choice = f.target.id;
+      await window.announcePreferences();
+      expect(app.selectedLocation, f.target);
+
+      expect(app.vpnStatus, VpnStatus.disconnected);
+      expect(app.isConnectionBusy, isFalse);
+      expect(app.errorMessage, isNull);
+      expect(wg.connectCalls, 0);
+      expect(wg.prepareCalls, 0);
+      expect(wg.disconnectCalls, 0);
+    });
+
+    test('a burst of writes is read once more, not once per write', () async {
+      final app = await start();
+      final reads = store.protocolReads;
+      store.protocol = 'auto';
+      await Future.wait([
+        for (var write = 0; write < 5; write++) window.announcePreferences(),
+      ]);
+      expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      expect(store.protocolReads, reads + 2);
+    });
+
+    test('a write announced during a connection is read once the command '
+        'ends, and leaves that connection alone', () async {
+      final app = await start(list: [_dual, f.target]);
+      final gate = wg.connectGate = Completer<void>();
+      final connecting = app.quickConnect();
+      for (var turn = 0; turn < 200 && wg.connectCalls == 0; turn++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(wg.connectCalls, 1);
+      expect(app.isConnectionBusy, isTrue);
+
+      final reads = store.protocolReads;
+      store.protocol = 'openvpn';
+      await window.announcePreferences();
+      // The command in progress keeps the choice it started with.
+      expect(store.protocolReads, reads);
+      expect(app.protocolPreference, VpnProtocolPreference.wireGuard);
+
+      gate.complete();
+      await connecting;
+      await pumpEventQueue();
+      expect(store.protocolReads, reads + 1);
+      expect(app.protocolPreference, VpnProtocolPreference.openVpn);
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(app.activeProtocol, VpnProtocol.wireGuard);
+      expect(wg.connectCalls, 1);
+      expect(wg.disconnectCalls, 0);
+      expect(wg.connected, isTrue);
+    });
+
+    test('a store that cannot be read shows no choice until the next '
+        'announcement, and connects nothing', () async {
+      final app = await start();
+      store.protocolUnavailable = true;
+      var notifications = 0;
+      app.addListener(() => notifications++);
+      await window.announcePreferences();
+      expect(app.protocolSelectionPending, isTrue);
+      expect(notifications, greaterThan(0));
+      store
+        ..protocolUnavailable = false
+        ..protocol = 'auto';
+      await window.announcePreferences();
+      expect(app.protocolSelectionPending, isFalse);
+      expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      expect(wg.connectCalls, 0);
+    });
+
+    test('a protocol set elsewhere withdraws a server change awaiting its '
+        'confirmation', () async {
+      final app = await start();
+      await app.quickConnect();
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(
+        await app.prepareLocationChange(f.target),
+        LocationChangePreparation.confirmationRequired,
+      );
+      expect(app.isPreparedTargetCurrent(f.target), isTrue);
+
+      store.protocol = 'auto';
+      await window.announcePreferences();
+      expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      expect(app.isPreparedTargetCurrent(f.target), isFalse);
+      await app.confirmPreparedLocationChange();
+      expect(wg.suspendCalls, 0);
+      expect(wg.connected, isTrue);
+      expect(app.vpnStatus, VpnStatus.connected);
+    });
+  });
+
+  testWidgets('a choice announced while the launch connection waits for the '
+      'catalogue is shown, not connected to', (tester) async {
+    final api = _Directory()..unavailable = true;
+    final window = _Announcing();
+    final wg = f.ProbeWireGuard();
+    final store = _Preferences()..autoConnect = true;
+    final app = f.makeController(
+      api: api,
+      window: window,
+      wg: wg,
+      store: store,
+    );
+    try {
+      await app.initialize();
+      expect(app.apiReachable, isFalse);
+      expect(wg.connectCalls, 0);
+      store.choice = f.target.id;
+      await window.announcePreferences();
+      api.unavailable = false;
+      await window.listener!(WindowsConnectivityEvent.networkAvailable);
+      await tester.pump(const Duration(seconds: 60));
+      expect(app.apiReachable, isTrue);
+      expect(app.selectedLocation, f.target);
+      expect(wg.connectCalls, 0);
+    } finally {
+      app.dispose();
+    }
   });
 
   testWidgets('a favorite write does not consume catalogue recovery', (

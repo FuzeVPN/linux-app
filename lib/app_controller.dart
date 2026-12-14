@@ -806,6 +806,10 @@ class AppController extends ChangeNotifier {
   bool _recentReadPending = false;
   bool _sharedConnectionPreferences = false;
   int _connectionPreferencesRevision = 0;
+  // Another client wrote a preference since the last read, and reading it
+  // again waits for startup, a command or a server change to end.
+  bool _sharedPreferencesChanged = false;
+  Future<void>? _sharedPreferencesReload;
   VpnProtocolPreference? _savedProtocol;
   bool _unknownProtocol = false;
   bool _protocolReadPending = false;
@@ -1246,6 +1250,7 @@ class AppController extends ChangeNotifier {
     String? deviceId,
     String? userId,
     VpnProtocol? protocol,
+    VpnProtocolPreference? preference,
     int tunnel,
     int session,
     int epoch,
@@ -1566,6 +1571,10 @@ class AppController extends ChangeNotifier {
         if (vpnStatus == VpnStatus.connected && userConnect) {
           _prepareProtocolsIfPossible();
         }
+        // A preference written elsewhere while this command ran.
+        if (_sharedPreferencesChanged) {
+          unawaited(_reloadChangedSharedPreferences());
+        }
       }
       if (!_disposed) notifyListeners();
     }
@@ -1839,6 +1848,62 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Follows a preference another client (the `fuzevpn` command) wrote in
+  /// the store fuzevpnd keeps for this account. The window would otherwise
+  /// show its last read until the next connection read the store again.
+  /// Announcements arrive one at a time: those received while this one is
+  /// handled are handed over once, when it returns.
+  Future<void> _handleServicePreferencesChanged() async {
+    _sharedPreferencesChanged = true;
+    // A read in flight may have reached the store before this write.
+    final reading = _sharedPreferencesReload;
+    if (reading != null) await reading;
+    await _reloadChangedSharedPreferences();
+  }
+
+  /// Reads the protocol and the location again after a write announced by
+  /// the service, as a connection does before it starts, and shows them.
+  /// Nothing connects or disconnects. Startup and a command in progress
+  /// keep the choice they read, and a server change being followed reads
+  /// the store itself when it completes: the read then waits for the end of
+  /// the command, or for the next tunnel check.
+  Future<void> _reloadChangedSharedPreferences() {
+    if (!_sharedPreferencesChanged ||
+        _disposed ||
+        !isInitialized ||
+        !_sharedConnectionPreferences ||
+        _isSigningOut ||
+        isConnectionBusy ||
+        _trackedMigration != null ||
+        locationMigration != null) {
+      return Future<void>.value();
+    }
+    return _sharedPreferencesReload ??= () async {
+      try {
+        _sharedPreferencesChanged = false;
+        final settled = !_connectionPreferencesPending;
+        final choice = (_savedLocationId, _savedProtocol);
+        final revision = _connectionPreferencesRevision + 1;
+        await _readConnectionPreferences(syncShared: true);
+        if (_disposed) return;
+        if (settled && choice != (_savedLocationId, _savedProtocol)) {
+          // As when the launch connection reads it: a choice made elsewhere
+          // is shown, never turned into that connection.
+          _cancelLaunchIntent();
+        }
+        if (revision != _connectionPreferencesRevision) {
+          // A command or a choice made here overtook this read.
+          _sharedPreferencesChanged = true;
+        } else if (_connectionPreferencesPending) {
+          // An unreadable store is shown as such, as at startup.
+          notifyListeners();
+        }
+      } finally {
+        _sharedPreferencesReload = null;
+      }
+    }();
+  }
+
   // Only a missing key means "use the default". A failed read must not
   // silently opt into notifications, or start a connection without consent.
   Future<void> _readLaunchPreferences({
@@ -1989,6 +2054,7 @@ class AppController extends ChangeNotifier {
       _handleServiceTunnelEvent,
       clock: _serviceTime,
     );
+    _window.setServicePreferencesHandler(_handleServicePreferencesChanged);
     _window.startConnectivityListener(_handleWindowsConnectivityEvent);
     _windowListenerStarted = true;
     _traceControllerPhase('startup', 'connectivity_listener', 'completed');
@@ -5189,6 +5255,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _monitorTunnel() async {
+    // A preference written elsewhere during startup, a stop or a server
+    // change, which no command end reads again.
+    if (_sharedPreferencesChanged) {
+      unawaited(_reloadChangedSharedPreferences());
+    }
     if (PlatformFeatures.isLinux &&
         isInitialized &&
         !_disposed &&
@@ -5460,6 +5531,9 @@ class AppController extends ChangeNotifier {
         deviceId: currentDeviceId,
         userId: profile?.userId,
         protocol: activeProtocol,
+        // The confirmation is for a change under this choice: one made
+        // elsewhere meanwhile (`fuzevpn set protocol`) withdraws it.
+        preference: _protocolReadPending ? null : protocolPreference,
         tunnel: tunnelRevision,
         session: _sessionEpoch,
         epoch: _migrationEpoch,
@@ -5493,6 +5567,8 @@ class AppController extends ChangeNotifier {
         change.deviceId == currentDeviceId &&
         change.userId == profile?.userId &&
         change.protocol == activeProtocol &&
+        (change.preference == null ||
+            change.preference == protocolPreference) &&
         change.tunnel + (running ? 1 : 0) == tunnelRevision &&
         change.session == _sessionEpoch &&
         change.epoch == _migrationEpoch &&
@@ -13346,6 +13422,7 @@ class AppController extends ChangeNotifier {
     if (_windowListenerStarted) {
       _window.stopConnectivityListener();
       _window.setServiceTunnelEventHandler(null);
+      _window.setServicePreferencesHandler(null);
       _windowListenerStarted = false;
     }
     super.dispose();

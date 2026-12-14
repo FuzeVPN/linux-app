@@ -351,6 +351,66 @@ void main() {
         });
       },
     );
+
+    test('a preference written by another client is announced, this '
+        'window\'s own writes and unknown events are not', () async {
+      final directory = Directory.systemTemp.createTempSync('fuzevpn-prefs-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/daemon.sock';
+      final service = await _FakeService.bind(path, [
+        {'event': 'none', 'seq': 3, 'epoch': 'a', 'own': false},
+        // `fuzevpn set protocol auto` in a terminal.
+        {'event': 'preferencesChanged', 'seq': 4, 'epoch': 'a', 'own': false},
+        // The window saved a setting itself.
+        {'event': 'preferencesChanged', 'seq': 5, 'epoch': 'a', 'own': true},
+        {'event': 'somethingNewer', 'seq': 6, 'epoch': 'a', 'own': false},
+        // The command wrote several keys in a row.
+        {'event': 'preferencesChanged', 'seq': 7, 'epoch': 'a', 'own': false},
+        {'event': 'preferencesChanged', 'seq': 8, 'epoch': 'a', 'own': false},
+        {'event': 'preferencesChanged', 'seq': 9, 'epoch': 'a', 'own': false},
+      ]);
+      addTearDown(
+        () => service.close({'event': 'none', 'seq': 9, 'epoch': 'a'}),
+      );
+      DaemonChannel.debugRouteThroughMethodChannels = false;
+      DaemonChannel.debugSocketPathOverride = path;
+      const bridge = WindowBridge();
+      final reading = Completer<void>();
+      addTearDown(() {
+        if (!reading.isCompleted) reading.complete();
+        bridge.stopConnectivityListener();
+        bridge.setServiceTunnelEventHandler(null);
+        bridge.setServicePreferencesHandler(null);
+        DaemonChannel.debugSocketPathOverride = null;
+        DaemonChannel.debugRouteThroughMethodChannels = true;
+      });
+      final changes = <Object>[];
+      var announcements = 0;
+      bridge.setServiceTunnelEventHandler((event, receipts) async {
+        changes.add(event);
+      });
+      bridge.setServicePreferencesHandler(() async {
+        announcements++;
+        // The read after the terminal's write is still in flight when the
+        // burst arrives.
+        if (announcements == 2) await reading.future;
+      });
+      bridge.startConnectivityListener((event) async => changes.add(event));
+      await service.waiting;
+      await pumpEventQueue();
+      // The first position, then the write made in the terminal.
+      expect(announcements, 2);
+      reading.complete();
+      await pumpEventQueue();
+      // The burst received meanwhile is handed over once.
+      expect(announcements, 3);
+      expect(changes, [ServiceTunnelEvent.subscribed]);
+      expect(service.requests.last['args'], {
+        'sync': true,
+        'after': 9,
+        'epoch': 'a',
+      });
+    });
   }, skip: !Platform.isLinux);
 
   group('installed service', () {

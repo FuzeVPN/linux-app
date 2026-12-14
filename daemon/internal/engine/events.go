@@ -30,6 +30,9 @@ type publication struct {
 	event
 	uid uint32
 	pid int32
+	// private events concern the account uid alone and are not handed to
+	// the clients of another one (waitEvent).
+	private bool
 }
 
 // eventHub broadcasts connectivity events to long-polling clients.
@@ -66,9 +69,19 @@ func (h *eventHub) publish(name string) {
 }
 
 func (h *eventHub) publishFor(name string, caller ipc.Caller) {
+	h.send(name, caller, false)
+}
+
+// publishPrivate publishes an event that only the clients of the account of
+// caller receive.
+func (h *eventHub) publishPrivate(name string, caller ipc.Caller) {
+	h.send(name, caller, true)
+}
+
+func (h *eventHub) send(name string, caller ipc.Caller, private bool) {
 	h.mu.Lock()
 	h.seq++
-	ev := publication{event: event{Name: name, Seq: h.seq}, uid: caller.UID, pid: caller.PID}
+	ev := publication{event: event{Name: name, Seq: h.seq}, uid: caller.UID, pid: caller.PID, private: private}
 	if len(h.recent) == eventBacklog {
 		copy(h.recent, h.recent[1:])
 		h.recent = h.recent[:eventBacklog-1]
@@ -169,6 +182,13 @@ func (h *eventHub) waitEvent(ctx context.Context, caller ipc.Caller, args waitEv
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ev := h.next(wait, args)
+	// An event of another account alone is skipped: the wait goes on after
+	// it, within the same delay.
+	for ev.private && ev.uid != caller.UID {
+		seq := ev.Seq
+		args.After, args.Epoch = &seq, h.epoch
+		ev = h.next(wait, args)
+	}
 	result := waitEventResult{Event: ev.Name, Seq: ev.Seq, Epoch: h.epoch}
 	if args.Sync {
 		own := caller.PID > 0 && ev.pid == caller.PID && ev.uid == caller.UID

@@ -77,6 +77,7 @@ func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Req
 		if err := e.store.Write(caller.UID, args.Key, *value); err != nil {
 			return nil, failure(err)
 		}
+		e.preferenceChanged(caller, args.Key)
 		return nil, nil
 	case "compareAndSet":
 		switch args.Key {
@@ -85,23 +86,62 @@ func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Req
 			return nil, ipc.Errorf("invalid_argument", "key not supported for conditional writes")
 		}
 		// Both fields are mandatory. JSON null means absence and is distinct
-		// from a missing argument or a stored empty string.
+		// from a missing argument or a stored empty string. Only the device
+		// binding can be removed this way, and a selected location that is
+		// still the expected one: a client takes back the location it wrote
+		// for an attempt the API refused, when there was none before.
 		var expected, value *string
-		if !decode(args.Expected, &expected) || !decode(args.Value, &value) || (value == nil && args.Key != "current_device_id") {
+		if !decode(args.Expected, &expected) || !decode(args.Value, &value) {
+			return nil, ipc.Errorf("invalid_argument", "invalid expected value or replacement")
+		}
+		if value == nil && args.Key != "current_device_id" && (args.Key != "selected_location" || expected == nil) {
 			return nil, ipc.Errorf("invalid_argument", "invalid expected value or replacement")
 		}
 		saved, err := e.store.CompareAndSet(caller.UID, args.Key, expected, value)
 		if err != nil {
 			return nil, failure(err)
 		}
+		if saved {
+			e.preferenceChanged(caller, args.Key)
+		}
 		return saved, nil
 	case "delete":
 		if err := e.store.Delete(caller.UID, args.Key); err != nil {
 			return nil, failure(err)
 		}
+		e.preferenceChanged(caller, args.Key)
 		return nil, nil
 	}
 	return nil, ipc.Errorf("not_implemented", "unknown method")
+}
+
+// sharedPreferences are the keys of the per-account store that hold a choice
+// both clients show and either may change: the settings and the selected
+// location. Sessions, device bindings, cached profiles and the state of a
+// migration are not preferences, nor is what only the window uses (theme,
+// language).
+var sharedPreferences = map[string]bool{
+	"selected_location":      true,
+	"vpn_protocol":           true,
+	"kill_switch":            true,
+	"dns_protection":         true,
+	"ipv6_protection":        true,
+	"automatic_reconnect":    true,
+	"security_settings":      true,
+	"split_tunnel_settings":  true,
+	"auto_connect_on_launch": true,
+	"favorite_locations":     true,
+	"recent_locations":       true,
+}
+
+// preferenceChanged tells the other clients of the account of caller that it
+// wrote or removed a shared preference (preferencesChanged): the window
+// shows a setting changed from the command line at once, not at its next
+// action. The clients of another account never receive it.
+func (e *Engine) preferenceChanged(caller ipc.Caller, key string) {
+	if sharedPreferences[key] {
+		e.events.publishPrivate("preferencesChanged", caller)
+	}
 }
 
 type autoConnectArgs struct {

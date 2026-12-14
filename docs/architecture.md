@@ -303,6 +303,35 @@ le protocole actif en une seule lecture. Si elle doit interroger les deux
 canaux séparément et que les deux se disent connectés, elle revérifie
 WireGuard sans arrêter OpenVPN.
 
+Le service publie `preferencesChanged` après chaque écriture, suppression
+ou `compareAndSet` réussi d'une clé de préférence du canal `store`
+(emplacement choisi, protocole, réglages de sécurité et du tunnel
+fractionné, connexion au lancement, favoris et emplacements récents), quel
+que soit le client, avec le même `own` que les événements du tunnel. Seuls
+les clients du compte Unix qui a écrit le reçoivent : un autre compte
+n'apprend pas qu'une préférence a changé. Un service plus ancien ne
+l'envoie jamais. La fenêtre ignore ses propres
+écritures (`own` vrai). Pour celles d'un autre processus (`fuzevpn set
+protocol auto`), elle relit le protocole (`vpn_protocol`) et l'emplacement
+choisi (`selected_location`), comme avant une connexion manuelle, puis met
+à jour l'affichage, sans connecter ni déconnecter quoi que ce soit. Ces
+annonces ont leur propre file : celles reçues pendant une relecture donnent
+lieu à une seule relecture de plus, et aucune n'attend le traitement d'un
+changement de tunnel. Pendant le démarrage, une commande de connexion ou
+d'arrêt et le suivi d'un changement de serveur, la relecture est différée :
+elle a lieu à la fin de la commande, sinon au premier contrôle du tunnel
+(toutes les 4 s) qui trouve la fenêtre au repos. La commande garde ainsi le
+choix qu'elle a lu, et le changement de serveur relit lui-même les
+préférences à son terme. Un choix différent annule la connexion au
+lancement qui attendait encore, comme lorsqu'elle le lit elle-même, et un
+protocole différent retire le changement de serveur qui attendait sa
+confirmation. Si le stockage ne peut pas être lu, la fenêtre l'indique
+comme au démarrage, jusqu'à l'annonce ou la connexion suivante. Une
+première synchronisation, un trou dans l'historique et un redémarrage du
+service entraînent la même relecture. Les réglages de sécurité et du tunnel
+fractionné ne sont lus qu'au démarrage de la fenêtre : cette annonce ne les
+relit pas.
+
 Un arrêt externe reçu avant la dernière demande de connexion de
 l'utilisateur ne l'annule pas, même s'il est traité plus tard. Avec un
 ancien service qui omet `own`, l'interface peut encore rattacher une

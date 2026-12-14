@@ -25,6 +25,11 @@ enum ServiceTunnelEvent {
   restarted,
 }
 
+/// A write the Linux service announced in the preferences it keeps for this
+/// account: another client (the `fuzevpn` command) changed what this window
+/// last read.
+enum ServicePreferencesEvent { changed }
+
 /// Follows a tunnel change the Linux service announced. [receivedAt] holds
 /// when each announcement handed over in this call arrived, on the clock
 /// given at registration: those that arrive while the handler still runs
@@ -92,26 +97,58 @@ class ServiceEventCursor {
   }
 }
 
+/// The event the interface follows for the name of a `waitEvent` response,
+/// or null for none, for a name it does not know, and for the echo of what
+/// this very process did ([own] is true): a command it sent already commits
+/// its result, and it knows the preferences it wrote. Public for its tests
+/// only.
+Object? serviceEventFor(String? name, Object? own) => switch (name) {
+  'networkAvailable' => WindowsConnectivityEvent.networkAvailable,
+  'systemResumed' => WindowsConnectivityEvent.systemResumed,
+  'tunnelConnected' ||
+  'tunnelDisconnected' ||
+  'statusChanged' ||
+  'preferencesChanged' when own == true => null,
+  'statusChanged' => ServiceTunnelEvent.reconcile,
+  'tunnelConnected' when own == false => ServiceTunnelEvent.connectedElsewhere,
+  'tunnelDisconnected' when own == false =>
+    ServiceTunnelEvent.disconnectedElsewhere,
+  'tunnelConnected' => ServiceTunnelEvent.connected,
+  'tunnelDisconnected' => ServiceTunnelEvent.disconnected,
+  'preferencesChanged' => ServicePreferencesEvent.changed,
+  _ => null,
+};
+
 /// Delivers tunnel announcements in order without waiting for connectivity
 /// hints. A hint can spend seconds loading the account before an automatic
 /// connection, and a stop received meanwhile must be acted on immediately.
-/// Each stream coalesces repeated events. Public for its tests only.
+/// Preference changes have their own stream for the same reason: reading
+/// them again neither waits for a tunnel change being handled nor delays
+/// the next one. Each stream coalesces repeated events. Public for its
+/// tests only.
 class CoalescingEventQueue<T extends Object> {
   CoalescingEventQueue(Future<void> Function(T event) deliver)
     : _connectivity = _EventStream(deliver),
-      _tunnel = _EventStream(deliver);
+      _tunnel = _EventStream(deliver),
+      _preferences = _EventStream(deliver);
 
   final _EventStream<T> _connectivity;
   final _EventStream<T> _tunnel;
+  final _EventStream<T> _preferences;
 
   void add(T event, {bool moveToEnd = false}) {
-    final stream = event is WindowsConnectivityEvent ? _connectivity : _tunnel;
+    final stream = switch (event) {
+      WindowsConnectivityEvent() => _connectivity,
+      ServicePreferencesEvent() => _preferences,
+      _ => _tunnel,
+    };
     stream.add(event, moveToEnd: moveToEnd);
   }
 
   void clear() {
     _connectivity.clear();
     _tunnel.clear();
+    _preferences.clear();
   }
 }
 
@@ -485,6 +522,7 @@ class WindowBridge {
   static DateTime Function() _tunnelEventClock = DateTime.now;
   // Arrival times of the tunnel announcements not handed over yet.
   static final _tunnelEventReceipts = <ServiceTunnelEvent, List<DateTime>>{};
+  static Future<void> Function()? _preferencesHandler;
   static Future<void> Function()? _closeRequestHandler;
   static int _linuxListenerGeneration = 0;
   static final _serviceEvents = CoalescingEventQueue<Object>(
@@ -498,6 +536,8 @@ class WindowBridge {
       case final ServiceTunnelEvent tunnel:
         final receivedAt = _tunnelEventReceipts.remove(tunnel) ?? <DateTime>[];
         await _tunnelEventHandler?.call(tunnel, receivedAt);
+      case ServicePreferencesEvent.changed:
+        await _preferencesHandler?.call();
     }
   }
 
@@ -528,8 +568,9 @@ class WindowBridge {
     }
   }
 
-  /// Long-polls the service for network, resume and tunnel events. The next
-  /// request leaves at once, independently of the two delivery streams.
+  /// Long-polls the service for network, resume, tunnel and preference
+  /// events. The next request leaves at once, independently of the delivery
+  /// streams.
   static Future<void> _linuxConnectivityLoop(int generation) async {
     var failures = 0;
     final cursor = ServiceEventCursor();
@@ -553,23 +594,10 @@ class WindowBridge {
                 ? ServiceTunnelEvent.historyLost
                 : ServiceTunnelEvent.subscribed,
           );
+          // A preference may have been written before this position too.
+          _serviceEvents.add(ServicePreferencesEvent.changed);
         }
-        final event = switch (name) {
-          'networkAvailable' => WindowsConnectivityEvent.networkAvailable,
-          'systemResumed' => WindowsConnectivityEvent.systemResumed,
-          // Commands initiated by this process already commit their result.
-          'tunnelConnected' ||
-          'tunnelDisconnected' ||
-          'statusChanged' when own == true => null,
-          'statusChanged' => ServiceTunnelEvent.reconcile,
-          'tunnelConnected' when own == false =>
-            ServiceTunnelEvent.connectedElsewhere,
-          'tunnelDisconnected' when own == false =>
-            ServiceTunnelEvent.disconnectedElsewhere,
-          'tunnelConnected' => ServiceTunnelEvent.connected,
-          'tunnelDisconnected' => ServiceTunnelEvent.disconnected,
-          _ => null,
-        };
+        final event = serviceEventFor(name, own);
         if (event is ServiceTunnelEvent) {
           _queueTunnelEvent(event);
         } else if (event != null) {
@@ -647,6 +675,15 @@ class WindowBridge {
   }) {
     _tunnelEventHandler = handler;
     _tunnelEventClock = clock ?? DateTime.now;
+  }
+
+  /// Registers what follows a write another client (the `fuzevpn` command)
+  /// made to the preferences the Linux service keeps for this account,
+  /// announced while the connectivity listener runs. Writes announced while
+  /// [handler] still runs are handed over once, when it returns. Passing
+  /// null removes it. A service that predates the announcement sends none.
+  void setServicePreferencesHandler(Future<void> Function()? handler) {
+    _preferencesHandler = handler;
   }
 
   /// Registers what answers a request to close the window that could not be

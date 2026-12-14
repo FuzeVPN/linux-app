@@ -53,7 +53,107 @@ void main() {
     });
   });
 
+  group('service event names', () {
+    test('a preference written by another client is announced, this '
+        'window\'s own writes are not', () {
+      expect(
+        serviceEventFor('preferencesChanged', false),
+        ServicePreferencesEvent.changed,
+      );
+      expect(serviceEventFor('preferencesChanged', true), isNull);
+      // Only `own: true` names this very process.
+      expect(
+        serviceEventFor('preferencesChanged', null),
+        ServicePreferencesEvent.changed,
+      );
+    });
+
+    test('tunnel and connectivity names keep their meaning', () {
+      expect(
+        serviceEventFor('networkAvailable', false),
+        WindowsConnectivityEvent.networkAvailable,
+      );
+      expect(
+        serviceEventFor('systemResumed', true),
+        WindowsConnectivityEvent.systemResumed,
+      );
+      for (final name in [
+        'tunnelConnected',
+        'tunnelDisconnected',
+        'statusChanged',
+      ]) {
+        expect(serviceEventFor(name, true), isNull, reason: name);
+      }
+      expect(
+        serviceEventFor('statusChanged', false),
+        ServiceTunnelEvent.reconcile,
+      );
+      expect(
+        serviceEventFor('statusChanged', null),
+        ServiceTunnelEvent.reconcile,
+      );
+      expect(
+        serviceEventFor('tunnelConnected', false),
+        ServiceTunnelEvent.connectedElsewhere,
+      );
+      expect(
+        serviceEventFor('tunnelDisconnected', false),
+        ServiceTunnelEvent.disconnectedElsewhere,
+      );
+      // A service predating origin tracking sends no `own`.
+      expect(
+        serviceEventFor('tunnelConnected', null),
+        ServiceTunnelEvent.connected,
+      );
+      expect(
+        serviceEventFor('tunnelDisconnected', null),
+        ServiceTunnelEvent.disconnected,
+      );
+      expect(serviceEventFor('somethingNewer', false), isNull);
+      expect(serviceEventFor(null, false), isNull);
+    });
+  });
+
   group('service event hand-over', () {
+    test('a burst of preference writes is read once more, without waiting '
+        'for a tunnel change being handled', () async {
+      final delivered = <Object>[];
+      final stop = Completer<void>();
+      final reload = Completer<void>();
+      final queue = CoalescingEventQueue<Object>((event) async {
+        delivered.add(event);
+        if (event == ServiceTunnelEvent.disconnectedElsewhere) {
+          await stop.future;
+        }
+        if (event == ServicePreferencesEvent.changed && delivered.length == 2) {
+          await reload.future;
+        }
+      });
+      queue
+        ..add(ServiceTunnelEvent.disconnectedElsewhere)
+        // `fuzevpn` wrote several keys in a row.
+        ..add(ServicePreferencesEvent.changed)
+        ..add(ServicePreferencesEvent.changed)
+        ..add(ServicePreferencesEvent.changed)
+        ..add(ServiceTunnelEvent.connectedElsewhere);
+      expect(delivered, [
+        ServiceTunnelEvent.disconnectedElsewhere,
+        ServicePreferencesEvent.changed,
+      ]);
+      reload.complete();
+      await pumpEventQueue();
+      // The writes that arrived during the first read are read once.
+      expect(delivered, [
+        ServiceTunnelEvent.disconnectedElsewhere,
+        ServicePreferencesEvent.changed,
+        ServicePreferencesEvent.changed,
+      ]);
+      stop.complete();
+      await pumpEventQueue();
+      expect(delivered.last, ServiceTunnelEvent.connectedElsewhere);
+      expect(delivered, hasLength(4));
+    });
+
     test('a blocked account refresh cannot delay CLI tunnel changes', () async {
       final delivered = <Object>[];
       final profile = Completer<void>();
