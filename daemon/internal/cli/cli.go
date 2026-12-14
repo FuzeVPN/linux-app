@@ -561,7 +561,11 @@ func (p *protectionState) afterFailure() string {
 		return "The kill switch keeps blocking traffic outside the VPN. `fuzevpn disconnect` restores the normal connection."
 	}
 	if blocked := p.blocked(); len(blocked) > 0 {
-		return "A partial protection stays active: " + joinAnd(blocked) + " outside the VPN stay blocked. `fuzevpn disconnect` restores the normal connection."
+		verb := "stay"
+		if len(blocked) == 1 {
+			verb = "stays"
+		}
+		return "A partial protection stays active: " + joinAnd(blocked) + " outside the VPN " + verb + " blocked. `fuzevpn disconnect` restores the normal connection."
 	}
 	return "The protection stays armed. `fuzevpn disconnect` restores the normal connection."
 }

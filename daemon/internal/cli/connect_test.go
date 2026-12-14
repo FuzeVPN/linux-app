@@ -568,6 +568,7 @@ func TestFailedConnectionExplainsTheRemainingProtection(t *testing.T) {
 		want       string
 	}{
 		{"partial", partial, &ipc.Error{Code: "tunnel_handshake_timeout"}, "DNS and IPv6 outside the VPN stay blocked. `fuzevpn disconnect`"},
+		{"partial, one", map[string]any{"phase": "prepared", "killSwitch": false, "dnsProtection": false, "webRtcProtection": false, "splitTunnel": "exclude"}, &ipc.Error{Code: "tunnel_handshake_timeout"}, ": IPv6 outside the VPN stays blocked. `fuzevpn disconnect`"},
 		{"kill switch", map[string]any{"phase": "prepared", "killSwitch": true}, &ipc.Error{Code: "tunnel_handshake_timeout"}, "The kill switch keeps blocking"},
 		{"no protection", nil, &api.Error{Status: 503, Code: "node_unavailable"}, ""},
 		{"owned by another", map[string]any{"phase": "prepared", "killSwitch": true, "ownedByAnotherUser": true}, &ipc.Error{Code: "tunnel_handshake_timeout"}, ""},
