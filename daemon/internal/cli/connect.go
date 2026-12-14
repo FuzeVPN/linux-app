@@ -313,6 +313,12 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	if err := a.checkAttempt(ctx); err != nil {
 		return err
 	}
+	// The selection the attempt replaces, to put back if the API answers
+	// that the device cannot use the new one.
+	previous, hadPrevious, err := a.readKey(ctx, "selected_location")
+	if err != nil {
+		return err
+	}
 	if err := a.writeKey(ctx, "selected_location", location.ID); err != nil {
 		return err
 	}
@@ -328,12 +334,36 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	}
 	err = a.diagnoseAPIFailure(ctx, err)
 	if err != nil {
+		if api.IsCode(err, "device_location_locked") {
+			a.restoreSelection(ctx, location.ID, previous, hadPrevious)
+		}
 		a.releaseAfterRefusal(ctx, err)
 		a.explainRemainingProtection(ctx, err)
 		return err
 	}
 	fmt.Fprintf(a.Out, "Connected to %s.\n", location.DisplayName)
 	return nil
+}
+
+// restoreSelection puts back the location selected before an attempt the
+// API refused because the device cannot change location now. The refused
+// one would otherwise stay as the next selection, of `fuzevpn connect`
+// without a location and of the window, although the device cannot use it.
+// Only the selection this attempt wrote is replaced: one made elsewhere
+// meanwhile is newer and stays.
+func (a *App) restoreSelection(ctx context.Context, refused, previous string, hadPrevious bool) {
+	if hadPrevious && previous == refused {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	var value *string
+	if hadPrevious {
+		value = &previous
+	}
+	if _, err := a.compareAndSet(ctx, "selected_location", &refused, value); err != nil {
+		fmt.Fprintf(a.Err, "The selected location could not be put back: %s is still the next selection.\n", api.Printable(refused))
+	}
 }
 
 // accountRefusal reports an API refusal of the account itself: the same

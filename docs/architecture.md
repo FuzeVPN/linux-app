@@ -1663,7 +1663,14 @@ Tant que la migration atomique ne prend pas en charge
 AmneziaWG, l'API refuse de déplacer un appareil qui possède ce profil.
 Lors d'un refus `device_location_locked`, le client conserve les profils de
 cet appareil. Le retrait du seul profil AmneziaWG supprimerait aussi
-l'appareil logique.
+l'appareil logique. `fuzevpn connect EMPLACEMENT` remet alors l'emplacement
+choisi précédemment (`selected_location`), ou retire la clé s'il n'y en
+avait pas : l'emplacement refusé ne reste pas la « Next selection » d'un
+appareil qui ne peut pas s'y rendre. La remise passe par `compareAndSet`
+avec l'emplacement refusé pour valeur attendue (`value: null` est admis
+pour cette clé quand `expected` ne l'est pas) : un choix fait entre-temps
+par la fenêtre est conservé. Tout autre échec de connexion garde
+l'emplacement demandé.
 
 Une réponse positive de rattachement, y compris `202`, garde priorité sur
 une liste qui ne mentionne pas encore AmneziaWG. Avant de libérer un ancien
