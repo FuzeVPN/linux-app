@@ -62,6 +62,21 @@ if grep -Fxq -e semodule -e "semodule \$*" "$work/failing" 2>/dev/null; then
 fi
 EOF
 chmod +x "$work/bin/semodule"
+# SELinux is enabled only when the test creates $work/selinux-enabled;
+# restorecon only logs, or fails as listed.
+cat >"$work/bin/selinuxenabled" <<EOF
+#!/bin/sh
+test -f "$work/selinux-enabled"
+EOF
+cat >"$work/bin/restorecon" <<EOF
+#!/bin/sh
+echo "restorecon \$*" >>"$work/calls"
+if grep -Fxq restorecon "$work/failing" 2>/dev/null; then
+    echo "restorecon: simulated failure" >&2
+    exit 1
+fi
+EOF
+chmod +x "$work/bin/selinuxenabled" "$work/bin/restorecon"
 # getent finds every entry, except those the test listed in $work/missing
 # ("passwd fuzevpn-openvpn").
 cat >"$work/bin/getent" <<EOF
@@ -449,6 +464,36 @@ root=$(selinux_root selinux-deb running)
 rm "$root$selinux_cil"
 run_script core-postinstall.sh "$root" 1 configure 1.0.0
 expect_calls "postinst without the module file (deb): no semodule" "systemctl daemon-reload
+deb-systemd-invoke try-restart fuzevpnd.service"
+
+# The resolv.conf that versions up to 1.0.2 left with the type of /etc gets
+# its own back, where SELinux is enabled, before the service restarts.
+printf '200 fuzevpnd                  cil          sha256:%s \n' "$selinux_sum" >"$work/semodule-list"
+root=$(selinux_root selinux-resolv running)
+echo 'nameserver 192.0.2.1' >"$root/etc/resolv.conf"
+touch "$work/selinux-enabled"
+run_script core-postinstall.sh "$root" 0 2 2>"$work/err"
+expect_calls "rpm %post 2 under SELinux: resolv.conf relabeled before the restart" "semodule --list-modules=full --checksum
+restorecon $root/etc/resolv.conf
+systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+check "relabeling resolv.conf is quiet" test ! -s "$work/err"
+echo restorecon >"$work/failing"
+status=0
+run_script core-postinstall.sh "$root" 0 2 2>"$work/err" || status=$?
+check "postinst succeeds when resolv.conf cannot be relabeled" test "$status" = 0
+check "postinst gives the command that relabels resolv.conf" grep -Fq 'restorecon -v /etc/resolv.conf' "$work/err"
+rm -f "$work/failing"
+rm "$root/etc/resolv.conf"
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "postinst without resolv.conf: nothing to relabel" "semodule --list-modules=full --checksum
+systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+rm -f "$work/selinux-enabled" "$work/semodule-list"
+root=$(new_root resolv-no-selinux running)
+mkdir -p "$root/etc" && echo 'nameserver 192.0.2.1' >"$root/etc/resolv.conf"
+run_script core-postinstall.sh "$root" 1 configure 1.0.0
+expect_calls "postinst without SELinux enabled: resolv.conf left alone" "systemctl daemon-reload
 deb-systemd-invoke try-restart fuzevpnd.service"
 
 # --- core-preinstall.sh ------------------------------------------------------

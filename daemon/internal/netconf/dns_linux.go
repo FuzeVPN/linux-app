@@ -230,7 +230,7 @@ func (d *DNS) Maintain() bool {
 	if backup, ours, err := d.captureResolvConf(); err == nil && !ours && !backup.Missing {
 		_ = d.saveBackup(backup)
 	}
-	if err := vault.WriteFileAtomic(d.path(), d.written, 0o644); err != nil {
+	if err := replaceResolvConf(d.path(), d.written); err != nil {
 		return false
 	}
 	return true
@@ -305,7 +305,7 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 	}
 	b.WriteString("options edns0 trust-ad\n")
 	content := []byte(b.String())
-	if err := vault.WriteFileAtomic(d.path(), content, 0o644); err != nil {
+	if err := replaceResolvConf(d.path(), content); err != nil {
 		return err
 	}
 	d.written = content
@@ -372,7 +372,7 @@ func (d *DNS) restoreFile() error {
 	case backup.Symlink != "":
 		err = d.replaceWithSymlink(backup.Symlink)
 	default:
-		err = vault.WriteFileAtomic(d.path(), backup.Content, 0o644)
+		err = replaceResolvConf(d.path(), backup.Content)
 	}
 	if err != nil {
 		if damaged != nil {
@@ -393,6 +393,7 @@ func (d *DNS) replaceWithSymlink(target string) error {
 	if err := os.Symlink(target, tmp); err != nil {
 		return err
 	}
+	labelLike(tmp, d.path())
 	return os.Rename(tmp, d.path())
 }
 
@@ -414,7 +415,7 @@ func (d *DNS) regenerate() error {
 		if err != nil || len(bytes.TrimSpace(content)) == 0 || isGenerated(content) {
 			continue
 		}
-		return vault.WriteFileAtomic(d.path(), content, 0o644)
+		return replaceResolvConf(d.path(), content)
 	}
 	return errors.New("no resolver configuration to restore: " + d.path() + " still names the VPN DNS servers")
 }

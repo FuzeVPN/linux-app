@@ -1269,6 +1269,17 @@ Sans aucune de ces sources, le fichier reste en place, la sauvegarde est
 gardée et une nouvelle tentative a lieu à la déconnexion ou au démarrage
 suivants.
 
+Sous SELinux, chaque remplacement (fichier ou lien) prend le contexte du
+fichier qu'il remplace (`net_conf_t`), posé sur le fichier temporaire avant
+son renommage. Un fichier créé par le service dans `/etc` aurait sinon le
+type du dossier, `etc_t`, et NetworkManager ne pourrait plus remplacer
+`/etc/resolv.conf`, même après la déconnexion ou la désinstallation : les DNS
+d'un nouveau réseau ne seraient plus appliqués. C'était le cas jusqu'à la
+1.0.2 ; le script d'installation du paquet lance `restorecon` sur
+`/etc/resolv.conf` là où SELinux est actif, pour rendre son type à un fichier
+resté en `etc_t`. Un contexte qui ne peut pas être posé est noté dans le
+journal, et le DNS du tunnel est appliqué quand même.
+
 ## Choix du protocole
 
 Sous Linux, l'application propose **Automatique**, **WireGuard**,

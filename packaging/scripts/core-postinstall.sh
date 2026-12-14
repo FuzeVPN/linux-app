@@ -111,6 +111,24 @@ if [ -f "$selinux_module" ] && [ -f "$root/etc/selinux/config" ] && command -v s
     fi
 fi
 
+# Up to 1.0.2, fuzevpnd replaced /etc/resolv.conf with the SELinux type of
+# /etc (etc_t) instead of its own (net_conf_t), and NetworkManager could no
+# longer update it, even after FuzeVPN was removed. fuzevpnd now keeps the
+# context of the file it replaces; this gives a file left mislabeled its
+# type back. restorecon changes nothing on a file labeled as the policy
+# says.
+resolv=$root/etc/resolv.conf
+if { [ -e "$resolv" ] || [ -L "$resolv" ]; } && command -v selinuxenabled >/dev/null 2>&1 &&
+   selinuxenabled && command -v restorecon >/dev/null 2>&1; then
+    if ! output=$(restorecon "$resolv" 2>&1); then
+        {
+            echo "fuzevpn-core warning - restorecon /etc/resolv.conf failed."
+            [ -z "$output" ] || printf '%s\n' "$output"
+            echo "If NetworkManager cannot update the DNS servers, run: restorecon -v /etc/resolv.conf"
+        } >&2
+    fi
+fi
+
 running=0
 if [ -d "$root/run/systemd/system" ] && command -v systemctl >/dev/null 2>&1; then
     running=1

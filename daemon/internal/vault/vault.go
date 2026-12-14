@@ -509,6 +509,13 @@ func syncDir(dir string) {
 // WriteFileAtomic writes data to a temporary file in the same directory,
 // flushes it, then renames it over path.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
+	return WriteFileAtomicPrepared(path, data, mode, nil)
+}
+
+// WriteFileAtomicPrepared is WriteFileAtomic with prepare called on the
+// temporary file before it is written, for an attribute that must be in
+// place when the file replaces path (its SELinux context).
+func WriteFileAtomicPrepared(path string, data []byte, mode os.FileMode, prepare func(*os.File)) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, tempPrefix+"*")
 	if err != nil {
@@ -520,6 +527,9 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 		tmp.Close()
 		cleanup()
 		return err
+	}
+	if prepare != nil {
+		prepare(tmp)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
