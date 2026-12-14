@@ -115,6 +115,13 @@ func (e *Engine) prepareConnection(ctx context.Context, caller ipc.Caller, proto
 	if stops != e.stops.Load() {
 		return nil, errCancelled
 	}
+	// Tell the client whether this preparation armed the protection from
+	// nothing. The client may release such a protection when the account
+	// refuses the device before any tunnel was tried. A protection it found
+	// in place, or a tunnel, stays.
+	e.state.RLock()
+	armed := e.prot == nil && e.wgTunnel == nil && e.ovpnProc == nil
+	e.state.RUnlock()
 	if err := e.prepareLocked(ctx, caller, protocol, opts); err != nil {
 		return nil, err
 	}
@@ -127,7 +134,7 @@ func (e *Engine) prepareConnection(ctx context.Context, caller ipc.Caller, proto
 	e.prepared.Store(&preparedCommand{caller.UID, caller.PID, protocol, generation})
 	e.events.publishFor("statusChanged", caller)
 	if args.TrackStop {
-		return map[string]any{"stopGeneration": generation}, nil
+		return map[string]any{"stopGeneration": generation, "armed": armed}, nil
 	}
 	return nil, nil
 }

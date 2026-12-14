@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "Tasdiqlanishi kerak bo‘lgan elektron pochta manzili",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "Bu VPN qurilmasini qo‘shishdan oldin elektron pochta manzilingizni tasdiqlang.",
   "Retirez un appareil existant": "Mavjud qurilmani olib tashlash",
-  "Retirez un appareil existant avant de vous reconnecter.": "Hisobga qayta kirishdan oldin mavjud qurilmani olib tashlang.",
   "Identité VPN déjà utilisée": "VPN identifikatori allaqachon ishlatilmoqda",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "Bu kompyuterning VPN identifikatori allaqachon boshqa hisobga bog‘langan.",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "Yangi VPN identifikatorini ro‘yxatdan o‘tkazib bo‘lmadi. Keyinroq qayta urinib ko‘ring.",

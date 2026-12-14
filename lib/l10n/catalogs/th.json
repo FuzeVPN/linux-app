@@ -718,7 +718,6 @@
   "Adresse e-mail à confirmer": "ต้องยืนยันที่อยู่อีเมล",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "ยืนยันที่อยู่อีเมลก่อนเพิ่มอุปกรณ์ VPN นี้",
   "Retirez un appareil existant": "นำอุปกรณ์ที่มีอยู่ออก",
-  "Retirez un appareil existant avant de vous reconnecter.": "นำอุปกรณ์ที่มีอยู่ออกก่อนเชื่อมต่อใหม่",
   "Identité VPN déjà utilisée": "ข้อมูลระบุตัวตน VPN ถูกใช้งานแล้ว",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "ข้อมูลระบุตัวตน VPN ของพีซีเครื่องนี้เชื่อมโยงกับบัญชีอื่นอยู่แล้ว",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "ลงทะเบียนข้อมูลระบุตัวตน VPN ใหม่ไม่ได้ โปรดลองอีกครั้งภายหลัง",

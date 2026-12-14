@@ -149,6 +149,42 @@ func prepareAttempt(t *testing.T, e *Engine, caller ipc.Caller, protocol Protoco
 	return generation
 }
 
+// A client may release a protection its own preparation armed when the
+// account then refuses the device. Only the service knows whether the
+// preparation found a protection or a tunnel already in place.
+func TestPrepareConnectionSaysWhetherItArmedTheProtection(t *testing.T) {
+	e := stopTestEngine(t)
+	caller := ipc.Caller{PID: 41}
+	armed := func(protocol Protocol) any {
+		t.Helper()
+		result, err := e.Handle(context.Background(), caller, ipc.Request{
+			Channel: string(protocol), Method: "prepareConnection",
+			Args: json.RawMessage(`{"killSwitch":true,"trackStop":true}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.(map[string]any)["armed"]
+	}
+	if got := armed(WireGuard); got != true {
+		t.Fatalf("first preparation: armed = %v, want true", got)
+	}
+	for _, protocol := range []Protocol{WireGuard, OpenVPN} {
+		if got := armed(protocol); got != false {
+			t.Fatalf("%s over an existing protection: armed = %v, want false", protocol, got)
+		}
+	}
+	e.mu.Lock()
+	e.state.Lock()
+	e.prot = nil
+	e.wgTunnel = &wg.Tunnel{}
+	e.state.Unlock()
+	e.mu.Unlock()
+	if got := armed(WireGuard); got != false {
+		t.Fatalf("preparation beside a tunnel: armed = %v, want false", got)
+	}
+}
+
 func TestNewAttemptSupersedesEnrollmentAndFallback(t *testing.T) {
 	first, next := ipc.Caller{PID: 41}, ipc.Caller{PID: 42}
 	e := stopTestEngine(t)

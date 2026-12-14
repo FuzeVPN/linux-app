@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "Email address to confirm",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "Confirm your email address before adding this VPN device.",
   "Retirez un appareil existant": "Remove an existing device",
-  "Retirez un appareil existant avant de vous reconnecter.": "Remove an existing device before signing in again.",
   "Identité VPN déjà utilisée": "VPN identity already in use",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "This PC’s VPN identity is already linked to another account.",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "The new VPN identity could not be registered. Try again later.",

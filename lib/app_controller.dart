@@ -2643,6 +2643,35 @@ class AppController extends ChangeNotifier {
       ? 'L’état complet de la protection réseau ne peut pas être confirmé. Déconnectez-vous avant de réessayer.'
       : 'Le VPN est interrompu. Des protections partielles restent actives, mais le trafic réseau n’est pas entièrement bloqué.';
 
+  static const _accountRefusals = {
+    DeviceEnrollmentIssueKind.deviceLimit,
+    DeviceEnrollmentIssueKind.subscriptionRequired,
+    DeviceEnrollmentIssueKind.emailVerificationRequired,
+  };
+
+  /// The account refused this device before any tunnel was tried (device
+  /// limit, subscription, e-mail address to confirm): the same attempt would
+  /// be refused again, and the protection this command armed would only cut
+  /// the network until an explicit disconnection. Linux releases it. A
+  /// protection found in place, or one a tried tunnel left, stays; the
+  /// service refuses the stop if another client acted since.
+  Future<void> _releaseProtectionAfterAccountRefusal(int? operationId) async {
+    if (!PlatformFeatures.isLinux ||
+        !_accountRefusals.contains(deviceEnrollmentIssue?.kind) ||
+        !DaemonChannel.currentPreparationArmedWithoutTunnel) {
+      return;
+    }
+    try {
+      await _sendOwnDisconnect(_wireguard.disconnectAll);
+    } catch (_) {
+      // Kept: the restoration that follows shows it.
+      return;
+    }
+    if (_acceptConnectionOperation(operationId)) {
+      _retainedProtectionProtocol = null;
+    }
+  }
+
   Future<bool> _restoreRetainedNetworkProtection({
     int? operationId,
     int? expectedGeneration,
@@ -9345,6 +9374,7 @@ class AppController extends ChangeNotifier {
       }
       if (_acceptConnectionOperation(operationId) &&
           vpnStatus != VpnStatus.connected) {
+        await _releaseProtectionAfterAccountRefusal(operationId);
         await _restoreRetainedNetworkProtection(operationId: operationId);
       }
     } on PlatformException catch (error) {
@@ -12628,7 +12658,10 @@ class AppController extends ChangeNotifier {
         deviceEnrollmentIssue = const DeviceEnrollmentIssue(
           kind: DeviceEnrollmentIssueKind.deviceLimit,
           title: 'Retirez un appareil existant',
-          message: 'Retirez un appareil existant avant de vous reconnecter.',
+          // Connecting this computer adds a device: the account stays
+          // signed in.
+          message:
+              'Limite atteinte. Retirez un appareil avant d’en ajouter un autre.',
         );
         await refreshDevices();
         return;

@@ -134,6 +134,17 @@ class DaemonChannel {
   static String? get currentStopGeneration => _command?._generation;
   static bool get currentStopGenerationPrepared => _command?._prepared ?? false;
 
+  /// Whether the first preparation of this command armed the protection
+  /// (the service had neither a protection nor a tunnel) and no tunnel was
+  /// tried since. Only such a protection may be released when the account
+  /// refuses the device.
+  static bool get currentPreparationArmedWithoutTunnel {
+    final command = _command;
+    return command != null &&
+        command._armed == true &&
+        !command._activationTried;
+  }
+
   static bool resumeStopGeneration(
     String? generation, {
     bool prepared = false,
@@ -319,6 +330,10 @@ class _ConnectionCommand {
   bool _prepared = false;
   bool _trackedDisconnect = false;
   bool _finished = false;
+  // Set by the first preparation only: a later one finds the protection of
+  // the first in place.
+  bool? _armed;
+  bool _activationTried = false;
 
   static String? generationOf(Object? reply) {
     final value = reply is Map ? reply['stopGeneration'] : null;
@@ -385,8 +400,10 @@ class _ConnectionCommand {
         if (claim) 'newAttempt': true,
       };
     }
+    if (activations.contains(method)) _activationTried = true;
     try {
       final result = await call(method, arguments);
+      if (prepare) _armed ??= result is Map && result['armed'] == true;
       if (disconnect) {
         // A protocol switch deliberately advances the generation. Accept
         // only its own reply, never a later observation of another client.

@@ -238,6 +238,68 @@ func TestRegistrationRefusalIsNotRetriedWithOpenVPN(t *testing.T) {
 	}
 }
 
+// A refusal of the account before any tunnel does not leave the network cut
+// by the protection the command armed. A protection the command found in
+// place stays, and so does one after a refused location or a tunnel that
+// did not come up (CLI-225).
+func TestAccountRefusalReleasesOnlyTheProtectionTheCommandArmed(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status        int
+		code          string
+		armed, tunnel bool
+		released      bool
+	}{
+		{"device limit 403", http.StatusForbidden, "device_limit", true, false, true},
+		{"device limit 409", http.StatusConflict, "device_limit", true, false, true},
+		{"subscription", http.StatusForbidden, "subscription_required", true, false, true},
+		{"protection found in place", http.StatusConflict, "device_limit", false, false, false},
+		{"location refused", http.StatusServiceUnavailable, "node_unavailable", true, false, false},
+		{"tunnel failed", http.StatusCreated, "", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, app := connectingDaemon(t, &portalProbe{})
+			d.handle("wireguard.prepareConnection", func(json.RawMessage) (any, *ipc.Error) {
+				return map[string]any{"stopGeneration": "g1", "armed": tc.armed}, nil
+			})
+			d.handle("wireguard.connect", func(json.RawMessage) (any, *ipc.Error) {
+				return nil, &ipc.Error{Code: "tunnel_handshake_timeout"}
+			})
+			var stop atomic.Value
+			d.handle("wireguard.disconnectAll", func(raw json.RawMessage) (any, *ipc.Error) {
+				stop.Store(string(raw))
+				d.handle("system.status", statusWith(nil, nil))
+				return nil, nil
+			})
+			connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/devices" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(tc.status)
+				if tc.tunnel {
+					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1"})
+					return
+				}
+				fmt.Fprintf(w, `{"error":%q}`, tc.code)
+			})
+			err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
+			if tc.tunnel != hasServiceCode(err, "tunnel_handshake_timeout") || !tc.tunnel && !api.IsCode(err, tc.code) {
+				t.Fatalf("wrong error: %v", err)
+			}
+			raw, _ := stop.Load().(string)
+			if released := raw != ""; released != tc.released {
+				t.Fatalf("released = %t, want %t", released, tc.released)
+			}
+			if tc.released && raw != `{"stopGeneration":"g1"}` {
+				t.Fatalf("the release is not conditional on this preparation: %s", raw)
+			}
+			if kept := strings.Contains(errOut(app), "The kill switch keeps blocking"); kept == tc.released {
+				t.Fatalf("protection message after the failure: %q", errOut(app))
+			}
+		})
+	}
+}
+
 func TestEnrollmentRequiresAConfirmedBinding(t *testing.T) {
 	for _, readFailure := range []bool{false, true} {
 		t.Run(fmt.Sprintf("readFailure=%v", readFailure), func(t *testing.T) {

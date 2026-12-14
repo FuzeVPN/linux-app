@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "نشانی ایمیل نیازمند تأیید",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "پیش از افزودن این دستگاه VPN، نشانی ایمیل خود را تأیید کنید.",
   "Retirez un appareil existant": "یک دستگاه موجود را حذف کنید",
-  "Retirez un appareil existant avant de vous reconnecter.": "پیش از ورود دوباره، یک دستگاه موجود را حذف کنید.",
   "Identité VPN déjà utilisée": "هویت VPN از قبل استفاده شده است",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "هویت VPN این رایانه از قبل به حساب دیگری مرتبط است.",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "هویت VPN جدید ثبت نشد. بعداً دوباره تلاش کنید.",

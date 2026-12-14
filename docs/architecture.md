@@ -1105,6 +1105,16 @@ du moteur avec `openvpn.isAvailable`. Si l'emplacement ne propose pas le
 protocole retenu, la CLI refuse avant d'armer la protection ou d'enregistrer
 l'appareil. Elle ne demande la double pile qu'au premier enregistrement
 et refait la demande en IPv4 seul sur `503 ipv6_unavailable`.
+Avec `"trackStop":true`, la réponse de `prepareConnection` contient aussi
+`armed` : vrai quand cette préparation a armé la protection alors que le
+service n'avait ni protection ni tunnel. Si le compte refuse ensuite
+l'appareil avant tout essai de tunnel (`device_limit`,
+`subscription_required` ou `email_verification_required`, réponse complète
+de l'API), la commande retire cette protection par `wireguard.disconnectAll`
+avec sa génération d'arrêt : le réseau reste ouvert, puisqu'aucun tunnel n'a
+échoué. L'interface applique la même règle à sa propre commande. Une
+protection trouvée en place, un tunnel déjà essayé ou tout autre échec
+gardent la protection, décrite comme suit.
 Après un échec, elle lit `system.status` : au compte
 propriétaire, elle dit ce que la protection bloque encore (tout avec le kill
 switch, sinon DNS, IPv6 et UDP selon les réglages) et que `fuzevpn

@@ -328,11 +328,42 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	}
 	err = a.diagnoseAPIFailure(ctx, err)
 	if err != nil {
+		a.releaseAfterRefusal(ctx, err)
 		a.explainRemainingProtection(ctx, err)
 		return err
 	}
 	fmt.Fprintf(a.Out, "Connected to %s.\n", location.DisplayName)
 	return nil
+}
+
+// accountRefusal reports an API refusal of the account itself: the same
+// command would be refused again, whatever the network or the location.
+func accountRefusal(err error) bool {
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || apiErr.Incomplete {
+		return false
+	}
+	switch apiErr.Code {
+	case "device_limit", "subscription_required", "email_verification_required":
+		return true
+	}
+	return false
+}
+
+// releaseAfterRefusal lifts the protection this command armed when the
+// account refused the device: no tunnel was tried, and the kill switch
+// would only cut the network until `fuzevpn disconnect`. A protection found
+// in place stays, and so does one after any other failure, such as a
+// tunnel that did not come up. The stop is conditional: it is refused if
+// another client prepared, connected or stopped since this preparation.
+func (a *App) releaseAfterRefusal(ctx context.Context, cause error) {
+	attempt := &a.enrollment
+	if !attempt.armed || attempt.generation == "" || !accountRefusal(cause) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = a.daemon.Call(ctx, "wireguard", "disconnectAll", map[string]string{"stopGeneration": attempt.generation}, nil)
 }
 
 // hasServiceCode reports whether err is a service error with one of codes.
@@ -632,6 +663,7 @@ func (a *App) prepareConnection(ctx context.Context, client *api.Client, protoco
 	}
 	var prepared struct {
 		StopGeneration string `json:"stopGeneration"`
+		Armed          bool   `json:"armed"`
 	}
 	if err := a.daemon.Call(ctx, protocol, "prepareConnection", args, &prepared); err != nil {
 		return err
@@ -640,6 +672,7 @@ func (a *App) prepareConnection(ctx context.Context, client *api.Client, protoco
 		return &ipc.Error{Code: "operation_cancelled"}
 	}
 	attempt.generation = prepared.StopGeneration
+	attempt.armed = prepared.Armed
 	if prepared.StopGeneration != "" {
 		opts["stopGeneration"] = prepared.StopGeneration
 	}

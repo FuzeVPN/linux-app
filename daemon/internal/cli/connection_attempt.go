@@ -40,6 +40,9 @@ func (a *App) stopGeneration(ctx context.Context) (string, error) {
 type connectionAttempt struct {
 	generation string
 	tracked    bool
+	// armed tells that the preparation of this command armed the
+	// protection: the service had neither a protection nor a tunnel.
+	armed bool
 
 	deviceID    string
 	deviceSet   bool // distinguish an absent key from a stored empty string

@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "確認が必要なメールアドレス",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "このVPNデバイスを追加する前に、メールアドレスを確認してください。",
   "Retirez un appareil existant": "既存のデバイスを削除",
-  "Retirez un appareil existant avant de vous reconnecter.": "再接続する前に、既存のデバイスを削除してください。",
   "Identité VPN déjà utilisée": "VPN IDはすでに使用されています",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "このPCのVPN IDはすでに別のアカウントに関連付けられています。",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "新しいVPN IDを登録できませんでした。後でもう一度お試しください。",

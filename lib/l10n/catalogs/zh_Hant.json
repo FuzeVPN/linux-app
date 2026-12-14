@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "待確認的電子郵件地址",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "請先確認您的電子郵件地址，再新增此 VPN 裝置。",
   "Retirez un appareil existant": "移除現有裝置",
-  "Retirez un appareil existant avant de vous reconnecter.": "重新登入前請先移除現有裝置。",
   "Identité VPN déjà utilisée": "VPN 身分已在使用中",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "此電腦的 VPN 身分已與另一個帳戶關聯。",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "無法註冊新的 VPN 身分。請稍後重試。",

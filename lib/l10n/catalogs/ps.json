@@ -717,7 +717,6 @@
   "Adresse e-mail à confirmer": "برېښنالیک پته تایید ته اړتیا لري",
   "Confirmez votre adresse e-mail avant d’ajouter cet appareil VPN.": "د دې VPN وسیلې له اضافه کولو مخکې خپل برېښنالیک تایید کړئ.",
   "Retirez un appareil existant": "یوه موجوده وسیله لیرې کړئ",
-  "Retirez un appareil existant avant de vous reconnecter.": "حساب ته له بیا ننوتلو مخکې یوه موجوده وسیله لیرې کړئ.",
   "Identité VPN déjà utilisée": "VPN پېژندنه لا دمخه کارول کېږي",
   "L’identité VPN de ce PC est déjà liée à un autre compte.": "د دې کمپیوټر VPN پېژندنه لا دمخه له بل حساب سره تړلې ده.",
   "La nouvelle identité VPN n’a pas pu être inscrite. Réessayez plus tard.": "نوې VPN پېژندنه ثبت نه شوه. وروسته بیا هڅه وکړئ.",
