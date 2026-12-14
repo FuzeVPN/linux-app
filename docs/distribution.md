@@ -588,15 +588,3 @@ avec l'empreinte de la clé de signature avant de lancer ces commandes.
 rclone sync r2:fuzevpn-repo ./repo &&
   RELEASE_DIR=./release UPLOAD=r2:fuzevpn-repo tools/publish-repos.sh dist ./repo
 ```
-
-## Avant la première version
-
-1. Choisir l'URL du dépôt (par défaut `https://repo.fuzevpn.com`) et créer le
-   bucket et l'enregistrement DNS.
-2. Créer la clé de signature et versionner sa partie publique.
-3. Renseigner le mainteneur des paquets (`MAINTAINER`, adresse de contact
-   publique).
-4. Créer le dépôt GitHub (par exemple `FuzeVPN/linux-app`), les secrets,
-   l'environnement `release` et ses protections (« Publication »).
-5. Tester les paquets sur une machine réelle (voir
-   [développement](developpement.md#ce-que-les-tests-ne-couvrent-pas)).
