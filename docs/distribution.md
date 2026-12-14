@@ -154,7 +154,8 @@ fichiers et au lancement d'OpenVPN sous son compte (`CAP_SETUID`,
 de fichiers en lecture seule sauf `/etc` (remplacement de `resolv.conf` ;
 dans `/etc`, ce qui donne root à qui l'écrit est en lecture seule :
 `sudoers`, `pam.d`, `polkit-1`, `systemd`, `cron.*`, `passwd`, `shadow`,
-`modprobe.d`, `ssh`, sources APT et DNF...), `/var/lib/fuzevpn`
+`modprobe.d`, `ssh`, sources APT et DNF... ; sous SELinux, `shadow`,
+`gshadow` et `selinux` restent en écriture, voir `docs/architecture.md`), `/var/lib/fuzevpn`
 et `/run/fuzevpn`, seul périphérique `/dev/net/tun`, familles de sockets
 UNIX, IPv4, IPv6 et netlink, filtre d'appels système `@system-service
 @module` plus `adjtimex` (lecture de l'état de synchronisation de l'horloge ;

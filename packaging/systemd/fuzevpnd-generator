@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+#
+# systemd generator of fuzevpn-core, installed in
+# /usr/lib/systemd/system-generators and run by systemd at boot and at each
+# daemon-reload, with the directories for generated units as arguments.
+#
+# fuzevpnd.service makes read-only the files of /etc that give root to
+# whoever writes them (ReadOnlyPaths=): systemd mounts each one over itself
+# when the service starts. The SELinux policy of Fedora and EL forbids that
+# mount on files of security types: shadow_t (/etc/shadow, /etc/gshadow) and
+# selinux_config_t (/etc/selinux). The service would then never start
+# (status=226/NAMESPACE, avc: denied { mounton }), so these three paths are
+# added here, and only where no SELinux policy can refuse the mount.
+#
+# A policy is loaded through selinuxfs, which stays mounted afterwards: the
+# paths are left out whenever selinuxfs is mounted, enforcing or permissive
+# (setenforce can switch between them at any time, without a new run of
+# this generator). A kernel that enables SELinux but where no policy was
+# loaded and selinuxfs is not mounted (WSL, for one) refuses nothing and
+# keeps the paths. In doubt, the paths are left out: the service must start.
+set -u
+
+dir=${1:-}
+if [ -z "$dir" ]; then
+    echo "usage: $0 NORMAL_DIR [EARLY_DIR LATE_DIR]" >&2
+    exit 2
+fi
+# Test hook (packaging/tests/run.sh): prefix of the paths below.
+root=${FUZEVPN_PKG_ROOT:-}
+
+mounts=$(cat "$root/proc/self/mounts" 2>/dev/null) || exit 0
+case $mounts in
+    '' | *selinuxfs*) exit 0 ;;
+esac
+
+mkdir -p "$dir/fuzevpnd.service.d" || exit 0
+cat >"$dir/fuzevpnd.service.d/50-security-files.conf" <<'EOF' || exit 0
+# Written by /usr/lib/systemd/system-generators/fuzevpnd-generator because
+# no SELinux policy is loaded. See that file and fuzevpnd.service.
+[Service]
+ReadOnlyPaths=-/etc/shadow -/etc/gshadow -/etc/selinux
+EOF
+exit 0

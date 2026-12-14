@@ -620,9 +620,15 @@ check "unit: read-only paths are set" test -n "$read_only"
 check "unit: every read-only path is optional and under /etc" \
     bash -c '! grep -Evq "^-/etc/[a-zA-Z0-9._/-]*[a-zA-Z0-9]\$" <<<"$1"' _ "$read_only"
 check "unit: resolv.conf is not read-only" bash -c '! grep -q resolv <<<"$1"' _ "$read_only"
-for path in sudoers sudoers.d systemd cron.d pam.d polkit-1 shadow passwd ld.so.preload modprobe.d \
-    alternatives ld.so.cache sudo.conf tmpfiles.d fstab default sysconfig NetworkManager apparmor.d selinux; do
+for path in sudoers sudoers.d systemd cron.d pam.d polkit-1 passwd group ld.so.preload modprobe.d \
+    alternatives ld.so.cache sudo.conf tmpfiles.d fstab default sysconfig NetworkManager apparmor.d; do
     check "unit: /etc/$path is read-only" grep -qx -- "-/etc/$path" <<<"$read_only"
+done
+# The SELinux policy of Fedora and EL forbids systemd to mount over these:
+# with them in the unit, the service never starts there (226/NAMESPACE).
+# The generator adds them where no SELinux policy is loaded.
+for path in shadow gshadow selinux; do
+    check "unit: /etc/$path is left to the generator" bash -c '! grep -qx -- "$1" <<<"$2"' _ "-/etc/$path" "$read_only"
 done
 check "unit: no home directory, one writable path" \
     bash -c "grep -qx 'ProtectSystem=strict' $unit && grep -qx 'ProtectHome=yes' $unit && [ \"\$(grep -c '^ReadWritePaths=' $unit)\" = 1 ]"
@@ -645,6 +651,49 @@ check "unit: one bounding set" test "$(grep -c '^CapabilityBoundingSet=' "$unit"
 check "unit: no executable gains privileges (confined OpenVPN)" directive 'NoNewPrivileges=yes'
 check "unit: the calls that change the account are allowed" bash -c "grep -q '^SystemCallFilter=@system-service ' $unit"
 check "unit: no ambient capability for the service itself" bash -c "! grep -q '^AmbientCapabilities=' $unit"
+
+# --- systemd generator -------------------------------------------------------
+
+generator=packaging/systemd/fuzevpnd-generator
+check "generator: installed where systemd runs generators, executable" \
+    bash -c "grep -A2 -x '  - src: $generator' packaging/nfpm-core.yaml | grep -qx '    dst: /usr/lib/systemd/system-generators/fuzevpnd-generator' &&
+        grep -A2 -x '  - src: $generator' packaging/nfpm-core.yaml | grep -qx '    file_info: {mode: 0755}'"
+check "generator: POSIX shell" bash -c "head -1 $generator | grep -qx '#!/bin/sh'"
+# generate NAME MOUNTS: runs the generator against a root whose
+# /proc/self/mounts holds MOUNTS (absent when "-"). Prints the read-only
+# paths it added, one per line.
+generate() {
+    local root=$work/generator/$1
+    mkdir -p "$root/proc/self" "$root/out"
+    [[ "$2" == - ]] || printf '%s' "$2" >"$root/proc/self/mounts"
+    if ! FUZEVPN_PKG_ROOT=$root sh "$generator" "$root/out" "$root/out" "$root/out"; then
+        echo "generator failed"
+        return
+    fi
+    if [[ -d "$root/out/fuzevpnd.service.d" ]]; then
+        cat "$root/out/fuzevpnd.service.d"/*.conf | grep '^ReadOnlyPaths=' | sed 's/^ReadOnlyPaths=//' | tr ' ' '\n'
+    fi
+}
+mounts='sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+/dev/vda1 / ext4 rw,relatime 0 0
+'
+generated=$(generate plain "$mounts" || true)
+check "generator: without SELinux, adds exactly shadow, gshadow and selinux" \
+    test "$generated" = "$(printf '%s\n' -/etc/shadow -/etc/gshadow -/etc/selinux)"
+check "generator: the drop-in is a [Service] section" \
+    grep -qx '\[Service\]' "$work/generator/plain/out/fuzevpnd.service.d/50-security-files.conf"
+check "generator: SELinux policy loaded (selinuxfs mounted), adds nothing" \
+    test -z "$(generate selinux "${mounts}selinuxfs /sys/fs/selinux selinuxfs rw,nosuid,noexec,relatime 0 0
+")"
+check "generator: /proc/self/mounts unreadable, adds nothing" test -z "$(generate absent -)"
+check "generator: /proc/self/mounts empty, adds nothing" test -z "$(generate empty '')"
+check "generator: without arguments, fails" bash -c "! sh $generator 2>/dev/null"
+# Unit and generator together: the same rules as the unit alone.
+check "unit and generator: every read-only path is optional and under /etc" \
+    bash -c '! grep -Evq "^-/etc/[a-zA-Z0-9._/-]*[a-zA-Z0-9]\$" <<<"$1"' _ "$generated"
+check "unit and generator: no path twice" \
+    test -z "$(printf '%s\n%s\n' "$read_only" "$generated" | sort | uniq -d)"
 
 # --- check-bundle.sh ---------------------------------------------------------
 
