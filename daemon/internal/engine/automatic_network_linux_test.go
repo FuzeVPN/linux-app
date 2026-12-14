@@ -156,6 +156,54 @@ func TestAutomaticNetworkChangesInvalidateLateResults(t *testing.T) {
 	}
 }
 
+// The app waits two seconds for an answer and the request ends when it stops
+// waiting. A success it reports must still clear the block it learned when
+// the service was busy meanwhile: otherwise WireGuard stays skipped for a
+// day on a network where it works.
+func TestAutomaticNetworkRecordsAResultTheClientStoppedWaitingFor(t *testing.T) {
+	e := apiTestEngine(t)
+	e.automatic.identify = func(ctx context.Context) string {
+		if ctx.Err() != nil {
+			return "" // As physicalNetworkID does.
+		}
+		return "wifi-A"
+	}
+	const city = "node"
+	epoch := automaticCall(t, e, city, "", "", false)["generation"].(string)
+	automaticCall(t, e, city, epoch, "wireguard", true)
+	automaticCall(t, e, city, epoch, "amneziawg", true)
+
+	report := func(step string, blocked bool) {
+		raw, err := json.Marshal(automaticNetworkArgs{
+			Location: city, Generation: epoch, Step: step, Blocked: &blocked,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The service is busy: the app gives up before the lock is free.
+		e.automatic.mu.Lock()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = e.Handle(ctx, ipc.Caller{}, ipc.Request{
+				Channel: "system", Method: "automaticNetwork", Args: raw,
+			})
+		}()
+		cancel()
+		e.automatic.mu.Unlock()
+		<-done
+	}
+	report("wireguard", false)
+	if p := automaticCall(t, e, city, "", "", false); p["wireguard"] != false || p["amneziawg"] != true {
+		t.Fatalf("a success reported by a client that stopped waiting was lost: %v", p)
+	}
+	report("wireguard", true)
+	if p := automaticCall(t, e, city, "", "", false); p["wireguard"] != true || p["generation"] != epoch {
+		t.Fatalf("a block reported by a client that stopped waiting was lost: %v", p)
+	}
+}
+
 func TestAutomaticNetworkRejectsEntriesAndIncompleteResults(t *testing.T) {
 	e := apiTestEngine(t)
 	e.automatic.identify = func(context.Context) string { return "mobile" }

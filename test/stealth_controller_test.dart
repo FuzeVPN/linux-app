@@ -1232,6 +1232,38 @@ void main() {
       expect(api.entriesRequests, hasLength(1));
     });
 
+    // P14 after P08: both direct steps were learned blocked and Stealth is
+    // not available. The chain retries WireGuard, which now works: that
+    // success must clear its block, as a manual one does. Otherwise, once
+    // Stealth is offered again, Automatic would skip WireGuard for up to a
+    // day on a network where it works.
+    test(
+      'sans Furtif, un succès WireGuard en Automatique efface son blocage',
+      () async {
+        final stealthEngine = transport.engine;
+        transport.engine = null;
+        app = await makeClient();
+        network.blocked.addAll([
+          VpnProtocolPreference.wireGuard,
+          VpnProtocolPreference.amneziaWg,
+        ]);
+        await app.quickConnect();
+        expect(transport.attempts, [wg]);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(network.blocked, {VpnProtocolPreference.amneziaWg});
+
+        await app.disconnectVpn();
+        transport
+          ..attempts.clear()
+          ..engine = stealthEngine;
+        app = await makeClient();
+        await app.quickConnect();
+        expect(transport.attempts, [wg]);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.stealthActive, isFalse);
+      },
+    );
+
     test(
       'si seul WireGuard est bloqué, AmneziaWG démarre en premier',
       () async {

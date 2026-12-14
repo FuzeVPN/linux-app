@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,9 @@ const (
 	automaticNetworkRecord = "automatic-network.json"
 	automaticRetryInterval = 24 * time.Hour
 	maxAutomaticNodes      = 256
+	// How long the service keeps trying to record a reported result after
+	// the client stopped waiting.
+	automaticUpdateTimeout = 10 * time.Second
 )
 
 // Keep only the current physical network. The watch also records a round
@@ -84,20 +88,35 @@ func (e *Engine) handleAutomaticNetwork(ctx context.Context, caller ipc.Caller, 
 		!update && (args.Generation != "" || args.Step != "") {
 		return nil, ipc.Errorf("invalid_argument", "invalid automatic protocol hint")
 	}
+	// The client waits two seconds at most and the request ends when it
+	// stops waiting. A result it reports was measured already: a busy
+	// service or store must not lose it, so record it within a limit of
+	// its own. A read that nobody waits for any more is abandoned.
+	notRecorded := func(reason string) (any, *ipc.Error) {
+		if update {
+			slog.Info("automatic protocol result not recorded", "step", args.Step, "reason", reason)
+		}
+		return nil, nil
+	}
+	if update {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), automaticUpdateTimeout)
+		defer cancel()
+	}
 	n := &e.automatic
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if ctx.Err() != nil {
-		return nil, nil
+		return notRecorded("timeout")
 	}
 	network := n.observe(ctx)
 	if network == "" {
-		return nil, nil
+		return notRecorded("network not identified")
 	}
 	var hints automaticHints
 	err := e.vault.ReadJSON(caller.UID, automaticNetworkRecord, &hints)
 	if err != nil && !errors.Is(err, vault.ErrNotFound) && !errors.Is(err, vault.ErrDamaged) {
-		return nil, nil
+		return notRecorded("storage unreadable")
 	}
 	// Read and write failures never fail a connection. Elapsed wall time
 	// includes suspend. A backward clock jump forces a new direct attempt.
@@ -107,7 +126,7 @@ func (e *Engine) handleAutomaticNetwork(ctx context.Context, caller ipc.Caller, 
 		now.Before(hints.Started) || now.Sub(hints.Started) >= automaticRetryInterval
 	if reset {
 		if update {
-			return nil, nil // A result from a previous network or day.
+			return notRecorded("network changed or retry day elapsed")
 		}
 		hints = automaticHints{
 			Network: network, Change: n.change, Generation: newEpoch(),
@@ -118,7 +137,7 @@ func (e *Engine) handleAutomaticNetwork(ctx context.Context, caller ipc.Caller, 
 	steps := hints.Nodes[key]
 	if update {
 		if args.Generation != hints.Generation {
-			return nil, nil
+			return notRecorded("earlier generation")
 		}
 		if args.Step == "wireguard" {
 			steps.WireGuard = *args.Blocked
@@ -131,12 +150,15 @@ func (e *Engine) handleAutomaticNetwork(ctx context.Context, caller ipc.Caller, 
 			delete(hints.Nodes, key)
 		} else {
 			if _, found := hints.Nodes[key]; !found && len(hints.Nodes) >= maxAutomaticNodes {
-				return nil, nil
+				return notRecorded("too many nodes")
 			}
 			hints.Nodes[key] = steps
 		}
-		if ctx.Err() != nil || e.vault.WriteJSON(caller.UID, automaticNetworkRecord, hints) != nil {
-			return nil, nil
+		if ctx.Err() != nil {
+			return notRecorded("timeout")
+		}
+		if e.vault.WriteJSON(caller.UID, automaticNetworkRecord, hints) != nil {
+			return notRecorded("storage write failed")
 		}
 	}
 	return map[string]any{

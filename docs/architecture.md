@@ -1350,6 +1350,13 @@ signaler un résultat, l'application ajoute `generation`, `step` et
 `blocked` à la requête. Le service vérifie que le réseau et la génération
 n'ont pas changé. S'il ne peut pas identifier le réseau ou fournir les
 indicateurs, l'application essaie les étapes dans l'ordre normal.
+L'application attend au plus 2 s chaque réponse, et la requête se termine
+quand elle cesse d'attendre. Un résultat signalé a déjà été mesuré : le
+service l'enregistre quand même, dans une limite de 10 s, même si le service
+ou le stockage étaient occupés. Un résultat non enregistré (autre réseau ou
+nouvelle journée, génération dépassée, réseau non identifié, stockage en
+échec) laisse une ligne `automatic protocol result not recorded` dans le
+journal, avec l'étape et la raison, sans empreinte.
 
 ### Préparation des profils
 
