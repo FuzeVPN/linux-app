@@ -678,15 +678,24 @@ class AppStrings {
         normalized;
   }
 
+  /// Whether [query] is found in the code of the country or in its name, as
+  /// displayed or in English, or is its whole name in another language. A
+  /// part of a name in another language does not count: "frank" would
+  /// otherwise find France through its German name, Frankreich, next to
+  /// Frankfurt.
   bool countryMatches(String code, String query) {
     final normalized = code.trim().toUpperCase();
     final search = query.trim().toLowerCase();
     return normalized.toLowerCase().contains(search) ||
-        translationCatalogs.values.any(
-          (catalog) =>
-              catalog['@country:$normalized']?.toLowerCase().contains(search) ??
-              false,
-        );
+        [this, forLanguage(AppLanguage.english)].any(
+          (strings) =>
+              strings.countryName(normalized).toLowerCase().contains(search),
+        ) ||
+        (search.isNotEmpty &&
+            translationCatalogs.values.any(
+              (catalog) =>
+                  catalog['@country:$normalized']?.toLowerCase() == search,
+            ));
   }
 
   static bool hasCompleteCatalog(AppLanguage language) {

@@ -219,6 +219,34 @@ void main() {
     }
     expect(AppStrings.forLanguage(AppLanguage.english).countryName('zz'), 'ZZ');
   });
+
+  test('a country is found by a part of its name in the interface language '
+      'or in English, and only by its whole name in another language', () {
+    final english = AppStrings.forLanguage(AppLanguage.english);
+    final french = AppStrings.forLanguage(AppLanguage.french);
+    final german = AppStrings.forLanguage(AppLanguage.german);
+    expect(german.countryName('FR'), 'Frankreich');
+    // "frank" is the start of Frankfurt, and of France in German only.
+    expect(english.countryMatches('FR', 'frank'), isFalse);
+    expect(french.countryMatches('FR', 'frank'), isFalse);
+    expect(german.countryMatches('FR', 'frank'), isTrue);
+    for (final strings in [english, french, german]) {
+      expect(strings.countryMatches('FR', ' FRANC '), isTrue);
+      expect(strings.countryMatches('fr', 'fr'), isTrue);
+      expect(strings.countryMatches('DE', 'germ'), isTrue);
+    }
+    expect(french.countryMatches('DE', 'allem'), isTrue);
+    expect(german.countryMatches('DE', 'deutsch'), isTrue);
+    expect(english.countryMatches('DE', 'allem'), isFalse);
+    expect(english.countryMatches('DE', 'deutsch'), isFalse);
+    expect(german.countryMatches('DE', 'allem'), isFalse);
+    // Someone who types the name of a country in their own language is
+    // still understood, once the name is complete.
+    expect(english.countryMatches('DE', 'Deutschland'), isTrue);
+    expect(english.countryMatches('DE', ' allemagne '), isTrue);
+    expect(english.countryMatches('FR', 'Frankreich'), isTrue);
+    expect(english.countryMatches('FR', ''), isTrue);
+  });
 }
 
 List<String> _parameters(String text) => RegExp(

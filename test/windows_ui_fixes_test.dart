@@ -439,6 +439,17 @@ void main() {
       expect(find.text('Frankfurt · Germany'), findsOneWidget, reason: query);
       expect(find.text('No location found'), findsNothing);
     }
+    // Only the whole name counts in another language: a part of it would
+    // find France for "frank", through its German name.
+    for (final query in ['Deutsch', 'Allem']) {
+      await tester.enterText(
+        find.byKey(const ValueKey('location-search')),
+        query,
+      );
+      await tester.pump();
+      expect(find.text('Frankfurt 1'), findsNothing, reason: query);
+      expect(find.text('No location found'), findsOneWidget, reason: query);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

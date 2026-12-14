@@ -348,6 +348,64 @@ void main() {
     },
   );
 
+  for (final (language, findsFrance) in [
+    (AppLanguage.english, false),
+    (AppLanguage.french, false),
+    // France is "Frankreich" in German only.
+    (AppLanguage.german, true),
+  ]) {
+    testWidgets('search matches a country name in the ${language.name} '
+        'interface, not in every language', (tester) async {
+      const frankfurt = Location(
+        id: 'frankfurt-01',
+        city: 'Frankfurt',
+        countryCode: 'DE',
+        displayName: 'frankfurt-01',
+      );
+      const gravelines = Location(
+        id: 'gravelines-03',
+        city: 'Gravelines',
+        countryCode: 'FR',
+        displayName: 'gravelines-03',
+      );
+      const roubaix = Location(
+        id: 'roubaix-01',
+        city: 'Roubaix',
+        countryCode: 'FR',
+        displayName: 'roubaix-01',
+      );
+      final controller = _HierarchyController()
+        ..language = language
+        ..locations = [frankfurt, gravelines, roubaix]
+        ..selectedLocation = frankfurt;
+      await _pump(tester, controller);
+
+      Future<void> search(String query, List<Location> expected) async {
+        await tester.enterText(_key('location-search'), query);
+        await tester.pumpAndSettle();
+        expect(
+          [
+            for (final location in [frankfurt, gravelines, roubaix])
+              if (_key('location-server-${location.id}').evaluate().isNotEmpty)
+                location.id,
+          ],
+          [for (final location in expected) location.id],
+          reason: query,
+        );
+      }
+
+      await search('frank', [
+        frankfurt,
+        if (findsFrance) ...[gravelines, roubaix],
+      ]);
+      // City, identifier, country code, and the English country name.
+      await search('Roub', [roubaix]);
+      await search('gravelines-03', [gravelines]);
+      await search('FR', [frankfurt, gravelines, roubaix]);
+      await search('France', [gravelines, roubaix]);
+    });
+  }
+
   testWidgets(
     'a refreshed catalogue returns from a removed city to its surviving parent',
     (tester) async {
