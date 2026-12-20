@@ -746,6 +746,15 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
     );
+    List<Widget> amneziaWgTiles() => [
+      const Divider(height: 1),
+      tile(
+        VpnProtocolPreference.amneziaWg,
+        'AmneziaWG',
+        'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.',
+      ),
+      if (amneziaWgNote != null) note(amneziaWgNote),
+    ];
     return _SettingsPanel(
       icon: Icons.tune_outlined,
       title: 'Protocole VPN',
@@ -761,7 +770,9 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
           },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            // Automatic, WireGuard, OpenVPN, AmneziaWG, then Stealth: each
+            // Linux: Automatic, WireGuard, AmneziaWG, OpenVPN, then Stealth,
+            // so the panel follows the sequence Automatic tries; OpenVPN is a
+            // manual choice. Elsewhere AmneziaWG stays after OpenVPN. Each
             // description says what the choice brings, not how it works.
             children: [
               tile(
@@ -779,21 +790,14 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
                 'WireGuard',
                 'Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.',
               ),
+              if (linux) ...amneziaWgTiles(),
               const Divider(height: 1),
               tile(
                 VpnProtocolPreference.openVpn,
                 'OpenVPN',
                 'La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.',
               ),
-              if (linux || controller.amneziaWgOffered) ...[
-                const Divider(height: 1),
-                tile(
-                  VpnProtocolPreference.amneziaWg,
-                  'AmneziaWG',
-                  'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.',
-                ),
-                if (amneziaWgNote != null) note(amneziaWgNote),
-              ],
+              if (!linux && controller.amneziaWgOffered) ...amneziaWgTiles(),
               if (stealthShown) ...[
                 const Divider(height: 1),
                 tile(

@@ -963,6 +963,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	peer, routeEndpoints, keepalive := server, []netip.AddrPort{server}, 25*time.Second
 	var stealthBase stealth.StartConfig
 	var firstTry *stealthTry
+	var replies []firewall.StealthReply
 	if stealthPlan == nil {
 		e.state.Lock()
 		e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: plan.port, Protocol: "udp"}}
@@ -973,18 +974,19 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		// routing are gone: through its table, an address family this
 		// network lacks would look routable.
 		*stealthPlan = stealthPlan.usable(e.cfg.Mark)
+		replies = stealthPlan.replies
 		listen, reservation, err := stealthListen()
 		if err != nil {
 			slog.Error("no local port for the stealth engine", "error", err)
 			return nil, fail(errTunnel)
 		}
-		// No endpoint exception and no routing rule for the server (rule
-		// 5261): only the marked connections of the engine leave for an
-		// entry, and the tunnel never sends UDP to the server directly.
+		// No endpoint exception or UDP rule for the server. On a strict
+		// IPv4 link only the TCP reply lookup needs a rule at 5261.
+		// The firewall still requires the engine's mark for direct traffic.
 		peer, routeEndpoints, keepalive = listen, nil, stealthPlan.keepalive
 		stealthBase = stealth.StartConfig{Listen: listen, Destination: server, Mark: e.cfg.Mark, MaxConnections: stealthPlan.maxConnections}
 		e.state.Lock()
-		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation}
+		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation, replies: replies}
 		e.state.Unlock()
 		// The first engine is up before WireGuard: the first handshake
 		// then goes through at once instead of after a retry.
@@ -1013,6 +1015,19 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		params := awgPlan.params
 		tunnelCfg.Amnezia, tunnelCfg.MTU, tunnelCfg.PersistentKeepalive = &params, awgPlan.mtu, awgPlan.keepalive
 	}
+	// A status sample may miss a failed transport entirely. Record the
+	// actual start in order, without the node, entry ID or endpoint.
+	if !keepsArmedOptions(parent) {
+		switch {
+		case stealthPlan != nil:
+			slog.Info("WireGuard attempt", "mode", "stealth",
+				"first_entry", stealthPlan.attempts[0].Entry.ID == args.Stealth.Entries[0].EntryID)
+		case awgPlan != nil:
+			slog.Info("WireGuard attempt", "mode", "amneziawg")
+		default:
+			slog.Info("WireGuard attempt", "mode", "wireguard")
+		}
+	}
 	tunnel, err := wg.Up(tunnelCfg)
 	if err != nil {
 		slog.Error("WireGuard interface not created", "amneziawg", awgPlan != nil, "error", err)
@@ -1025,14 +1040,15 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	e.state.Unlock()
 
 	spec := netconf.RouteSpec{
-		Interface:  wg.InterfaceName,
-		TunnelIPv6: plan.tunnelIPv6,
-		Endpoints:  routeEndpoints,
-		DNS:        plan.dns,
-		Networks:   plan.networks, // filtered by applyRoutesLocked
-		Split:      opts.splitMode(),
-		Ranges:     opts.prefixes(),
-		AllowLAN:   opts.SplitLAN,
+		Interface:      wg.InterfaceName,
+		TunnelIPv6:     plan.tunnelIPv6,
+		Endpoints:      routeEndpoints,
+		StealthReplies: replies,
+		DNS:            plan.dns,
+		Networks:       plan.networks, // filtered by applyRoutesLocked
+		Split:          opts.splitMode(),
+		Ranges:         opts.prefixes(),
+		AllowLAN:       opts.SplitLAN,
 	}
 	if err := e.applyRoutesLocked(spec); err != nil {
 		slog.Error("WireGuard routing failed", "error", err)

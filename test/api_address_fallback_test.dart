@@ -58,6 +58,64 @@ Future<_StalledApi> _startStalledApi() async {
   }
 }
 
+/// [_answering] behind a relay that accepts at once and starts the TLS
+/// exchange only after [delay], as a slow VPN path does; [_silent] accepts
+/// on the same port and never answers.
+Future<_StalledApi> _startSlowApi(Duration delay) async {
+  final backend = await HttpServer.bindSecure(
+    _answering,
+    0,
+    SecurityContext()
+      ..useCertificateChain('$_fixtureDirectory/certificate.pem')
+      ..usePrivateKey('$_fixtureDirectory/private-key.pem'),
+  );
+  backend.listen((request) async {
+    await request.drain<void>();
+    request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.contentType = ContentType.json
+      ..write('{"locations":[]}');
+    await request.response.close();
+  });
+  addTearDown(() => backend.close(force: true));
+  for (var attempt = 0; ; attempt++) {
+    final silent = await ServerSocket.bind(_silent, 0);
+    try {
+      final relay = await ServerSocket.bind(_answering, silent.port);
+      final accepted = <Socket>[];
+      final relayed = <Socket>[];
+      silent.listen(accepted.add);
+      relay.listen((client) async {
+        relayed.add(client);
+        await Future<void>.delayed(delay);
+        final upstream = await Socket.connect(_answering, backend.port);
+        relayed.add(upstream);
+        client.listen(
+          upstream.add,
+          onDone: upstream.destroy,
+          onError: (Object _) => upstream.destroy(),
+        );
+        upstream.listen(
+          client.add,
+          onDone: client.destroy,
+          onError: (Object _) => client.destroy(),
+        );
+      });
+      addTearDown(() async {
+        for (final socket in [...accepted, ...relayed]) {
+          socket.destroy();
+        }
+        await silent.close();
+        await relay.close();
+      });
+      return _StalledApi(silent.port, accepted);
+    } on SocketException {
+      await silent.close();
+      if (attempt == 20) rethrow;
+    }
+  }
+}
+
 void main() {
   // Bench, point 5: during a WireGuard or OpenVPN connection the API calls
   // failed with a TLS handshake timeout. The first address of the API
@@ -99,6 +157,27 @@ void main() {
     await api.locations().timeout(const Duration(seconds: 6));
     expect(hosts, ['api-bootstrap.invalid']);
     expect(server.accepted, isNotEmpty, reason: 'first address never tried');
+  });
+
+  // Lot-2 bench, GUI-072: through a slow VPN path every connection to the
+  // API took 7 to 8 s, inside the 10 s connection deadline. The service's
+  // client answered while the window's requests timed out: each address was
+  // cancelled after the fallback delay, and the last one started too late
+  // to finish. An address must keep running once the next one starts.
+  test('a slow address keeps running while the next one is tried', () async {
+    final server = await _startSlowApi(const Duration(milliseconds: 900));
+    final api = ApiClient(
+      baseUri: Uri.parse('https://api-bootstrap.invalid:${server.port}'),
+      resolveApiAddresses: () async => [_answering.address, _silent.address],
+      securityContext: _clientContext(),
+      connectionTimeout: const Duration(seconds: 4),
+      addressFallbackDelay: const Duration(milliseconds: 200),
+    );
+    addTearDown(api.close);
+    final timer = Stopwatch()..start();
+    expect(await api.locations().timeout(const Duration(seconds: 8)), isEmpty);
+    expect(timer.elapsed, lessThan(const Duration(seconds: 4)));
+    expect(server.accepted, isNotEmpty, reason: 'next address never tried');
   });
 
   test('the last address keeps the whole connection delay', () async {

@@ -121,16 +121,23 @@ class SessionRenewal {
   /// Removes the stored session (expired or refused).
   Future<void> clear() => _replace(_store.clearToken);
 
-  /// Ends a renewable session on the server with its refresh token, best
-  /// effort with the client's usual timeout, then removes the stored session
-  /// whatever the answer. A classic session is only removed locally.
-  Future<void> signOut() => _replace(() async {
+  /// Always serialize the local clear with pending rotations. The remote
+  /// request uses only the captured refresh token and cannot modify a later
+  /// session, so the UI can leave that best-effort request in flight.
+  Future<void> signOut({bool waitForServer = true}) => _replace(() async {
     try {
       final token = await _store.token();
       final refreshToken = token != null && isApiToken(token)
           ? (await _store.renewableSession())?.tokens?.refreshToken
           : null;
-      if (refreshToken != null) await _api.logout(refreshToken);
+      if (refreshToken != null) {
+        final ending = _api.logout(refreshToken);
+        if (waitForServer) {
+          await ending;
+        } else {
+          ending.ignore();
+        }
+      }
     } catch (_) {
       // The local session ends now whatever happened on the server.
     }

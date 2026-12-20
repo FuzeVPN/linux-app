@@ -405,6 +405,10 @@ func policyCombinations() []combination {
 		}},
 		{"stealth", func(p *Policy) {
 			p.StealthPort = 40123
+			p.StealthReplies = []StealthReply{{
+				Source: netip.MustParseAddr("192.0.2.1"),
+				Entry:  netip.MustParseAddrPort("203.0.113.11:443"),
+			}}
 			p.Endpoints = nil
 			p.TunnelDNS = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
 		}},
@@ -1038,6 +1042,66 @@ func TestStealthPortOnlyForMarkedPackets(t *testing.T) {
 		if output := chain(t, mustRender(t, q), "output"); strings.Contains(output, "udp dport 40123") {
 			t.Fatalf("stealth port guarded without the engine or the mark:\n%s", output)
 		}
+	}
+}
+
+// Guard the precise selectors of the reverse paths before exceptions
+// (even the root API exception to the same address). The guard stays
+// when the kill switch is off and the local Stealth port is gone.
+func TestStealthReplyGuard(t *testing.T) {
+	p := basePolicy()
+	p.KillSwitch = false
+	p.Endpoints = nil
+	p.Split = SplitExclude
+	p.SplitRanges = []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	p.StealthReplies = []StealthReply{
+		{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddrPort("198.51.100.7:443")},
+		{netip.MustParseAddr("192.0.2.2"), netip.MustParseAddrPort("198.51.100.7:8000")},
+	}
+	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
+		q := p
+		q.Phase = phase
+		if phase == PhaseTunnel {
+			q.Interface = "fuzevpn-wg"
+		}
+		output := chain(t, mustRender(t, q), "output")
+		for _, s := range q.StealthReplies {
+			rule := fmt.Sprintf("ip saddr %s ip daddr %s tcp dport %d drop", s.Source, s.Entry.Addr(), s.Entry.Port())
+			if phase == PhaseTunnel {
+				rule = `oifname != "fuzevpn-wg" ` + rule
+			}
+			pos := indexOf(t, output, rule)
+			if !hasRule(output, rule) || pos < indexOf(t, output, "meta mark 0x6675 accept") ||
+				pos > indexOf(t, output, "meta skuid { 0 } ip daddr") {
+				t.Fatalf("%s: wrong guard or rule order:\n%s", phase, output)
+			}
+		}
+		q.StealthReplies = nil
+		if strings.Contains(mustRender(t, q), "ip saddr 192.0.2.") {
+			t.Fatal("stale guard after removing the reverse paths")
+		}
+	}
+}
+
+func TestStealthReplyValidation(t *testing.T) {
+	a := netip.MustParseAddr("192.0.2.1")
+	b := netip.MustParseAddrPort("198.51.100.7:443")
+	p := basePolicy()
+	for _, s := range []StealthReply{
+		{}, {a, netip.AddrPort{}}, {a, netip.AddrPortFrom(b.Addr(), 0)},
+		{b.Addr(), b}, {a, netip.MustParseAddrPort("[2001:db8::1]:443")},
+		{netip.MustParseAddr("::ffff:192.0.2.1"), b}, {netip.IPv4Unspecified(), b},
+		{a, netip.MustParseAddrPort("224.0.0.1:443")},
+	} {
+		p.StealthReplies = []StealthReply{s}
+		if _, err := p.Render(); err == nil {
+			t.Errorf("accepted invalid tuple %v", s)
+		}
+	}
+	p.StealthReplies = []StealthReply{{a, b}}
+	p.Mark = 0
+	if _, err := p.Render(); err == nil {
+		t.Fatal("accepted reverse paths without a transport mark")
 	}
 }
 

@@ -63,6 +63,16 @@ class _HeldEnrollment extends audit.ProbeApi {
   }
 }
 
+// Counts the renewals of the API sockets after a route change.
+class _RouteApi extends audit.ProbeApi {
+  int resets = 0;
+  @override
+  void resetConnections() {
+    resets++;
+    super.resetConnections();
+  }
+}
+
 class _InstalledOpenVpn extends audit.ProbeOpenVpn {
   @override
   Future<bool> isAvailable() async => true;
@@ -176,6 +186,32 @@ void main() {
       for (final channel in [system, wg, ovpn]) {
         messenger.setMockMethodCallHandler(channel, null);
       }
+    }
+  });
+
+  testWidgets('a tunnel change from the command line renews API sockets', (
+    tester,
+  ) async {
+    // 18/12 and 20/12: the account opened after `fuzevpn connect` waited
+    // for a keep-alive socket of the former route until its timeout.
+    final window = _Window();
+    final api = _RouteApi();
+    final app = audit.makeController(api: api, window: window);
+    try {
+      await app.initialize();
+      final before = api.resets;
+      await window.announce(ServiceTunnelEvent.subscribed);
+      await tester.pump();
+      expect(api.resets, before);
+      await window.announce(ServiceTunnelEvent.connectedElsewhere);
+      await tester.pump();
+      expect(api.resets, greaterThan(before));
+      final connected = api.resets;
+      await window.announce(ServiceTunnelEvent.disconnectedElsewhere);
+      await tester.pump();
+      expect(api.resets, greaterThan(connected));
+    } finally {
+      app.dispose();
     }
   });
 

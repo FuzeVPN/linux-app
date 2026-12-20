@@ -13,5 +13,5 @@ import (
 // runs on. Other systems build the package for its tests.
 func checkMark(net.Conn, uint32) error { return nil }
 
-// Routable: every address is tried on other systems.
-func Routable(netip.AddrPort, uint32) bool { return true }
+// RouteSource: every address is tried on other systems.
+func RouteSource(netip.AddrPort, uint32) (netip.Addr, bool) { return netip.Addr{}, true }

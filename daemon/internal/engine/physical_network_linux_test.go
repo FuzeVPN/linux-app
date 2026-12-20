@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"net"
+	"sync/atomic"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -74,6 +75,14 @@ func TestPhysicalNetworkManagerProfile(t *testing.T) {
 		device = dbus.ObjectPath("/test/Device")
 		active = dbus.ObjectPath("/test/Active")
 	)
+	var mode atomic.Int32
+	const (
+		normal = iota
+		noActive
+		noReply
+		unmanaged
+		otherProfile
+	)
 	export := func(path dbus.ObjectPath, iface, method string, fn any) {
 		t.Helper()
 		if err := conn.ExportMethodTable(map[string]any{method: fn}, path, iface); err != nil {
@@ -87,27 +96,68 @@ func TestPhysicalNetworkManagerProfile(t *testing.T) {
 		return "/", nil
 	})
 	export(device, "org.freedesktop.DBus.Properties", "Get", func(iface, field string) (dbus.Variant, *dbus.Error) {
+		if iface == nmName+".Device" && field == "Managed" {
+			return dbus.MakeVariant(mode.Load() != unmanaged), nil
+		}
 		if iface == nmName+".Device" && field == "ActiveConnection" {
+			if mode.Load() == noActive || mode.Load() == unmanaged {
+				return dbus.MakeVariant(dbus.ObjectPath("/")), nil
+			}
 			return dbus.MakeVariant(active), nil
 		}
 		return dbus.MakeVariant(false), nil
 	})
 	export(active, "org.freedesktop.DBus.Properties", "Get", func(iface, field string) (dbus.Variant, *dbus.Error) {
 		if iface == nmName+".Connection.Active" && field == "Uuid" {
+			switch mode.Load() {
+			case noReply:
+				return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.NoReply", nil)
+			case otherProfile:
+				return dbus.MakeVariant("profile-B"), nil
+			}
 			return dbus.MakeVariant("profile-A"), nil
 		}
 		return dbus.MakeVariant(false), nil
 	})
-	if got := networkManagerProfile(t.Context(), "wifi0"); got != "profile-A" {
+	if got, unmanaged := networkManagerProfile(t.Context(), "wifi0"); got != "profile-A" || unmanaged {
 		t.Errorf("active profile = %q", got)
 	}
-	if got := networkManagerProfile(t.Context(), "other"); got != "" {
+	if got, unmanaged := networkManagerProfile(t.Context(), "other"); got != "" || !unmanaged {
 		t.Errorf("unknown interface got profile %q", got)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if got := networkManagerProfile(ctx, "wifi0"); got != "" {
+	if got, unmanaged := networkManagerProfile(ctx, "wifi0"); got != "" || unmanaged {
 		t.Errorf("cancelled lookup got profile %q", got)
+	}
+
+	// P08 -> P14: while the tunnel is up, the netlink watch can see the
+	// same default route with a temporarily unreadable NM profile.
+	e := apiTestEngine(t)
+	link := &netlink.LinkAttrs{Name: "wifi0", HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 1}}
+	route := netlink.Route{}
+	e.automatic.identify = func(ctx context.Context) string { return routeNetworkID(ctx, link, route) }
+	read := func() map[string]any { return automaticCall(t, e, "S1", "", "", false) }
+	epoch := read()["generation"].(string)
+	for _, step := range []string{"wireguard", "amneziawg"} {
+		automaticCall(t, e, "S1", epoch, step, true)
+	}
+	for _, gap := range []int32{noActive, noReply} {
+		mode.Store(gap)
+		e.observeAutomaticNetwork(t.Context())
+		e.bg.Wait()
+		mode.Store(normal)
+		if plan := read(); plan["generation"] != epoch || plan["wireguard"] != true || plan["amneziawg"] != true {
+			t.Errorf("profile interruption %d erased the P08 hints: %v", gap, plan)
+		}
+	}
+	mode.Store(otherProfile)
+	if plan := read(); plan["generation"] == epoch || plan["wireguard"] != false || plan["amneziawg"] != false {
+		t.Fatal("profile B inherited A's blocks on the same interface")
+	}
+	mode.Store(unmanaged)
+	if got := routeNetworkID(t.Context(), link, route); got != unmanagedNetworkID(link, route, nil) {
+		t.Error("unmanaged device lost its route identity")
 	}
 }
 

@@ -5,6 +5,9 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
@@ -233,6 +236,18 @@ static void window_method_cb(FlMethodChannel* channel,
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   if (self->window != nullptr) {
+#ifdef GDK_WINDOWING_WAYLAND
+    // Super+H leaves the GTK 3 window mapped on Wayland. The compositor
+    // does not report minimization, and deiconify on a mapped surface
+    // just calls gdk_window_show. For an explicit second launch, remap
+    // the same inactive GtkWindow. Keep its Flutter view and let the
+    // compositor decide whether to grant keyboard focus on presentation.
+    GtkWidget* widget = GTK_WIDGET(self->window);
+    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget)) &&
+        gtk_widget_get_mapped(widget) && !gtk_window_is_active(self->window)) {
+      gtk_widget_hide(widget);
+    }
+#endif
     present_window(self);
     return;
   }

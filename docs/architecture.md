@@ -48,6 +48,15 @@ vérifie l'état final du tunnel et de la protection pendant cinq secondes au
 maximum. Une connexion entre-temps établie par un autre client ne déclenche
 aucune nouvelle demande d'arrêt lors de cette vérification.
 
+Dans l'interface Linux, la confirmation de déconnexion du compte signale
+immédiatement l'arrêt demandé à la fenêtre et à l'icône de notification.
+Après l'arrêt du VPN, l'interface attend la fin de toute rotation en cours
+puis lance la révocation de la session sur une nouvelle connexion HTTP.
+Une connexion ouverte par le panneau du compte peut en effet dépendre du
+tunnel qui vient de disparaître. L'effacement local, `system.forgetAccount`
+et le retour au formulaire de connexion peuvent se terminer sans attendre
+la réponse du serveur. Cette réponse ne modifie jamais la session suivante.
+
 Le client HTTP de la commande ne suit aucune
 redirection, ne se connecte qu'à l'hôte de l'API, refuse une session de forme
 invalide et retire les caractères de contrôle des textes de l'API avant de
@@ -1208,9 +1217,14 @@ que soit l'adresse.
   tentatives sont fermées. Une adresse qui répond aussitôt est donc seule
   contactée. Quand aucune ne répond, l'erreur est celle de la première et
   nomme l'adresse (`TLS handshake timeout with ADRESSE:443`).
-- La fenêtre essaie les adresses l'une après l'autre : chacune dispose de
-  3 s pour la connexion TCP puis pour la poignée de main, la dernière du
-  délai de connexion entier (10 s).
+- La fenêtre fait de même : l'adresse suivante démarre à côté de la
+  précédente dès que celle-ci échoue, ou après 3 s sans poignée de main
+  terminée. La tentative précédente continue ; la première poignée de main
+  terminée sert et les autres sont fermées. L'ensemble reste borné par le
+  délai de connexion (10 s). Abandonner la tentative précédente au bout de
+  3 s, comme le faisait la fenêtre, faisait échouer toute connexion sur un
+  chemin lent (7 à 8 s par connexion, banc du lot 2) dès que l'API avait
+  plusieurs adresses, alors que `fuzevpn` y aboutissait.
 
 ## Routage
 
@@ -1220,7 +1234,7 @@ la table principale :
 | Priorité | Règle |
 | --- | --- |
 | 5260 | `fwmark 0x6675 lookup main` (transport du tunnel, connexions du moteur Stealth vers son entrée) |
-| 5261 | `to <serveur> ipproto udp dport <port> lookup main` (seul le transport du tunnel ; le reste du trafic vers cette IP passe par le tunnel ; absente pour une connexion Stealth, dont le tunnel n'envoie rien au serveur directement) |
+| 5261 | `to <serveur> ipproto udp dport <port> lookup main` pour le transport UDP direct. En Furtif, aucune règle UDP. Sous filtrage inverse IPv4 strict, la vérification des réponses TCP utilise la règle décrite plus bas. |
 | 5262 | `to <DNS du VPN> lookup 26229` (DNS toujours dans le tunnel) et `to <réseau du tunnel> lookup 26229` (réseau annoncé avec l'adresse WireGuard ou OpenVPN, par exemple 10.10.0.0/24) |
 | 5263 | `to fe80::/10, ff00::/8 lookup main` |
 | 5264 | `to <réseau local> lookup main` (si autorisé) et sous-réseaux des ponts locaux de conteneurs/VM (docker0, virbr0…) |
@@ -1388,9 +1402,12 @@ transport VPN.
 
 Le service identifie le réseau physique par sa route par défaut dans la
 table principale, en privilégiant IPv4 puis IPv6. Il utilise l'UUID du
-profil actif fourni par NetworkManager. À défaut, il utilise les données
-locales de l'interface et de la passerelle, y compris l'entrée de voisinage
-déjà connue si elle existe. L'identification n'envoie aucune sonde réseau.
+profil actif fourni par NetworkManager. Si NetworkManager est absent ou
+ne gère pas l'interface, le service utilise les données locales de
+l'interface et de la passerelle, y compris l'entrée de voisinage déjà
+connue si elle existe. Si la lecture du profil d'une carte gérée échoue
+momentanément, le service ignore cette observation et conserve la période
+en cours. L'identification n'envoie aucune sonde réseau.
 
 Pour chaque compte Unix, `automatic-network.json` conserve les empreintes
 du réseau courant et des nœuds, ainsi que les étapes directes bloquées.
@@ -1406,13 +1423,27 @@ signaler un résultat, l'application ajoute `generation`, `step` et
 `blocked` à la requête. Le service vérifie que le réseau et la génération
 n'ont pas changé. S'il ne peut pas identifier le réseau ou fournir les
 indicateurs, l'application essaie les étapes dans l'ordre normal.
-L'application attend au plus 2 s chaque réponse, et la requête se termine
-quand elle cesse d'attendre. Un résultat signalé a déjà été mesuré : le
-service l'enregistre quand même, dans une limite de 10 s, même si le service
-ou le stockage étaient occupés. Un résultat non enregistré (autre réseau ou
-nouvelle journée, génération dépassée, réseau non identifié, stockage en
-échec) laisse une ligne `automatic protocol result not recorded` dans le
-journal, avec l'étape et la raison, sans empreinte.
+Pour les connexions interactives, le service journalise le mode au
+démarrage de chaque tunnel WireGuard. Pour Furtif, il indique aussi si
+la première entrée de la liste reçue a été choisie pour le premier essai.
+
+L'application attend au plus 2 s chaque réponse. Quand la lecture initiale
+du profil échoue, le service relit la route et le profil une fois. Le
+traitement d'un résultat déjà mesuré dispose de son propre délai de 10 s.
+Si le profil devient illisible pendant le repli, le service garde en mémoire
+le dernier résultat par compte Unix, génération, nœud et protocole. Cette
+attente est limitée à 32 comptes et 256 nœuds par compte. Elle ne retarde
+pas le passage au protocole suivant.
+
+Pendant les 10 s suivant le dernier résultat différé, le service essaie
+de confirmer le profil en arrière-plan. Au-delà, la surveillance réseau
+ou la lecture suivante peut encore confirmer le résultat. Avant de
+l'utiliser ou de l'écrire sur disque, le service vérifie le réseau,
+la génération du compte et la période de 24 h dans le coffre. Un changement
+de réseau ou une expiration invalide les résultats en attente. Ils sont
+perdus au redémarrage du service. La déconnexion du compte supprime ceux
+de l'utilisateur concerné. Le journal signale un refus d'enregistrement
+par `automatic protocol result not recorded` avec le motif, sans empreinte.
 
 ### Préparation des profils
 
@@ -1795,9 +1826,22 @@ refuse toute destination autre que l'entrée du moteur en cours, borne
 chaque connexion TCP à 4 s (Xray attend 16 s et réessaie), relit `SO_MARK`
 après la connexion et ferme une socket non marquée (Xray ne fait que
 journaliser un marquage échoué, faute de `CAP_NET_ADMIN` par exemple), puis
-signale chaque résultat à l'essai en cours. Une connexion Stealth n'a ni
-exception de point d'accès (étape 6) ni règle 5261. Tant qu'elle existe, la
-chaîne de sortie commence par
+signale chaque résultat à l'essai en cours. Une connexion Stealth n'a
+aucune exception de point d'accès à l'étape 6.
+
+Quand le système impose le [contrôle strict du chemin inverse IPv4](https://docs.kernel.org/networking/ip-sysctl.html),
+la recherche du trajet retour peut ignorer la marque de la socket. La table
+du tunnel renverrait alors les réponses à l'entrée TCP vers le tunnel lui-même.
+Le service détermine l'adresse source physique à partir de la route marquée.
+Pour chaque entrée IPv4 joignable sur un lien strict, il installe une règle
+5261 limitée à `from <source>/32 to <entrée>/32 ipproto tcp dport <port> uidrange 0-0 lookup main`.
+Le [noyau inverse les ports pour cette vérification](https://codebrowser.dev/linux/linux/net/ipv4/fib_frontend.c.html#345).
+Le service ne modifie ni `rp_filter` ni `src_valid_mark`. Avant de créer la règle,
+il interdit les sorties physiques non marquées de ce même flux dans nftables,
+y compris si le kill switch est désactivé. Il conserve cette protection pendant
+le retrait du routage. Les autres flux restent soumis aux règles habituelles.
+
+Tant que le moteur existe, la chaîne de sortie protège aussi son port local.
 
 ```
 oifname "lo" udp dport <port> meta mark != 0x6675 drop

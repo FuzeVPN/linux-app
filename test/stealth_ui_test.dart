@@ -119,7 +119,7 @@ void main() {
     setUp(() => PlatformFeatures.debugLinuxOverride = true);
     tearDown(() => PlatformFeatures.debugLinuxOverride = false);
 
-    testWidgets('automatic is selected and all five choices stay in order', (
+    testWidgets('automatic is selected and all five choices follow the procedure order', (
       tester,
     ) async {
       final app = _StealthUiController();
@@ -128,8 +128,8 @@ void main() {
       const expected = [
         VpnProtocolPreference.automatic,
         VpnProtocolPreference.wireGuard,
-        VpnProtocolPreference.openVpn,
         VpnProtocolPreference.amneziaWg,
+        VpnProtocolPreference.openVpn,
         VpnProtocolPreference.stealth,
       ];
       final group = find.byType(RadioGroup<VpnProtocolPreference>);
@@ -153,16 +153,16 @@ void main() {
         expect(tiles.map((t) => (t.title! as Text).data), [
           'Automatique',
           'WireGuard',
-          'OpenVPN',
           'AmneziaWG',
+          'OpenVPN',
           'Furtif',
         ]);
         // Each choice says what it brings.
         expect(tiles.map((t) => (t.subtitle! as Text).data), [
           _linuxAutomatic,
           _wireGuardDescription,
-          _openVpnDescription,
           _amneziaWgDescription,
+          _openVpnDescription,
           _stealthDescription,
         ]);
       }

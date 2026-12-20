@@ -11,7 +11,7 @@ import (
 // never carries an attempt.
 func TestRoutableNeedsAGlobalSource(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:443", "[::1]:443"} {
-		if Routable(netip.MustParseAddrPort(addr), 0) {
+		if _, ok := RouteSource(netip.MustParseAddrPort(addr), 0); ok {
 			t.Errorf("%s routable", addr)
 		}
 	}

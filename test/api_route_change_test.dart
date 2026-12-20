@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MPL-2.0
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/core/api_client.dart';
+
+const _fixtureDirectory = 'test/fixtures/api-bootstrap';
+
+void main() {
+  late HttpServer server;
+  late ApiClient api;
+  final ports = <int>[];
+  Completer<void>? gate;
+
+  setUp(() async {
+    // The test binding answers every HttpClient request with 400; this
+    // client talks to the loopback server below.
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    ports.clear();
+    gate = null;
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      ports.add(request.connectionInfo!.remotePort);
+      final held = gate;
+      gate = null;
+      if (held != null) await held.future;
+      request.response
+        ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..write(jsonEncode({'user_id': 'synthetic-user'}));
+      await request.response.close();
+    });
+    api = ApiClient(baseUri: Uri.parse('http://127.0.0.1:${server.port}'));
+    addTearDown(() async {
+      api.close();
+      await server.close(force: true);
+    });
+  });
+
+  test('a route change sends the next request on a new connection', () async {
+    await api.me('synthetic-token');
+    await api.me('synthetic-token');
+    // Without a route change the idle keep-alive connection is reused.
+    expect(ports[1], ports[0]);
+
+    // A socket opened before the tunnel came up keeps its old source
+    // address: the request after the change must not reuse it.
+    api.resetConnections();
+    await api.me('synthetic-token');
+    expect(ports[2], isNot(ports[0]));
+  });
+
+  test('a request in progress during a route change still completes', () async {
+    final held = gate = Completer<void>();
+    final pending = api.me('synthetic-token');
+    while (ports.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    api.resetConnections();
+    held.complete();
+    expect((await pending).userId, 'synthetic-user');
+    expect((await api.me('synthetic-token')).userId, 'synthetic-user');
+    expect(ports.last, isNot(ports.first));
+  });
+
+  test(
+    'a request still opening its connection during a route change completes',
+    () async {
+      final secure = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain('$_fixtureDirectory/certificate.pem')
+          ..usePrivateKey('$_fixtureDirectory/private-key.pem'),
+      );
+      addTearDown(() => secure.close(force: true));
+      secure.listen((request) async {
+        request.response
+          ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+          ..write(jsonEncode({'user_id': 'synthetic-user'}));
+        await request.response.close();
+      });
+      final resolving = Completer<void>();
+      final resolution = Completer<List<String>>();
+      var resolutions = 0;
+      final routed = ApiClient(
+        baseUri: Uri.parse('https://api-bootstrap.invalid:${secure.port}'),
+        resolveApiAddresses: () {
+          resolutions++;
+          if (!resolving.isCompleted) resolving.complete();
+          return resolution.future;
+        },
+        securityContext: SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificates('$_fixtureDirectory/certificate.pem'),
+      );
+      addTearDown(routed.close);
+
+      // The connection waits for native resolution, as it does while a
+      // connection command of the service holds the resolver.
+      final pending = routed.me('synthetic-token');
+      await resolving.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      routed.resetConnections();
+      resolution.complete(['127.0.0.1']);
+      expect((await pending).userId, 'synthetic-user');
+
+      // The next request resolves the API again for the new route.
+      expect((await routed.me('synthetic-token')).userId, 'synthetic-user');
+      expect(resolutions, 2);
+    },
+  );
+}

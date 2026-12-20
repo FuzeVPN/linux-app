@@ -7,6 +7,8 @@
 //
 //	prio+0  fwmark <mark>           lookup main   (tunnel transport)
 //	prio+1  to <server endpoint> udp dport <port> lookup main
+//	        or from <physical IPv4> to <Stealth entry> tcp dport <port>
+//	        uidrange 0-0 lookup main (strict reverse path check)
 //	prio+2  to <VPN DNS servers>    lookup <table>
 //	        and <tunnel networks>   (announced with the tunnel addresses)
 //	prio+3  to link-local/multicast lookup main   (IPv6 neighbour discovery)
@@ -59,6 +61,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -92,6 +95,9 @@ type RouteSpec struct {
 	// 10.10.0.2/24) and stay inside the tunnel. A network that overlaps
 	// LocalPrefixes is left out, so a bridge appearing later keeps its rule.
 	Networks []netip.Prefix
+	// StealthReplies are the physical source and entry of each marked
+	// IPv4 TCP transport, for strict reverse path filtering.
+	StealthReplies []firewall.StealthReply
 }
 
 var families = []int{unix.AF_INET, unix.AF_INET6}
@@ -383,6 +389,11 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 		rule.Table = unix.RT_TABLE_MAIN
 		rules = append(rules, rule)
 	}
+	for _, reply := range spec.StealthReplies {
+		if rule := r.stealthReplyRule(reply); rule != nil {
+			rules = append(rules, rule)
+		}
+	}
 	for _, dns := range spec.DNS {
 		rule := netlink.NewRule()
 		p := hostPrefix(dns)
@@ -427,6 +438,26 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 		rules = slices.DeleteFunc(rules, func(rule *netlink.Rule) bool { return rule.Family == unix.AF_INET6 })
 	}
 	return routes, rules
+}
+
+// Strict IPv4 reverse path filtering looks up a reply's reversed tuple
+// with UID 0, without the socket mark of the outbound connection. Match
+// only that source address, entry and TCP port. The firewall blocks
+// unmarked output for this physical tuple even with the kill switch off.
+func (r Routing) stealthReplyRule(reply firewall.StealthReply) *netlink.Rule {
+	if !reply.Valid() {
+		return nil
+	}
+	rule := netlink.NewRule()
+	rule.Family = unix.AF_INET
+	rule.Priority = r.PriorityBase + 1
+	rule.Src = prefixToIPNet(hostPrefix(reply.Source))
+	rule.Dst = prefixToIPNet(hostPrefix(reply.Entry.Addr()))
+	rule.IPProto = unix.IPPROTO_TCP
+	rule.Dport = netlink.NewRulePortRange(reply.Entry.Port(), reply.Entry.Port())
+	rule.UIDRange = netlink.NewRuleUIDRange(0, 0)
+	rule.Table = unix.RT_TABLE_MAIN
+	return rule
 }
 
 // install adds routes then rules, in order, and stops at the first failure. A
@@ -675,6 +706,10 @@ func describeRoute(route *netlink.Route) string {
 
 func describeRule(rule *netlink.Rule) string {
 	key := keyOfRule(rule)
+	if key.ipProto == unix.IPPROTO_TCP {
+		// The journal must never contain a Stealth entry address or port.
+		return fmt.Sprintf("TCP rule at priority %d lookup %d", key.priority, key.table)
+	}
 	var b strings.Builder
 	if key.family == unix.AF_INET6 {
 		b.WriteString("ipv6 ")
@@ -783,12 +818,23 @@ func (r Routing) fixedRules() map[ruleKey]bool {
 
 // specShaped reports whether key has exactly the selectors of a rule desired
 // builds from a spec towards the main table: one destination at prio+4 or
-// prio+5, and at prio+1 one destination with UDP to one port.
+// prio+5, and at prio+1 the UDP endpoint or a Stealth return rule.
 func (r Routing) specShaped(key ruleKey) bool {
 	template := netlink.NewRule()
 	template.Family, template.Priority, template.Table = key.family, key.priority, unix.RT_TABLE_MAIN
 	switch key.priority {
 	case r.PriorityBase + 1:
+		if key.ipProto == unix.IPPROTO_TCP {
+			port, err := strconv.ParseUint(key.dport, 10, 16)
+			if err != nil {
+				return false
+			}
+			rule := r.stealthReplyRule(firewall.StealthReply{
+				Source: key.src.Addr(),
+				Entry:  netip.AddrPortFrom(key.dst.Addr(), uint16(port)),
+			})
+			return rule != nil && key == keyOfRule(rule)
+		}
 		if key.dport == "" || strings.Contains(key.dport, "-") {
 			return false
 		}

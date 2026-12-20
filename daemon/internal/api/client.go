@@ -37,13 +37,49 @@ type Error struct {
 	RetryAfter    time.Duration
 	HasRetryAfter bool // An explicit zero permits an immediate retry.
 	Incomplete    bool // The HTTP status arrived but the body did not finish.
+	operation     string
+	attempts      int // Requests sent, when a transient failure was repeated.
 }
 
 func (e *Error) Error() string {
-	if e.Code == "" {
-		return fmt.Sprintf("HTTP %d", e.Status)
+	message := fmt.Sprintf("HTTP %d", e.Status)
+	if e.Code != "" {
+		message = e.Code + " (" + message + ")"
 	}
-	return fmt.Sprintf("%s (HTTP %d)", e.Code, e.Status)
+	if e.operation != "" {
+		message += " while " + e.operation
+	}
+	if e.attempts > 1 {
+		message += fmt.Sprintf(", after %d attempts", e.attempts)
+	}
+	return message
+}
+
+// Several profile requests can fail between the CLI's "Connecting to"
+// and the first call to the tunnel. Never print the path (device ID),
+// request fields or response details as part of a diagnostic.
+func connectionOperation(method, path string) string {
+	switch method + " " + path {
+	case "GET /v1/me":
+		return "checking the account"
+	case "GET /v1/locations":
+		return "listing locations"
+	case "GET /v1/devices":
+		return "listing devices"
+	case "POST /v1/devices":
+		return "registering the device"
+	}
+	if method == http.MethodPost && strings.HasPrefix(path, "/v1/devices/") {
+		switch {
+		case strings.HasSuffix(path, "/profiles/wireguard"):
+			return "requesting the WireGuard profile"
+		case strings.HasSuffix(path, "/profiles/openvpn"):
+			return "requesting the OpenVPN profile"
+		case strings.HasSuffix(path, "/profiles/openvpn/renew"):
+			return "renewing the OpenVPN profile"
+		}
+	}
+	return ""
 }
 
 // IsCode reports whether err is an API error with code.
@@ -428,7 +464,21 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, out any)
 
 // Keep the final status so each route can validate its successful response.
 func (c *Client) doWithRenewal(ctx context.Context, method, path string, body any, out any) (int, http.Header, error) {
-	status, header, err := c.do(ctx, method, path, c.Token, body, out)
+	return c.renewing(ctx, method, path, body, out, c.do)
+}
+
+// doRepeatable is doWithRenewal for a request that may be sent again with
+// the same body without changing its outcome: a read, or a write the API
+// resolves to the same record when it is replayed. A transient failure is
+// repeated a few times (doRetrying).
+func (c *Client) doRepeatable(ctx context.Context, method, path string, body any, out any) (int, http.Header, error) {
+	return c.renewing(ctx, method, path, body, out, c.doRetrying)
+}
+
+type sender func(ctx context.Context, method, path, token string, body any, out any) (int, http.Header, error)
+
+func (c *Client) renewing(ctx context.Context, method, path string, body any, out any, send sender) (int, http.Header, error) {
+	status, header, err := send(ctx, method, path, c.Token, body, out)
 	if err == nil || c.Token == "" || c.Renew == nil || !IsUnauthorized(err) {
 		return status, header, err
 	}
@@ -440,7 +490,139 @@ func (c *Client) doWithRenewal(ctx context.Context, method, path string, body an
 		return status, header, err
 	}
 	c.Token = token
-	return c.do(ctx, method, path, token, body, out)
+	return send(ctx, method, path, token, body, out)
+}
+
+// Bounds of the repetition of a transient failure. Variables for the tests.
+var (
+	// transientDelays are the waits before each new attempt: their number
+	// is the number of repetitions.
+	transientDelays = []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
+	// transientBudget is the time after the first attempt beyond which no
+	// new attempt starts: a request that already waited for a network
+	// timeout is not made to wait for another one.
+	transientBudget = 8 * time.Second
+	// maxTransientRetryAfter is the longest Retry-After waited for here. A
+	// longer one is returned to the caller, who shows it.
+	maxTransientRetryAfter = 2 * time.Second
+)
+
+// genericServerCodes are the codes of a 5xx that only says the request
+// failed on the server. Any other code is a definite answer of the API
+// (ipv6_unavailable, node_unavailable, capacity_unavailable...), which the
+// caller acts upon.
+var genericServerCodes = []string{"", "server_error", "internal_error"}
+
+// transientWait reports whether err is a failure that a new attempt of the
+// same request can clear, and how long to wait first at least: a 5xx without
+// a definite code, a 429 or 5xx whose Retry-After is short, or a connection
+// that failed, was reset or closed before the answer.
+func transientWait(err error) (time.Duration, bool) {
+	var apiErr *Error
+	if errors.As(err, &apiErr) {
+		if apiErr.HasRetryAfter && apiErr.RetryAfter > maxTransientRetryAfter {
+			return 0, false
+		}
+		switch apiErr.Status {
+		case http.StatusTooManyRequests:
+			// Without a delay, the limit is not waited for automatically.
+			return apiErr.RetryAfter, apiErr.HasRetryAfter
+		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return apiErr.RetryAfter, slices.Contains(genericServerCodes, apiErr.Code)
+		}
+		return 0, false
+	}
+	return 0, transientTransport(err)
+}
+
+// transientTransport reports a request that failed before any answer for a
+// network reason: the connection was refused, reset, timed out during the
+// TLS handshake or closed early. A refusal of the service (its resolver), a
+// certificate refusal, a host other than the API and a cancellation are not
+// transient.
+func transientTransport(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return opErr.Net != "unix" && (opErr.Op == "dial" || opErr.Op == "read" || opErr.Op == "write")
+	}
+	var handshake handshakeTimeoutError
+	if errors.As(err, &handshake) {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+// retriedTransport is a transport failure that persisted over attempts.
+type retriedTransport struct {
+	err      error
+	attempts int
+}
+
+func (e *retriedTransport) Error() string {
+	return fmt.Sprintf("%s (after %d attempts)", e.err.Error(), e.attempts)
+}
+func (e *retriedTransport) Unwrap() error { return e.err }
+
+// doRetrying sends a repeatable request, again after a transient failure,
+// at most len(transientDelays) more times, within transientBudget and the
+// deadline of ctx. The last failure is returned as it is, with the number
+// of attempts, so its diagnostic stays precise.
+func (c *Client) doRetrying(ctx context.Context, method, path, token string, body any, out any) (int, http.Header, error) {
+	started := time.Now()
+	for attempt := 1; ; attempt++ {
+		status, header, err := c.do(ctx, method, path, token, body, out)
+		if err == nil {
+			return status, header, nil
+		}
+		minimum, transient := transientWait(err)
+		if !transient || ctx.Err() != nil {
+			return status, header, withAttempts(err, attempt)
+		}
+		if attempt > len(transientDelays) {
+			return status, header, withAttempts(err, attempt)
+		}
+		wait := max(transientDelays[attempt-1], minimum)
+		if time.Since(started)+wait > transientBudget {
+			return status, header, withAttempts(err, attempt)
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= wait {
+			return status, header, withAttempts(err, attempt)
+		}
+		if status == 0 {
+			// The next attempt dials again, with the addresses the service
+			// allows at that time.
+			c.http.CloseIdleConnections()
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return status, header, withAttempts(err, attempt)
+		case <-timer.C:
+		}
+	}
+}
+
+// withAttempts records on err how many requests were sent, when more than
+// one.
+func withAttempts(err error, attempts int) error {
+	if attempts < 2 {
+		return err
+	}
+	var apiErr *Error
+	if errors.As(err, &apiErr) {
+		copied := *apiErr
+		copied.attempts = attempts
+		return &copied
+	}
+	return &retriedTransport{err: err, attempts: attempts}
 }
 
 // do sends one request with token (none when empty) and returns the status
@@ -482,6 +664,9 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		refusal := errorFromResponse(resp.StatusCode, resp.Header, data)
 		refusal.Incomplete = incomplete
+		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
+			refusal.operation = connectionOperation(method, path)
+		}
 		return resp.StatusCode, resp.Header, refusal
 	}
 	if incomplete {
@@ -766,7 +951,7 @@ func (c *Client) Logout(ctx context.Context, refreshToken string) error {
 // Me returns the account profile.
 func (c *Client) Me(ctx context.Context) (Profile, error) {
 	var p Profile
-	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/me", nil, &p)
+	status, _, err := c.doRepeatable(ctx, http.MethodGet, "/v1/me", nil, &p)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -784,7 +969,7 @@ func (c *Client) Subscription(ctx context.Context) (Subscription, error) {
 		Subscription
 		HasAccess *bool `json:"has_access"`
 	}
-	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/billing/subscription", nil, &body)
+	status, _, err := c.doRepeatable(ctx, http.MethodGet, "/v1/billing/subscription", nil, &body)
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -802,7 +987,7 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 	var body struct {
 		Locations []Location `json:"locations"`
 	}
-	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/locations", nil, &body)
+	status, _, err := c.doRepeatable(ctx, http.MethodGet, "/v1/locations", nil, &body)
 	if err != nil {
 		return nil, err
 	}
@@ -825,7 +1010,7 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 // Devices lists the account devices.
 func (c *Client) Devices(ctx context.Context) (DeviceList, error) {
 	var list DeviceList
-	status, _, err := c.doWithRenewal(ctx, http.MethodGet, "/v1/devices", nil, &list)
+	status, _, err := c.doRepeatable(ctx, http.MethodGet, "/v1/devices", nil, &list)
 	if err != nil {
 		return DeviceList{}, err
 	}
@@ -848,14 +1033,18 @@ func (c *Client) Devices(ctx context.Context) (DeviceList, error) {
 	return list, nil
 }
 
-// RegisterDevice creates or updates the WireGuard device.
+// RegisterDevice creates or updates the WireGuard device. The API finds
+// the device by its WireGuard key, which belongs to one device only
+// (device_exists): sending the same body again, as every connection of this
+// computer does, returns that device and never takes a second place in the
+// quota. A transient failure is therefore repeated.
 func (c *Client) RegisterDevice(ctx context.Context, name, publicKey, locationID string, ipFamilies []string) (DeviceConfiguration, error) {
 	body := map[string]any{"name": name, "public_key": publicKey, "location_id": locationID}
 	if len(ipFamilies) > 0 {
 		body["ip_families"] = ipFamilies
 	}
 	var cfg DeviceConfiguration
-	status, _, err := c.doWithRenewal(ctx, http.MethodPost, "/v1/devices", body, &cfg)
+	status, _, err := c.doRepeatable(ctx, http.MethodPost, "/v1/devices", body, &cfg)
 	if err != nil {
 		return DeviceConfiguration{}, err
 	}
@@ -866,7 +1055,9 @@ func (c *Client) RegisterDevice(ctx context.Context, name, publicKey, locationID
 }
 
 // AttachWireGuardProfile creates or retrieves WireGuard at the device's
-// current location. This route cannot rename, move or create a device.
+// current location. This route cannot rename, move or create a device, and
+// it answers 200 with the same profile when the key is already attached: a
+// transient failure is repeated.
 func (c *Client) AttachWireGuardProfile(ctx context.Context, deviceID, publicKey string, ipFamilies []string) (DeviceConfiguration, error) {
 	if !ValidDeviceID(deviceID) {
 		return DeviceConfiguration{}, ErrInvalidDeviceID
@@ -876,7 +1067,7 @@ func (c *Client) AttachWireGuardProfile(ctx context.Context, deviceID, publicKey
 		body["ip_families"] = ipFamilies
 	}
 	var cfg DeviceConfiguration
-	status, _, err := c.doWithRenewal(ctx, http.MethodPost, "/v1/devices/"+escape(deviceID)+"/profiles/wireguard", body, &cfg)
+	status, _, err := c.doRepeatable(ctx, http.MethodPost, "/v1/devices/"+escape(deviceID)+"/profiles/wireguard", body, &cfg)
 	if err != nil {
 		return DeviceConfiguration{}, err
 	}

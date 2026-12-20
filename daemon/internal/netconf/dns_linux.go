@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,9 +67,12 @@ type DNS struct {
 	fallbacks  []resolvFallback
 	resolved   resolvedAPI
 
-	mu      sync.Mutex
-	mode    string // "", "resolved" or "file"
+	mu sync.Mutex
+	// If NetworkManager replaces the resolved stub with a regular file
+	// during a connection, both resolved and the file need maintenance.
 	ifindex int
+	ifname  string
+	servers []netip.Addr
 	written []byte
 	// links holds, by index, the routing of the other links before the
 	// tunnel took the DNS over; nil until loaded from the state directory.
@@ -132,7 +136,13 @@ func (d *DNS) bus() resolvedAPI {
 func (d *DNS) Mode() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.mode
+	if d.written != nil {
+		return "file"
+	}
+	if d.ifindex != 0 {
+		return "resolved"
+	}
+	return ""
 }
 
 func isGenerated(content []byte) bool {
@@ -164,10 +174,17 @@ func (d *DNS) Apply(name string, servers []netip.Addr) error {
 		api := d.bus()
 		ifindex, err := api.linkIndex(name)
 		if err == nil {
-			if err = api.setTunnel(ifindex, servers); err == nil {
-				d.mode = "resolved"
-				d.ifindex = ifindex
-				d.isolateLinks()
+			// resolved keeps distinct addresses, without IPv4 mapping.
+			var distinct []netip.Addr
+			for _, addr := range servers {
+				if !slices.Contains(distinct, addr.Unmap()) {
+					distinct = append(distinct, addr.Unmap())
+				}
+			}
+			if err = api.setTunnel(context.Background(), ifindex, distinct); err == nil {
+				d.ifindex, d.ifname, d.servers = ifindex, name, distinct
+				d.written = nil
+				d.maintainLinks()
 				setTunnelDNS(servers, d.backupPath())
 				return nil
 			}
@@ -179,7 +196,7 @@ func (d *DNS) Apply(name string, servers []netip.Addr) error {
 	if err := d.applyFile(servers); err != nil {
 		return err
 	}
-	d.mode = "file"
+	d.ifindex, d.ifname, d.servers = 0, "", nil
 	setTunnelDNS(servers, d.backupPath())
 	return nil
 }
@@ -189,8 +206,7 @@ func (d *DNS) Revert() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var err error
-	switch d.mode {
-	case "resolved":
+	if d.ifindex != 0 {
 		err = d.bus().revert(d.ifindex)
 	}
 	if linkErr := d.restoreLinks(); linkErr != nil && err == nil {
@@ -199,8 +215,7 @@ func (d *DNS) Revert() error {
 	if fileErr := d.restoreFile(); fileErr != nil && err == nil {
 		err = fileErr
 	}
-	d.mode = ""
-	d.ifindex = 0
+	d.ifindex, d.ifname, d.servers = 0, "", nil
 	d.written = nil
 	d.refused = nil
 	setTunnelDNS(nil, "")
@@ -209,16 +224,32 @@ func (d *DNS) Revert() error {
 
 // Maintain keeps the configuration in place while a tunnel is up: in file
 // mode it rewrites /etc/resolv.conf if another program replaced it, after
-// saving that program's version as the one to restore; with resolved it
-// takes the DNS routing away again from the links the network manager has
-// reconfigured. It reports whether something was rewritten.
+// saving that program's version as the one to restore. With resolved it
+// checks both the tunnel and other links. It reports whether something
+// was rewritten.
 func (d *DNS) Maintain() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.mode == "resolved" {
-		return d.isolateLinks()
+	changed := false
+	if d.ifindex != 0 {
+		changed = d.maintainLinks()
+		if d.usesResolvedStub() {
+			// NetworkManager may have put the stub back. Its current
+			// configuration takes precedence over any file backup.
+			d.written = nil
+			return changed
+		}
+		if d.written == nil {
+			// The file no longer uses the stub. Keep the resolved link
+			// too, for applications that query resolved directly.
+			return d.applyFile(d.servers) == nil || changed
+		}
 	}
-	if d.mode != "file" || d.written == nil {
+	return d.maintainFile() || changed
+}
+
+func (d *DNS) maintainFile() bool {
+	if d.written == nil {
 		return false
 	}
 	current, err := os.ReadFile(d.path())
@@ -434,9 +465,17 @@ type resolvedDomain struct {
 type resolvedLink struct {
 	Index        int
 	Name         string
-	HasDNS       bool
+	Servers      []netip.Addr
 	Domains      []resolvedDomain
 	DefaultRoute bool
+	// Older versions of resolved do not have this property or its setter.
+	noDefaultRouteProperty bool
+}
+
+func (l resolvedLink) matchesTunnel(servers []netip.Addr) bool {
+	return slices.Equal(l.Servers, servers) &&
+		len(l.Domains) == 1 && l.Domains[0] == (resolvedDomain{Domain: ".", RouteOnly: true}) &&
+		(l.DefaultRoute || l.noDefaultRouteProperty)
 }
 
 // isolated reports a link resolved never picks for a query that matches no
@@ -482,7 +521,7 @@ var bootID = func() string {
 // resolvedAPI is the part of the systemd-resolved D-Bus API the DNS uses.
 type resolvedAPI interface {
 	linkIndex(name string) (int, error)
-	setTunnel(ifindex int, servers []netip.Addr) error
+	setTunnel(ctx context.Context, ifindex int, servers []netip.Addr) error
 	revert(ifindex int) error
 	links(ctx context.Context) ([]resolvedLink, error)
 	setRouting(ctx context.Context, ifindex int, domains []resolvedDomain, defaultRoute bool) error
@@ -538,11 +577,12 @@ func (d *DNS) saveLinks() error {
 	return vault.WriteFileAtomic(d.linksPath(), encoded, 0o600)
 }
 
-// isolateLinks takes the routing domains and the DNS default route away from
+// maintainLinks repairs the tunnel DNS if resolved lost its link state
+// and takes the routing domains and the DNS default route away from
 // every other link that has DNS servers, after saving their values. The
 // values found on a link configured again since the last call replace the
 // saved ones. It reports whether a link was changed.
-func (d *DNS) isolateLinks() bool {
+func (d *DNS) maintainLinks() bool {
 	// An unreadable backup only holds values of a run that is gone; the
 	// links are isolated anyway.
 	_ = d.loadLinks()
@@ -555,7 +595,15 @@ func (d *DNS) isolateLinks() bool {
 	}
 	changed := false
 	for _, link := range links {
-		if link.Index == d.ifindex || tunnelLink(link.Name) || !link.HasDNS || link.isolated() {
+		if link.Index == d.ifindex {
+			if link.Name == d.ifname && !link.matchesTunnel(d.servers) {
+				if err := api.setTunnel(ctx, link.Index, d.servers); err == nil {
+					changed = true
+				}
+			}
+			continue
+		}
+		if tunnelLink(link.Name) || len(link.Servers) == 0 || link.isolated() {
 			continue
 		}
 		if name, ok := d.refused[link.Index]; ok && name == link.Name {
@@ -702,9 +750,10 @@ func tunnelCalls(ifindex int, servers []netip.Addr) []resolvedCall {
 	}
 }
 
-func (resolvedBus) setTunnel(ifindex int, servers []netip.Addr) error {
-	// One budget for the whole configuration.
-	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
+func (resolvedBus) setTunnel(parent context.Context, ifindex int, servers []netip.Addr) error {
+	// One budget for the whole configuration, shared with the link
+	// inspection on a maintenance pass.
+	ctx, cancel := context.WithTimeout(parent, resolvedTimeout)
 	defer cancel()
 	_, manager, err := resolvedConn(ctx)
 	if err != nil {
@@ -787,7 +836,11 @@ func (resolvedBus) links(ctx context.Context) ([]resolvedLink, error) {
 		link := resolvedLink{Index: attrs.Index, Name: attrs.Name}
 		var servers []resolvedAddress
 		if v, ok := props["DNS"]; ok && v.Store(&servers) == nil {
-			link.HasDNS = len(servers) > 0
+			for _, server := range servers {
+				if addr, ok := netip.AddrFromSlice(server.Address); ok {
+					link.Servers = append(link.Servers, addr.Unmap())
+				}
+			}
 		}
 		if v, ok := props["Domains"]; ok {
 			if err := v.Store(&link.Domains); err != nil {
@@ -796,6 +849,8 @@ func (resolvedBus) links(ctx context.Context) ([]resolvedLink, error) {
 		}
 		if v, ok := props["DefaultRoute"]; ok {
 			_ = v.Store(&link.DefaultRoute)
+		} else {
+			link.noDefaultRouteProperty = true
 		}
 		links = append(links, link)
 	}

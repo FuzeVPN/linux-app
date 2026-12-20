@@ -229,6 +229,10 @@ func (e *Engine) firewallPolicy() (*protection, firewall.Policy) {
 		policy.EndpointsMarked = p.Protocol == WireGuard
 		if e.wgStealth != nil {
 			policy.StealthPort = e.wgStealth.listen.Port()
+			policy.StealthReplies = append([]firewall.StealthReply(nil), e.wgStealth.replies...)
+		} else if e.route != nil {
+			// During teardown the engine can stop before routing is removed.
+			policy.StealthReplies = append([]firewall.StealthReply(nil), e.route.StealthReplies...)
 		}
 		policy.APIAddresses = e.apiAddrs.addresses()
 		policy.APIUIDs = apiUIDs(p.Owner, e.apiAddrs)

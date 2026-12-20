@@ -187,6 +187,9 @@ func (e *Engine) setAutoConnect(ctx context.Context, caller ipc.Caller, enabled 
 // protection, a running tunnel or another account's data.
 func (e *Engine) forgetAccount(caller ipc.Caller) *ipc.Error {
 	e.cancelBoot(func(run *bootRun) bool { return run.uid == caller.UID })
+	e.automatic.mu.Lock()
+	delete(e.automatic.pending, caller.UID)
+	e.automatic.mu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	failed := false

@@ -8,11 +8,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/netip"
+	"os"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/stealth"
 )
@@ -62,10 +66,9 @@ var (
 	// queue, after the engine delivered it.
 	stealthSwitchSettle = 100 * time.Millisecond
 	// stealthNow is the clock validUntil is compared with.
-	stealthNow = time.Now
-	// stealthRoutable reports whether the marked sockets of the engine have
-	// a route to an entry.
-	stealthRoutable = stealth.Routable
+	stealthNow         = time.Now
+	stealthRouteSource = stealth.RouteSource
+	stealthStrictRPF   = strictReversePath
 )
 
 // Limits of the stealth arguments (wireguard.connectStealth).
@@ -104,6 +107,7 @@ type stealthPlan struct {
 	// attempts are the (entry, transport) pairs in the order they are
 	// tried.
 	attempts       []stealth.Attempt
+	replies        []firewall.StealthReply
 	keepalive      time.Duration
 	maxConnections int
 	validUntil     time.Time
@@ -220,14 +224,28 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 // likely offline, the attempts fail at once, and the failure tells it. The
 // caller looks the routes up once no tunnel of the service is up.
 func (p stealthPlan) usable(mark uint32) stealthPlan {
+	p.replies = nil
 	routable := make(map[netip.AddrPort]bool)
+	strict := make(map[netip.Addr]bool)
 	var kept, skipped []stealth.Attempt
 	for _, attempt := range p.attempts {
 		to := netip.AddrPortFrom(attempt.Entry.Address, attempt.Entry.Port)
 		ok, seen := routable[to]
 		if !seen {
-			ok = stealthRoutable(to, mark)
+			source, found := stealthRouteSource(to, mark)
+			ok = found
 			routable[to] = ok
+			// A strict IPv4 reverse path lookup normally ignores SO_MARK.
+			// Only the reverse tuple of this entry needs the physical route.
+			reply := firewall.StealthReply{Source: source, Entry: to}
+			if ok && reply.Valid() {
+				if _, checked := strict[source]; !checked {
+					strict[source] = stealthStrictRPF(source)
+				}
+				if strict[source] {
+					p.replies = append(p.replies, reply)
+				}
+			}
 		}
 		if ok {
 			kept = append(kept, attempt)
@@ -244,6 +262,41 @@ func (p stealthPlan) usable(mark uint32) stealthPlan {
 	}
 	p.attempts = kept
 	return p
+}
+
+// Linux uses the larger of the global and interface rp_filter values.
+// Read the interface that owns the actual source, not a distribution default.
+// Do not change the host's reverse path or mark validation settings.
+func strictReversePath(source netip.Addr) bool {
+	read := func(name string) string {
+		b, _ := os.ReadFile("/proc/sys/net/ipv4/conf/" + name + "/rp_filter")
+		return strings.TrimSpace(string(b))
+	}
+	all := read("all")
+	if all != "0" && all != "1" {
+		return false
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			p, err := netip.ParsePrefix(addr.String())
+			if err == nil && p.Addr().Unmap() == source {
+				value := read(iface.Name)
+				return value == "1" || value == "0" && all == "1"
+			}
+		}
+	}
+	return false
 }
 
 // stealthAttemptAttrs names an attempt in the log: its entry, transport and
@@ -321,7 +374,8 @@ func stealthPortLost(err error) bool {
 // it in the engine state and stopped with it (stopWireGuardLocked).
 type stealthTunnel struct {
 	// listen is the endpoint of WireGuard, on the loopback.
-	listen netip.AddrPort
+	listen  netip.AddrPort
+	replies []firewall.StealthReply
 	// reservation holds listen from before the first engine until the
 	// tunnel stops (stealthListen); nil in tests.
 	reservation io.Closer

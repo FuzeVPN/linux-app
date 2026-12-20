@@ -214,6 +214,61 @@ func TestStealthPlanTriesEachFamilyOfATransport(t *testing.T) {
 	}
 }
 
+func TestStealthReversePathLimitedToStrictIPv4(t *testing.T) {
+	oldRoute, oldStrict := stealthRouteSource, stealthStrictRPF
+	t.Cleanup(func() { stealthRouteSource, stealthStrictRPF = oldRoute, oldStrict })
+	src := netip.MustParseAddr("192.0.2.19")
+	dst := netip.MustParseAddr("198.51.100.10")
+	stealthRouteSource = func(addr netip.AddrPort, mark uint32) (netip.Addr, bool) {
+		if addr.Addr().Is6() {
+			return netip.MustParseAddr("2001:db8::1"), true
+		}
+		return src, addr.Addr() == dst
+	}
+	checked := 0
+	stealthStrictRPF = func(ip netip.Addr) bool {
+		checked++
+		return ip == src
+	}
+	args := stealthTestStealth(t)
+	args.Entries[0].Address, args.Entries[0].AddressIPv6 = dst.String(), "2001:db8::10"
+	plan, ok := args.plan()
+	if !ok {
+		t.Fatal("invalid configuration")
+	}
+	usable := plan.usable(0x6675)
+	want := firewall.StealthReply{Source: src, Entry: netip.AddrPortFrom(dst, uint16(args.Entries[0].Port))}
+	if checked != 1 || len(usable.replies) != 1 || usable.replies[0] != want || len(usable.attempts) != 4 {
+		t.Fatalf("unexpected replies for two transports and two families: %v", usable.replies)
+	}
+	stealthStrictRPF = func(netip.Addr) bool { return false }
+	if len(usable.usable(0x6675).replies) != 0 {
+		t.Fatal("reverse path rule kept on a non-strict network")
+	}
+}
+
+func TestStealthReplyGuardDuringTeardown(t *testing.T) {
+	e := wgTestEngine(t)
+	e.prot = &protection{Owner: 1000, Protocol: WireGuard, Phase: firewall.PhasePrepared}
+	replies := []firewall.StealthReply{{
+		Source: netip.MustParseAddr("192.0.2.19"),
+		Entry:  netip.MustParseAddrPort("198.51.100.10:443"),
+	}}
+	e.wgStealth = &stealthTunnel{listen: netip.MustParseAddrPort("127.0.0.1:40123"), replies: replies}
+	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || len(p.Endpoints) != 0 {
+		t.Fatal("guard must precede the rule without opening an endpoint")
+	}
+	e.route = &netconf.RouteSpec{StealthReplies: replies}
+	e.wgStealth = nil
+	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || p.StealthPort != 0 {
+		t.Fatal("guard removed before routing")
+	}
+	e.route = nil
+	if _, p := e.firewallPolicy(); len(p.StealthReplies) != 0 {
+		t.Fatal("guard persisted after teardown")
+	}
+}
+
 func TestStealthPlanRefusesMalformedConfigurations(t *testing.T) {
 	transport := func(kind string, change func(map[string]any)) func(*testing.T, *stealthArgs) {
 		return func(t *testing.T, s *stealthArgs) {
@@ -415,14 +470,14 @@ func (f *stealthFakeEngine) Close() error {
 // stubStealthRoutes replaces the route lookup of the entries by routable.
 func stubStealthRoutes(t *testing.T, routable func(netip.AddrPort) bool) {
 	t.Helper()
-	saved := stealthRoutable
-	stealthRoutable = func(to netip.AddrPort, mark uint32) bool {
+	saved := stealthRouteSource
+	stealthRouteSource = func(to netip.AddrPort, mark uint32) (netip.Addr, bool) {
 		if mark != 0x6675 {
 			t.Errorf("route to an entry looked up with mark %#x", mark)
 		}
-		return routable(to)
+		return netip.Addr{}, routable(to)
 	}
-	t.Cleanup(func() { stealthRoutable = saved })
+	t.Cleanup(func() { stealthRouteSource = saved })
 }
 
 func stubStealth(t *testing.T, f *stealthFake) {

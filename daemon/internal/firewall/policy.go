@@ -14,8 +14,9 @@
 //     way the request came; only unicast requests received from a network
 //     other than loopback, a tunnel or a local bridge, whose source is
 //     routed back through the interface they arrived on, never an ICMP
-//     error, see renderMarking), the private subnets of the local container
-//     and VM bridges, through their bridge;
+//     error, see renderMarking). Block direct use of Stealth's reverse
+//     paths by other traffic before allowing the private subnets of the
+//     local container and VM bridges through their bridge;
 //  2. once the tunnel exists, DNS (53, 853) only to the VPN DNS servers and
 //     only through the tunnel, LLMNR and mDNS (5355, 5353) never outside it
 //     unless local network access is allowed, whatever the options; then
@@ -96,6 +97,24 @@ type Endpoint struct {
 	Protocol string // "udp" or "tcp"
 }
 
+// StealthReply identifies the reverse lookup of a TCP reply to the
+// Stealth engine. Source is the local IPv4 address of the physical link.
+// The routing rule for this tuple must never grant an output exception.
+type StealthReply struct {
+	Source netip.Addr
+	Entry  netip.AddrPort
+}
+
+func (s StealthReply) Valid() bool {
+	dst := s.Entry.Addr()
+	return s.Source.Is4() && s.Source.IsGlobalUnicast() &&
+		dst.Is4() && dst.IsGlobalUnicast() && dst != s.Source && s.Entry.Port() != 0
+}
+
+func (s StealthReply) match() string {
+	return fmt.Sprintf("ip saddr %s ip daddr %s tcp dport %d", s.Source, s.Entry.Addr(), s.Entry.Port())
+}
+
 // Policy is everything the rendered table depends on.
 type Policy struct {
 	Phase            Phase
@@ -150,6 +169,9 @@ type Policy struct {
 	// any other local process could otherwise have its packets carried to
 	// the server without the credentials of the entries.
 	StealthPort uint16
+	// StealthReplies is guarded as long as the corresponding routing
+	// rules can exist, including transitions through PhasePrepared.
+	StealthReplies []StealthReply
 }
 
 // LocalNetworks is the fixed list of non-routable ranges reachable when local
@@ -238,6 +260,11 @@ func (p Policy) validate() error {
 	for _, e := range p.Endpoints {
 		if !e.Addr.IsValid() || e.Addr.Zone() != "" || e.Port == 0 {
 			return fmt.Errorf("invalid endpoint")
+		}
+	}
+	for _, s := range p.StealthReplies {
+		if !s.Valid() || p.Mark == 0 {
+			return fmt.Errorf("invalid Stealth reverse path guard")
 		}
 	}
 	for _, a := range p.APIAddresses {
@@ -451,6 +478,11 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	rule("ct mark != 0x%x meta mark 0x%x meta mark set 0x0", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
 	b.WriteString("\tchain mark_replies {\n\t\ttype route hook output priority -150; policy accept;\n")
+	// On the Stealth reverse path, preserve the socket mark. An incoming
+	// connection must not lend the transport mark to another socket.
+	for _, s := range p.StealthReplies {
+		rule("%s return", s.match())
+	}
 	rule("ct mark 0x%x meta mark set 0x%x", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
 }
@@ -465,6 +497,16 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	rule(`oifname "lo" accept`)
 	if p.Mark != 0 {
 		rule("meta mark 0x%x accept", p.Mark)
+	}
+	// Linux checks the return path of Stealth TCP replies against a
+	// dedicated route. Only marked traffic may take it directly, even
+	// during setup or when an API, LAN or split exception overlaps it.
+	for _, s := range p.StealthReplies {
+		if p.Phase == PhaseTunnel {
+			rule(`oifname != "%s" %s drop`, p.Interface, s.match())
+		} else {
+			rule("%s drop", s.match())
+		}
 	}
 	for _, bridge := range p.LocalBridges {
 		// Never the name alone: see Bridge.

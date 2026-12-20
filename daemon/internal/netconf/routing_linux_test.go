@@ -43,6 +43,14 @@ func testSpec() RouteSpec {
 func specVariants() map[string]RouteSpec {
 	return map[string]RouteSpec{
 		"ipv4-only": testSpec(),
+		"stealth": {
+			Interface: testInterface,
+			Split:     firewall.SplitOff,
+			StealthReplies: []firewall.StealthReply{{
+				Source: netip.MustParseAddr("192.0.2.2"),
+				Entry:  netip.MustParseAddrPort("198.51.100.7:443"),
+			}},
+		},
 		"dual-stack": {
 			Interface:  testInterface,
 			TunnelIPv6: true,
@@ -75,6 +83,104 @@ func specVariants() map[string]RouteSpec {
 			},
 		},
 	}
+}
+
+func TestStealthReplySelectors(t *testing.T) {
+	r := testRouting()
+	spec := specVariants()["stealth"]
+	reply := spec.StealthReplies[0]
+	// No unspecified address, mapped IPv6, empty port or broad prefix.
+	spec.StealthReplies = append(spec.StealthReplies,
+		firewall.StealthReply{Source: netip.IPv4Unspecified(), Entry: reply.Entry},
+		firewall.StealthReply{Source: reply.Source, Entry: netip.MustParseAddrPort("[::ffff:198.51.100.7]:443")},
+		firewall.StealthReply{Source: reply.Source, Entry: netip.MustParseAddrPort("198.51.100.7:0")})
+	_, rules := r.desired(spec, 7, true)
+	want := mainRule(r.PriorityBase+1, "198.51.100.7/32")
+	want.Src = prefixToIPNet(netip.MustParsePrefix("192.0.2.2/32"))
+	want.IPProto = unix.IPPROTO_TCP
+	want.Dport = netlink.NewRulePortRange(443, 443)
+	want.UIDRange = netlink.NewRuleUIDRange(0, 0)
+	count := 0
+	for _, rule := range rules {
+		if rule.Priority != r.PriorityBase+1 {
+			continue
+		}
+		count++
+		if keyOfRule(rule) != keyOfRule(want) || !r.specShaped(keyOfRule(rule)) {
+			t.Errorf("unexpected Stealth rule: %+v", rule)
+		}
+		log := describeRule(rule)
+		if strings.Contains(log, reply.Source.String()) || strings.Contains(log, reply.Entry.Addr().String()) ||
+			strings.Contains(log, "443") {
+			t.Errorf("Stealth transport in diagnostic: %s", log)
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d transport rules, want a single TCP rule", count)
+	}
+	// During recovery, only the exact selectors may be taken for leftovers.
+	for _, change := range []func(*netlink.Rule){
+		func(r *netlink.Rule) { r.Src = nil },
+		func(r *netlink.Rule) { r.Src = prefixToIPNet(netip.MustParsePrefix("192.0.2.0/24")) },
+		func(r *netlink.Rule) { r.Dst = prefixToIPNet(netip.MustParsePrefix("198.51.100.0/24")) },
+		func(r *netlink.Rule) { r.UIDRange = nil },
+		func(r *netlink.Rule) { r.UIDRange = netlink.NewRuleUIDRange(0, 1) },
+		func(r *netlink.Rule) { r.Dport = netlink.NewRulePortRange(443, 444) },
+		func(r *netlink.Rule) { r.Dport = nil },
+		func(r *netlink.Rule) { r.IifName = "eth9" },
+		func(r *netlink.Rule) { r.Protocol = unix.RTPROT_STATIC },
+		func(r *netlink.Rule) { r.IPProto = unix.IPPROTO_UDP },
+	} {
+		other := *want
+		change(&other)
+		if r.specShaped(keyOfRule(&other)) {
+			t.Errorf("foreign rule accepted: %+v", other)
+		}
+	}
+}
+
+func TestRoutingStealthReplyRepairAndRestart(t *testing.T) {
+	tunnel := enterTestNetns(t)
+	r := testRouting()
+	spec := specVariants()["stealth"]
+	other := mainRule(r.PriorityBase+1, "198.51.100.7/32")
+	other.IPProto = unix.IPPROTO_TCP
+	other.Dport = netlink.NewRulePortRange(443, 443)
+	if err := netlink.RuleAdd(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(spec); err != nil {
+		t.Fatal(err)
+	}
+	assertComplete(t, r, spec)
+	if !viaTunnel("198.51.100.7", tunnel) {
+		t.Fatal("ordinary traffic to the entry address left the tunnel")
+	}
+	transport := *other
+	transport.Src = prefixToIPNet(hostPrefix(spec.StealthReplies[0].Source))
+	transport.UIDRange = netlink.NewRuleUIDRange(0, 0)
+	if !hasRule(t, &transport) {
+		t.Fatal("specific TCP return rule missing")
+	}
+	if err := netlink.RuleDel(&transport); err != nil {
+		t.Fatal(err)
+	}
+	missing, err := r.Verify(spec)
+	if err != nil || len(missing) != 1 {
+		t.Fatalf("Verify after deletion: %v, %v", missing, err)
+	}
+	if repaired, err := r.Repair(spec); err != nil || !slices.Equal(repaired, missing) {
+		t.Fatalf("Repair: %v, %v", repaired, err)
+	}
+	assertComplete(t, r, spec)
+	forgetAllAdded()
+	if err := r.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if !hasRule(t, other) || hasRule(t, &transport) {
+		t.Fatal("restart did not preserve the foreign rule and remove the return rule")
+	}
+	assertOwned(t, r, 1, 0)
 }
 
 func TestDesiredIPv4OnlyLayout(t *testing.T) {

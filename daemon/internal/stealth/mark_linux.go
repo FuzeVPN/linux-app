@@ -39,12 +39,12 @@ func checkMark(conn net.Conn, mark uint32) error {
 	return nil
 }
 
-// Routable reports whether a socket carrying mark has a route to addr, with
-// a global source address: connecting a UDP socket looks the route up and
+// RouteSource reports whether a socket carrying mark has a route to addr
+// and returns its source address. Connecting a UDP socket looks the route up and
 // sends nothing. An address of a family the network lacks (no IPv6 default
 // route, IPv6 disabled, only a link-local IPv6 address) is not routable.
 // Without CAP_NET_ADMIN the mark is not set and the lookup goes unmarked.
-func Routable(addr netip.AddrPort, mark uint32) bool {
+func RouteSource(addr netip.AddrPort, mark uint32) (netip.Addr, bool) {
 	ip := addr.Addr().Unmap()
 	var family int
 	var sa unix.Sockaddr
@@ -54,22 +54,22 @@ func Routable(addr netip.AddrPort, mark uint32) bool {
 	case ip.Is6() && ip.Zone() == "":
 		family, sa = unix.AF_INET6, &unix.SockaddrInet6{Port: int(addr.Port()), Addr: ip.As16()}
 	default:
-		return false
+		return netip.Addr{}, false
 	}
 	fd, err := unix.Socket(family, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return false
+		return netip.Addr{}, false
 	}
 	defer unix.Close(fd)
 	if mark != 0 {
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, int(mark))
 	}
 	if unix.Connect(fd, sa) != nil {
-		return false
+		return netip.Addr{}, false
 	}
 	local, err := unix.Getsockname(fd)
 	if err != nil {
-		return false
+		return netip.Addr{}, false
 	}
 	var source netip.Addr
 	switch local := local.(type) {
@@ -78,5 +78,6 @@ func Routable(addr netip.AddrPort, mark uint32) bool {
 	case *unix.SockaddrInet6:
 		source = netip.AddrFrom16(local.Addr)
 	}
-	return source.Unmap().IsGlobalUnicast()
+	source = source.Unmap()
+	return source, source.IsGlobalUnicast()
 }

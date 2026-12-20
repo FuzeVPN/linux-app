@@ -1290,7 +1290,7 @@ void main() {
     );
 
     test(
-      'les étapes bloquées sont omises, le nœud reste avant le relais',
+      'P14 après P08, Furtif démarre à la première entrée même après relance',
       () async {
         transport
           ..directFailure = timeout
@@ -1302,7 +1302,17 @@ void main() {
         await app.quickConnect();
         expect(transport.attempts, [stealth]);
         expect(api.wireGuardBindings, ['dev_1']);
-        expect(transport.stealthCalls, hasLength(2));
+        // The UDP outage is over, but the service still remembers it
+        // when a new UI process asks for a plan on this network.
+        await app.disconnectVpn();
+        transport
+          ..attempts.clear()
+          ..directFailure = null
+          ..amneziaFailure = null;
+        app = await makeClient();
+        await app.quickConnect();
+        expect(transport.attempts, [stealth]);
+        expect(transport.stealthCalls, hasLength(3));
         for (final call in transport.stealthCalls) {
           expect(call.entries.entries.map((entry) => entry.entryId), [
             'ent_3f9a',

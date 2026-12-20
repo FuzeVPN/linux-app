@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net"
+	"os"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -37,12 +39,22 @@ func physicalNetworkID(ctx context.Context) string {
 	if link == nil {
 		return ""
 	}
-	profile := networkManagerProfile(ctx, link.Name)
+	return routeNetworkID(ctx, link, route)
+}
+
+func routeNetworkID(ctx context.Context, link *netlink.LinkAttrs, route netlink.Route) string {
+	profile, unmanaged := networkManagerProfile(ctx, link.Name)
 	if ctx.Err() != nil {
 		return ""
 	}
 	if profile != "" {
 		return networkDigest("profile", profile)
+	}
+	if !unmanaged {
+		// NetworkManager can lose the active object briefly while a VPN
+		// interface is being added or removed. An incomplete observation
+		// must not look like a round trip from a profile to a route and back.
+		return ""
 	}
 
 	// On unmanaged links, two routers can both use 192.168.1.1. Read the
@@ -128,18 +140,30 @@ const (
 
 // Look up the active profile of this specific interface, not the manager's
 // primary connection, which can refer to a VPN. Never start NetworkManager
-// on a computer that uses a different network manager.
-func networkManagerProfile(ctx context.Context, iface string) string {
+// on a computer that uses a different network manager. Only a confirmed
+// unmanaged device or an absent manager permits the route fallback.
+func networkManagerProfile(ctx context.Context, iface string) (profile string, unmanaged bool) {
 	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	conn, err := sysbus.Conn(ctx)
 	if err != nil {
-		return ""
+		return "", errors.Is(err, os.ErrNotExist)
 	}
 	var device dbus.ObjectPath
 	if err := conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".GetDeviceByIpIface",
-		dbus.FlagNoAutoStart, iface).Store(&device); err != nil || device == "/" || !device.IsValid() {
-		return ""
+		dbus.FlagNoAutoStart, iface).Store(&device); err != nil {
+		var failure dbus.Error
+		if errors.As(err, &failure) {
+			switch failure.Name {
+			case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner",
+				nmName + ".UnknownDevice":
+				return "", true
+			}
+		}
+		return "", false
+	}
+	if device == "/" || !device.IsValid() {
+		return "", device == "/"
 	}
 	property := func(path dbus.ObjectPath, kind, key string) any {
 		var value dbus.Variant
@@ -150,9 +174,13 @@ func networkManagerProfile(ctx context.Context, iface string) string {
 		return value.Value()
 	}
 	active, _ := property(device, "Device", "ActiveConnection").(dbus.ObjectPath)
-	if active == "/" || !active.IsValid() {
-		return ""
+	if active == "/" {
+		managed, ok := property(device, "Device", "Managed").(bool)
+		return "", ok && !managed
+	}
+	if !active.IsValid() {
+		return "", false
 	}
 	uuid, _ := property(active, "Connection.Active", "Uuid").(string)
-	return uuid
+	return uuid, false
 }

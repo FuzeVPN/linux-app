@@ -1297,7 +1297,6 @@ class AppController extends ChangeNotifier {
   String? get savedSessionVerificationErrorMessage =>
       _savedSessionVerificationErrorMessage;
   bool _windowListenerStarted = false;
-  bool _bootstrapInvalidationDeferred = false;
   Future<String>? _deviceNameFuture;
   VpnProtocol? _automaticReconnectIntent;
   // The WireGuard tunnel to reconnect went through the stealth engine: a
@@ -1563,10 +1562,9 @@ class AppController extends ChangeNotifier {
         _connectionCommand = null;
         _connectionCommandCancellable = false;
         _connectionTargetLocation = null;
-        if (_bootstrapInvalidationDeferred) {
-          _bootstrapInvalidationDeferred = false;
-          if (!_disposed) _api.invalidateBootstrapCache();
-        }
+        // A connect or a disconnect changes the route to the API. This also
+        // refreshes the addresses after connectivity hints seen meanwhile.
+        if (!_disposed) _api.resetConnections();
         _refreshMissingDevice();
         if (vpnStatus == VpnStatus.connected && userConnect) {
           _prepareProtocolsIfPossible();
@@ -4358,9 +4356,10 @@ class AppController extends ChangeNotifier {
   /// checked once with /me before an account call uses it: the same account
   /// keeps going, another account replaces the profile (the call that found
   /// it gets no token and stops).
-  Future<String?> _accessToken() async {
+  Future<String?> _accessToken({bool renew = true}) async {
+    Future<String?> read() => renew ? _sessions.accessToken() : _store.token();
     final epoch = _sessionEpoch;
-    var token = await _sessions.accessToken();
+    var token = await read();
     if (_disposed || epoch != _sessionEpoch) return null;
     final account = profile;
     final known = _profileSessionToken;
@@ -4373,7 +4372,7 @@ class AppController extends ChangeNotifier {
         _sessionTokenWrite == null) {
       // The CLI can replace one session record with another. Confirm an
       // absence independently; a storage exception is never a sign-out.
-      token = await _sessions.accessToken();
+      token = await read();
       if (!_isCurrentSession(epoch, account.userId) ||
           known != _profileSessionToken ||
           _sessionTokenWrite != null) {
@@ -7135,14 +7134,10 @@ class AppController extends ChangeNotifier {
       // sleeps: a window opened just before the suspend no longer applies.
       _ignoreConnectivityEventsUntil = _elapsed();
     }
-    if (_connectionCommand != null) {
-      // The adapter being started fires these hints. A fresh API resolution
-      // would queue behind that connect on the single privileged worker and
-      // outlive its own timeout, so the refresh waits for the command.
-      _bootstrapInvalidationDeferred = true;
-    } else {
-      _api.invalidateBootstrapCache();
-    }
+    // The adapter being started fires these hints. A fresh API resolution
+    // would queue behind that connect on the single privileged worker and
+    // outlive its own timeout: the command refreshes it once it completes.
+    if (_connectionCommand == null) _api.invalidateBootstrapCache();
     unawaited(_resumeDiagnostics());
     if (_isInstallingUpdate) return;
     // After an explicit stop the saved session is still validated, but the
@@ -7254,6 +7249,15 @@ class AppController extends ChangeNotifier {
     List<DateTime> receivedAt,
   ) async {
     if (_disposed) return;
+    if (event != ServiceTunnelEvent.subscribed &&
+        event != ServiceTunnelEvent.reconcile &&
+        // A command of this window resets them once it completes.
+        _connectionCommand == null) {
+      // A tunnel started or stopped elsewhere (or perhaps during a gap or a
+      // service restart) moved the route to the API. Idle sockets opened
+      // before would hold the next account request until its timeout.
+      _api.resetConnections();
+    }
     if (event == ServiceTunnelEvent.historyLost) {
       _tunnelRevision++;
       // The missing interval may contain a stop. A new generation obtained
@@ -13112,7 +13116,8 @@ class AppController extends ChangeNotifier {
     final epoch = _sessionEpoch;
     if (!_isCurrentSession(epoch, userId)) return null;
     if (_sharedDeviceBinding) {
-      final token = await _safe(_accessToken());
+      // Check for a CLI replacement without renewing the session to end it.
+      final token = await _safe(_accessToken(renew: false));
       if (!_isCurrentSession(epoch, userId)) return null;
       if (token == null || token != _profileSessionToken) {
         // Keep this notice local to the account action. A transient lookup
@@ -13172,6 +13177,12 @@ class AppController extends ChangeNotifier {
             ? VpnStatus.disconnecting
             : VpnStatus.disconnected,
       );
+      // The window and the tray must observe the requested stop before
+      // the daemon replies, even if the account cleanup then takes time.
+      if (mayNeedDisconnect && !_runtimeVerificationPending) {
+        _userStoppedVpn = true;
+        if (!_disposed) notifyListeners();
+      }
       if (running != null) await _safe<void>(running);
       final revocation = _deviceRevocationCommand;
       if (revocation != null) await _safe<DeviceRevocationResult>(revocation);
@@ -13197,13 +13208,14 @@ class AppController extends ChangeNotifier {
       } else if (!_runtimeVerificationPending) {
         await _restoreNetworkStateAfterFailedDisconnect(null);
       }
+      if (mayNeedDisconnect && !_disposed) notifyListeners();
       try {
         // A local sign-in write already in progress must finish before the
         // sign-out clear. Otherwise its late completion could restore a token.
         final writing = _sessionTokenWrite;
         if (writing != null) await _safe<void>(writing);
-        // A renewable session is also ended on the server, best effort.
-        await _sessions.signOut();
+        // Local sign-out must finish even while the server is unreachable.
+        await _sessions.signOut(waitForServer: !PlatformFeatures.isLinux);
       } catch (_) {
         errorMessage =
             'La session enregistrée n’a pas pu être effacée. Réessayez la déconnexion du compte.';

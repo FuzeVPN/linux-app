@@ -73,6 +73,10 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 				return nil
 			})
 			p := tunnelPolicy()
+			p.StealthReplies = []StealthReply{{
+				Source: netip.MustParseAddr("192.0.2.1"),
+				Entry:  netip.MustParseAddrPort("203.0.113.11:443"),
+			}}
 			if c.prepared {
 				p.Phase = PhasePrepared
 			}
@@ -92,6 +96,7 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 			last := (*scripts)[len(*scripts)-1]
 			// The table that blocks traffic is in every policy installed.
 			indexOf(t, last, "table inet fuzevpn {")
+			indexOf(t, chain(t, last, "output"), "ip saddr 192.0.2.1 ip daddr 203.0.113.11 tcp dport 443 drop")
 			if !c.prepared {
 				indexOf(t, chain(t, last, "tunnel_addresses"), "ip daddr { 10.66.0.5 } drop")
 			}

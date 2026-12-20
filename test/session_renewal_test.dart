@@ -64,6 +64,7 @@ mixin _ScriptedSessionRoutes on ApiClient {
   final answers = <Object>[];
   final logouts = <String>[];
   Object? logoutFailure;
+  Completer<void>? logoutReply;
   final _requestIdOfRefreshToken = <String, String>{};
 
   @override
@@ -90,6 +91,7 @@ mixin _ScriptedSessionRoutes on ApiClient {
   @override
   Future<void> logout(String refreshToken) async {
     logouts.add(refreshToken);
+    await logoutReply?.future;
     if (logoutFailure case final failure?) throw failure;
   }
 }
@@ -682,6 +684,19 @@ void main() {
       expect(disk, isEmpty);
     });
 
+    test('a late logout cannot erase a subsequent sign-in', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      final sessions = renewal();
+      final reply = api.logoutReply = Completer<void>();
+      await sessions.signOut(waitForServer: false);
+      expect(api.logouts, [_refresh1]);
+      expect(disk, isEmpty);
+      await sessions.save(_classic);
+      reply.complete();
+      await pumpEventQueue();
+      expect(disk, {'access_token': _classic});
+    });
+
     test('waits for a renewal in flight and uses its result', () async {
       storeRenewable(_pair(_access1, _refresh1, now));
       final answered = Completer<Object>();
@@ -716,8 +731,10 @@ void main() {
       );
       final seen =
           <({String path, String? bearer, String body, HttpHeaders headers})>[];
+      final connections = <int>[];
       var refreshAnswers = 0;
       server.listen((request) async {
+        connections.add(request.connectionInfo!.remotePort);
         final body = await utf8.decoder.bind(request).join();
         final bearer = request.headers.value(HttpHeaders.authorizationHeader);
         seen.add((
@@ -784,6 +801,8 @@ void main() {
       expect(seen[3].bearer, 'Bearer $_access2');
       expect(seen[4].bearer, 'Bearer $_refresh2');
       expect(seen[4].body, isEmpty);
+      // The former VPN route may no longer exist when logout is sent.
+      expect(connections.take(4), isNot(contains(connections.last)));
       seen[4].headers.forEach(
         (name, _) => expect(name, isNot(contains('context'))),
       );

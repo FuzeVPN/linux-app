@@ -58,7 +58,7 @@ func TestResolvedThatDoesNotAnswerIsGivenUp(t *testing.T) {
 		call         func() error
 	}{
 		{"configuration of the tunnel", "SetLinkDNS", func() error {
-			return resolvedBus{}.setTunnel(7, []netip.Addr{netip.MustParseAddr("10.8.0.1")})
+			return resolvedBus{}.setTunnel(context.Background(), 7, []netip.Addr{netip.MustParseAddr("10.8.0.1")})
 		}},
 		{"removal", "RevertLink", func() error { return resolvedBus{}.revert(7) }},
 	} {

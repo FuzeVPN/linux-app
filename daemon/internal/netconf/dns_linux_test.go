@@ -61,13 +61,13 @@ func (f *fakeResolved) linkIndex(name string) (int, error) {
 	return index, nil
 }
 
-func (f *fakeResolved) setTunnel(ifindex int, servers []netip.Addr) error {
+func (f *fakeResolved) setTunnel(_ context.Context, ifindex int, servers []netip.Addr) error {
 	if f.failTunnel {
 		return errors.New("refused")
 	}
 	f.tunnels[ifindex] = servers
 	link := f.byIndex[ifindex]
-	link.HasDNS = true
+	link.Servers = slices.Clone(servers)
 	link.Domains = []resolvedDomain{{Domain: ".", RouteOnly: true}}
 	link.DefaultRoute = true
 	return nil
@@ -120,6 +120,7 @@ func (f *fakeResolved) routing(t *testing.T, index int) resolvedLink {
 }
 
 var testServers = []netip.Addr{netip.MustParseAddr("10.64.0.1")}
+var lanServers = []netip.Addr{netip.MustParseAddr("192.168.1.1")}
 
 const stubResolvConf = "nameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n"
 
@@ -166,7 +167,7 @@ func exists(path string) bool {
 // sets on the link that carries the default route.
 func wifi() resolvedLink {
 	return resolvedLink{
-		Index: 2, Name: "wlan0", HasDNS: true, DefaultRoute: true,
+		Index: 2, Name: "wlan0", Servers: lanServers, DefaultRoute: true,
 		Domains: []resolvedDomain{{Domain: "lan"}, {Domain: ".", RouteOnly: true}},
 	}
 }
@@ -175,8 +176,8 @@ func tunnelAndLinks() *fakeResolved {
 	return newFakeResolved(
 		wifi(),
 		resolvedLink{Index: 3, Name: "docker0", DefaultRoute: true},
-		resolvedLink{Index: 4, Name: "eth1", HasDNS: true, Domains: []resolvedDomain{{Domain: "corp", RouteOnly: true}}},
-		resolvedLink{Index: 7, Name: "fuzevpn-ovpn", HasDNS: true, DefaultRoute: true, Domains: []resolvedDomain{{Domain: ".", RouteOnly: true}}},
+		resolvedLink{Index: 4, Name: "eth1", Servers: lanServers, Domains: []resolvedDomain{{Domain: "corp", RouteOnly: true}}},
+		resolvedLink{Index: 7, Name: "fuzevpn-ovpn", Servers: testServers, DefaultRoute: true, Domains: []resolvedDomain{{Domain: ".", RouteOnly: true}}},
 		resolvedLink{Index: 9, Name: "fuzevpn-wg"},
 	)
 }
@@ -265,7 +266,7 @@ func TestResolvedMaintainFollowsTheNetworkManager(t *testing.T) {
 	// is plugged in.
 	home := []resolvedDomain{{Domain: "home"}, {Domain: ".", RouteOnly: true}}
 	api.byIndex[2].Domains, api.byIndex[2].DefaultRoute = slices.Clone(home), true
-	api.add(resolvedLink{Index: 5, Name: "eth0", HasDNS: true, DefaultRoute: true})
+	api.add(resolvedLink{Index: 5, Name: "eth0", Servers: lanServers, DefaultRoute: true})
 	if !d.Maintain() {
 		t.Fatal("Maintain left the reconfigured links alone")
 	}
@@ -282,6 +283,128 @@ func TestResolvedMaintainFollowsTheNetworkManager(t *testing.T) {
 	}
 	if got := api.routing(t, 5); !got.DefaultRoute || len(got.Domains) != 0 {
 		t.Fatalf("eth0 not restored: %+v", got)
+	}
+}
+
+func TestResolvedMaintainRestoresTunnel(t *testing.T) {
+	for _, drift := range []string{"restart", "servers", "domain", "default-route"} {
+		t.Run(drift, func(t *testing.T) {
+			api := tunnelAndLinks()
+			d := testDNS(t, stubResolvConf, api)
+			if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+				t.Fatal(err)
+			}
+			switch drift {
+			case "restart":
+				// The interface survived, but resolved lost its link state.
+				api.add(resolvedLink{Index: 9, Name: "fuzevpn-wg"})
+				delete(api.tunnels, 9)
+			case "servers":
+				api.byIndex[9].Servers = lanServers
+			case "domain":
+				api.byIndex[9].Domains = nil
+			case "default-route":
+				api.byIndex[9].DefaultRoute = false
+			}
+			api.failTunnel = true
+			if d.Maintain() {
+				t.Fatal("repair reported success while resolved was refusing calls")
+			}
+			api.failTunnel = false
+			if !d.Maintain() {
+				t.Fatal("tunnel DNS not restored when resolved recovered")
+			}
+			link := api.routing(t, 9)
+			if !slices.Equal(api.tunnels[9], testServers) || !link.DefaultRoute ||
+				!slices.Equal(link.Domains, []resolvedDomain{{Domain: ".", RouteOnly: true}}) {
+				t.Fatalf("unexpected tunnel state after recovery: %+v", link)
+			}
+			if d.Maintain() {
+				t.Fatal("untouched tunnel repeatedly reconfigured")
+			}
+			if err := d.Revert(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestResolvedMaintainHandlesReplacementOfStub(t *testing.T) {
+	api := tunnelAndLinks()
+	d := testDNS(t, stubResolvConf, api)
+	if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+		t.Fatal(err)
+	}
+	// NetworkManager now writes a resolv.conf that bypasses resolved.
+	if err := os.WriteFile(d.resolvPath, []byte(networkB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Maintain() || d.Mode() != "file" {
+		t.Fatal("the system resolver no longer uses the stub or the tunnel")
+	}
+	servers, stub := parseNameservers([]byte(readFile(t, d.resolvPath)))
+	if stub || !slices.Equal(servers, testServers) || d.Maintain() {
+		t.Fatalf("unexpected resolv.conf after recovery: %v", servers)
+	}
+	if err := d.Revert(); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, d.resolvPath) != networkB || !slices.Equal(api.reverted, []int{9}) {
+		t.Fatal("did not release both the new file and the original resolved link")
+	}
+}
+
+func TestResolvedMaintainRecognizesRestoredStub(t *testing.T) {
+	api := tunnelAndLinks()
+	d := testDNS(t, stubResolvConf, api)
+	if err := d.Apply("fuzevpn-ovpn", testServers); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.resolvPath, []byte(networkB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Maintain() || d.Mode() != "file" {
+		t.Fatal("resolv.conf not protected")
+	}
+	// NSS may keep using resolved directly even with a regular file.
+	api.byIndex[7].Servers = nil
+	if !d.Maintain() || !slices.Equal(api.byIndex[7].Servers, testServers) {
+		t.Fatal("lost the resolved link while also maintaining the file")
+	}
+	if err := os.WriteFile(d.resolvPath, []byte(stubResolvConf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d.Maintain() || d.Mode() != "resolved" {
+		t.Fatal("rewrote the stub or kept reporting file mode")
+	}
+	if err := d.Revert(); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, d.resolvPath) != stubResolvConf || exists(d.backupPath()) {
+		t.Fatal("the latest stub should take precedence over the intermediate file")
+	}
+}
+
+func TestResolvedMaintainSkipsUnchangedOrReusedLink(t *testing.T) {
+	api := tunnelAndLinks()
+	d := testDNS(t, stubResolvConf, api)
+	input := []netip.Addr{netip.MustParseAddr("::ffff:10.64.0.1"), testServers[0]}
+	if err := d.Apply("fuzevpn-wg", input); err != nil {
+		t.Fatal(err)
+	}
+	input[0] = lanServers[0]
+	link := api.byIndex[9]
+	link.DefaultRoute, link.noDefaultRouteProperty = false, true
+	if d.Maintain() || !slices.Equal(link.Servers, testServers) {
+		t.Fatal("rewrote an unchanged link on a resolved without DefaultRoute")
+	}
+	api.add(resolvedLink{Index: 9, Name: "eth0"})
+	if d.Maintain() || len(api.byIndex[9].Servers) != 0 {
+		t.Fatal("installed tunnel DNS on a different link reusing the index")
+	}
+	api.add(*link)
+	if err := d.Revert(); err != nil {
+		t.Fatal(err)
 	}
 }
 

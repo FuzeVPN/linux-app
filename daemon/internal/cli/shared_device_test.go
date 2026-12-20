@@ -226,7 +226,12 @@ func TestSharedDeviceUnconfirmedBinding(t *testing.T) {
 				}
 			})
 			err := app.connect(t.Context(), []string{"paris", "--protocol", "auto"})
-			if !errors.Is(err, errDeviceUpdate) || len(fake.seen()) != 3 || d.called("wireguard.connect") || d.called("openvpn.prepareConnection") {
+			// An unexplained 503 on the list is read three times.
+			requests := 3
+			if tc == "lookup failed" {
+				requests = 5
+			}
+			if !errors.Is(err, errDeviceUpdate) || len(fake.seen()) != requests || d.called("wireguard.connect") || d.called("openvpn.prepareConnection") {
 				t.Fatalf("got %v, requests %s", err, strings.Join(fake.seen(), ", "))
 			}
 			if tc != "device changed" {
