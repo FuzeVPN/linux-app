@@ -337,6 +337,75 @@ func TestWithoutReplyMarking(t *testing.T) {
 	indexOf(t, chain(t, script, "output"), "meta mark 0x6675 accept")
 }
 
+// TCP packets crossing the tunnel must fit in 1280 bytes: the maximum
+// segment size of the SYN and SYN-ACK packets is lowered, in both
+// directions, for every tunnel interface, whatever the options, and only
+// when it is larger. The clamp is already there before the protection is
+// promoted: the routes send traffic into a new tunnel first.
+func TestTunnelMSSClamp(t *testing.T) {
+	clamp := func(direction, family string, mss int) string {
+		return fmt.Sprintf(`%s "fuzevpn-*" meta nfproto %s tcp flags & (syn | rst) == syn tcp option maxseg size > %d tcp option maxseg size set %d`,
+			direction, family, mss, mss)
+	}
+	if TunnelMSS4+20+20 != 1280 || TunnelMSS6+40+20 != 1280 {
+		t.Fatalf("MSS %d and %d do not fit a 1280-byte packet", TunnelMSS4, TunnelMSS6)
+	}
+	for _, iface := range []string{"", "fuzevpn-wg", "fuzevpn-ovpn"} {
+		for _, options := range []string{"killswitch", "none"} {
+			p := basePolicy()
+			if iface != "" {
+				p.Phase = PhaseTunnel
+				p.Interface = iface
+			}
+			if options == "none" {
+				p.KillSwitch, p.DNSProtection, p.WebRTCProtection = false, false, false
+			}
+			script := mustRender(t, p)
+			in := chain(t, script, "tunnel_mss_in")
+			out := chain(t, script, "tunnel_mss_out")
+			want := map[string]string{
+				"type filter hook prerouting priority -150; policy accept;":  in,
+				"type filter hook postrouting priority -150; policy accept;": out,
+				clamp("iifname", "ipv4", 1240):                               in,
+				clamp("iifname", "ipv6", 1220):                               in,
+				clamp("oifname", "ipv4", 1240):                               out,
+				clamp("oifname", "ipv6", 1220):                               out,
+			}
+			for rule, body := range want {
+				if !hasRule(body, rule) {
+					t.Errorf("%s, %s: missing %q in:\n%s", iface, options, rule, body)
+				}
+			}
+			// Two rules per chain, each guarded by the comparison that keeps
+			// a smaller value whatever the kernel does with "set" alone.
+			for _, body := range []string{in, out} {
+				rules := lines(body)[2:]
+				if len(rules) != 2 {
+					t.Errorf("%s, %s: %d rules, want 2:\n%s", iface, options, len(rules), body)
+				}
+				for _, rule := range rules {
+					guard := strings.Index(rule, "tcp option maxseg size > ")
+					set := strings.Index(rule, "tcp option maxseg size set ")
+					if guard < 0 || set < guard || !strings.Contains(rule, "tcp flags & (syn | rst) == syn") {
+						t.Errorf("%s, %s: unguarded clamp %q", iface, options, rule)
+					}
+				}
+			}
+		}
+	}
+
+	// A policy installed without it keeps everything else.
+	p := basePolicy()
+	p.Phase = PhaseTunnel
+	p.Interface = "fuzevpn-wg"
+	p.WithoutMSSClamp = true
+	script := mustRender(t, p)
+	if strings.Contains(script, "maxseg") || strings.Contains(script, "tunnel_mss") {
+		t.Fatalf("MSS clamped when left out:\n%s", script)
+	}
+	indexOf(t, chain(t, script, "output"), `oifname "fuzevpn-wg" accept`)
+}
+
 // combination is one rendered policy of policyCombinations.
 type combination struct {
 	name   string
@@ -630,14 +699,19 @@ func TestOutputOrderInEveryCombination(t *testing.T) {
 		if !strings.Contains(script, "table arp fuzevpn\ndelete table arp fuzevpn\n") {
 			fail("the arp table of a previous policy must be removed")
 		}
+		clamped := strings.Contains(script, "chain tunnel_mss_in {") && strings.Contains(script, "chain tunnel_mss_out {")
+		if !clamped || strings.Count(script, "tcp option maxseg size set") != 4 {
+			fail("the MSS is clamped in both directions and both families, whatever the phase and the options")
+		}
 	}
 }
 
 // TestRenderedPoliciesAcceptedByKernel loads every rendered combination with
 // the nft of this system. Apply silently falls back to a policy without
-// reply marking when nft refuses the script, so a construct unknown to nft
-// or to the kernel would disable the marking without failing; any other
-// error makes the protection impossible to apply. The policies are only
+// reply marking, the arp table or the MSS clamping when nft refuses the
+// script, so a construct unknown to nft or to the kernel in one of them
+// would disable it without failing; any other error makes the protection
+// impossible to apply. The policies are only
 // loaded in a new, empty network namespace (unshare -n): never in the
 // network of the computer running the test. Needs root, nft and unshare.
 //

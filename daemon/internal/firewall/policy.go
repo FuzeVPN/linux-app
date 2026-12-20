@@ -44,6 +44,11 @@
 // tunnel. Connections opened from the VPN side are refused in both input and
 // forward directions, and the addresses of the tunnel are only reachable
 // through the tunnel or from this computer.
+//
+// Whatever the options and the phase, the maximum segment size announced by
+// TCP connections crossing a tunnel is lowered so that their packets fit in
+// 1280 bytes (TunnelMSS4, TunnelMSS6): the path inside a tunnel may silently
+// drop larger packets.
 package firewall
 
 import (
@@ -60,6 +65,18 @@ const TableName = "fuzevpn"
 
 // tunnelPattern matches every FuzeVPN tunnel interface.
 const tunnelPattern = "fuzevpn-*"
+
+// TunnelMSS4 and TunnelMSS6 are the largest TCP maximum segment sizes, for
+// IPv4 and IPv6, announced through the tunnel: a 1280-byte packet (the
+// smallest MTU IPv6 requires of every link) less the IP header
+// (20 or 40 bytes) and the TCP header (20 bytes). The interface MTU of the
+// tunnel does not tell what the path behind the server carries, and a path
+// that drops larger packets without an ICMP error (a PMTU black hole) stalls
+// TCP after its handshake, a TLS handshake among others.
+const (
+	TunnelMSS4 = 1280 - 20 - 20
+	TunnelMSS6 = 1280 - 40 - 20
+)
 
 // Phase is the lifecycle stage of the protection.
 type Phase string
@@ -137,6 +154,11 @@ type Policy struct {
 	// included, for kernels without ARP support in nf_tables: any mention
 	// of the family would make them refuse the whole transaction.
 	WithoutARP bool
+	// WithoutMSSClamp leaves out the clamping of the TCP maximum segment
+	// size through the tunnel (renderMSSClamp), for kernels or nft versions
+	// that cannot rewrite TCP options: the protection must not be refused
+	// because of it.
+	WithoutMSSClamp bool
 	// TunnelAddresses are the addresses of the tunnel interface. In
 	// PhaseTunnel, packets to them are dropped unless they arrive through a
 	// tunnel or from this computer, and so is the ARP that would tell a
@@ -313,6 +335,7 @@ func (p Policy) Render() (string, error) {
 	fmt.Fprintf(&b, "table inet %s {\n", TableName)
 	p.renderTunnelAddresses(&b)
 	p.renderMarking(&b)
+	p.renderMSSClamp(&b)
 	p.renderOutput(&b)
 	p.renderInput(&b)
 	if p.KillSwitch {
@@ -485,6 +508,48 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	}
 	rule("ct mark 0x%x meta mark set 0x%x", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
+}
+
+// renderMSSClamp lowers the maximum segment size option of the TCP SYN and
+// SYN-ACK packets crossing a tunnel interface to TunnelMSS4 or TunnelMSS6,
+// in both directions: the SYNs leaving through the tunnel
+// (from this computer and from its containers and virtual machines) make the
+// remote end send smaller segments, and the SYN-ACKs and SYNs arriving
+// through it make this computer and its guests send smaller ones. A smaller
+// value is left alone: "set" writes its value unconditionally in the rule
+// language, and while recent kernels refuse to raise the MSS, the
+// comparison before it keeps the rule from depending on that. A SYN without
+// the option is left without one: the size it then implies (536 bytes) is
+// smaller.
+//
+// The chains run at the mangle priority and whatever the options: the
+// packets lost on such a path are not a matter of protection, and a tunnel
+// without any of them must work too. They match every tunnel interface and
+// are already there in PhasePrepared: the engine routes traffic into a new
+// tunnel before it promotes the protection, and the first SYN of a
+// connection opened in between, which WireGuard may also hold until its
+// handshake, must leave clamped like the following ones. The MTU of the
+// interface (rt mtu) is not used: it may be larger than what the path
+// carries.
+func (p Policy) renderMSSClamp(b *strings.Builder) {
+	if p.WithoutMSSClamp {
+		return
+	}
+	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
+	for _, c := range []struct{ name, hook, match string }{
+		{"tunnel_mss_in", "prerouting", "iifname"},
+		{"tunnel_mss_out", "postrouting", "oifname"},
+	} {
+		fmt.Fprintf(b, "\tchain %s {\n\t\ttype filter hook %s priority -150; policy accept;\n", c.name, c.hook)
+		for _, f := range []struct {
+			family string
+			mss    int
+		}{{"ipv4", TunnelMSS4}, {"ipv6", TunnelMSS6}} {
+			rule(`%s "%s" meta nfproto %s tcp flags & (syn | rst) == syn tcp option maxseg size > %d tcp option maxseg size set %d`,
+				c.match, tunnelPattern, f.family, f.mss, f.mss)
+		}
+		b.WriteString("\t}\n")
+	}
 }
 
 func (p Policy) renderOutput(b *strings.Builder) {

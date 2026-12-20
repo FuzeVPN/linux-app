@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/bits"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -53,10 +54,12 @@ func execNft(ctx context.Context, script string, args ...string) (string, error)
 }
 
 // Apply atomically installs p. If the system refuses the arp table (kernel
-// without ARP support in nf_tables) or the marking of incoming connections
-// (older kernel or nft), the protection is installed without what it
-// refuses rather than not at all: the arp table first, which only hides the
-// address of the tunnel, then the marking, then both. The full policy is
+// without ARP support in nf_tables), the marking of incoming connections
+// (older kernel or nft) or the clamping of the TCP maximum segment size
+// (kernel or nft unable to rewrite TCP options), the protection is installed
+// without what it refuses rather than not at all: each part alone first, the
+// arp table, which only hides the address of the tunnel, before the marking
+// and the clamping, then two of them, then all three. The full policy is
 // tried again at every apply.
 func Apply(ctx context.Context, p Policy) error {
 	script, err := p.Render()
@@ -86,6 +89,9 @@ func Apply(ctx context.Context, p Policy) error {
 		if reduced.WithoutReplyMarking != p.WithoutReplyMarking {
 			missing |= reducedMarking
 		}
+		if reduced.WithoutMSSClamp != p.WithoutMSSClamp {
+			missing |= reducedMSSClamp
+		}
 		reportReduced(missing, err)
 		return nil
 	}
@@ -93,25 +99,32 @@ func Apply(ctx context.Context, p Policy) error {
 }
 
 // reducedPolicies returns what Apply installs when nft refuses p, in the
-// order it tries them.
+// order it tries them: without one part, then two, then all of those p has.
 func reducedPolicies(p Policy) []Policy {
-	arp := !p.WithoutARP
-	marking := !p.WithoutReplyMarking && p.Mark != 0
+	var drops []func(*Policy)
+	if !p.WithoutARP {
+		drops = append(drops, func(q *Policy) { q.WithoutARP = true })
+	}
+	if !p.WithoutReplyMarking && p.Mark != 0 {
+		drops = append(drops, func(q *Policy) { q.WithoutReplyMarking = true })
+	}
+	if !p.WithoutMSSClamp {
+		drops = append(drops, func(q *Policy) { q.WithoutMSSClamp = true })
+	}
 	var reduced []Policy
-	if arp {
-		q := p
-		q.WithoutARP = true
-		reduced = append(reduced, q)
-	}
-	if marking {
-		q := p
-		q.WithoutReplyMarking = true
-		reduced = append(reduced, q)
-	}
-	if arp && marking {
-		q := p
-		q.WithoutARP, q.WithoutReplyMarking = true, true
-		reduced = append(reduced, q)
+	for size := 1; size <= len(drops); size++ {
+		for set := 1; set < 1<<len(drops); set++ {
+			if bits.OnesCount(uint(set)) != size {
+				continue
+			}
+			q := p
+			for i, drop := range drops {
+				if set&(1<<i) != 0 {
+					drop(&q)
+				}
+			}
+			reduced = append(reduced, q)
+		}
 	}
 	return reduced
 }
@@ -119,6 +132,7 @@ func reducedPolicies(p Policy) []Policy {
 const (
 	reducedARP uint32 = 1 << iota
 	reducedMarking
+	reducedMSSClamp
 )
 
 // reduced is what the last policy applied went without: the table is
@@ -129,16 +143,27 @@ func reportReduced(missing uint32, cause error) {
 	if reduced.Swap(missing) == missing {
 		return
 	}
-	switch missing {
-	case 0:
+	if missing == 0 {
 		slog.Info("protection applied in full again")
-	case reducedARP:
-		slog.Warn("protection applied without the arp table: a host of the local network can find the IPv4 address of the tunnel by ARP", "error", cause)
-	case reducedMarking:
-		slog.Warn("protection applied without reply marking", "error", cause)
-	default:
-		slog.Warn("protection applied without reply marking and without the arp table: a host of the local network can find the IPv4 address of the tunnel by ARP", "error", cause)
+		return
 	}
+	var parts, effects []string
+	if missing&reducedMarking != 0 {
+		parts = append(parts, "reply marking")
+	}
+	if missing&reducedMSSClamp != 0 {
+		parts = append(parts, "TCP MSS clamping")
+		effects = append(effects, "TCP connections through the tunnel can stall where its path drops large packets")
+	}
+	if missing&reducedARP != 0 {
+		parts = append(parts, "the arp table")
+		effects = append(effects, "a host of the local network can find the IPv4 address of the tunnel by ARP")
+	}
+	message := "protection applied without " + strings.Join(parts, " and without ")
+	if len(effects) > 0 {
+		message += ": " + strings.Join(effects, "; ")
+	}
+	slog.Warn(message, "error", cause)
 }
 
 // Remove deletes the FuzeVPN tables, if present. The inet table decides the

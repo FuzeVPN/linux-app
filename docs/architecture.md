@@ -819,6 +819,32 @@ Autres chaînes :
   jamais joignables. Le statut (`enforced`) ne regarde que la table `inet`,
   celle qui bloque le trafic ; la réapplication de chaque minute remet la
   table `arp` si un autre programme l'a retirée.
+- **tunnel_mss_in / tunnel_mss_out** (dès la phase `prepared` et quels que
+  soient les réglages, kill switch, protection DNS et WebRTC désactivés
+  compris) : la taille maximale de segment (MSS) des paquets TCP SYN et
+  SYN-ACK qui traversent une interface `fuzevpn-*`, dans les deux sens, est
+  ramenée à
+  1240 octets en IPv4 et 1220 en IPv6, pour que les paquets TCP du tunnel
+  tiennent dans 1280 octets (la plus petite MTU qu'IPv6 admet : 1280 moins
+  20 ou 40 octets d'en-tête IP et 20 d'en-tête TCP). La MTU de l'interface
+  (1420 pour WireGuard, 1280 à 1420 pour AmneziaWG selon le serveur, 1500
+  pour OpenVPN) ne dit pas ce que porte le chemin derrière le serveur : un
+  chemin qui jette sans erreur ICMP les paquets plus grands (trou noir PMTU)
+  laisse la connexion TCP s'établir puis caler, par exemple pendant la
+  poignée de main TLS. Les chaînes existent avant la promotion : le service
+  installe les routes du tunnel avant de passer la protection en phase
+  `tunnel`, et le premier SYN d'une connexion ouverte entre les deux (que
+  WireGuard peut garder jusqu'à la fin de sa poignée de main) doit sortir
+  réduit comme les suivants. Les SYN
+  qui sortent par le tunnel (de l'ordinateur, des conteneurs et des machines
+  virtuelles) font envoyer au serveur distant des segments plus petits ; les
+  SYN-ACK et SYN qui en arrivent en font envoyer de plus petits à
+  l'ordinateur et à ses invités. Chaque règle compare avant de réécrire
+  (`tcp option maxseg size > 1240 tcp option maxseg size set 1240`) : une
+  valeur déjà plus petite n'est jamais relevée, et un SYN sans l'option
+  n'en reçoit pas. Si le noyau ou nft ne sait pas réécrire les options TCP,
+  la protection s'applique sans ces deux chaînes et le journal du service le
+  signale, une fois par changement, comme pour la table `arp`.
 - **prerouting / mark_replies** : une connexion ouverte depuis l'extérieur
   vers cet ordinateur (SSH vers un serveur, port publié d'un conteneur) est
   marquée ; ses réponses repartent par le réseau d'origine au lieu du
