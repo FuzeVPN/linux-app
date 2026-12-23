@@ -569,7 +569,10 @@ if [[ -n "${UPLOAD:-}" ]]; then
     rclone copy "$REPO" "$UPLOAD" --exclude "**/repodata/**" --exclude "apt/dists/**"
     # 2. The indexes named by the signed files: Packages*, the Release files
     #    of each component, and the createrepo_c files (unique names).
-    rclone copy "$REPO" "$UPLOAD" --checksum \
+    # A cached Packages.gz can outlive the InRelease that signs it. Send
+    # the same cache policy for indexes and their signed entry points.
+    index_headers=(--header-upload "Cache-Control: no-store")
+    rclone copy "$REPO" "$UPLOAD" --checksum "${index_headers[@]}" \
         --filter "- /apt/dists/*/InRelease" \
         --filter "- /apt/dists/*/Release" \
         --filter "- /apt/dists/*/Release.gpg" \
@@ -587,7 +590,7 @@ if [[ -n "${UPLOAD:-}" ]]; then
     done
     for file in "${entry_points[@]}"; do
         if [[ -f "$REPO/$file" ]]; then
-            rclone copyto "$REPO/$file" "$UPLOAD/$file" --checksum
+            rclone copyto "$REPO/$file" "$UPLOAD/$file" --checksum "${index_headers[@]}"
         fi
     done
     # 4. Only then delete what no index names any more, and what the tree
