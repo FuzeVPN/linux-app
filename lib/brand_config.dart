@@ -5,7 +5,7 @@ abstract final class BrandConfig {
   /// Set by the package build (--dart-define=FUZEVPN_VERSION=x.y.z).
   static const appVersion = String.fromEnvironment(
     'FUZEVPN_VERSION',
-    defaultValue: '1.0.5',
+    defaultValue: '1.0.7',
   );
   static const apiBaseUrl = 'https://api.fuzevpn.com';
 
