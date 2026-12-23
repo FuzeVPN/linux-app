@@ -189,6 +189,12 @@ for file in "$T/release"/*.deb; do
 done
 check "packages, then indexes, then each entry point, then deletions" \
     test "$(uploads)" = "copy copy copyto copyto copyto copyto copyto copyto copyto sync "
+check "packages keep their normal cache policy" \
+    awk 'NR == 1 && /Cache-Control/ {exit 1}' "$RCLONE_LOG"
+check "indexes and all signed entry points opt out of caching" \
+    awk 'NR == 2 || $1 == "copyto" {
+        if (!/ --header-upload Cache-Control: no-store( |$)/) exit 1
+    }' "$RCLONE_LOG"
 check "entry points in order" test "$(awk '/^copyto/ {sub(/^r2:bucket\//, "", $3); print $3}' "$RCLONE_LOG" | tr '\n' ' ')" = \
     "apt/dists/stable/InRelease apt/dists/stable/Release apt/dists/stable/Release.gpg rpm/aarch64/repodata/repomd.xml.asc rpm/aarch64/repodata/repomd.xml rpm/x86_64/repodata/repomd.xml.asc rpm/x86_64/repodata/repomd.xml "
 

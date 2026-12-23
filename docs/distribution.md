@@ -559,6 +559,20 @@ d'un contenu légitime, et la marche à suivre est celle d'une
 script, comparer les fichiers de `apt/pool` et de `rpm/` du bucket aux
 `SHA256SUMS` signés des releases GitHub.
 
+### Cache des index
+
+Le script envoie les index APT et RPM et leurs points d’entrée signés
+avec `Cache-Control: no-store`. Les paquets gardent leur politique de cache
+habituelle. Un ancien `Packages.gz` servi avec le nouveau `InRelease`
+provoque un refus de taille ou de somme de contrôle par APT.
+
+Cet en-tête prend effet lors du prochain envoi de chaque fichier. Si une
+copie antérieure reste en cache, comparer la taille et la somme SHA-256
+du fichier servi à celles de l’index signé. Après vérification du fichier
+d’origine, purger uniquement les URL périmées ou attendre leur expiration.
+Relancer ensuite `apt-get update` sur les architectures concernées sans
+désactiver les vérifications.
+
 ### Publication manuelle
 
 Préparer un répertoire `dist` qui ne contient que les paquets de la version
