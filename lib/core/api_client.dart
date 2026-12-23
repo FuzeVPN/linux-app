@@ -339,6 +339,8 @@ class ApiClient {
             errorCode: 'api_transport_unsupported',
           );
         }
+        final generation = _addressGeneration;
+        bool isCurrentRoute() => generation == _addressGeneration;
         final attempt = _ResolvedApiConnection(
           uri: uri,
           resolve: _resolvedAddresses,
@@ -346,7 +348,10 @@ class ApiClient {
           timeout: _connectionTimeout,
           fallbackDelay: _addressFallbackDelay,
           lookupHost: _lookupApiHost,
-          onFailure: invalidateBootstrapCache,
+          isCurrentRoute: isCurrentRoute,
+          onFailure: () {
+            if (isCurrentRoute()) invalidateBootstrapCache();
+          },
           recoverTlsTrust: _verifyApiCertificate == null
               ? null
               : (certificate) => _recoverApiTlsTrust(certificate, uri.host),
@@ -378,10 +383,12 @@ class ApiClient {
   Future<SecurityContext?>? _tlsTrustRecovery;
   bool _closed = false;
 
-  /// Requests still opening a connection, per client.
-  final _openingConnections = <HttpClient, int>{};
+  /// Own each request until its response body is finished. A client closed
+  /// gracefully cannot be forgotten while [close] may still have to abort it.
+  final _activeRequests = <HttpClient, int>{};
+  final _responseClients = Expando<HttpClient>();
 
-  /// Clients replaced by [resetConnections] that still open a connection.
+  /// Clients replaced by [resetConnections] with requests still in flight.
   final _retiredClients = <HttpClient>{};
   Future<List<String>> Function()? _resolveApiAddresses;
 
@@ -585,8 +592,7 @@ class ApiClient {
   /// the API addresses again. Requests already started on the old client
   /// keep it: closing an HttpClient cancels the connections it is still
   /// opening, even without force, so the old client is closed only once
-  /// none is pending. Its idle sockets are dropped then, and its active
-  /// ones when their response ends.
+  /// no request is pending. An explicit [close] still aborts all requests.
   void resetConnections() {
     invalidateBootstrapCache();
     if (!_ownsClient || _closed) return;
@@ -598,8 +604,18 @@ class ApiClient {
   }
 
   void _closeRetiredClient(HttpClient client) {
-    if (_openingConnections.containsKey(client)) return;
+    if (_activeRequests.containsKey(client)) return;
     if (_retiredClients.remove(client)) client.close();
+  }
+
+  void _releaseClient(HttpClient client) {
+    final count = _activeRequests[client]! - 1;
+    if (count > 0) {
+      _activeRequests[client] = count;
+    } else {
+      _activeRequests.remove(client);
+      _closeRetiredClient(client);
+    }
   }
 
   void close() {
@@ -1569,17 +1585,30 @@ class ApiClient {
         stage: 'request',
         requestId: traceId,
       );
-      Future<HttpClientResponse> send(String? bearer) => _requestImpl(
-        method,
-        path,
-        token: bearer,
-        body: body,
-        bodyBytes: bodyBytes,
-        cancellation: cancellation,
-        cacheControl: cacheControl,
-        ifNoneMatch: ifNoneMatch,
-        allowNotModified: allowNotModified,
-      );
+      Future<HttpClientResponse> send(String? bearer) async {
+        final client = _client;
+        _activeRequests.update(client, (count) => count + 1, ifAbsent: () => 1);
+        try {
+          final response = await _requestImpl(
+            client,
+            method,
+            path,
+            token: bearer,
+            body: body,
+            bodyBytes: bodyBytes,
+            cancellation: cancellation,
+            cacheControl: cacheControl,
+            ifNoneMatch: ifNoneMatch,
+            allowNotModified: allowNotModified,
+          );
+          _responseClients[response] = client;
+          return response;
+        } catch (_) {
+          _releaseClient(client);
+          rethrow;
+        }
+      }
+
       try {
         HttpClientResponse response;
         try {
@@ -1634,6 +1663,7 @@ class ApiClient {
   }
 
   Future<HttpClientResponse> _requestImpl(
+    HttpClient client,
     String method,
     String path, {
     String? token,
@@ -1664,37 +1694,13 @@ class ApiClient {
       requestId: traceId,
     );
     try {
-      final client = _client;
-      final Future<HttpClientRequest> opening;
-      _openingConnections.update(
-        client,
-        (count) => count + 1,
-        ifAbsent: () => 1,
-      );
-      void opened() {
-        final count = _openingConnections[client]! - 1;
-        if (count > 0) {
-          _openingConnections[client] = count;
-        } else {
-          _openingConnections.remove(client);
-          _closeRetiredClient(client);
-        }
-      }
-
-      try {
-        opening = client.openUrl(method, _baseUri.resolve(path));
-      } catch (_) {
-        opened();
-        rethrow;
-      }
+      final opening = client.openUrl(method, _baseUri.resolve(path));
       // Future.timeout does not cancel openUrl. Abort a request that arrives
       // after its caller has timed out, before adding any credentials.
       unawaited(
-        opening
-            .then<void>((lateRequest) {
-              if (openingExpired) lateRequest.abort();
-            }, onError: (Object _, StackTrace _) {})
-            .whenComplete(opened),
+        opening.then<void>((lateRequest) {
+          if (openingExpired) lateRequest.abort();
+        }, onError: (Object _, StackTrace _) {}),
       );
       final pending = opening.timeout(remaining());
       final activeRequest = await (cancellation?.wait(pending) ?? pending);
@@ -1882,7 +1888,17 @@ class ApiClient {
       );
       rethrow;
     } finally {
-      await iterator.cancel();
+      try {
+        await iterator.cancel();
+      } finally {
+        // Failed HTTP statuses consume the response inside _requestImpl,
+        // so their client is released by send's catch block instead.
+        final client = _responseClients[response];
+        if (client != null) {
+          _responseClients[response] = null;
+          _releaseClient(client);
+        }
+      }
     }
   }
 
@@ -1915,6 +1931,7 @@ class _ResolvedApiConnection {
     required this.timeout,
     required this.fallbackDelay,
     required this.lookupHost,
+    required this.isCurrentRoute,
     required this.onFailure,
     this.recoverTlsTrust,
   });
@@ -1932,6 +1949,7 @@ class _ResolvedApiConnection {
   /// abandoned: on a merely slow path it may still be the first to answer.
   final Duration fallbackDelay;
   final Future<List<InternetAddress>> Function(String host) lookupHost;
+  final bool Function() isCurrentRoute;
   final void Function() onFailure;
   final Future<SecurityContext?> Function(Uint8List)? recoverTlsTrust;
   bool _cancelled = false;
@@ -1988,6 +2006,19 @@ class _ResolvedApiConnection {
       _checkCancelled();
       var candidates = <Object>[...addresses];
       if (candidates.isEmpty) {
+        // An empty reply only permits system DNS on the route that the
+        // service checked. A tunnel may have come up while we waited.
+        void checkRoute() {
+          if (!isCurrentRoute()) {
+            throw const ApiException(
+              statusCode: HttpStatus.serviceUnavailable,
+              errorCode: 'api_resolution_unavailable',
+              localErrorCode: 'api_bootstrap_unavailable',
+            );
+          }
+        }
+
+        checkRoute();
         // Nothing blocks DNS: the addresses of the system resolver, in its
         // order of preference, so that each one can be tried in turn. The
         // name itself is left to the socket when the lookup fails, which
@@ -1998,6 +2029,7 @@ class _ResolvedApiConnection {
           candidates = [];
         }
         _checkCancelled();
+        checkRoute();
         if (candidates.isEmpty) candidates = [uri.host];
       }
       timer.reset();

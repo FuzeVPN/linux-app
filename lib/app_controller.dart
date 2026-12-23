@@ -4650,6 +4650,7 @@ class AppController extends ChangeNotifier {
     int? expectedGeneration,
     bool announceStop = false,
     bool unconfirmedLocation = false,
+    bool routeAnnounced = false,
   }) async {
     final sessionEpoch = _sessionEpoch;
     bool superseded() =>
@@ -4755,6 +4756,16 @@ class AppController extends ChangeNotifier {
       _retainedProtectionProtocol = activeProtocol == null
           ? protectionOwner
           : null;
+      // An initial subscription or an idle poll can discover a missed
+      // connect or disconnect. Drop the old sockets before the UI or the
+      // account recovery starts a request on the newly observed route.
+      if (PlatformFeatures.isLinux &&
+          isInitialized &&
+          !routeAnnounced &&
+          _connectionCommand == null &&
+          previousProtocol != activeProtocol) {
+        _api.resetConnections();
+      }
       if (observationOnly &&
           activeProtocol != null &&
           previousProtocol != activeProtocol) {
@@ -5413,6 +5424,8 @@ class AppController extends ChangeNotifier {
       _consecutiveDisconnectedChecks++;
       if (_consecutiveDisconnectedChecks < 2) return;
       _consecutiveDisconnectedChecks = 0;
+      // A tunnel loss can be silent until the service recovers it.
+      if (PlatformFeatures.isLinux) _api.resetConnections();
       _tunnelHealthUnconfirmed = false;
       _disconnectUnconfirmed = false;
       if (automaticReconnectEnabled && profile != null) {
@@ -7128,6 +7141,7 @@ class AppController extends ChangeNotifier {
   Future<void> _handleWindowsConnectivityEvent(
     WindowsConnectivityEvent event,
   ) async {
+    if (_disposed) return;
     if (event == WindowsConnectivityEvent.systemResumed) {
       // A resume never comes from this window's own command, and the
       // monotonic clock of the window stands still while the computer
@@ -7137,7 +7151,15 @@ class AppController extends ChangeNotifier {
     // The adapter being started fires these hints. A fresh API resolution
     // would queue behind that connect on the single privileged worker and
     // outlive its own timeout: the command refreshes it once it completes.
-    if (_connectionCommand == null) _api.invalidateBootstrapCache();
+    if (_connectionCommand == null) {
+      // A physical network change can leave stale keep-alive sockets even
+      // when no tunnel was up. Do this before retrying session validation.
+      if (PlatformFeatures.isLinux) {
+        _api.resetConnections();
+      } else {
+        _api.invalidateBootstrapCache();
+      }
+    }
     unawaited(_resumeDiagnostics());
     if (_isInstallingUpdate) return;
     // After an explicit stop the saved session is still validated, but the
@@ -7249,10 +7271,13 @@ class AppController extends ChangeNotifier {
     List<DateTime> receivedAt,
   ) async {
     if (_disposed) return;
-    if (event != ServiceTunnelEvent.subscribed &&
-        event != ServiceTunnelEvent.reconcile &&
-        // A command of this window resets them once it completes.
-        _connectionCommand == null) {
+    // A real statusChanged (with a receipt) can be the only announcement
+    // of a service recovery, even when the protocol stayed the same. The
+    // periodic reconciliation has no receipt and may find no change at all.
+    final routeAnnounced =
+        event != ServiceTunnelEvent.subscribed &&
+        (event != ServiceTunnelEvent.reconcile || receivedAt.isNotEmpty);
+    if (routeAnnounced && _connectionCommand == null) {
       // A tunnel started or stopped elsewhere (or perhaps during a gap or a
       // service restart) moved the route to the API. Idle sockets opened
       // before would hold the next account request until its timeout.
@@ -7409,6 +7434,7 @@ class AppController extends ChangeNotifier {
       await _loadTunnelState(
         observationOnly: true,
         expectedGeneration: generation,
+        routeAnnounced: routeAnnounced,
         // Shown as the stop it is, never as an interruption.
         announceStop: announceStop,
         // The last location this window connected to says nothing about a
@@ -13117,9 +13143,14 @@ class AppController extends ChangeNotifier {
     if (!_isCurrentSession(epoch, userId)) return null;
     if (_sharedDeviceBinding) {
       // Check for a CLI replacement without renewing the session to end it.
+      final known = _profileSessionToken;
       final token = await _safe(_accessToken(renew: false));
       if (!_isCurrentSession(epoch, userId)) return null;
-      if (token == null || token != _profileSessionToken) {
+      // Confirm a changed token is still stored after the /me round trip.
+      // A newer login may already own the tunnel we would stop.
+      final current = token == known ? token : await _safe(_store.token());
+      if (!_isCurrentSession(epoch, userId)) return null;
+      if (token == null || token != current || token != _profileSessionToken) {
         // Keep this notice local to the account action. A transient lookup
         // failure must not overwrite an independent connection error.
         return 'La session enregistrée n’a pas pu être effacée. Réessayez la déconnexion du compte.';
@@ -13215,7 +13246,12 @@ class AppController extends ChangeNotifier {
         final writing = _sessionTokenWrite;
         if (writing != null) await _safe<void>(writing);
         // Local sign-out must finish even while the server is unreachable.
-        await _sessions.signOut(waitForServer: !PlatformFeatures.isLinux);
+        await _sessions.signOut(
+          waitForServer: !PlatformFeatures.isLinux,
+          // A CLI login can also replace the session while we wait for
+          // the VPN to stop. Never revoke or erase the new session.
+          expectedToken: _sharedDeviceBinding ? _profileSessionToken : null,
+        );
       } catch (_) {
         errorMessage =
             'La session enregistrée n’a pas pu être effacée. Réessayez la déconnexion du compte.';

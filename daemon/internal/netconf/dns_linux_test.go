@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/vishvananda/netlink"
 )
 
 // fakeResolved stands for the D-Bus API of systemd-resolved. No test talks
@@ -49,6 +50,9 @@ func newFakeResolved(links ...resolvedLink) *fakeResolved {
 }
 
 func (f *fakeResolved) add(link resolvedLink) {
+	if old := f.byIndex[link.Index]; old != nil {
+		delete(f.index, old.Name)
+	}
 	f.index[link.Name] = link.Index
 	f.byIndex[link.Index] = &link
 }
@@ -56,7 +60,7 @@ func (f *fakeResolved) add(link resolvedLink) {
 func (f *fakeResolved) linkIndex(name string) (int, error) {
 	index, ok := f.index[name]
 	if !ok {
-		return 0, errors.New("no such link")
+		return 0, netlink.LinkNotFoundError{}
 	}
 	return index, nil
 }
@@ -405,6 +409,147 @@ func TestResolvedMaintainSkipsUnchangedOrReusedLink(t *testing.T) {
 	api.add(*link)
 	if err := d.Revert(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResolvedReusedIndexDoesNotBelongToTunnel(t *testing.T) {
+	api := tunnelAndLinks()
+	d := testDNS(t, stubResolvConf, api)
+	if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+		t.Fatal(err)
+	}
+	// A new physical link reuses the departed tunnel's index.
+	other := wifi()
+	other.Name, other.Index = "eth3", 9
+	api.add(other)
+	if !d.Maintain() || !api.routing(t, 9).isolated() {
+		t.Error("physical link exempted from DNS isolation by a reused index")
+	}
+	if err := d.Revert(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(api.reverted, []int{0}) || !slices.Equal(api.routing(t, 9).Domains, other.Domains) {
+		t.Fatal("RevertLink for a physical link or loss of its domains")
+	}
+}
+
+func TestResolvedMixedFile(t *testing.T) {
+	const mixed = "nameserver 192.168.1.1\nnameserver 127.0.0.53\noptions rotate\n"
+	for _, step := range []string{"apply", "maintain"} {
+		t.Run(step, func(t *testing.T) {
+			api := tunnelAndLinks()
+			initial := mixed
+			if step == "maintain" {
+				initial = stubResolvConf
+			}
+			d := testDNS(t, initial, api)
+			if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+				t.Fatal(err)
+			}
+			if step == "maintain" {
+				if err := os.WriteFile(d.resolvPath, []byte(mixed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				d.Maintain()
+			}
+			servers, stub := parseNameservers([]byte(readFile(t, d.resolvPath)))
+			if stub || !slices.Equal(servers, testServers) || !api.routing(t, 9).matchesTunnel(testServers) {
+				t.Fatal("resolv.conf or resolved can still select a non-tunnel server")
+			}
+			if d.Maintain() {
+				t.Fatal("unchanged DNS rewritten")
+			}
+			if err := d.Revert(); err != nil {
+				t.Fatal(err)
+			}
+			if readFile(t, d.resolvPath) != mixed {
+				t.Fatal("mixed configuration not restored")
+			}
+		})
+	}
+}
+
+func TestResolvedOpenVPNReapplyWithReplacedStub(t *testing.T) {
+	api := tunnelAndLinks()
+	d := testDNS(t, stubResolvConf, api)
+	if err := d.Apply("fuzevpn-ovpn", testServers); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.resolvPath, []byte(networkB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Maintain() || d.Mode() != "file" {
+		t.Fatal("resolv.conf not protected")
+	}
+	// OpenVPN reconnects and reapplies DNS over our own file.
+	if err := d.Apply("fuzevpn-ovpn", testServers); err != nil {
+		t.Fatal(err)
+	}
+	api.byIndex[7].Servers = nil
+	if !d.Maintain() || !api.routing(t, 7).matchesTunnel(testServers) {
+		t.Error("reapplication lost resolved maintenance")
+	}
+	// The file still supplies VPN DNS while resolved restarts.
+	api.failTunnel = true
+	api.byIndex[7].Servers = nil
+	if err := d.Apply("fuzevpn-ovpn", testServers); err != nil {
+		t.Fatal(err)
+	}
+	api.failTunnel = false
+	if !d.Maintain() || !api.routing(t, 7).matchesTunnel(testServers) {
+		t.Error("temporary resolved failure caused permanent loss of maintenance")
+	}
+	if err := d.Revert(); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, d.resolvPath) != networkB || !slices.Equal(api.reverted, []int{7}) {
+		t.Fatal("reapplication lost cleanup of one of the resolvers")
+	}
+}
+
+func TestResolvedDeletedStubIsRestored(t *testing.T) {
+	for _, kind := range []string{"regular", "symlink-after-file", "symlink-before-next-check"} {
+		t.Run(kind, func(t *testing.T) {
+			api := tunnelAndLinks()
+			d := testDNS(t, stubResolvConf, api)
+			if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(t.TempDir(), "stub")
+			if kind != "regular" {
+				if err := os.WriteFile(d.resolvPath, []byte(networkB), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				d.Maintain()
+				if err := os.WriteFile(target, []byte(stubResolvConf), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(d.resolvPath); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, d.resolvPath); err != nil {
+					t.Fatal(err)
+				}
+				d.Maintain()
+			}
+			if err := os.Remove(d.resolvPath); err != nil {
+				t.Fatal(err)
+			}
+			if kind != "symlink-before-next-check" && (!d.Maintain() || d.Mode() != "file") {
+				t.Fatal("missing resolv.conf not repaired")
+			}
+			if err := restarted(d, api).RestoreAfterCrash(); err != nil {
+				t.Fatal(err)
+			}
+			if readFile(t, d.resolvPath) != stubResolvConf {
+				t.Fatal("restored a stale network configuration instead of the latest stub")
+			}
+			if kind != "regular" {
+				if got, err := os.Readlink(d.resolvPath); err != nil || got != target {
+					t.Fatal("stub symlink not restored")
+				}
+			}
+		})
 	}
 }
 

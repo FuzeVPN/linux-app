@@ -56,6 +56,19 @@ Une connexion ouverte par le panneau du compte peut en effet dépendre du
 tunnel qui vient de disparaître. L'effacement local, `system.forgetAccount`
 et le retour au formulaire de connexion peuvent se terminer sans attendre
 la réponse du serveur. Cette réponse ne modifie jamais la session suivante.
+L'interface vérifie que la session lue est celle du dialogue, ou le résultat
+d'une rotation qu'elle a effectuée. Elle interrompt la déconnexion si elle
+constate un remplacement par la CLI. La dernière lecture et les suppressions
+dans le coffre restent des opérations distinctes.
+
+Après une erreur transitoire, la CLI peut refaire deux tentatives pour les
+lectures de compte, d'abonnement, d'emplacements et d'appareils ainsi que
+pour l'inscription idempotente et la demande de profil WireGuard. Ces
+reprises partagent une échéance de huit secondes à partir du premier envoi.
+L'envoi initial et l'unique répétition après renouvellement sur HTTP 401
+gardent leur délai habituel. Le renouvellement ne réinitialise pas le nombre
+de reprises. Pendant une connexion, la CLI vérifie avant de réessayer que
+l'appareil n'a pas changé et qu'aucun arrêt n'a été demandé.
 
 Le client HTTP de la commande ne suit aucune
 redirection, ne se connecte qu'à l'hôte de l'API, refuse une session de forme
@@ -844,7 +857,9 @@ Autres chaînes :
   valeur déjà plus petite n'est jamais relevée, et un SYN sans l'option
   n'en reçoit pas. Si le noyau ou nft ne sait pas réécrire les options TCP,
   la protection s'applique sans ces deux chaînes et le journal du service le
-  signale, une fois par changement, comme pour la table `arp`.
+  signale, une fois par changement, comme pour la table `arp`. Lorsque
+  l'ensemble est refusé, la première nouvelle transaction conserve la
+  protection ARP et le marquage des réponses et omet le plafond MSS.
 - **prerouting / mark_replies** : une connexion ouverte depuis l'extérieur
   vers cet ordinateur (SSH vers un serveur, port publié d'un conteneur) est
   marquée ; ses réponses repartent par le réseau d'origine au lieu du
@@ -1334,6 +1349,14 @@ d'au plus 5 s : sans kill switch elle laisse passer du trafic en clair, avec
 le kill switch elle coupe la connexion.
 
 ## DNS
+
+Le service surveille aussi les paramètres du lien VPN dans resolved.
+Si le résolveur local coexiste avec d'autres serveurs dans
+`/etc/resolv.conf`, il faut protéger à la fois les applications qui
+consultent ce fichier directement et celles qui utilisent resolved. Le
+service maintient alors les paramètres du lien et remplace le fichier
+pendant la connexion. Il garde également de quoi rétablir le stub si le
+gestionnaire de réseau le supprime pendant le tunnel.
 
 Avec systemd-resolved (stub `127.0.0.53` dans `/etc/resolv.conf`) : serveurs
 du VPN sur le lien du tunnel avec le domaine de routage `~.` et la route DNS
@@ -1867,7 +1890,9 @@ il interdit les sorties physiques non marquées de ce même flux dans nftables,
 y compris si le kill switch est désactivé. Il conserve cette protection pendant
 le retrait du routage. Les autres flux restent soumis aux règles habituelles.
 
-Tant que le moteur existe, la chaîne de sortie protège aussi son port local.
+Le service installe la protection du port réservé avant d'ouvrir le relais
+local. Si la suppression des routes échoue, il garde la protection des
+réponses tant que le pare-feu est armé, même si le relais est déjà arrêté.
 
 ```
 oifname "lo" udp dport <port> meta mark != 0x6675 drop

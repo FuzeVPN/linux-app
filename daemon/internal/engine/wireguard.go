@@ -986,8 +986,23 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		peer, routeEndpoints, keepalive = listen, nil, stealthPlan.keepalive
 		stealthBase = stealth.StartConfig{Listen: listen, Destination: server, Mark: e.cfg.Mark, MaxConnections: stealthPlan.maxConnections}
 		e.state.Lock()
-		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation, replies: replies}
+		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation}
+		// lowerToPreparedLocked already attempted to remove all routes.
+		// Never replace a guard while the previous rule may still exist.
+		if len(e.stealthGuards) != 0 && !slices.Equal(e.stealthGuards, replies) {
+			e.state.Unlock()
+			slog.Error("previous Stealth routing not removed")
+			return nil, fail(errTunnel)
+		}
+		e.stealthGuards = replies
 		e.state.Unlock()
+	}
+	if err := e.applyFirewall(ctx); err != nil {
+		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
+	}
+	if stealthPlan != nil {
+		// The port reservation cannot relay packets. Start listening only
+		// after nft has confirmed the guard against unmarked local senders.
 		// The first engine is up before WireGuard: the first handshake
 		// then goes through at once instead of after a retry.
 		if firstTry, err = e.startStealthLocked(ctx, stealthBase, stealthPlan.attempts[0], time.Time{}); err != nil {
@@ -997,9 +1012,6 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 			}
 			slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(stealthPlan.attempts[0]), "error", err)...)
 		}
-	}
-	if err := e.applyFirewall(ctx); err != nil {
-		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
 
 	tunnelCfg := wg.Config{

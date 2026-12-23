@@ -48,7 +48,11 @@ func execNft(ctx context.Context, script string, args ...string) (string, error)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("nft %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		// nft prints the offending rules below its diagnostic. They can
+		// contain the physical address and the Stealth entry and port.
+		// Only the diagnostic belongs in the daemon's journal.
+		diagnostic, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
+		return "", fmt.Errorf("nft %s: %w: %s", strings.Join(args, " "), err, diagnostic)
 	}
 	return stdout.String(), nil
 }
@@ -57,10 +61,9 @@ func execNft(ctx context.Context, script string, args ...string) (string, error)
 // without ARP support in nf_tables), the marking of incoming connections
 // (older kernel or nft) or the clamping of the TCP maximum segment size
 // (kernel or nft unable to rewrite TCP options), the protection is installed
-// without what it refuses rather than not at all: each part alone first, the
-// arp table, which only hides the address of the tunnel, before the marking
-// and the clamping, then two of them, then all three. The full policy is
-// tried again at every apply.
+// without what it refuses. When the transaction as a whole is too large,
+// leave out MSS clamping before sacrificing the ARP guard or reply marking.
+// The full policy is tried again at every apply.
 func Apply(ctx context.Context, p Policy) error {
 	script, err := p.Render()
 	if err != nil {
@@ -102,14 +105,14 @@ func Apply(ctx context.Context, p Policy) error {
 // order it tries them: without one part, then two, then all of those p has.
 func reducedPolicies(p Policy) []Policy {
 	var drops []func(*Policy)
+	if !p.WithoutMSSClamp {
+		drops = append(drops, func(q *Policy) { q.WithoutMSSClamp = true })
+	}
 	if !p.WithoutARP {
 		drops = append(drops, func(q *Policy) { q.WithoutARP = true })
 	}
 	if !p.WithoutReplyMarking && p.Mark != 0 {
 		drops = append(drops, func(q *Policy) { q.WithoutReplyMarking = true })
-	}
-	if !p.WithoutMSSClamp {
-		drops = append(drops, func(q *Policy) { q.WithoutMSSClamp = true })
 	}
 	var reduced []Policy
 	for size := 1; size <= len(drops); size++ {

@@ -53,6 +53,19 @@ func TestResolvedThatDoesNotAnswerIsGivenUp(t *testing.T) {
 	saved := resolvedTimeout
 	resolvedTimeout = 300 * time.Millisecond
 	defer func() { resolvedTimeout = saved }()
+	// The engine already removed the tunnel. Evict cached answers
+	// without asking resolved to revert an index that can be reused.
+	if err := (resolvedBus{}).revert(0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case method := <-received:
+		if method != "FlushCaches" {
+			t.Fatalf("resolved received %s for a vanished link", method)
+		}
+	default:
+		t.Fatal("cached tunnel answers not flushed")
+	}
 	for _, c := range []struct {
 		name, method string
 		call         func() error

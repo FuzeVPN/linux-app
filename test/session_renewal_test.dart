@@ -496,6 +496,55 @@ void main() {
   });
 
   group('401 on an account route', () {
+    test(
+      'a 401 during a CLI account change never retries as the new user',
+      () async {
+        storeRenewable(_pair(_access1, _refresh1, now));
+        final answered = Completer<Object>();
+        api.answers.add(answered.future);
+        final sessions = renewal();
+        final failed = expectLater(
+          sessions.retryToken(_access1),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.isUnauthorized,
+              'must not expire the replacement session',
+              isFalse,
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        storeRenewable(_pair(_access3, _refresh3, now));
+        final before = Map.of(disk);
+        answered.complete(_answer(401, 'unauthorized'));
+        await failed;
+        expect(api.sent, hasLength(1));
+        expect(disk, before);
+      },
+    );
+
+    test('a late 401 cannot retry with a replacement CLI session', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      api.answers.add(
+        _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+      );
+      final sessions = renewal();
+      expect(await sessions.accessToken(), _access2);
+      await SecureStore().saveToken(_classic);
+      await expectLater(
+        sessions.retryToken(_access1),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.isUnauthorized,
+            'must not expire the replacement session',
+            isFalse,
+          ),
+        ),
+      );
+      expect(api.sent, hasLength(1));
+      expect(disk, {'access_token': _classic});
+    });
+
     test('retries once with a renewed token, even when the local clock does '
         'not call the access due', () async {
       storeRenewable(
@@ -663,6 +712,77 @@ void main() {
   });
 
   group('sign-out', () {
+    test('a CLI sign-in while waiting for logout survives the reply', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      final reply = api.logoutReply = Completer<void>();
+      final failed = expectLater(
+        renewal().signOut(expectedToken: _access1),
+        throwsA(isA<ApiException>()),
+      );
+      await pumpEventQueue();
+      expect(api.logouts, [_refresh1]);
+      await SecureStore().saveToken(_classic);
+      reply.complete();
+      await failed;
+      expect(disk, {'access_token': _classic});
+    });
+
+    test(
+      'a late rotation cannot overwrite a CLI sign-in during sign-out',
+      () async {
+        storeRenewable(_pair(_access1, _refresh1, now));
+        final answered = Completer<Object>();
+        api.answers.add(answered.future);
+        final sessions = renewal();
+        final renewing = sessions.accessToken();
+        await pumpEventQueue();
+        final signingOut = expectLater(
+          sessions.signOut(waitForServer: false, expectedToken: _access1),
+          throwsA(isA<ApiException>()),
+        );
+        await SecureStore().saveToken(_classic);
+        answered.complete(
+          _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+        );
+        await expectLater(renewing, throwsA(isA<ApiException>()));
+        await signingOut;
+        expect(api.logouts, isEmpty);
+        expect(disk, {'access_token': _classic});
+      },
+    );
+
+    test('a confirmation cannot sign out a replacement account', () async {
+      final sessions = renewal();
+      storeRenewable(_pair(_access2, _refresh2, now));
+      final before = Map.of(disk);
+      await expectLater(
+        sessions.signOut(waitForServer: false, expectedToken: _access1),
+        throwsA(isA<ApiException>()),
+      );
+      expect(api.logouts, isEmpty);
+      expect(disk, before);
+    });
+
+    test('a matching confirmation follows an in-flight rotation', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      final answered = Completer<Object>();
+      api.answers.add(answered.future);
+      final sessions = renewal();
+      final renewing = sessions.accessToken();
+      await pumpEventQueue();
+      final signingOut = sessions.signOut(
+        waitForServer: false,
+        expectedToken: _access1,
+      );
+      answered.complete(
+        _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+      );
+      await renewing;
+      await signingOut;
+      expect(api.logouts, [_refresh2]);
+      expect(disk, isEmpty);
+    });
+
     test(
       'ends the server session with the refresh token, best effort',
       () async {

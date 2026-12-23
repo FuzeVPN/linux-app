@@ -279,13 +279,13 @@ func sentence(err error) string {
 		if !known && apiErr.Status == http.StatusTooManyRequests {
 			message, known = apiMessages["rate_limited"]
 		}
-		if known {
-			if apiErr.RetryAfter > 0 {
-				return fmt.Sprintf("%s Retry in %d s.", message, int(apiErr.RetryAfter.Seconds()))
-			}
-			return message
+		if !known {
+			message = "FuzeVPN API error: " + apiErr.Error()
 		}
-		return "FuzeVPN API error: " + apiErr.Error()
+		if apiErr.RetryAfter > 0 {
+			return fmt.Sprintf("%s Retry in %d s.", message, int(apiErr.RetryAfter.Seconds()))
+		}
+		return message
 	}
 	return "Error: " + transportCause(err)
 }

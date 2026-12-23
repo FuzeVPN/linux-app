@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -254,18 +255,60 @@ func TestStealthReplyGuardDuringTeardown(t *testing.T) {
 		Source: netip.MustParseAddr("192.0.2.19"),
 		Entry:  netip.MustParseAddrPort("198.51.100.10:443"),
 	}}
-	e.wgStealth = &stealthTunnel{listen: netip.MustParseAddrPort("127.0.0.1:40123"), replies: replies}
+	e.wgStealth = &stealthTunnel{listen: netip.MustParseAddrPort("127.0.0.1:40123")}
+	e.stealthGuards = replies
 	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || len(p.Endpoints) != 0 {
 		t.Fatal("guard must precede the rule without opening an endpoint")
 	}
+	e.stopStealthLocked()
+	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || p.StealthPort != 0 {
+		t.Fatal("guard removed after partial routing installation")
+	}
 	e.route = &netconf.RouteSpec{StealthReplies: replies}
-	e.wgStealth = nil
 	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || p.StealthPort != 0 {
 		t.Fatal("guard removed before routing")
 	}
-	e.route = nil
+	e.forgetRoutes(errors.New("routing cleanup failed"))
+	if _, p := e.firewallPolicy(); e.route != nil || !slices.Equal(p.StealthReplies, replies) {
+		t.Fatal("failed cleanup must stop route repair while preserving the guard")
+	}
+	e.forgetRoutes(nil)
 	if _, p := e.firewallPolicy(); len(p.StealthReplies) != 0 {
 		t.Fatal("guard persisted after teardown")
+	}
+}
+
+// A failed nft transaction must prevent the local relay from listening,
+// including the very first attempt before WireGuard is brought up.
+func TestStealthNoRelayBeforePortGuard(t *testing.T) {
+	if os.Geteuid() == 0 {
+		disconnectTestRequireRoot(t)
+	}
+	e := apiTestEngine(t)
+	if _, err := e.wgIDs.Create(disconnectTestUser.UID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	savedApply, savedListen := applyTable, stealthListen
+	t.Cleanup(func() { applyTable, stealthListen = savedApply, savedListen })
+	closed := false
+	stealthListen = func() (netip.AddrPort, io.Closer, error) {
+		return netip.MustParseAddrPort("127.0.0.1:40123"), stealthTestCloser{closed: func() { closed = true }}, nil
+	}
+	fake := &stealthFake{}
+	stubStealth(t, fake)
+	stubTablePresent(t, true, nil)
+	applyTable = func(_ context.Context, policy firewall.Policy) error {
+		if policy.StealthPort != 0 {
+			return errors.New("port guard refused")
+		}
+		return nil
+	}
+	_, failure := stealthTestCall(t, e, "connectStealth", stealthTestRequest(t, stealthTestArgs(t)))
+	if failure == nil || failure.Code != "network_protection_failed" || !closed || e.wgStealth != nil {
+		t.Fatalf("failed port protection did not tear down the reservation: %v", failure)
+	}
+	if len(fake.started) != 0 {
+		t.Fatal("relay accepted local packets before nft confirmed its port guard")
 	}
 }
 

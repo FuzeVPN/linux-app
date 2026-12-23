@@ -61,6 +61,9 @@ class SessionRenewal {
   // The access tokens replaced in this run. Requests still carrying one of
   // them are answered 401 and are retried once with the current one.
   final Set<String> _retired = {};
+  // Only a rotation answered in this process links the retired accesses
+  // to a successor. Another process can sign in to a different account.
+  String? _successor;
   static const _retiredKept = 16;
   // A pair this run received that the local clock already called due on
   // arrival: a clock ahead of the server's, or a lifetime within the margin.
@@ -100,19 +103,24 @@ class SessionRenewal {
   /// Null leaves the 401 to the caller's usual handling.
   Future<String?> retryToken(String rejected) async {
     if (!isApiToken(rejected)) return null;
+    final generation = _generation;
     if (!_retired.contains(rejected) && rejected != await _store.token()) {
       return null;
     }
     // The server refused this access: it is renewed without waiting for the
     // local clock, which may run behind the server's, to call it due.
-    final outcome = await _serial(
-      () => _run(upgrade: false, expired: rejected),
-    );
+    final outcome = await _serial(() {
+      if (generation != _generation) throw _replaced;
+      return _run(upgrade: false, expired: rejected);
+    });
+    if (generation != _generation) throw _replaced;
     // A failure first: a token restored by the request may itself have
     // expired, and presenting it would end the session.
     if (outcome.failure case final failure?) throw failure;
     final token = outcome.token;
-    return token != null && token != rejected ? token : null;
+    if (token == null || token == rejected) return null;
+    if (!_matches(rejected, token)) throw _replaced;
+    return token;
   }
 
   /// Stores a new classic session (sign-in).
@@ -124,25 +132,45 @@ class SessionRenewal {
   /// Always serialize the local clear with pending rotations. The remote
   /// request uses only the captured refresh token and cannot modify a later
   /// session, so the UI can leave that best-effort request in flight.
-  Future<void> signOut({bool waitForServer = true}) => _replace(() async {
-    try {
-      final token = await _store.token();
-      final refreshToken = token != null && isApiToken(token)
-          ? (await _store.renewableSession())?.tokens?.refreshToken
-          : null;
-      if (refreshToken != null) {
-        final ending = _api.logout(refreshToken);
-        if (waitForServer) {
-          await ending;
-        } else {
-          ending.ignore();
+  /// [expectedToken] binds a confirmation to the session the user saw.
+  Future<void> signOut({bool waitForServer = true, String? expectedToken}) {
+    _generation++;
+    return _serial(() async {
+      String? token;
+      SessionTokens? pair;
+      try {
+        token = await _store.token();
+        if (token != null && isApiToken(token)) {
+          pair = (await _store.renewableSession())?.tokens;
+        }
+      } catch (_) {
+        if (expectedToken != null) rethrow;
+      }
+      if (expectedToken != null && !_matches(expectedToken, token)) {
+        throw _replaced;
+      }
+      // The CLI can also replace the session between the two reads. Never
+      // revoke a refresh token unrelated to the access we checked.
+      if (pair != null && pair.accessToken != token) throw _replaced;
+      if (pair != null) {
+        try {
+          final ending = _api.logout(pair.refreshToken);
+          if (waitForServer) {
+            await ending;
+          } else {
+            ending.ignore();
+          }
+        } catch (_) {
+          // The local session ends whatever happened on the server.
         }
       }
-    } catch (_) {
-      // The local session ends now whatever happened on the server.
-    }
-    await _store.clearToken();
-  });
+      if (expectedToken != null && token != await _store.token()) {
+        throw _replaced;
+      }
+      _resetState();
+      await _store.clearToken();
+    });
+  }
 
   /// Stops retrying (the controller is disposed).
   void close() => _generation++;
@@ -150,14 +178,30 @@ class SessionRenewal {
   Future<void> _replace(Future<void> Function() change) {
     _generation++;
     return _serial(() {
-      _refused = null;
-      _retired.clear();
-      _clockAhead = null;
-      _retryAt = null;
-      _failure = null;
+      _resetState();
       return change();
     });
   }
+
+  void _resetState() {
+    _refused = null;
+    _retired.clear();
+    _successor = null;
+    _clockAhead = null;
+    _retryAt = null;
+    _failure = null;
+  }
+
+  // A different session is not an HTTP 401. Propagating the original
+  // unauthorized response could expire the new account.
+  static const _replaced = ApiException(
+    statusCode: HttpStatus.conflict,
+    errorCode: 'session_replaced',
+  );
+
+  bool _matches(String expected, String? current) =>
+      expected == current ||
+      (current != null && current == _successor && _retired.contains(expected));
 
   // Runs at once when nothing else runs, else after everything queued.
   Future<T> _serial<T>(Future<T> Function() operation) {
@@ -188,6 +232,10 @@ class SessionRenewal {
     final generation = _generation;
     var session = await _store.renewableSession();
     final classic = session == null ? await _store.token() : null;
+    if (expired != null &&
+        !_matches(expired, session?.accessToken ?? classic)) {
+      throw _replaced;
+    }
     Object? failure;
     // A pending request found in storage may restore an access that has
     // expired since: then, and only then, one new request follows at once.
@@ -208,8 +256,7 @@ class SessionRenewal {
       if (pending == null) {
         if (tokens != null) {
           final refused = rotation == 0 && tokens.accessToken == expired;
-          if ((!_due(tokens) && !refused) ||
-              tokens.refreshToken == _refused) {
+          if ((!_due(tokens) && !refused) || tokens.refreshToken == _refused) {
             break;
           }
           pending = PendingSessionRequest(
@@ -246,8 +293,39 @@ class SessionRenewal {
         break;
       }
       final (answer, renewed) = await _send(pending, generation);
+      if (answer != _Answer.unavailable) {
+        // The CLI can replace the record while the network operation is in
+        // flight. Its new sign-in must survive both a delayed refresh and a
+        // sign-out queued behind that refresh.
+        final latest = await _store.renewableSession();
+        final recorded = latest?.pending;
+        if (recorded == null ||
+            recorded.requestId != pending.requestId ||
+            recorded.token != pending.token ||
+            recorded.upgrade != pending.upgrade) {
+          if (latest != null &&
+              recorded == null &&
+              latest.accessToken != session!.accessToken &&
+              (answer == _Answer.refused ||
+                  answer == _Answer.upgradeConflict ||
+                  latest.accessToken == renewed?.accessToken)) {
+            // Another instance settled it. Only an identical response
+            // proves that this is a rotation of the original session.
+            if (latest.accessToken == renewed?.accessToken) {
+              _retire(session.accessToken, latest.accessToken);
+            } else {
+              _retired.clear();
+              _successor = null;
+              if (expired != null) throw _replaced;
+            }
+            session = latest;
+            continue;
+          }
+          throw _replaced;
+        }
+      }
       if (answer == _Answer.renewed) {
-        _retire(session!.accessToken);
+        final previous = session!.accessToken;
         session = RenewableSession(tokens: renewed);
         if (fresh && renewed != null && _dueByClock(renewed.expiresAt)) {
           // Just issued, and already due by this clock.
@@ -260,26 +338,14 @@ class SessionRenewal {
         }
         // One replacement stores the pair and drops the answered request.
         await _store.saveRenewableSession(session);
-      } else if (answer == _Answer.refused ||
-          answer == _Answer.upgradeConflict) {
-        // Another instance may have stored a newer result meanwhile.
-        final latest = await _store.renewableSession();
-        if (latest != null &&
-            latest.pending == null &&
-            latest.accessToken != session!.accessToken) {
-          _retire(session.accessToken);
-          session = latest;
-        } else if (answer == _Answer.refused) {
-          // Sign-in again follows from the 401 of the next account call.
-          _refused = pending.token;
-          break;
-        } else {
-          _upgradeClosed = true;
-          await _store.clearRenewableSession();
-          session = null;
-        }
-      } else if (answer == _Answer.upgradeUnknown) {
-        // The server does not know the contract yet.
+        _retire(previous, renewed!.accessToken);
+      } else if (answer == _Answer.refused) {
+        // Sign-in again follows from the 401 of the next account call.
+        _refused = pending.token;
+        break;
+      } else if (answer == _Answer.upgradeConflict ||
+          answer == _Answer.upgradeUnknown) {
+        // Converted elsewhere or the server does not know the contract yet.
         _upgradeClosed = true;
         await _store.clearRenewableSession();
         session = null;
@@ -358,7 +424,9 @@ class SessionRenewal {
   bool _dueByClock(DateTime expiresAt) =>
       !_now().isBefore(expiresAt.subtract(renewalMargin));
 
-  void _retire(String accessToken) {
+  void _retire(String accessToken, String successor) {
+    if (_successor != accessToken) _retired.clear();
+    _successor = successor;
     _retired.add(accessToken);
     if (_retired.length > _retiredKept) _retired.remove(_retired.first);
   }

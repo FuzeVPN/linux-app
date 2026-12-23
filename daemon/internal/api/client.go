@@ -233,6 +233,9 @@ type Client struct {
 	// or "" to keep the refusal; its error replaces the refusal, so that a
 	// temporary renewal failure never reads as an expired session.
 	Renew func(ctx context.Context, rejected string) (string, error)
+	// BeforeRetry revalidates the caller's preconditions after a transient
+	// failure and its delay, immediately before sending another request.
+	BeforeRetry func(ctx context.Context) error
 
 	http *http.Client
 	// tlsConfig is the TLS configuration of the connections to the API.
@@ -464,33 +467,14 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, out any)
 
 // Keep the final status so each route can validate its successful response.
 func (c *Client) doWithRenewal(ctx context.Context, method, path string, body any, out any) (int, http.Header, error) {
-	return c.renewing(ctx, method, path, body, out, c.do)
+	return c.renewing(ctx, method, path, body, out, nil)
 }
 
 // doRepeatable is doWithRenewal for a request that may be sent again with
 // the same body without changing its outcome: a read, or a write the API
-// resolves to the same record when it is replayed. A transient failure is
-// repeated a few times (doRetrying).
+// resolves to the same record when it is replayed.
 func (c *Client) doRepeatable(ctx context.Context, method, path string, body any, out any) (int, http.Header, error) {
-	return c.renewing(ctx, method, path, body, out, c.doRetrying)
-}
-
-type sender func(ctx context.Context, method, path, token string, body any, out any) (int, http.Header, error)
-
-func (c *Client) renewing(ctx context.Context, method, path string, body any, out any, send sender) (int, http.Header, error) {
-	status, header, err := send(ctx, method, path, c.Token, body, out)
-	if err == nil || c.Token == "" || c.Renew == nil || !IsUnauthorized(err) {
-		return status, header, err
-	}
-	token, renewErr := c.Renew(ctx, c.Token)
-	if renewErr != nil {
-		return status, header, renewErr
-	}
-	if token == "" || token == c.Token {
-		return status, header, err
-	}
-	c.Token = token
-	return send(ctx, method, path, token, body, out)
+	return c.renewing(ctx, method, path, body, out, transientDelays)
 }
 
 // Bounds of the repetition of a transient failure. Variables for the tests.
@@ -498,9 +482,8 @@ var (
 	// transientDelays are the waits before each new attempt: their number
 	// is the number of repetitions.
 	transientDelays = []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
-	// transientBudget is the time after the first attempt beyond which no
-	// new attempt starts: a request that already waited for a network
-	// timeout is not made to wait for another one.
+	// Every transient retry must finish this long after the first request
+	// started. The original request keeps its usual timeout.
 	transientBudget = 8 * time.Second
 	// maxTransientRetryAfter is the longest Retry-After waited for here. A
 	// longer one is returned to the caller, who shows it.
@@ -570,29 +553,44 @@ func (e *retriedTransport) Error() string {
 }
 func (e *retriedTransport) Unwrap() error { return e.err }
 
-// doRetrying sends a repeatable request, again after a transient failure,
-// at most len(transientDelays) more times, within transientBudget and the
-// deadline of ctx. The last failure is returned as it is, with the number
-// of attempts, so its diagnostic stays precise.
-func (c *Client) doRetrying(ctx context.Context, method, path, token string, body any, out any) (int, http.Header, error) {
-	started := time.Now()
+// A 401 can trigger one replay with the renewed token. It neither consumes
+// nor replenishes the transient retries, which share one absolute deadline.
+func (c *Client) renewing(ctx context.Context, method, path string, body any, out any, delays []time.Duration) (int, http.Header, error) {
+	deadline := time.Now().Add(transientBudget)
+	requestCtx := ctx
+	var retryCtx context.Context
+	renewed := false
 	for attempt := 1; ; attempt++ {
-		status, header, err := c.do(ctx, method, path, token, body, out)
+		status, header, err := c.do(requestCtx, method, path, c.Token, body, out)
 		if err == nil {
 			return status, header, nil
 		}
+		if !renewed && c.Token != "" && c.Renew != nil && IsUnauthorized(err) {
+			token, renewErr := c.Renew(ctx, c.Token)
+			if renewErr != nil {
+				return status, header, renewErr
+			}
+			if token != "" && token != c.Token {
+				c.Token, renewed = token, true
+				requestCtx = ctx
+				continue
+			}
+		}
+		if len(delays) == 0 || ctx.Err() != nil {
+			return status, header, withAttempts(err, attempt)
+		}
 		minimum, transient := transientWait(err)
-		if !transient || ctx.Err() != nil {
+		if !transient {
 			return status, header, withAttempts(err, attempt)
 		}
-		if attempt > len(transientDelays) {
-			return status, header, withAttempts(err, attempt)
+		wait := max(delays[0], minimum)
+		delays = delays[1:]
+		if retryCtx == nil {
+			var cancel context.CancelFunc
+			retryCtx, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
 		}
-		wait := max(transientDelays[attempt-1], minimum)
-		if time.Since(started)+wait > transientBudget {
-			return status, header, withAttempts(err, attempt)
-		}
-		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= wait {
+		if end, _ := retryCtx.Deadline(); time.Until(end) <= wait {
 			return status, header, withAttempts(err, attempt)
 		}
 		if status == 0 {
@@ -602,11 +600,17 @@ func (c *Client) doRetrying(ctx context.Context, method, path, token string, bod
 		}
 		timer := time.NewTimer(wait)
 		select {
-		case <-ctx.Done():
+		case <-retryCtx.Done():
 			timer.Stop()
 			return status, header, withAttempts(err, attempt)
 		case <-timer.C:
 		}
+		if c.BeforeRetry != nil {
+			if guardErr := c.BeforeRetry(retryCtx); guardErr != nil {
+				return status, header, guardErr
+			}
+		}
+		requestCtx = retryCtx
 	}
 }
 
@@ -653,6 +657,16 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// A transport error includes the complete request URL, including
+		// any device identifier. Keep its type and cause for diagnosis.
+		if failure, ok := err.(*url.Error); ok && strings.HasPrefix(path, "/v1/devices/") {
+			safe := *failure
+			safe.URL = c.BaseURL
+			err = &safe
+			if operation := connectionOperation(method, path); operation != "" {
+				err = fmt.Errorf("%w while %s", err, operation)
+			}
+		}
 		return 0, nil, err
 	}
 	defer resp.Body.Close()

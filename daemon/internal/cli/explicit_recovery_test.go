@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -70,9 +71,16 @@ func TestExplicitConnectionsRecoverAfterOfflineAttempt(t *testing.T) {
 		}
 		return nil, nil
 	}
-	d.handle("wireguard.connect", connect)
+	var wgCalls, ovpnCalls atomic.Int32
+	d.handle("wireguard.connect", func(args json.RawMessage) (any, *ipc.Error) {
+		wgCalls.Add(1)
+		return connect(args)
+	})
 	d.handle("openvpn.getOrCreateCsr", func(json.RawMessage) (any, *ipc.Error) { return "csr", nil })
-	d.handle("openvpn.importAndConnect", connect)
+	d.handle("openvpn.importAndConnect", func(args json.RawMessage) (any, *ipc.Error) {
+		ovpnCalls.Add(1)
+		return connect(args)
+	})
 	for _, args := range [][]string{
 		{"connect", location.ID, "--protocol", "wireguard"},
 		{"connect", "fr"},
@@ -81,15 +89,64 @@ func TestExplicitConnectionsRecoverAfterOfflineAttempt(t *testing.T) {
 	} {
 		app.Out, app.Err = &strings.Builder{}, &strings.Builder{}
 		code := app.Run(args)
+		wg, ovpn := wgCalls.Swap(0), ovpnCalls.Swap(0)
 		if code != 0 || !strings.Contains(out(app), "Connected to Le Havre.") || errOut(app) != "" ||
-			!d.called("wireguard.connect") || d.called("openvpn.importAndConnect") != (args[len(args)-1] == "openvpn") {
-			t.Fatalf("%v: exit %d, stdout=%q, stderr=%q", args, code, out(app), errOut(app))
+			wg+ovpn != 1 || (ovpn == 1) != (args[len(args)-1] == "openvpn") {
+			t.Fatalf("%v: exit %d, WG=%d, OpenVPN=%d, stdout=%q, stderr=%q", args, code, wg, ovpn, out(app), errOut(app))
 		}
 		if app.Run([]string{"disconnect"}) != 0 || d.get("vpn_protocol") != "auto" ||
 			d.get("selected_location") != dualStackLocation.ID {
 			t.Fatalf("unexpected state after %v", args)
 		}
 		assertSharedDeviceIntact(t, d)
+	}
+}
+
+// A transient response does not authorize another write after a concurrent
+// disconnect, or after the GUI has bound this computer to another device.
+func TestTransientRetryRequiresCurrentAttempt(t *testing.T) {
+	for _, change := range []string{"stop", "binding"} {
+		t.Run(change, func(t *testing.T) {
+			d, app := connectingDaemon(t, &portalProbe{})
+			d.set("current_device_id", "dev-1")
+			var stopped atomic.Bool
+			d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+				generation := "current"
+				if stopped.Load() {
+					generation = "stopped"
+				}
+				return map[string]string{"stopGeneration": generation}, nil
+			})
+			d.handle("wireguard.prepareConnection", func(json.RawMessage) (any, *ipc.Error) {
+				return map[string]string{"stopGeneration": "current"}, nil
+			})
+			var posts atomic.Int32
+			connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/devices":
+					if change == "stop" {
+						legacyDeviceList(w, "dev-1")
+					} else {
+						sharedDeviceList(w, dualStackLocation.ID, true)
+					}
+					return
+				case "POST /v1/devices":
+					stopped.Store(true)
+				case "POST /v1/devices/dev-1/profiles/wireguard":
+					d.set("current_device_id", "dev-2")
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				posts.Add(1)
+				w.WriteHeader(http.StatusBadGateway)
+			})
+			err := app.connect(t.Context(), []string{"paris", "--protocol", "wireguard"})
+			if posts.Load() != 1 || d.called("wireguard.connect") ||
+				(change == "stop" && !hasServiceCode(err, "operation_cancelled")) ||
+				(change == "binding" && !errors.Is(err, errDeviceChanged)) {
+				t.Fatalf("obsolete attempt: %v after %d POSTs", err, posts.Load())
+			}
+		})
 	}
 }
 
@@ -149,6 +206,24 @@ func TestExplicitConnectionServerFailureStage(t *testing.T) {
 				t.Fatalf("unexpected operation after refusal: %v", fake.seen())
 			}
 		})
+	}
+}
+
+// A maintenance delay above the retry threshold must reach the user, even
+// if the API returned no machine-readable code.
+func TestExplicitConnectionReportsLongRetryAfter(t *testing.T) {
+	d, app := connectingDaemon(t, &portalProbe{})
+	var calls atomic.Int32
+	connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Retry-After", "90")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	code := app.Run([]string{"connect", dualStackLocation.ID, "--protocol", "wireguard"})
+	got := errOut(app)
+	if code != 1 || calls.Load() != 1 || d.called("wireguard.connect") ||
+		!strings.Contains(got, "HTTP 503 while registering the device") || !strings.Contains(got, "Retry in 90 s.") {
+		t.Fatalf("exit %d, %d requests, stderr=%q", code, calls.Load(), got)
 	}
 }
 

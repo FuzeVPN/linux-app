@@ -43,6 +43,56 @@ func tunnelPolicy() Policy {
 	return p
 }
 
+// nft prints the offending line of its input below the diagnostic. The
+// reverse path guard contains both physical and Stealth addresses and the
+// entry port. They must not be copied to the daemon's log on rejection.
+func TestNftDoesNotEchoStealthRules(t *testing.T) {
+	saved := nftPaths
+	t.Cleanup(func() { nftPaths = saved })
+	nftPaths = []string{"/bin/sh"}
+	p := tunnelPolicy()
+	p.StealthReplies = []StealthReply{{
+		Source: netip.MustParseAddr("192.0.2.1"),
+		Entry:  netip.MustParseAddrPort("203.0.113.11:31451"),
+	}}
+	// Reproduce nft's stderr format without changing any network namespace.
+	const diagnostic = "stdin:57:4-66: Error: Could not process rule: Operation not supported\n"
+	_, err := execNft(context.Background(), diagnostic+mustRender(t, p), "-c", "cat >&2; exit 1")
+	if err == nil || !strings.Contains(err.Error(), "Operation not supported") {
+		t.Fatal("lost the nft diagnostic")
+	}
+	for _, field := range []string{"192.0.2.1", "203.0.113.11", "31451"} {
+		if strings.Contains(err.Error(), field) {
+			t.Error("the nft error includes data from a Stealth rule")
+		}
+	}
+}
+
+// An installation that could accept the protected policy before MSS
+// clamping was added must not lose the ARP guard to make space for it.
+func TestClampDoesNotDisplaceProtection(t *testing.T) {
+	p := tunnelPolicy()
+	p.WithoutMSSClamp = true
+	protected := mustRender(t, p)
+	p.WithoutMSSClamp = false
+	p.WithoutARP = true
+	withoutARP := mustRender(t, p)
+	p.WithoutARP = false
+	limit := max(len(protected), len(withoutARP))
+	scripts := stubNft(t, func(script string) error {
+		if len(script) > limit {
+			return unix.EMSGSIZE
+		}
+		return nil
+	})
+	if err := Apply(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if len(*scripts) != 2 || (*scripts)[1] != protected || reduced.Load() != reducedMSSClamp {
+		t.Errorf("protection lost to TCP MSS clamping: missing parts %b", reduced.Load())
+	}
+}
+
 // F-72: a kernel without ARP support in nf_tables refuses any script that
 // names the arp family. The kill switch must not go with it: the policy is
 // installed without the arp table, and without the reply marking or the MSS
@@ -60,13 +110,15 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 		prepared, err       bool
 	}{
 		{name: "nothing refused", refuse: func(string) bool { return false }, arp: true, marking: true, clamp: true, attempts: 1},
-		{name: "arp family", refuse: arpTable, marking: true, clamp: true, attempts: 2},
-		{name: "arp family, prepared phase", refuse: arpTable, marking: true, clamp: true, attempts: 2, prepared: true},
-		{name: "MSS clamping, prepared phase", refuse: clamp, arp: true, marking: true, attempts: 4, prepared: true},
-		{name: "reply marking", refuse: marking, arp: true, clamp: true, attempts: 3},
-		{name: "MSS clamping", refuse: clamp, arp: true, marking: true, attempts: 4},
-		{name: "arp and marking", refuse: func(s string) bool { return arpTable(s) || marking(s) }, clamp: true, attempts: 5},
-		{name: "marking and clamping", refuse: func(s string) bool { return marking(s) || clamp(s) }, arp: true, attempts: 7},
+		{name: "MSS clamping", refuse: clamp, arp: true, marking: true, attempts: 2},
+		{name: "MSS clamping, prepared phase", refuse: clamp, arp: true, marking: true, attempts: 2, prepared: true},
+		{name: "arp family", refuse: arpTable, marking: true, clamp: true, attempts: 3},
+		{name: "arp family, prepared phase", refuse: arpTable, marking: true, clamp: true, attempts: 3, prepared: true},
+		{name: "reply marking", refuse: marking, arp: true, clamp: true, attempts: 4},
+		{name: "reply marking, prepared phase", refuse: marking, arp: true, clamp: true, attempts: 4, prepared: true},
+		{name: "arp and clamping", refuse: func(s string) bool { return arpTable(s) || clamp(s) }, marking: true, attempts: 5},
+		{name: "marking and clamping", refuse: func(s string) bool { return marking(s) || clamp(s) }, arp: true, attempts: 6},
+		{name: "arp and marking", refuse: func(s string) bool { return arpTable(s) || marking(s) }, clamp: true, attempts: 7},
 		{name: "all three", refuse: func(s string) bool { return arpTable(s) || marking(s) || clamp(s) }, attempts: 8},
 		{name: "everything", refuse: func(string) bool { return true }, attempts: 8, err: true},
 	} {
@@ -101,7 +153,12 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 			last := (*scripts)[len(*scripts)-1]
 			// The table that blocks traffic is in every policy installed.
 			indexOf(t, last, "table inet fuzevpn {")
-			indexOf(t, chain(t, last, "output"), "ip saddr 192.0.2.1 ip daddr 203.0.113.11 tcp dport 443 drop")
+			output := chain(t, last, "output")
+			indexOf(t, output, "ip saddr 192.0.2.1 ip daddr 203.0.113.11 tcp dport 443 drop")
+			indexOf(t, output, dnsBlock)
+			if !strings.HasSuffix(output, "\t\tdrop") || !strings.HasSuffix(chain(t, last, "forward"), "\t\tdrop") {
+				t.Fatal("fallback lost the kill switch")
+			}
 			if !c.prepared {
 				indexOf(t, chain(t, last, "tunnel_addresses"), "ip daddr { 10.66.0.5 } drop")
 			}
@@ -118,7 +175,7 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 			if !c.arp {
 				want |= reducedARP
 			}
-			if !c.marking && !c.prepared {
+			if !c.marking {
 				want |= reducedMarking
 			}
 			if !c.clamp {
@@ -410,7 +467,7 @@ func TestTunnelSegmentsFitOnThisKernel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// No duplicate address detection: the address is usable at once.
+		// No duplicate address detection on this isolated point-to-point link.
 		addr.Flags = unix.IFA_F_NODAD
 		if err := netlink.AddrAdd(link, addr); err != nil {
 			t.Fatalf("address %s: %v", address, err)
@@ -430,6 +487,22 @@ func TestTunnelSegmentsFitOnThisKernel(t *testing.T) {
 		if err := netlink.RouteAdd(&netlink.Route{LinkIndex: link.Attrs().Index, Dst: dst, Scope: netlink.SCOPE_LINK}); err != nil {
 			t.Fatalf("route to %s: %v", server, err)
 		}
+	}
+
+	// On Rocky 9 the kernel can send the first SYN before the local IPv6
+	// route is ready, even with NODAD. The test only sends one SYN-ACK.
+	// Check the return path before opening the socket, not by retrying a
+	// failed handshake. The control measurement must work without nft.
+	incoming := &netlink.RouteGetOptions{Iif: tunnel, SrcAddr: server6.AsSlice()}
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		routes, err := netlink.RouteGetWithOptions(client6.AsSlice(), incoming)
+		if err == nil && len(routes) == 1 && routes[0].Type == unix.RTN_LOCAL {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("IPv6 return route not local before MSS test: %v, %v", routes, err)
+		}
+		time.Sleep(time.Millisecond)
 	}
 
 	// connect opens a connection to server port 443 through the tunnel,
