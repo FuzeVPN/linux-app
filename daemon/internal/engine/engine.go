@@ -184,6 +184,9 @@ type Engine struct {
 	// compared at each change of the links and addresses.
 	localNets []netip.Prefix
 	route     *netconf.RouteSpec // routes of the current tunnel
+	// Guard strict reverse-path rules from before their installation until
+	// cleanup succeeds, including a partially installed routing policy.
+	stealthGuards []firewall.StealthReply
 	// routeAnnounced are the networks announced with the addresses of the
 	// current tunnel, before routedNetworks left out those kept outside it
 	// (applyRoutesLocked). They mean something only while route is set.
@@ -428,8 +431,9 @@ func (e *Engine) shutdownLocked(run *bootRun) {
 	if err := e.dns.Revert(); err != nil {
 		slog.Warn("resolver revert failed", "error", err)
 	}
-	if err := e.routing.Remove(); err != nil {
-		slog.Warn("routing cleanup failed", "error", err)
+	routeErr := e.routing.Remove()
+	if routeErr != nil {
+		slog.Warn("routing cleanup failed", "error", routeErr)
 	}
 	e.state.Lock()
 	p := e.prot
@@ -438,7 +442,7 @@ func (e *Engine) shutdownLocked(run *bootRun) {
 	e.iface = ""
 	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
-	e.route = nil
+	e.forgetRoutes(routeErr)
 	if p != nil {
 		p.Phase = firewall.PhasePrepared
 	}
@@ -954,6 +958,7 @@ func (e *Engine) applyRoutesLocked(spec netconf.RouteSpec) error {
 		return err
 	}
 	e.state.Lock()
+	e.stealthGuards = spec.StealthReplies
 	e.route = &spec
 	e.routeAnnounced = announced
 	e.state.Unlock()

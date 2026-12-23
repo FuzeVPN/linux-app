@@ -374,8 +374,7 @@ func stealthPortLost(err error) bool {
 // it in the engine state and stopped with it (stopWireGuardLocked).
 type stealthTunnel struct {
 	// listen is the endpoint of WireGuard, on the loopback.
-	listen  netip.AddrPort
-	replies []firewall.StealthReply
+	listen netip.AddrPort
 	// reservation holds listen from before the first engine until the
 	// tunnel stops (stealthListen); nil in tests.
 	reservation io.Closer

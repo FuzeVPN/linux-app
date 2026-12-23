@@ -74,6 +74,9 @@ type DNS struct {
 	ifname  string
 	servers []netip.Addr
 	written []byte
+	// Kept in memory until a missing resolv.conf needs replacing. A
+	// manager may unlink the stub before it writes a new configuration.
+	stubBackup *resolvBackup
 	// links holds, by index, the routing of the other links before the
 	// tunnel took the DNS over; nil until loaded from the state directory.
 	links map[int]linkRouting
@@ -149,18 +152,41 @@ func isGenerated(content []byte) bool {
 	return bytes.HasPrefix(content, []byte(generatedHeader))
 }
 
-func (d *DNS) usesResolvedStub() bool {
+// resolvedStub distinguishes a stub by itself from a file in which
+// libc can also query another server (including with options rotate).
+func (d *DNS) resolvedStub() (present, exclusive bool) {
 	data, err := os.ReadFile(d.path())
-	if err != nil {
-		return false
+	if err != nil || isGenerated(data) {
+		return false, false
 	}
+	other := false
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == "nameserver" && (fields[1] == "127.0.0.53" || fields[1] == "127.0.0.54") {
-			return true
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		if fields[1] == "127.0.0.53" || fields[1] == "127.0.0.54" {
+			present = true
+		} else {
+			other = true
 		}
 	}
-	return false
+	exclusive = present && !other
+	if exclusive {
+		if target, err := os.Readlink(d.path()); err == nil {
+			d.stubBackup = &resolvBackup{Symlink: target}
+		} else {
+			d.stubBackup = &resolvBackup{Content: data}
+		}
+		if d.written != nil {
+			// A restored stub supersedes the last regular file, even if
+			// it disappears just before a crash or a disconnect.
+			if err := d.saveBackup(*d.stubBackup); err != nil {
+				slog.Warn("latest resolver stub not saved", "error", err)
+			}
+		}
+	}
+	return present, exclusive
 }
 
 // Apply configures servers for the tunnel interface name.
@@ -170,7 +196,11 @@ func (d *DNS) Apply(name string, servers []netip.Addr) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.usesResolvedStub() {
+	stub, exclusive := d.resolvedStub()
+	// OpenVPN reapplies DNS on reconnection. Our own file may now
+	// replace the stub, but NSS clients can still use resolved directly.
+	keepResolved := d.ifindex != 0 && name == d.ifname
+	if stub || keepResolved {
 		api := d.bus()
 		ifindex, err := api.linkIndex(name)
 		if err == nil {
@@ -181,22 +211,29 @@ func (d *DNS) Apply(name string, servers []netip.Addr) error {
 					distinct = append(distinct, addr.Unmap())
 				}
 			}
-			if err = api.setTunnel(context.Background(), ifindex, distinct); err == nil {
+			err = api.setTunnel(context.Background(), ifindex, distinct)
+			if err == nil || keepResolved {
 				d.ifindex, d.ifname, d.servers = ifindex, name, distinct
+				keepResolved = true
+			}
+		}
+		if err != nil {
+			slog.Warn("systemd-resolved did not take the DNS servers of the tunnel; resolv.conf is written instead", "error", err)
+		} else {
+			d.maintainLinks()
+			if exclusive {
 				d.written = nil
-				d.maintainLinks()
 				setTunnelDNS(servers, d.backupPath())
 				return nil
 			}
 		}
-		// Fall back to the file when resolved refuses the configuration,
-		// or does not answer in time.
-		slog.Warn("systemd-resolved did not take the DNS servers of the tunnel; resolv.conf is written instead", "error", err)
 	}
 	if err := d.applyFile(servers); err != nil {
 		return err
 	}
-	d.ifindex, d.ifname, d.servers = 0, "", nil
+	if !keepResolved {
+		d.ifindex, d.ifname, d.servers = 0, "", nil
+	}
 	setTunnelDNS(servers, d.backupPath())
 	return nil
 }
@@ -207,7 +244,17 @@ func (d *DNS) Revert() error {
 	defer d.mu.Unlock()
 	var err error
 	if d.ifindex != 0 {
-		err = d.bus().revert(d.ifindex)
+		// The engine may have already removed the tunnel. RevertLink
+		// clears the entire DNS configuration of the given index.
+		api := d.bus()
+		index, lookupErr := api.linkIndex(d.ifname)
+		if lookupErr != nil || index != d.ifindex {
+			index = 0 // Still flush cached answers from the VPN.
+		}
+		err = api.revert(index)
+		if lookupErr != nil && !errors.As(lookupErr, &netlink.LinkNotFoundError{}) {
+			err = errors.Join(lookupErr, err)
+		}
 	}
 	if linkErr := d.restoreLinks(); linkErr != nil && err == nil {
 		err = linkErr
@@ -217,6 +264,7 @@ func (d *DNS) Revert() error {
 	}
 	d.ifindex, d.ifname, d.servers = 0, "", nil
 	d.written = nil
+	d.stubBackup = nil
 	d.refused = nil
 	setTunnelDNS(nil, "")
 	return err
@@ -233,7 +281,7 @@ func (d *DNS) Maintain() bool {
 	changed := false
 	if d.ifindex != 0 {
 		changed = d.maintainLinks()
-		if d.usesResolvedStub() {
+		if _, exclusive := d.resolvedStub(); exclusive {
 			// NetworkManager may have put the stub back. Its current
 			// configuration takes precedence over any file backup.
 			d.written = nil
@@ -242,7 +290,11 @@ func (d *DNS) Maintain() bool {
 		if d.written == nil {
 			// The file no longer uses the stub. Keep the resolved link
 			// too, for applications that query resolved directly.
-			return d.applyFile(d.servers) == nil || changed
+			if err := d.applyFile(d.servers); err != nil {
+				slog.Warn("resolver file not restored after stub replacement", "error", err)
+				return changed
+			}
+			return true
 		}
 	}
 	return d.maintainFile() || changed
@@ -308,6 +360,9 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 	if err != nil {
 		return err
 	}
+	if backup.Missing && d.stubBackup != nil {
+		backup = *d.stubBackup
+	}
 	_, statErr := os.Stat(d.backupPath())
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
@@ -340,6 +395,7 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 		return err
 	}
 	d.written = content
+	d.stubBackup = nil
 	return nil
 }
 
@@ -522,6 +578,7 @@ var bootID = func() string {
 type resolvedAPI interface {
 	linkIndex(name string) (int, error)
 	setTunnel(ctx context.Context, ifindex int, servers []netip.Addr) error
+	// A zero index means the tunnel is gone. Flush cached answers only.
 	revert(ifindex int) error
 	links(ctx context.Context) ([]resolvedLink, error)
 	setRouting(ctx context.Context, ifindex int, domains []resolvedDomain, defaultRoute bool) error
@@ -595,8 +652,8 @@ func (d *DNS) maintainLinks() bool {
 	}
 	changed := false
 	for _, link := range links {
-		if link.Index == d.ifindex {
-			if link.Name == d.ifname && !link.matchesTunnel(d.servers) {
+		if link.Index == d.ifindex && link.Name == d.ifname {
+			if !link.matchesTunnel(d.servers) {
 				if err := api.setTunnel(ctx, link.Index, d.servers); err == nil {
 					changed = true
 				}
@@ -768,19 +825,18 @@ func (resolvedBus) setTunnel(parent context.Context, ifindex int, servers []neti
 }
 
 func (resolvedBus) revert(ifindex int) error {
-	if ifindex == 0 {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
 	defer cancel()
 	_, manager, err := resolvedConn(ctx)
 	if err != nil {
 		return err
 	}
-	call := manager.CallWithContext(ctx, resolvedManager+"RevertLink", 0, int32(ifindex))
+	if ifindex != 0 {
+		err = manager.CallWithContext(ctx, resolvedManager+"RevertLink", 0, int32(ifindex)).Err
+	}
 	_ = manager.CallWithContext(ctx, resolvedManager+"FlushCaches", 0).Err
-	if call.Err != nil && !noSuchLink(call.Err) {
-		return call.Err
+	if err != nil && !noSuchLink(err) {
+		return err
 	}
 	// The link disappears with the tunnel; resolved then forgets it.
 	return nil

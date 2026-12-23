@@ -34,10 +34,12 @@ class _Store extends fixture.ProbeStore {
 class _Api extends fixture.ProbeApi {
   final sends = <String>[];
   Completer<void>? firstResponse;
+  Completer<UserProfile>? delayedOwner;
   bool failAccountCheck = false;
 
   @override
   Future<UserProfile> me(String token) async {
+    if (delayedOwner case final pending?) return pending.future;
     if (failAccountCheck) {
       throw const ApiException(
         statusCode: 503,
@@ -116,6 +118,36 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'C03 a stale account check cannot stop the replacement CLI tunnel',
+    (tester) async {
+      final api = _Api();
+      final store = _Store();
+      final wg = fixture.ProbeWireGuard()
+        ..connected = true
+        ..protectionActive = true;
+      final app = fixture.makeController(api: api, store: store, wg: wg);
+      try {
+        await app.initialize();
+        store.active = 'synthetic-renewal-a';
+        api.delayedOwner = Completer<UserProfile>();
+        final pending = app.signOutAccount(fixture.account.userId);
+        await tester.pump();
+        // The check confirms the same user, but another login finished
+        // while it was waiting for the response.
+        store.active = 'synthetic-token-b';
+        api.delayedOwner!.complete(fixture.account);
+        await tester.pump();
+        expect(wg.disconnectCalls, 0);
+        expect(wg.connected, isTrue);
+        expect(store.clears, 0);
+        expect(await pending, contains('Réessayez la déconnexion'));
+      } finally {
+        app.dispose();
+      }
+    },
+  );
 
   testWidgets(
     'C03 unconfirmed account replacement defers sign-out and resend',

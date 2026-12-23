@@ -9,6 +9,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
@@ -30,11 +31,12 @@ const (
 // trip A -> B -> A when nobody asked for a connection on B. Losing the
 // default route briefly is not evidence that the network changed.
 type automaticNetwork struct {
-	mu       sync.Mutex
-	identify func(context.Context) string
-	now      func() time.Time
-	current  string
-	change   string
+	mu          sync.Mutex
+	watchQueued atomic.Bool
+	identify    func(context.Context) string
+	now         func() time.Time
+	current     string
+	change      string
 	// One coalesced plan per Unix account, never exposed or written until
 	// the service identifies the network again. Protected by mu.
 	pending    map[uint32]automaticHints
@@ -57,14 +59,23 @@ func (n *automaticNetwork) observe(ctx context.Context) string {
 }
 
 func (e *Engine) observeAutomaticNetwork(ctx context.Context) {
-	// Never delay the netlink watch on a D-Bus call or an account lookup.
-	e.goBackground(func() {
-		n := &e.automatic
-		if n.mu.TryLock() {
-			defer n.mu.Unlock()
+	// Never delay the netlink watch or lose the sole observation of a
+	// different network while a deferred report is using the vault. Allow
+	// just one waiting lookup, plus another event during the lookup itself.
+	n := &e.automatic
+	if !n.watchQueued.CompareAndSwap(false, true) {
+		return
+	}
+	if !e.goBackground(func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.watchQueued.Store(false)
+		if !e.closing.Load() && ctx.Err() == nil {
 			e.retryAutomaticReportsLocked(ctx)
 		}
-	})
+	}) {
+		n.watchQueued.Store(false)
+	}
 }
 
 // A VPN link notification can coincide with an unavailable NM profile.

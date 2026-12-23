@@ -229,11 +229,8 @@ func (e *Engine) firewallPolicy() (*protection, firewall.Policy) {
 		policy.EndpointsMarked = p.Protocol == WireGuard
 		if e.wgStealth != nil {
 			policy.StealthPort = e.wgStealth.listen.Port()
-			policy.StealthReplies = append([]firewall.StealthReply(nil), e.wgStealth.replies...)
-		} else if e.route != nil {
-			// During teardown the engine can stop before routing is removed.
-			policy.StealthReplies = append([]firewall.StealthReply(nil), e.route.StealthReplies...)
 		}
+		policy.StealthReplies = append([]firewall.StealthReply(nil), e.stealthGuards...)
 		policy.APIAddresses = e.apiAddrs.addresses()
 		policy.APIUIDs = apiUIDs(p.Owner, e.apiAddrs)
 		if p.Phase == firewall.PhaseTunnel && e.route != nil {
@@ -434,6 +431,16 @@ func (e *Engine) promoteLocked(ctx context.Context, iface string, addrs []netip.
 	return e.applyFirewall(ctx)
 }
 
+// forgetRoutes stops the watchdog maintaining a dismantled tunnel, but
+// leaves the firewall guarding any reverse rules that may still exist.
+// The caller holds the state lock.
+func (e *Engine) forgetRoutes(cleanupErr error) {
+	e.route = nil
+	if cleanupErr == nil {
+		e.stealthGuards = nil
+	}
+}
+
 // lowerToPreparedLocked removes tunnel routing and DNS and returns the
 // protection to its prepared phase, without the exception of the server:
 // that of OpenVPN (an address and a port open to every process) must not
@@ -442,8 +449,9 @@ func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 	if err := e.dns.Revert(); err != nil {
 		slog.Warn("resolver revert failed", "error", err)
 	}
-	if err := e.routing.Remove(); err != nil {
-		slog.Warn("routing cleanup failed", "error", err)
+	routeErr := e.routing.Remove()
+	if routeErr != nil {
+		slog.Warn("routing cleanup failed", "error", routeErr)
 	}
 	e.state.Lock()
 	if e.prot != nil {
@@ -452,7 +460,7 @@ func (e *Engine) lowerToPreparedLocked(ctx context.Context) {
 	e.iface = ""
 	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
-	e.route = nil
+	e.forgetRoutes(routeErr)
 	e.endpoints = nil
 	active := e.prot != nil
 	e.state.Unlock()
@@ -479,7 +487,7 @@ func (e *Engine) releaseLocked(ctx context.Context) *ipc.Error {
 	e.tunnelIPv6 = false
 	e.endpoints = nil
 	e.apiAddrs = nil
-	e.route = nil
+	e.forgetRoutes(routeErr)
 	e.wgReconnect = nil
 	e.ovpnReconnect = nil
 	e.wgResumeLast = false

@@ -119,6 +119,52 @@ class _Service {
 }
 
 void main() {
+  testWidgets(
+    'GUI-072 never signs out a CLI session saved while the VPN was stopping',
+    (tester) async {
+      PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = null);
+      final api = _Api();
+      final store = _Store();
+      final service = _Service(true)..install(tester);
+      final app = AppController(
+        api: api,
+        store: store,
+        window: fixture.ProbeWindow(),
+      );
+      try {
+        await app.initialize();
+        final signingOut = app.signOutAccount(fixture.account.userId);
+        await tester.pump();
+        expect(service.stops, 1);
+        expect(app.vpnStatus, VpnStatus.disconnecting);
+        final replacement = RenewableSession(
+          tokens: SessionTokens(
+            accessToken: 'b' * 43,
+            expiresAt: DateTime.utc(2099),
+            refreshToken: 'fr1.00000000-0000-4000-8000-000000000001.1.${'s' * 43}',
+            refreshExpiresAt: DateTime.utc(2100),
+          ),
+        );
+        store.session = replacement;
+        store.binding = 'second-device';
+        service.stop.complete();
+        await tester.pump();
+        expect(await signingOut, contains('Réessayez la déconnexion'));
+        expect(service.connected, isFalse);
+        expect(service.bootEnabled, isTrue);
+        expect(api.attempts, 0);
+        expect(store.session, same(replacement));
+        expect(store.binding, 'second-device');
+        expect(store.profiles, hasLength(3));
+      } finally {
+        if (!service.stop.isCompleted) service.stop.complete();
+        if (!api.reply.isCompleted) api.reply.complete();
+        app.dispose();
+      }
+    },
+  );
+
   for (final (active, due) in [(true, false), (true, true), (false, false)]) {
     testWidgets(
       'GUI-07${active ? 2 : 1} and P23 (due=$due) complete locally even '

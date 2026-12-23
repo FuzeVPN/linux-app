@@ -248,8 +248,9 @@ func (a *App) connect(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	// A refused mutation can be replayed automatically after renewal.
-	// Do not replay it on behalf of an obsolete attempt.
+	// Recheck both the stop generation and the device binding before
+	// replaying any request after a transient failure or session renewal.
+	client.BeforeRetry = a.checkAttempt
 	client.Renew = func(ctx context.Context, rejected string) (string, error) {
 		token, err := a.renewAfterUnauthorized(ctx, rejected)
 		if err != nil || token == "" {

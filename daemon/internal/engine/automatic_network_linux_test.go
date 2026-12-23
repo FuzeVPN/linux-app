@@ -223,6 +223,35 @@ func TestAutomaticNetworkSeparateUsers(t *testing.T) {
 	}
 }
 
+// A profile retry or an account lookup can hold the lock when the only
+// netlink notification for B arrives. On returning to A we must try WG.
+func TestAutomaticNetworkWatchDuringReport(t *testing.T) {
+	e := apiTestEngine(t)
+	network := "A"
+	reads := 0
+	e.automatic.identify = func(context.Context) string {
+		reads++
+		return network
+	}
+	read := func() map[string]any { return automaticCall(t, e, "S1", "", "", false) }
+	epoch := read()["generation"].(string)
+	automaticCall(t, e, "S1", epoch, "wireguard", true)
+	network, reads = "B", 0
+	e.automatic.mu.Lock()
+	for range 32 {
+		e.observeAutomaticNetwork(t.Context())
+	}
+	e.automatic.mu.Unlock()
+	e.bg.Wait()
+	if reads != 1 {
+		t.Errorf("got %d observations of B, want a single pending lookup", reads)
+	}
+	network = "A"
+	if got := read(); got["generation"] == epoch || got["wireguard"] != false {
+		t.Fatal("event lost while the report lock was held, A retained its old block")
+	}
+}
+
 func TestAutomaticNetworkChangesInvalidateLateResults(t *testing.T) {
 	e := apiTestEngine(t)
 	network := "wifi-A"

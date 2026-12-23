@@ -66,6 +66,64 @@ void main() {
     expect(ports.last, isNot(ports.first));
   });
 
+  test('close interrupts a request on the previous route', () async {
+    final received = Completer<void>();
+    final stalled = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(stalled.close);
+    stalled.listen((socket) {
+      addTearDown(socket.destroy);
+      socket.listen((bytes) {
+        if (!received.isCompleted) received.complete();
+      }, onError: (Object _) {});
+    });
+    final routed = ApiClient(
+      baseUri: Uri.parse('http://127.0.0.1:${stalled.port}'),
+    );
+    addTearDown(routed.close);
+    final failure = expectLater(routed.me('synthetic'), throwsA(anything));
+    await received.future.timeout(const Duration(seconds: 2));
+    routed.resetConnections();
+    routed.close();
+    await failure.timeout(const Duration(seconds: 1));
+  });
+
+  test(
+    'a stale empty answer cannot authorize system DNS on a new route',
+    () async {
+      final resolving = Completer<void>();
+      final resolution = Completer<List<String>>();
+      var lookups = 0;
+      final routed = ApiClient(
+        baseUri: Uri.parse('https://api-bootstrap.invalid:${server.port}'),
+        resolveApiAddresses: () {
+          if (resolving.isCompleted) throw StateError('protected');
+          resolving.complete();
+          return resolution.future;
+        },
+        lookupApiHost: (host) async {
+          lookups++;
+          return [InternetAddress.loopbackIPv4];
+        },
+      );
+      addTearDown(routed.close);
+      final failure = expectLater(
+        routed.locations(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.localErrorCode,
+            'cause',
+            'api_bootstrap_unavailable',
+          ),
+        ),
+      );
+      await resolving.future.timeout(const Duration(seconds: 2));
+      routed.resetConnections();
+      resolution.complete([]);
+      await failure.timeout(const Duration(seconds: 2));
+      expect(lookups, 0);
+    },
+  );
+
   test(
     'a request still opening its connection during a route change completes',
     () async {

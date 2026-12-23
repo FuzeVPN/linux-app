@@ -210,9 +210,61 @@ func TestPersistentTransportFailureKeepsItsType(t *testing.T) {
 			conn.Close()
 		}
 	})
-	_, err := c.Devices(t.Context())
-	if !transientTransport(err) || calls.Load() != 3 || !strings.HasSuffix(err.Error(), "(after 3 attempts)") {
+	_, err := c.AttachWireGuardProfile(t.Context(), "private-device", "key", nil)
+	if !transientTransport(err) || calls.Load() != 3 || !strings.HasSuffix(err.Error(), "(after 3 attempts)") ||
+		strings.Contains(err.Error(), "private-device") || !strings.Contains(err.Error(), "requesting the WireGuard profile") {
 		t.Fatalf("got %v after %d requests", err, calls.Load())
+	}
+}
+
+// The first attempt has the normal HTTP timeout. A server that stalls on
+// the second request must not keep the command waiting another minute.
+func TestTransientBudgetIncludesWaitingForTheRetryResponse(t *testing.T) {
+	fastTransientRetries(t)
+	transientBudget = 500 * time.Millisecond
+	var calls atomic.Int32
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+			_, _ = io.WriteString(w, `{"limit":5,"devices":[]}`)
+		}
+	})
+	started := time.Now()
+	_, err := c.Devices(t.Context())
+	if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 2 || time.Since(started) > 2*time.Second {
+		t.Fatalf("got %v after %d attempts in %v", err, calls.Load(), time.Since(started))
+	}
+}
+
+// A 401 still permits one replay after renewal. It cannot grant an
+// additional pair of transient retries.
+func TestRenewalDoesNotResetTransientRetries(t *testing.T) {
+	fastTransientRetries(t)
+	var calls atomic.Int32
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 2 {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":"unauthorized"}`)
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	c.Token = "original"
+	renewals := 0
+	c.Renew = func(context.Context, string) (string, error) {
+		renewals++
+		return "renewed", nil
+	}
+	_, err := c.Devices(t.Context())
+	var refusal *Error
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadGateway || calls.Load() != 4 ||
+		renewals != 1 || refusal.attempts != 4 {
+		t.Fatalf("got %v after %d requests and %d renewals", err, calls.Load(), renewals)
 	}
 }
 

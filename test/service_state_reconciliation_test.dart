@@ -215,6 +215,65 @@ void main() {
     }
   });
 
+  testWidgets('service recovery and physical network changes renew sockets', (
+    tester,
+  ) async {
+    final window = _Window();
+    final api = _RouteApi();
+    final wg = audit.ProbeWireGuard()
+      ..connected = true
+      ..protectionActive = true;
+    final app = audit.makeController(api: api, window: window, wg: wg);
+    try {
+      await app.initialize();
+      final before = api.resets;
+      // The service reconnected to the same server between two polls.
+      // Recovery emits statusChanged, not tunnelConnected.
+      await window.announce(ServiceTunnelEvent.reconcile);
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(api.resets, before + 1);
+      await window.listener!(WindowsConnectivityEvent.networkAvailable);
+      expect(api.resets, before + 2);
+      await window.listener!(WindowsConnectivityEvent.systemResumed);
+      expect(api.resets, before + 3);
+    } finally {
+      app.dispose();
+    }
+  });
+
+  testWidgets('passive checks renew sockets only on a confirmed change', (
+    tester,
+  ) async {
+    final window = _Window();
+    final api = _RouteApi();
+    final wg = audit.ProbeWireGuard();
+    final app = audit.makeController(api: api, window: window, wg: wg);
+    try {
+      await app.initialize();
+      final before = api.resets;
+      // Idle polls have no event receipt. An unchanged snapshot must
+      // preserve the connection pool.
+      for (var i = 0; i < 5; i++) {
+        await app.checkTunnelHealthNow();
+      }
+      expect(api.resets, before);
+      wg.connected = wg.protectionActive = true;
+      for (var i = 0; i < 5; i++) {
+        await app.checkTunnelHealthNow();
+      }
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(api.resets, before + 1);
+      wg.connected = wg.protectionActive = false;
+      await app.checkTunnelHealthNow();
+      expect(api.resets, before + 1);
+      await app.checkTunnelHealthNow();
+      expect(app.vpnStatus, VpnStatus.disconnected);
+      expect(api.resets, before + 2);
+    } finally {
+      app.dispose();
+    }
+  });
+
   testWidgets('legacy transport retries are scoped to one tunnel', (
     tester,
   ) async {
