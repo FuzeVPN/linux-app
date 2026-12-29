@@ -1,0 +1,122 @@
+Sake haɗa Wi-Fi ko sake saka kebul ɗin hanyar sadarwa. Tabbatar kana iya buɗe shafin yanar gizo, sannan danna @1.
+Maido da haɗin intanet, sannan danna @2 idan har jerin babu komai a ciki.
+Sake haɗawa da intanet, sannan danna @3.
+Rufe manhajojin da ke ɗauke da bayanai masu muhimmanci. Idan ka amince ka yi amfani da intanet ba tare da VPN ba, danna @4, buɗe burauza ka kuma tabbatar a shafin hanyar sadarwar. Sake haɗa VPN kafin ka ci gaba da ayyukanka.
+A cikin @5, zaɓi @41 idan akwai. Idan har ba ka iya shiga sabis ɗin ba, gwada wata hanyar sadarwa da ka amince da ita.
+Duba kwanan wata, lokaci da yankin lokaci a saitunan Linux. Kunna daidaita lokaci ta atomatik ko daidaita agogo da kanka, sannan sake haɗawa.
+Don ci gaba da samun kariya, buɗe saitunan kwanan wata da lokaci na Linux, kashe saitin atomatik, gyara lokacin da kanka ka sake haɗawa. Da zarar ka haɗu, sake kunna saitin atomatik. Idan ka amince ka yi amfani da intanet na ɗan lokaci ba tare da VPN ba, maimakon haka danna @4, tabbatar saitin atomatik yana kunne, jira agogo ya daidaita, sannan sake haɗawa.
+Buɗe shafin yanar gizo a burauza. Idan intanet tana aiki, gwada wata hanyar sadarwa da ka amince da ita, sannan sake haɗawa da FuzeVPN.
+Jira ƴan mintuna, sannan sake haɗawa. Idan saƙon ya ci gaba da bayyana, buɗe @6.
+Danna @7 a FuzeVPN ka gama shiga asusunka kafin ka ci gaba.
+Dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci. Danna @4, shiga asusun da kake so, sannan sake kunna VPN.
+Duba adireshin imel, tsarin madannai da ko kana rubuta manyan haruffa. Idan ya zama dole, sake saita kalmar sirrinka a shafin FuzeVPN.
+Jira ƴan mintuna sannan danna @1. Idan har haɗin bai kammala ba, sake kunna FuzeVPN.
+Jira lokacin da aka nuna ya ƙare kafin ka sake gwadawa sau ɗaya kawai.
+Buɗe imel na ƙarshe daga FuzeVPN ka danna mahaɗin tabbatarwa. Duba saƙonnin banza ko danna @8, sannan sake shiga.
+Duba akwatin saƙonni da saƙonnin banza. Idan an ƙayyade lokacin jira, bari ya ƙare kafin ka danna @8.
+Sake shiga FuzeVPN da asusun da ka yi amfani da shi a baya, sannan ci gaba da aikin.
+Danna @1 don tantance zaman da aka adana. Idan ya zama dole, sake buɗe FuzeVPN daga zaman Linux da ka saba amfani da shi.
+Sake danna @9. Tabbatar allon shiga ya bayyana kafin ka bar wa wani kwamfutar.
+Saita burauzar da Linux zai riƙa amfani da ita ta tsohuwa, tabbatar tana buɗewa, sannan danna @10.
+Koma FuzeVPN ka zaɓi shiga da imel da kalmar sirrinka.
+Rufe tsofaffin shafukan shiga. Danna @10 daga FuzeVPN ka kammala buƙatar a sabon shafin.
+Duba asusun da ke buɗe a burauza. Sake fara shiga daga FuzeVPN ka tabbatar da buƙatarka kaɗai.
+Buɗe @11 ka duba rajistar biyan kuɗi da ke da alaƙa da adireshin imel ɗinka. Idan ya zama dole, danna @12 don sabunta ta.
+Buɗe @12 ka duba biyan kuɗin. Idan ka riga ka biya lissafin, tuntuɓi masu tallafi kafin ka sake biya.
+Duba haɗin intanet ka sake loda @11. Idan har ba a nuna halin rajistarka ba, duba ta a shafin yanar gizo.
+Zaɓi wuri ka danna @13. Sannan duba jerin da ke cikin @14.
+A cikin @14, zaɓi na’urar da ka daina amfani da ita ka danna @15. Duba sunan kafin ka tabbatar, sannan sake haɗa sabuwar na’urar.
+Buɗe @14 ka danna @3. Idan saƙon ya ci gaba da bayyana, tabbatar ka shiga asusun da ya dace.
+Duba intanet, sabunta jerin sannan sake gwada cire na’urar idan har tana cikin jerin kawai.
+Sake buɗe FuzeVPN a na’urar da abin ya shafa ka tabbatar an katse VPN. Tuntuɓi masu tallafi idan har ba a gama share bayanan ba.
+Sake shiga asusun farko. Don amfani da wani asusu, zaɓi @16 idan akwai. Wannan zai maye gurbin shaidar VPN da ke kan na’urar.
+Duba asusun da ka shiga sannan danna @16 don wannan kwamfutar. Sake haɗa VPN.
+Da zarar an katse VPN, buɗe @5, zaɓi “WireGuard” sannan sake fara sabuntawar.
+Sake buɗe FuzeVPN a zaman Linux da ka saba amfani da shi ka sake gwadawa. Idan rajistar ta sake gagara, tuntuɓi masu tallafi kafin ka cire wata na’ura.
+Dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci. Zaɓi wani wuri, danna @13 ka jira a nuna @17 kafin ka ci gaba.
+Don ci gaba da samun kariya, bar kill switch a kunne ka sake gwada haɗawa. Don shiga intanet ba tare da VPN ba, danna @4 kawai idan ka amince a cire kariyar.
+Bar FuzeVPN a buɗe har a gama aikin. Idan ka danna @4 don dakatar da shi, hakan zai kuma cire kariyar VPN.
+Nan take, dakatar da ayyukan da ke buƙatar kariya. Maido da haɗin VPN ka jira a nuna @17 kafin ka ci gaba. Don toshe duk zirga-zirga idan haɗin ya sake katsewa, kunna kill switch kuma kada ka saita rababben rami zuwa @51. Idan saƙon ya ci gaba da bayyana, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci, danna @4 ka jira tabbaci. Sake haɗa VPN ka tabbatar an nuna @17.
+Kada ka ci gaba da ayyukan da ke buƙatar kariya tukuna. Sake duba halin VPN. Idan har ba a san halinsa ba, tuntuɓi masu tallafi.
+Idan kana son dakatar da VPN, danna @4. Jira tabbaci kafin ka fita daga FuzeVPN.
+Shiga kai tsaye a wannan kwamfutar. Idan ya zama dole, nemi mai gudanarwa ya ƙara ka cikin rukunin fuzevpn, sannan fita ka sake shiga Linux.
+Nemi wanda ya shiga ya katse VPN daga zamansa. Idan ya zama dole, mai gudanarwa zai iya gudanar da @19 bayan ya sanar da sauran masu amfani. Katsewar ta shafi kwamfutar gaba ɗaya.
+Sanar da sauran masu amfani sannan danna @4 don ba da damar sake amfani da VPN na kwamfutar. Sake haɗa shi da asusunka.
+A tasha, gudanar da @48, sannan sake buɗe FuzeVPN. Idan har an toshe hanyar sadarwar kuma ka amince a cire kariya daga kwamfutar gaba ɗaya, dakatar da sabis ɗin da @21, gudanar da @22, sannan sake kunna sabis ɗin da @20. Sake haɗa VPN.
+Jira a sake gwadawa ta atomatik. Idan har akwai toshewa, sanar da sauran masu amfani ka dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci. Don cire kariya daga kwamfutar gaba ɗaya, gudanar da @21, @22 da @20 a jere. Sannan sake haɗa VPN.
+Rufe FuzeVPN sannan sake buɗe shi. Idan har ba a iya samun sabis ɗin ba, nemi mai gudanarwa ya gudanar da @20.
+Jira ɗan lokaci ka duba halin VPN a manhajar kafin ka sake gudanar da umarnin.
+Sabunta manhaja da sabis na FuzeVPN da manajan fakitin nau’in Linux ɗinka, sannan sake buɗe manhajar.
+Sake buɗe FuzeVPN daga zaman Linux da ka saba amfani da shi. Idan har ba a iya shiga ma’ajiyar ba, tuntuɓi masu tallafi kafin ka share bayanai.
+Jira a gama farawa ko a gama aikin da ake yi. Sake buɗe tagar FuzeVPN daga sandar tsarin idan akwai, sannan sake gwadawa.
+Danna @23, zaɓi @24 ka nemo ƙasar ko birnin.
+Duba haɗin intanet ka danna @2. Idan har babu komai a jerin, gwada ƙa’idar haɗi ta @25.
+Buɗe @26, zaɓi birni ko sabar, sannan danna @13.
+A cikin @26, sabunta jerin ka zaɓi wata sabar a birnin ko a wani birni kusa.
+Sabunta jerin wurare ka duba sabar da aka nuna a babban allo. Idan kana buƙatar wata ƙasa takamaimai, jira a tabbatar da ita kafin ka ci gaba.
+Zaɓi wani wuri da ya dace da ƙa’idar haɗinka. Don ci gaba da amfani da birnin, katse VPN ka zaɓi @25 a cikin @5. Idan an riga an zaɓi @25, zaɓi “OpenVPN”.
+Sabunta jerin wurare. Idan saƙon ya ci gaba da bayyana, katse VPN ka zaɓi @25 a cikin @5. Idan an riga an zaɓi @25, zaɓi “OpenVPN”.
+Zaɓi wani wuri. Zaɓin @25 ba ya taɓa gwada OpenVPN: don ci gaba da amfani da wannan birnin, katse VPN, zaɓi “OpenVPN” a cikin @5, sannan sake haɗawa.
+Zaɓi wani wuri da ya dace da ƙa’idar haɗinka. Don ci gaba da amfani da birnin, katse VPN ka zaɓi @25 a cikin @5.
+Bar manhajar a buɗe, duba intanet sannan danna @27. Jira a tabbatar da sabon wurin.
+Jira a gama canjin da ake yi. Danna @27 kafin ka zaɓi wani wurin haɗawa.
+Bar FuzeVPN a buɗe har a gama canjin ka duba wurin haɗawa da aka nuna kafin ka rufe manhajar.
+Danna @2, sake zaɓar wurin haɗawa ka sake gwadawa. Idan ya zama dole, zaɓi wata sabar.
+Sabunta bayanan bibiyar canjin. Idan har canjin ya tsaya, tuntuɓi masu tallafi ka faɗi birnin da ka nema da lokacin da ka gwada.
+Jira a katse VPN, buɗe @5 ka zaɓi ƙa’idar haɗi. Zaɓi @25 idan kana shakka, sannan sake haɗa VPN.
+Gwada wani wuri. Idan matsalar ta ci gaba, katse VPN ka zaɓi “OpenVPN” da kanka a cikin @5, sannan sake haɗawa.
+Gwada wani wuri. Idan matsalar ta ci gaba, katse VPN, zaɓi @25 a cikin @5, sannan sake haɗawa: wannan zaɓin yana kuma gwada yanayin @41 idan akwai. Idan an riga an zaɓi @25, gwada wata hanyar sadarwa da ka amince da ita.
+Bar kill switch a kunne. Duba Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake gwada haɗa VPN.
+Duba haɗin intanet. Sabunta jerin wurare ka gwada wata sabar WireGuard.
+Zaɓi wata sabar ka sake gwada haɗa WireGuard. Idan haɗin ya sake gagara, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci. Sake buɗe FuzeVPN ka sake gwada haɗawa. Idan saƙon ya ci gaba da bayyana, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Zaɓi @25 a saitunan ƙa’idar haɗin VPN, sannan sake haɗawa. Sake gwada ƙa’idar da kake so daga baya.
+Sabunta FuzeVPN da manajan fakitin nau’in Linux ɗinka, sannan sake buɗe manhajar ka zaɓi ƙa’idar haɗin da kake so.
+Haɗa wannan kwamfutar da wata hanyar sadarwa da ka amince da ita ka sake kunna yanayin @41 don sabunta izinin shiga.
+Jira ƴan mintuna ba tare da sake haɗawa ba, sannan sake gwadawa sau ɗaya.
+Gwada wani wuri, sannan zaɓi “OpenVPN” da kanka. Idan haɗin ya sake gagara, gwada wata hanyar sadarwa da ka amince da ita. Idan babu hanyar sadarwar da ta yi aiki, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Shigar da fakitin openvpn na sigar 2.5 ko sama da haka. A Debian ko Ubuntu, yi amfani da @29. A Fedora, yi amfani da @30. Sannan sake haɗawa.
+Tabbatar an shigar da fakitin openvpn kuma an sabunta shi. Sake buɗe FuzeVPN ka sake gwadawa. Idan ya zama dole, zaɓi @25.
+Shiga asusun da wannan na’urar take ciki, sannan danna @31.
+Duba asusun da ake amfani da shi sannan danna @31 idan akwai. Idan matsalar ta ci gaba, tuntuɓi masu tallafi.
+Bar kill switch a kunne idan kana son a ci gaba da toshe haɗin. Sake gwada haɗa OpenVPN. Idan sabuntawar ta sake gagara, tuntuɓi masu tallafi.
+Sake haɗawa da bayanan martabar da ake da su. Idan FuzeVPN ya nuna @31, yi amfani da wannan zaɓin.
+Jira ɗan lokaci, sannan sake haɗa OpenVPN ba tare da ƙirƙirar sabuwar na’ura ba.
+Sake gwadawa daga baya ko zaɓi @25 a saitunan ƙa’idar haɗin VPN.
+Sake gwada haɗa OpenVPN sau ɗaya. Idan har ba a tabbatar da takardar shaidar ba, tuntuɓi masu tallafi.
+Duba kwanan wata da lokaci a Linux. Sake gwadawa a hanyar sadarwa da ka amince da ita. Idan gargadin ya ci gaba, kada ka tilasta haɗin. Tuntuɓi masu tallafi.
+Zaɓi wata sabar OpenVPN. Idan lokacin jira ya sake ƙarewa, gwada wata hanyar sadarwa da ka amince da ita.
+Sabunta OpenVPN da FuzeVPN, sannan sake gwadawa. Kafin nan, za ka iya zaɓar “WireGuard” a cikin @5.
+Sake buɗe @5, sake canza zaɓin ka tabbatar yana nan bayan ka sake buɗe manhajar.
+Sabunta jerin wurare, sake zaɓar sabar ka duba waɗanda ka fi so ko zaɓinka bayan ka sake buɗe manhajar.
+Dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci, danna @4, canza saitunan da kake so ka sake haɗa VPN.
+Da zarar an katse VPN, buɗe @5, sannan @32. Duba kowace kariya ka canza waɗanda ba su dace da kai ba: ana adana kowane canji nan take. Idan duka sun dace da kai, canza ɗaya, sannan mayar da ita yadda take a da don sake adana su duka. Bayan haka, sake haɗa VPN.
+Sake gwadawa. Idan saƙon ya dawo, sake buɗe FuzeVPN ka cire zangunan da ba ka buƙata yanzu: jerin yana da iyakar zango 16. Tabbatar kuma cewa faifan bai cika ba.
+Sabunta FuzeVPN da manajan fakitin nau’in Linux ɗinka, sannan sake buɗe manhajar. Idan saƙon ya ci gaba da bayyana kuma ka amince a share jerin adireshi guda biyun duka, gudanar da @43 a tasha, sake buɗe FuzeVPN ka sake shigar da adiresoshinka a cikin @33.
+Shigar da adireshi kamar @34 ko zangon adireshi kamar @35, ba tare da sunan yanki ko lambar tashar haɗi ba.
+Bayyana ainihin adireshin na’urar ko hanyar sadarwar da kake so. Kada ka yi amfani da adireshin da ke komawa ga na’urar kanta kamar @36.
+Duba jerin da ake da shi. Idan adireshin ko zangon ya riga ya kasance a ciki, bar guda ɗaya kawai.
+Cire zangon da ba ka buƙata kafin ka ƙara wani. Tabbatar yanayin da ka zaɓa har yanzu ya dace da buƙatarka.
+Ƙara adireshin ko zangon da kake so ka duba yanayin raba zirga-zirgar VPN kafin ka sake haɗawa.
+Duba haɗinka, sake buɗe @5 sannan duba halin @37. Sake gwadawa daga baya idan har ba a iya amfani da saitin ba.
+Karanta saƙon da aka nuna a ƙarƙashin wannan taken ka neme shi a cikin wannan taimakon. Idan ba ya ciki, gudanar da @42 a tasha, buɗe @6, sannan @40, ka aika sakamakon.
+FuzeVPN ya kasa karanta ƙa’idar haɗin da ke aiki yanzu. Jira ɗan lokaci, sannan rufe FuzeVPN ka sake buɗe shi. Idan babu abin da ya canza, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Duba haɗin intanet ka sake gwadawa. Idan saƙon ya ci gaba da bayyana, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Duba Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake gwadawa. Idan ya zama dole, gwada wata hanyar sadarwa da ka amince da ita.
+Jira minti ɗaya: saƙon yana ɓacewa idan an dawo da saitunan. Idan ya ci gaba da bayyana, gudanar da @44 a tasha. Idan har yanzu shafukan yanar gizo ba sa buɗewa, cire haɗin Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake haɗa shi.
+A tasha, gudanar da @45. Idan harafin @46 ya bayyana, cire makullin fayil ɗin da @47, sannan sake haɗa VPN. Tabbatar kuma cewa faifan bai cika ba. Wata sabar ko wata ƙa’idar haɗi ma za ta gaza kamar haka.
+Danna @49: FuzeVPN zai ƙara wannan kwamfutar zuwa asusunka ya kuma haɗa. Idan da ma tana cikin asusun kuma ba kai ne ka cire ta ba, duba jerin da ke cikin @14, sannan sake saita kalmar sirrinka a shafin FuzeVPN.
+A cikin @14, nemo wannan kwamfutar, danna @50 ka tabbatar. Sannan danna @13: FuzeVPN zai ƙirƙiri sabbin maɓallai.
+A cikin @14, duba wurin wannan kwamfutar. Don ci gaba da amfani da shi, sake zaɓar sa a cikin @26 ka sake haɗawa. Don canza shi, sabunta FuzeVPN ka sake gwadawa. Idan saƙon ya dawo, danna @50 ka tabbatar. Sannan zaɓi sabon wurin ka danna @13.
+Jira ɗayan haɗin, wanda aka fara a tasha ko a wani zama, ya kammala. Sannan sake haɗawa a FuzeVPN.
+Jira minti ɗaya: haɗin na iya dawowa da kansa. In ba haka ba, duba Wi-Fi ko kebul ɗin hanyar sadarwa, sannan danna @1. Idan matsalar ta ci gaba, zaɓi wani wuri ka sake gwadawa.
+Katse sauran VPN: manhajoji, haɗin VPN da ke cikin saitunan hanyar sadarwa na Linux, sabis da ke farawa idan an kunna kwamfutar. Sannan FuzeVPN zai dawo da haɗin cikin ƴan daƙiƙu. Idan ba ka gano manhajar ba, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Don ci gaba da samun kariya, buɗe shafin yanar gizon a wata na’ura, misali wayarka. In ba haka ba, dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci, danna @4, buɗe shafin yanar gizon, sannan sake haɗa VPN.
+Sabunta FuzeVPN da manajan fakitin nau’in Linux ɗinka ka sake kunna kwamfutar. Sannan canza saitin.
+Haɗin da ke aiki yanzu yana ci gaba da amfani da saitunan da suka gabata. Don canjin ya fara aiki yanzu, dakatar da ayyukan da ke buƙatar kariya na ɗan lokaci, danna @4, sannan sake haɗa VPN.
+Da zarar an katse VPN, buɗe @5, sannan @32. A cikin @33, cire zangon da ke ɗauke da adireshin VPN, yawanci wanda ya fi faɗi, ko ka maye gurbinsa da adiresoshin da kake buƙata kawai. Bayan haka, sake haɗa VPN.
+Haɗa da wata hanyar sadarwar Wi-Fi ko hotspot na waya, sannan sake gwadawa. Idan saƙon ya dawo, dakatar da kwantenoni da injunan kama-da-wane (virtual machines): wataƙila hanyar sadarwarsu tana amfani da adireshi iri ɗaya.
+Idan kana buƙatar wannan kariyar, katse VPN. A cikin @33, zaɓi @52 ko ka kashe rababben rami, sannan sake haɗa VPN.
+Danna @24 don zaɓar wata sabar. Idan kana buƙatar P2P, sabunta jerin wurare daga baya.
+Buɗe burauza ka kuma tabbatar a shafin hanyar sadarwar. Idan shafin bai bayyana ba, cire haɗin Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake haɗa shi. Bayan haka, sake gwadawa a FuzeVPN.

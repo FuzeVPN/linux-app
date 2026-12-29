@@ -1,0 +1,122 @@
+Jikọọ Wi-Fi ọzọ ma ọ bụ tinyeghachi eriri netwọk. Hụ na ị nwere ike imepe saịtị, pịazie @1.
+Weghachite njikọ ịntanetị gị, pịazie @2 ma ọ bụrụ na ndepụta ahụ ka tọgbọ chakoo.
+Jikọọ na ịntanetị ọzọ, pịazie @3.
+Mechie ngwa ndị ị na-eji arụ ọrụ chọrọ nchebe. Ọ bụrụ na ị kwetara iji ịntanetị na-enweghị VPN, pịa @4, mepee ihe nchọgharị ma kwado peeji netwọk ahụ. Jikọọ VPN ọzọ tupu ị maliteghachi ọrụ gị.
+Na @5, họrọ @41 ma ọ bụrụ na ọ dị. Ọ bụrụ na ị ka enweghị ike iji ọrụ ahụ, nwalee netwọk ọzọ ị tụkwasịrị obi.
+Lelee ụbọchị, oge na mpaghara oge na ntọala Linux. Gbanwuo nhazi oge akpaka ma ọ bụ jiri aka gị dozie oge, gbalịazie ijikọ ọzọ.
+Iji nọgide na-enweta nchebe, mepee ntọala ụbọchị na oge nke Linux, gbanyụọ nhazi oge akpaka, jiri aka gị dozie oge ma gbalịa ijikọ ọzọ. Mgbe i jikọchara, gbanwuo nhazi oge akpaka ọzọ. Ọ bụrụ na ị kwetara iji ịntanetị nwa oge na-enweghị VPN, pịa @4 kama ime nke ahụ, hụ na nhazi oge akpaka na-arụ ọrụ, chere ka elekere mekọrịta, jikọọzie ọzọ.
+Mepee saịtị n’ihe nchọgharị. Ọ bụrụ na ịntanetị na-arụ ọrụ, nwalee netwọk ọzọ ị tụkwasịrị obi, gbalịazie ijikọ na FuzeVPN ọzọ.
+Chere nkeji ole na ole, gbalịazie ijikọ ọzọ. Ọ bụrụ na ozi ahụ ka pụtara, mepee @6.
+Pịa @7 na FuzeVPN ma mechaa ịbanye na akaụntụ gị tupu ị gaa n’ihu.
+Kwụsịtụ ọrụ ndị chọrọ nchebe. Pịa @4, banye na akaụntụ ị chọrọ, gbanyezịa VPN ọzọ.
+Lelee adreesị ozi ịntanetị, nhazi kiibọọdụ na mkpụrụedemede ukwu. Ọ bụrụ na ọ dị mkpa, tọgharịa okwuntughe gị na saịtị FuzeVPN.
+Chere nkeji ole na ole, pịazie @1. Ọ bụrụ na njikọ ahụ ka ezughị ezu, malitegharịa FuzeVPN.
+Chere ka oge e gosiri gwụ tupu ị nwaa ọzọ naanị otu ugboro.
+Mepee ozi ịntanetị kacha ọhụrụ sitere na FuzeVPN ma pịa njikọ nkwado. Lelee ozi achọghị ma ọ bụ pịa @8, banyezịa ọzọ.
+Lelee igbe ozi mbata na ozi achọghị. Ọ bụrụ na e nwere oge nchere, chere ka ọ gwụ tupu ị pịa @8.
+Jiri otu akaụntụ ahụ banye na FuzeVPN ọzọ, gaa n’ihu n’ihe ị na-eme.
+Pịa @1 iji lelee nnọkọ echekwara. Ọ bụrụ na ọ dị mkpa, mepee FuzeVPN ọzọ na nnọkọ Linux ị na-ejikarị.
+Pịa @9 ọzọ. Hụ na ihuenyo mbanye pụtara tupu ị hapụ kọmputa ahụ n’aka onye ọzọ.
+Họrọ ihe nchọgharị ndabara na Linux, hụ na ọ na-emepe, pịazie @10.
+Laghachi na FuzeVPN ma họrọ iji adreesị ozi ịntanetị na okwuntughe gị banye.
+Mechie taabụ mbanye ochie. Pịa @10 na FuzeVPN ma mechaa arịrịọ ahụ na taabụ ọhụrụ.
+Lelee akaụntụ mepere n’ihe nchọgharị. Maliteghachi usoro mbanye site na FuzeVPN ma kwado naanị arịrịọ nke gị.
+Mepee @11 ma lelee ndenye aha jikọrọ na adreesị ozi ịntanetị gị. Ọ bụrụ na ọ dị mkpa, pịa @12 iji megharịa ya.
+Mepee @12 ma lelee ịkwụ ụgwọ ahụ. Ọ bụrụ na ị kwụọla ụgwọ ahụ, kpọtụrụ ndị enyemaka tupu ị kwụọ ọzọ.
+Lelee njikọ ịntanetị gị ma bugharịa @11 ọzọ. Ọ bụrụ na ọnọdụ ndenye aha ka adịghị, lelee ndenye aha gị na saịtị ahụ.
+Họrọ ebe ma pịa @13. Lezie ndepụta ahụ na @14.
+Na @14, họrọ ngwaọrụ ị naghịzi eji ma pịa @15. Lelee aha ya tupu ị kwado, jikọọzie ngwaọrụ ọhụrụ ahụ ọzọ.
+Mepee @14 ma pịa @3. Ọ bụrụ na ozi ahụ ka pụtara, hụ na ị banyere na akaụntụ kwesịrị ekwesị.
+Lelee ịntanetị, mee ka ndepụta ahụ dị ọhụrụ ma nwaa iwepụ ngwaọrụ ahụ ọzọ naanị ma ọ bụrụ na ọ ka dị na ya.
+Mepee FuzeVPN ọzọ na ngwaọrụ ahụ ma hụ na VPN akwụpụla. Kpọtụrụ ndị enyemaka ma ọ bụrụ na nhichapụ ahụ ka ezughị ezu.
+Banye ọzọ na akaụntụ mbụ. Iji akaụntụ ọzọ, họrọ @16 ma ọ bụrụ na ọ dị. Nke a ga-anọchi njirimara VPN dị na ngwaọrụ a.
+Lelee akaụntụ ị banyere na ya, pịazie @16 maka kọmputa a. Jikọọ VPN ọzọ.
+Mgbe VPN kwụpụrụ, mepee @5, họrọ “WireGuard” ma maliteghachi usoro mmeghari ọhụrụ ahụ.
+Mepee FuzeVPN ọzọ na nnọkọ Linux ị na-ejikarị ma nwaa ọzọ. Ọ bụrụ na ndebanye aha ada ọzọ, kpọtụrụ ndị enyemaka tupu ị wepụ ngwaọrụ ọ bụla.
+Kwụsịtụ ọrụ ndị chọrọ nchebe. Họrọ ebe ọzọ, pịa @13 ma chere ka ọnọdụ gosi @17 tupu ị gaa n’ihu.
+Iji nọgide na-enweta nchebe, hapụ kill switch ka ọ na-arụ ọrụ ma nwaa ijikọ ọzọ. Iji ịntanetị na-enweghị VPN, pịa @4 naanị ma ọ bụrụ na ị kwetara iwepụ nchebe ahụ.
+Hapụ FuzeVPN ka ọ ghe oghe ruo mgbe ọrụ ahụ gwụrụ. Ọ bụrụ na i jiri @4 kwụsị ya, ọ ga-ewepụkwa nchebe VPN.
+Kwụsịtụ ọrụ ndị chọrọ nchebe ozugbo. Weghachite njikọ VPN ma chere ka ọnọdụ gosi @17 tupu ị gaa n’ihu. Iji gbochie okporo ụzọ niile mgbe VPN ga-akwụsị ọzọ, gbanwuo kill switch ma edobela ọwara e kewara ekewa na @51. Ọ bụrụ na ozi ahụ ka pụtara, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Kwụsịtụ ọrụ ndị chọrọ nchebe, pịa @4 ma chere nkwado. Jikọọ VPN ọzọ ma hụ na ọnọdụ gosiri @17.
+Amaliteghachila ọrụ ndị chọrọ nchebe. Lelee ọnọdụ VPN ọzọ. Ọ bụrụ na a ka maghị ọnọdụ ya, kpọtụrụ ndị enyemaka.
+Ọ bụrụ na ị chọrọ ịkwụsị VPN, pịa @4. Chere ka e kwado na VPN akwụsịla tupu ị pụọ na FuzeVPN.
+Banye na kọmputa a n’onwe ya ka nnọkọ gị na-arụ ọrụ. Ọ bụrụ na ọ dị mkpa, rịọ onye nchịkwa ka ọ tinye gị na otu fuzevpn, pụọzie na Linux ma banye ọzọ.
+Rịọ onye banyere ka ọ kwụpụ VPN na nnọkọ ya. Ọ bụrụ na ọ dị mkpa, onye nchịkwa nwere ike ịgba @19 mgbe ọ gwachara ndị ọrụ ndị ọzọ. Nke a ga-akwụpụ VPN na kọmputa ahụ dum.
+Gwa ndị ọrụ ndị ọzọ, pịazie @4 ka onye ọzọ nwee ike iji VPN kọmputa ahụ. Jiri akaụntụ gị jikọọ ya ọzọ.
+Na teminal, gbaa @48, mepeezịa FuzeVPN ọzọ. Ọ bụrụ na netwọk ka akpọchiri ma ị kwetara iwepụ nchebe kọmputa dum, jiri @21 kwụsị ọrụ ahụ, gbaa @22, jirizie @20 maliteghachi ọrụ ahụ. Jikọọ VPN ọzọ.
+Chere ka usoro ahụ nwaa ọzọ n’onwe ya. Ọ bụrụ na mgbochi ahụ ka dị, gwa ndị ọrụ ndị ọzọ ma kwụsịtụ ọrụ ndị chọrọ nchebe. Iji wepụ nchebe kọmputa dum, gbaa @21, @22 na @20 n’usoro ahụ. Jikọọzie VPN ọzọ.
+Mechie FuzeVPN ma mepee ya ọzọ. Ọ bụrụ na ọrụ ahụ ka adịghị, rịọ onye nchịkwa ka ọ gbaa @20.
+Chere obere oge ma lelee ọnọdụ VPN na ngwa ahụ tupu ị gbaa iwu ahụ ọzọ.
+Jiri njikwa ngwungwu nke ụdị gị melite ngwa na ọrụ FuzeVPN, mepeezịa ngwa ahụ ọzọ.
+Mepee FuzeVPN ọzọ na nnọkọ Linux ị na-ejikarị. Ọ bụrụ na ị ka enweghị ike ịbanye n’ebe nchekwa, kpọtụrụ ndị enyemaka tupu ị hichapụ data ọ bụla.
+Chere ka mmalite ma ọ bụ ọrụ a na-eme ugbu a gwụ. Mepee windo FuzeVPN ọzọ site na ogwe sistemụ ma ọ dị, nwazie ọzọ.
+Pịa @23, họrọ @24 ma chọọ obodo ma ọ bụ obodo ukwu ahụ.
+Lelee njikọ ịntanetị gị ma pịa @2. Ọ bụrụ na ndepụta ahụ ka tọgbọ chakoo, nwalee usoro njikọ @25.
+Mepee @26, họrọ obodo ukwu ma ọ bụ sava, pịazie @13.
+Na @26, mee ka ndepụta ahụ dị ọhụrụ ma họrọ sava ọzọ n’otu obodo ukwu ahụ ma ọ bụ n’obodo dị nso.
+Mee ka ndepụta ebe dị ọhụrụ ma lelee sava e gosiri na ihuenyo isi. Ọ bụrụ na ị chọrọ obodo kpọmkwem, chere ka e kwado ya tupu ị gaa n’ihu.
+Họrọ ebe ọzọ dabara na usoro njikọ gị. Iji nọgide n’otu obodo ukwu ahụ, kwụpụ VPN ma họrọ @25 na @5. Ọ bụrụ na ị họrọlarị @25, họrọ “OpenVPN”.
+Mee ka ndepụta ebe dị ọhụrụ. Ọ bụrụ na ozi ahụ ka pụtara, kwụpụ VPN ma họrọ @25 na @5. Ọ bụrụ na ị họrọlarị @25, họrọ “OpenVPN”.
+Họrọ ebe ọzọ. @25 anaghị anwale OpenVPN ma ọlị: iji nọgide n’obodo ukwu a, kwụpụ VPN, họrọ “OpenVPN” na @5, jikọọzie ọzọ.
+Họrọ ebe ọzọ dabara na usoro njikọ gị. Iji nọgide n’otu obodo ukwu ahụ, kwụpụ VPN ma họrọ @25 na @5.
+Hapụ ngwa ahụ ka ọ ghe oghe, lelee ịntanetị, pịazie @27. Chere ka e kwado ebe ọhụrụ ahụ.
+Chere ka mgbanwe a na-eme ugbu a gwụ. Pịa @27 tupu ị họrọ ebe ọzọ.
+Hapụ FuzeVPN ka ọ ghe oghe ruo mgbe mgbanwe ahụ gwụrụ ma lelee ebe e gosiri tupu ị mechie ngwa ahụ.
+Pịa @2, họrọ ebe ahụ ọzọ ma nwaa ọzọ. Ọ bụrụ na ọ dị mkpa, họrọ sava ọzọ.
+Mee ka ozi nsuso dị ọhụrụ. Ọ bụrụ na mgbanwe ahụ ka kwụsịrị, kpọtụrụ ndị enyemaka ma gwa ha obodo ukwu ị họọrọ na oge ị nwara ya.
+Chere ka VPN kwụpụ, mepee @5 ma họrọ usoro njikọ. Ọ bụrụ na ị maghị nke ị ga-ahọrọ, họrọ @25, jikọọzie VPN ọzọ.
+Nwalee ebe ọzọ. Ọ bụrụ na nsogbu ahụ ka dị, kwụpụ VPN ma họrọ “OpenVPN” n’onwe gị na @5, jikọọzie ọzọ.
+Nwalee ebe ọzọ. Ọ bụrụ na nsogbu ahụ ka dị, kwụpụ VPN, họrọ @25 na @5, jikọọzie ọzọ: nhọrọ a na-anwalekwa ọnọdụ @41 ma ọ bụrụ na ọ dị. Ọ bụrụ na ị họrọlarị @25, nwalee netwọk ọzọ ị tụkwasịrị obi.
+Hapụ kill switch ka ọ na-arụ ọrụ. Lelee Wi-Fi ma ọ bụ eriri netwọk, nwazie ijikọ VPN ọzọ.
+Lelee njikọ ịntanetị gị. Mee ka ndepụta ebe dị ọhụrụ ma nwalee sava WireGuard ọzọ.
+Họrọ sava ọzọ ma nwaa ijikọ WireGuard ọzọ. Ọ bụrụ na njikọ ahụ ada ọzọ, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Kwụsịtụ ọrụ ndị chọrọ nchebe. Mepee FuzeVPN ọzọ ma nwaa ijikọ ọzọ. Ọ bụrụ na ozi ahụ ka pụtara, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Họrọ @25 na ntọala usoro njikọ VPN, jikọọzie ọzọ. Nwalee usoro njikọ ị chọrọ ọzọ ma emechaa.
+Jiri njikwa ngwungwu nke ụdị gị melite FuzeVPN, mepeezịa ngwa ahụ ọzọ ma họrọ usoro njikọ ị chọrọ.
+Jikọọ kọmputa a na netwọk ọzọ ị tụkwasịrị obi ma malitegharịa ọnọdụ @41 iji megharịa ikike ịbanye.
+Chere nkeji ole na ole n’amaliteghachighị njikọ ahụ, nwazie ọzọ otu ugboro.
+Nwalee ebe ọzọ, jirizie aka gị họrọ “OpenVPN”. Ọ bụrụ na njikọ ahụ ada ọzọ, nwalee netwọk ọzọ ị tụkwasịrị obi. Ọ bụrụ na ọ nweghị netwọk na-arụ ọrụ, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Wụnye ngwungwu openvpn ụdị 2.5 ma ọ bụ nke ọhụrụ karịa ya. Na Debian ma ọ bụ Ubuntu, jiri @29. Na Fedora, jiri @30. Gbalịazie ijikọ ọzọ.
+Hụ na a wụnyela ngwungwu openvpn ma melite ya. Mepee FuzeVPN ọzọ ma nwaa ọzọ. Ọ bụrụ na ọ dị mkpa, họrọ @25.
+Banye na akaụntụ nke ngwaọrụ a bụ nke ya, pịazie @31.
+Lelee akaụntụ a na-eji ugbu a, pịazie @31 ma ọ dị. Ọ bụrụ na nsogbu ahụ ka dị, kpọtụrụ ndị enyemaka.
+Hapụ kill switch ka ọ na-arụ ọrụ ma ọ bụrụ na ị chọrọ ka mgbochi ahụ dịgide. Nwaa ijikọ OpenVPN ọzọ. Ọ bụrụ na mmeghari ọhụrụ ahụ ada ọzọ, kpọtụrụ ndị enyemaka.
+Jiri profaịlụ dị ugbu a jikọọ ọzọ. Ọ bụrụ na FuzeVPN gosiri @31, jiri ya.
+Chere obere oge, gbalịazie ijikọ OpenVPN ọzọ n’emetaghị ngwaọrụ ọhụrụ.
+Nwaa ọzọ ma emechaa ma ọ bụ họrọ @25 na ntọala usoro njikọ VPN.
+Nwaa ijikọ OpenVPN ọzọ otu ugboro. Ọ bụrụ na a ka akwadoghị asambodo ahụ, kpọtụrụ ndị enyemaka.
+Lelee ụbọchị na oge Linux. Nwaa ọzọ na netwọk ị tụkwasịrị obi. Ọ bụrụ na ịdọ aka ná ntị ahụ ka pụtara, amanyela njikọ ahụ, kpọtụrụ ndị enyemaka.
+Họrọ sava OpenVPN ọzọ. Ọ bụrụ na oge nchere agwụ ọzọ, nwalee netwọk ọzọ ị tụkwasịrị obi.
+Melite OpenVPN na FuzeVPN, nwazie ọzọ. Ka ị na-eche, ị nwere ike ịhọrọ “WireGuard” na @5.
+Mepee @5 ọzọ, gbanwee nhọrọ ahụ ọzọ ma hụ na ọ ka dị mgbe i mepere ngwa ahụ ọzọ.
+Mee ka ndepụta ebe dị ọhụrụ, họrọ sava ahụ ọzọ ma lelee ọkacha mmasị gị ma ọ bụ nhọrọ gị mgbe i mepere ngwa ahụ ọzọ.
+Kwụsịtụ ọrụ ndị chọrọ nchebe, pịa @4, gbanwee ntọala ị chọrọ ma jikọọ VPN ọzọ.
+Mgbe VPN kwụpụrụ, mepee @5, mepeezịa @32. Lelee nchebe nke ọ bụla ma gbanwee ndị na-adabaghị gị: a na-echekwa mgbanwe ọ bụla ozugbo. Ọ bụrụ na ha niile dabara gị, gbanwee otu, weghachizie ya otú ọ dị na mbụ iji chekwaa ha niile ọzọ. Jikọọzie VPN ọzọ.
+Nwaa ọzọ. Ọ bụrụ na ozi ahụ apụta ọzọ, mepee FuzeVPN ọzọ ma wepụ usoro adreesị ndị ị chọghịzi: ndepụta ahụ agaghị agafe usoro adreesị 16. Hụkwa na diski ahụ ejubeghị.
+Jiri njikwa ngwungwu nke ụdị gị melite FuzeVPN, mepeezịa ngwa ahụ ọzọ. Ọ bụrụ na ozi ahụ ka pụtara ma ị kwetara ihichapụ ndepụta adreesị abụọ ahụ, gbaa @43 na teminal, mepee FuzeVPN ọzọ ma tinye adreesị gị ọzọ na @33.
+Tinye adreesị dịka @34 ma ọ bụ usoro adreesị dịka @35. Etinyela aha ngalaba ma ọ bụ ọdụ njikọ.
+Tinye ezigbo adreesị ngwaọrụ ma ọ bụ netwọk ị chọrọ. Ejila adreesị na-alaghachi na ngwaọrụ ahụ n’onwe ya dịka @36.
+Lelee ndepụta dị ugbu a. Ọ bụrụ na adreesị ma ọ bụ usoro adreesị ahụ adịlarị na ya, hapụ naanị otu ntinye.
+Wepụ usoro adreesị ị chọghịzi tupu ị tinye nke ọzọ. Hụ na ọnọdụ ị họọrọ ka dabara n’ihe ị chọrọ.
+Tinye adreesị ma ọ bụ usoro adreesị ị chọrọ ma lelee ọnọdụ nkewa okporo njikọ tupu ị jikọọ ọzọ.
+Lelee njikọ gị, mepee @5 ọzọ ma lelee ọnọdụ @37. Nwaa ọzọ ma emechaa ma ọ bụrụ na ntọala ahụ ka adịghị.
+Gụọ ozi pụtara n’okpuru isiokwu a ma chọọ ya na enyemaka a. Ọ bụrụ na ọ dịghị na ya, gbaa @42 na teminal, mepee @6, pịazie @40 ma ziga nsonaazụ ya.
+FuzeVPN enweghị ike ịgụ usoro njikọ a na-eji ugbu a. Chere obere oge, mechiezie FuzeVPN ma mepee ya ọzọ. Ọ bụrụ na ihe e gosiri agbanweghị, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Lelee njikọ ịntanetị gị ma nwaa ọzọ. Ọ bụrụ na ozi ahụ ka pụtara, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Lelee Wi-Fi ma ọ bụ eriri netwọk, nwazie ọzọ. Ọ bụrụ na ọ dị mkpa, nwalee netwọk ọzọ ị tụkwasịrị obi.
+Chere otu nkeji: ozi ahụ na-apụ mgbe e weghachiri ntọala. Ọ bụrụ na ọ ka dị, gbaa @44 na teminal. Ọ bụrụ na saịtị ka anaghị emepe, kwụpụ Wi-Fi ma ọ bụ eriri netwọk ma jikọọ ya ọzọ.
+Na teminal, gbaa @45. Ọ bụrụ na mkpụrụedemede @46 apụta, jiri @47 kpọghee faịlụ ahụ, jikọọzie VPN ọzọ. Hụkwa na diski ahụ ejubeghị. Sava ọzọ ma ọ bụ usoro njikọ ọzọ ga-adakwa otú ahụ.
+Pịa @49: FuzeVPN ga-etinye kọmputa a na akaụntụ gị ma jikọọ. Ọ bụrụ na ọ dịbu na akaụntụ ahụ ma ọ bụghị gị wepụrụ ya, lelee ndepụta ahụ na @14, tọgharịazie okwuntughe gị na saịtị FuzeVPN.
+Na @14, chọta kọmputa a, pịa @50 ma kwado. Pịazie @13: FuzeVPN ga-emepụta igodo ọhụrụ.
+Na @14, lelee ebe e gosiri maka kọmputa a. Iji nọgide n’ebe ahụ, họrọ ya ọzọ na @26 ma nwaa ijikọ ọzọ. Iji gbanwee ya, melite FuzeVPN ma nwaa ọzọ. Ọ bụrụ na ozi ahụ apụta ọzọ, pịa @50 ma kwado. Họrọzie ebe ọhụrụ ma pịa @13.
+Chere ka e mechaa njikọ nke ọzọ a malitere na teminal ma ọ bụ na nnọkọ ọzọ. Nwazie ijikọ ọzọ na FuzeVPN.
+Chere otu nkeji: njikọ ahụ nwere ike ịlaghachi n’onwe ya. Ọ bụrụ na ọ laghachighị, lelee Wi-Fi ma ọ bụ eriri netwọk, pịazie @1. Ọ bụrụ na nsogbu ahụ ka dị, họrọ ebe ọzọ ma nwaa ọzọ.
+Kwụpụ VPN ndị ọzọ: ngwa, njikọ VPN dị na ntọala netwọk Linux, ọrụ ndị na-amalite mgbe a gbanwuru kọmputa. Mgbe ahụ, FuzeVPN ga-ejikọ ọzọ n’ime sekọnd ole na ole. Ọ bụrụ na ị hụghị mmemme ahụ, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Iji nọgide na-enweta nchebe, mepee saịtị ahụ na ngwaọrụ ọzọ, dịka ekwentị gị. Ma ọ bụghị ya, kwụsịtụ ọrụ ndị chọrọ nchebe, pịa @4, mepee saịtị ahụ, jikọọzie VPN ọzọ.
+Jiri njikwa ngwungwu nke ụdị gị melite FuzeVPN ma malitegharịa kọmputa ahụ. Gbanweezie ntọala ahụ.
+Njikọ dị ugbu a ka na-eji ntọala ndị gara aga. Iji tinye mgbanwe ahụ n’ọrụ ugbu a, kwụsịtụ ọrụ ndị chọrọ nchebe, pịa @4, jikọọzie VPN ọzọ.
+Mgbe VPN kwụpụrụ, mepee @5, mepeezịa @32. Na @33, wepụ usoro adreesị nwere adreesị VPN n’ime ya, nke na-abụkarị nke kacha ibu, ma ọ bụ jiri naanị adreesị ndị ị chọrọ dochie ya. Jikọọzie VPN ọzọ.
+Jikọọ na netwọk Wi-Fi ọzọ ma ọ bụ na ịntanetị ekwentị na-ekesa, nwazie ọzọ. Ọ bụrụ na ozi ahụ apụta ọzọ, kwụsị kọntena na igwe mebere (virtual machines): ọ nwere ike ịbụ na netwọk ha na-eji otu adreesị ahụ.
+Ọ bụrụ na ị chọrọ nchebe a, kwụpụ VPN. Na @33, họrọ @52 ma ọ bụ gbanyụọ ọwara e kewara ekewa, jikọọzie VPN ọzọ.
+Pịa @24 iji họrọ sava ọzọ. Ọ bụrụ na ị chọrọ P2P, mee ka ndepụta ebe dị ọhụrụ ma emechaa.
+Mepee ihe nchọgharị ma kwado peeji netwọk ahụ. Ọ bụrụ na peeji ahụ apụtaghị, kwụpụ Wi-Fi ma ọ bụ eriri netwọk ma jikọọ ya ọzọ. Mgbe ahụ, gbalịa ọzọ na FuzeVPN.

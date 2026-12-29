@@ -1,0 +1,122 @@
+Ongera uhuze na Wi-Fi cyangwa wongere ucomeke insinga y’umuyoboro. Reba niba ushobora gufungura urubuga, hanyuma ukande @1.
+Ongera uhuze na interineti, hanyuma ukande @2 niba urutonde rukiri ubusa.
+Ongera uhuze na interineti, hanyuma ukande @3.
+Funga porogaramu zikeneye kurindwa. Niba wemeye gukoresha interineti udafite VPN, kanda @4, fungura mucukumbuzi maze wemeze ibyo usabwa ku ipaji y’umuyoboro. Ongera uhuze VPN mbere yo gukomeza imirimo yawe.
+Muri @5, hitamo @41 niba bihari. Niba serivisi itaraboneka, gerageza undi muyoboro wizeye.
+Reba itariki, isaha n’akarere k’isaha mu igenamiterere rya Linux. Fungura uburyo bwo guhuza isaha ku buryo bwikora cyangwa uyikosore ubwawe, hanyuma wongere ugerageze guhuza.
+Kugira ngo ukomeze kurindwa, fungura igenamiterere ry’itariki n’isaha rya Linux, funga uburyo bwo guhuza isaha ku buryo bwikora, ukosore isaha ubwawe maze wongere ugerageze guhuza. Numara guhuza, ongera ufungure uburyo bwo guhuza isaha ku buryo bwikora. Niba wemeye kumara akanya ukoresha interineti nta VPN, ahubwo kanda @4, urebe ko uburyo bwo guhuza isaha ku buryo bwikora bufunguye, utegereze ko isaha ijya ku gihe nyacyo, hanyuma wongere uhuze.
+Fungura urubuga muri mucukumbuzi. Niba interineti ikora, gerageza undi muyoboro wizeye, hanyuma wongere uhuze na FuzeVPN.
+Tegereza iminota mike, hanyuma wongere ugerageze guhuza. Niba ubutumwa bugigaragara, fungura @6.
+Kanda @7 muri FuzeVPN maze urangize kwinjira muri konti mbere yo gukomeza.
+Hagarika by’agateganyo imirimo ikeneye kurindwa. Kanda @4, injira muri konti ushaka, hanyuma wongere ufungure VPN.
+Reba aderesi imeri, imiterere ya mwandikisho n’inyuguti nkuru. Bibaye ngombwa, shyiraho ijambobanga rishya ku rubuga rwa FuzeVPN.
+Tegereza iminota mike, hanyuma ukande @1. Niba kwinjira bitararangira, ongera utangize FuzeVPN.
+Tegereza ko igihe cyerekanwa kirangira mbere yo kongera kugerageza inshuro imwe gusa.
+Fungura imeri iheruka ya FuzeVPN maze ukande ku muhuza wo kwemeza. Reba mu butumwa butifujwe cyangwa ukande @8, hanyuma wongere winjire.
+Reba mu butumwa wakiriye no mu butumwa butifujwe. Niba hari igihe usabwa gutegereza, reka kirangire mbere yo gukanda @8.
+Ongera winjire muri FuzeVPN ukoresheje ya konti, hanyuma ukomeze igikorwa.
+Kanda @1 kugira ngo ugenzure amakuru y’uburyo winjiye yabitswe. Bibaye ngombwa, ongera ufungure FuzeVPN uri muri konti ya Linux usanzwe ukoresha.
+Ongera ukande @9. Reba ko ahagenewe kwinjirira muri konti hagaragara mbere yo guha undi muntu mudasobwa.
+Hitamo mucukumbuzi Linux izajya ikoresha ku buryo busanzwe, urebe ko ifunguka, hanyuma ukande @10.
+Subira muri FuzeVPN maze uhitemo kwinjira ukoresheje imeri n’ijambobanga ryawe.
+Funga udufishi twa kera two kwinjiriraho. Kanda @10 muri FuzeVPN maze urangirize ubusabe mu gafishi gashya.
+Reba konti ifunguye muri mucukumbuzi. Ongera utangire kwinjira unyuze muri FuzeVPN maze wemeze gusa ubusabe watanze ubwawe.
+Fungura @11 maze urebe ifatabuguzi rihujwe na aderesi imeri yawe. Bibaye ngombwa, kanda @12 kugira ngo uryongere.
+Fungura @12 maze ugenzure ubwishyu. Niba waramaze kwishyura fagitire, saba ubufasha mbere yo kongera kwishyura.
+Reba niba uhujwe na interineti maze wongere ufungure @11. Niba uko ifatabuguzi rihagaze bitaragaragara, rirebere ku rubuga.
+Hitamo ahantu maze ukande @13. Hanyuma urebe urutonde muri @14.
+Muri @14, hitamo igikoresho utagikoresha maze ukande @15. Reba izina ryacyo mbere yo kwemeza, hanyuma wongere uhuze igikoresho gishya.
+Fungura @14 maze ukande @3. Niba ubutumwa bugigaragara, reba ko winjiye muri konti ikwiye.
+Reba niba interineti ikora, vugurura urutonde maze wongere ugerageze kuvanaho igikoresho gusa niba kikiri ku rutonde.
+Ongera ufungure FuzeVPN kuri icyo gikoresho maze urebe ko VPN itagihujwe. Niba hari ibisigaye bitarasibwa, saba ubufasha.
+Ongera winjire muri konti ya mbere. Kugira ngo ukoreshe indi konti, hitamo @16 niba bihari. Ibi bisimbura umwirondoro wa VPN uri kuri iki gikoresho.
+Reba konti winjiyemo, hanyuma ukande @16 kuri iyi mudasobwa. Ongera uhuze VPN.
+VPN imaze guhagarara, fungura @5, hitamo « WireGuard » maze wongere utangize ivugurura.
+Ongera ufungure FuzeVPN uri muri konti ya Linux usanzwe ukoresha maze wongere ugerageze. Niba kwiyandikisha byongeye kunanirana, saba ubufasha mbere yo kuvanaho igikoresho.
+Hagarika by’agateganyo imirimo ikeneye kurindwa. Hitamo ahandi, kanda @13 maze utegereze ko @17 igaragara mbere yo gukomeza.
+Kugira ngo ukomeze kurindwa, reka kill switch ikomeze gukora maze wongere ugerageze guhuza. Kugira ngo ukoreshe interineti nta VPN, kanda @4 gusa niba wemeye gukuraho uburinzi.
+Reka FuzeVPN ikomeze gufunguka kugeza igikorwa kirangiye. Nukoresha @4 kugira ngo ugihagarike, uburinzi bwa VPN na bwo buravaho.
+Hita uhagarika by’agateganyo imirimo ikeneye kurindwa. Ongera uhuze VPN maze utegereze ko @17 igaragara mbere yo gukomeza. Kugira ngo amakuru yose azahagarikwe VPN niyongera gucika, fungura kill switch kandi ntushyire umuyoboro ugabanyije kuri @51. Niba ubutumwa bugigaragara, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Hagarika by’agateganyo imirimo ikeneye kurindwa, kanda @4 maze utegereze icyemezo. Ongera uhuze VPN maze urebe ko handitse @17.
+Komeza uhagarike imirimo ikeneye kurindwa. Ongera ugenzure uko VPN ihagaze. Niba bitaramenyekana, saba ubufasha.
+Niba ushaka guhagarika VPN, kanda @4. Tegereza ko byemezwa mbere yo gusohoka muri FuzeVPN.
+Injira muri konti yo kuri iyi mudasobwa uyikoresheje ubwayo. Bibaye ngombwa, saba umuyobozi wa sisitemu kukongerera mu itsinda fuzevpn, hanyuma usohoke muri konti ya Linux wongere winjire.
+Saba uwinjiye muri konti guhagarika VPN akoresheje konti ye. Bibaye ngombwa, umuyobozi wa sisitemu ashobora gukoresha @19 amaze kuburira abandi bakoresha mudasobwa. VPN ihagarara kuri mudasobwa yose.
+Banza umenyeshe abandi bakoresha mudasobwa, hanyuma ukande @4 kugira ngo VPN ya mudasobwa iboneke ku bandi. Ongera uyihuze ukoresheje konti yawe.
+Muri terminal, koresha @48, hanyuma wongere ufungure FuzeVPN. Niba umuyoboro ugifunze kandi wemeye gukuraho uburinzi bwa mudasobwa yose, hagarika serivisi ukoresheje @21, koresha @22, hanyuma wongere utangize serivisi ukoresheje @20. Ongera uhuze VPN.
+Tegereza ko porogaramu yongera kugerageza ku buryo bwikora. Niba umuyoboro ugifunze, menyesha abandi bakoresha mudasobwa maze uhagarike by’agateganyo imirimo ikeneye kurindwa. Kugira ngo ukureho uburinzi bwa mudasobwa yose, koresha @21, @22 na @20 uko bikurikirana. Hanyuma wongere uhuze VPN.
+Funga FuzeVPN wongere uyifungure. Niba serivisi itaraboneka, saba umuyobozi wa sisitemu gukoresha @20.
+Tegereza gato maze urebe uko VPN ihagaze muri porogaramu mbere yo kongera gukoresha itegeko.
+Vugurura porogaramu na serivisi bya FuzeVPN ukoresheje porogaramu icunga amapaki muri Linux ukoresha, hanyuma wongere ufungure porogaramu.
+Ongera ufungure FuzeVPN uri muri konti ya Linux usanzwe ukoresha. Niba utarashobora kugera ku bubiko, saba ubufasha mbere yo gusiba amakuru.
+Tegereza ko gutangira kwa porogaramu cyangwa igikorwa kirimo gukorwa birangira. Ongera ufungure idirishya rya FuzeVPN unyuze ku murongo w’udushushondanga twa sisitemu niba uhari, hanyuma wongere ugerageze.
+Kanda @23, hitamo @24 maze ushakishe igihugu cyangwa umujyi.
+Reba niba uhujwe na interineti maze ukande @2. Niba urutonde rukiri ubusa, gerageza porotokole @25.
+Fungura @26, hitamo umujyi cyangwa seriveri, hanyuma ukande @13.
+Muri @26, vugurura urutonde maze uhitemo indi seriveri muri uwo mujyi cyangwa mu mujyi uri hafi.
+Vugurura urutonde rw’ahantu maze urebe seriveri igaragara ku ipaji nkuru. Niba ukeneye igihugu runaka, tegereza ko cyemezwa mbere yo gukomeza.
+Hitamo ahandi hakorana na porotokole yawe. Kugira ngo ugume muri uwo mujyi, hagarika VPN maze uhitemo @25 muri @5. Niba @25 isanzwe yatoranyijwe, hitamo « OpenVPN ».
+Vugurura urutonde rw’ahantu. Niba ubutumwa bugigaragara, hagarika VPN maze uhitemo @25 muri @5. Niba @25 isanzwe yatoranyijwe, hitamo « OpenVPN ».
+Hitamo ahandi. @25 ntijya igerageza OpenVPN: kugira ngo ugume muri uyu mujyi, hagarika VPN, hitamo « OpenVPN » muri @5, hanyuma wongere uhuze.
+Hitamo ahandi hakorana na porotokole yawe. Kugira ngo ugume muri uwo mujyi, hagarika VPN maze uhitemo @25 muri @5.
+Reka porogaramu ikomeze gufunguka, reba niba interineti ikora, hanyuma ukande @27. Tegereza ko ahantu hashya hemezwa.
+Tegereza ko ihindura rirangira. Kanda @27 mbere yo guhitamo ahandi.
+Reka FuzeVPN ikomeze gufunguka kugeza ihindura rirangiye maze urebe ahantu hagaragara mbere yo gufunga porogaramu.
+Kanda @2, ongera uhitemo aho ushaka maze wongere ugerageze. Bibaye ngombwa, hitamo indi seriveri.
+Vugurura amakuru y’ikirimo gukorwa. Niba ihindura rigihagaze, saba ubufasha uvuge umujyi wasabye n’isaha wageragerejeho.
+Tegereza ko VPN ihagarara, fungura @5 maze uhitemo porotokole. Niba utazi iyo guhitamo, hitamo @25, hanyuma wongere uhuze VPN.
+Gerageza ahandi. Niba ikibazo gikomeje, hagarika VPN maze wihitiremo « OpenVPN » muri @5, hanyuma wongere uhuze.
+Gerageza ahandi. Niba ikibazo gikomeje, hagarika VPN, hitamo @25 muri @5, hanyuma wongere uhuze: aya mahitamo agerageza n’uburyo bwa @41 niba buhari. Niba @25 isanzwe yatoranyijwe, gerageza undi muyoboro wizeye.
+Reka kill switch ikomeze gukora. Reba Wi-Fi cyangwa insinga y’umuyoboro, hanyuma wongere ugerageze guhuza VPN.
+Reba niba uhujwe na interineti. Vugurura urutonde rw’ahantu maze ugerageze indi seriveri ya WireGuard.
+Hitamo indi seriveri maze wongere ugerageze guhuza WireGuard. Niba guhuza byongeye kunanirana, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Hagarika by’agateganyo imirimo ikeneye kurindwa. Ongera ufungure FuzeVPN maze wongere ugerageze guhuza. Niba ubutumwa bugigaragara, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Hitamo @25 mu igenamiterere rya porotokole ya VPN, hanyuma wongere uhuze. Ongera ugerageze porotokole ushaka nyuma.
+Vugurura FuzeVPN ukoresheje porogaramu icunga amapaki muri Linux ukoresha, hanyuma wongere ufungure porogaramu maze uhitemo porotokole ushaka.
+Huza iyi mudasobwa n’undi muyoboro wizeye maze wongere utangize uburyo bwa @41 kugira ngo uvugurure uburenganzira bwo kwinjira.
+Tegereza iminota mike utongera kugerageza guhuza, hanyuma wongere ugerageze inshuro imwe.
+Gerageza ahandi, hanyuma wihitiremo « OpenVPN ». Niba guhuza byongeye kunanirana, gerageza undi muyoboro wizeye. Niba nta muyoboro n’umwe ukora, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Shyiramo ipaki ya openvpn ya verisiyo ya 2.5 cyangwa iyisumbuyeho. Kuri Debian cyangwa Ubuntu, koresha @29. Kuri Fedora, koresha @30. Hanyuma wongere ugerageze guhuza.
+Reba ko ipaki ya openvpn yashyizwemo kandi ivuguruye. Ongera ufungure FuzeVPN maze wongere ugerageze. Bibaye ngombwa, hitamo @25.
+Injira muri konti iki gikoresho cyanditseho, hanyuma ukande @31.
+Reba konti ukoresha, hanyuma ukande @31 niba bihari. Niba ikibazo gikomeje, saba ubufasha.
+Reka kill switch ikomeze gukora niba ushaka ko umuyoboro ukomeza gufungwa. Ongera ugerageze guhuza OpenVPN. Niba ivugurura ryongeye kunanirana, saba ubufasha.
+Ongera ugerageze guhuza ukoresheje umwirondoro usanzwe. Niba FuzeVPN iguhaye amahitamo ya @31, yakoreshe.
+Tegereza gato, hanyuma wongere ugerageze guhuza OpenVPN utaremye igikoresho gishya.
+Ongera ugerageze nyuma cyangwa uhitemo @25 mu igenamiterere rya porotokole ya VPN.
+Ongera ugerageze guhuza OpenVPN inshuro imwe. Niba icyemezo kitaragenzurwa ngo cyemezwe, saba ubufasha.
+Reba itariki n’isaha bya Linux. Ongera ugerageze ku muyoboro wizeye. Niba umuburo ugigaragara, ntuhatire VPN guhuza kandi usabe ubufasha.
+Hitamo indi seriveri ya OpenVPN. Niba igihe cyo gutegereza cyongeye kurenga, gerageza undi muyoboro wizeye.
+Vugurura OpenVPN na FuzeVPN, hanyuma wongere ugerageze. Hagati aho, ushobora guhitamo « WireGuard » muri @5.
+Ongera ufungure @5, wongere uhindure ibyo wahisemo maze urebe ko bibikwa iyo wongeye gufungura porogaramu.
+Vugurura urutonde rw’ahantu, ongera uhitemo seriveri maze urebe ibyo ukunda cyangwa ibyo wahisemo umaze kongera gufungura porogaramu.
+Hagarika by’agateganyo imirimo ikeneye kurindwa, kanda @4, hindura igenamiterere ushaka maze wongere uhuze VPN.
+VPN imaze guhagarara, fungura @5 hanyuma ufungure @32. Reba buri burinzi maze uhindure ubutakunogeye: buri hinduka ribikwa ako kanya. Niba bwose bukunogeye, hindura bumwe, hanyuma ubusubize uko bwari bumeze kugira ngo bwose bwongere kubikwa. Hanyuma wongere uhuze VPN.
+Ongera ugerageze. Niba ubutumwa bugarutse, ongera ufungure FuzeVPN maze ukureho amatsinda ya aderesi utagikeneye: urutonde ntirurenza amatsinda 16. Reba kandi ko disiki ituzuye.
+Vugurura FuzeVPN ukoresheje porogaramu icunga amapaki muri Linux ukoresha, hanyuma wongere ufungure porogaramu. Niba ubutumwa bugigaragara kandi wemeye gusiba intonde zombi za aderesi, koresha @43 muri terminal, ongera ufungure FuzeVPN maze wongere wandike aderesi zawe muri @33.
+Andika aderesi nka @34 cyangwa itsinda rya aderesi nka @35, udashyizemo izina rya domeni cyangwa nimero ya poro.
+Andika aderesi nyakuri y’igikoresho cyangwa umuyoboro ushaka. Ntukoreshe aderesi igaruka kuri iki gikoresho nka @36.
+Reba urutonde rusanzwe. Niba aderesi cyangwa itsinda rya aderesi bisanzwe biriho, bisige ku rutonde inshuro imwe gusa.
+Kuraho itsinda rya aderesi utagikeneye mbere yo kongeraho irindi. Reba ko uburyo bwatoranyijwe bugihuje n’ibyo ukeneye.
+Ongeraho aderesi cyangwa itsinda rya aderesi ushaka maze urebe uburyo bwo kugabanya amakuru anyura muri VPN n’ayinyura hanze mbere yo kongera guhuza.
+Reba niba uhujwe, ongera ufungure @5 maze urebe uko @37 ihagaze. Ongera ugerageze nyuma niba igenamiterere ritaraboneka.
+Soma ubutumwa bugaragara munsi y’uyu mutwe maze ubushakishe muri ubu bufasha. Niba butarimo, koresha @42 muri terminal, fungura @6, hanyuma ukande @40 maze wohereze ibisubizo.
+FuzeVPN ntiyashoboye gusoma porotokole ikoreshwa ubu. Tegereza gato, hanyuma ufunge FuzeVPN wongere uyifungure. Niba ibyerekanwa bidahindutse, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Reba niba uhujwe na interineti maze wongere ugerageze. Niba ubutumwa bugigaragara, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Reba Wi-Fi cyangwa insinga y’umuyoboro, hanyuma wongere ugerageze. Bibaye ngombwa, gerageza undi muyoboro wizeye.
+Tegereza umunota umwe: ubutumwa buvaho iyo igenamiterere risubijwe uko ryari rimeze. Niba butavuyeho, koresha @44 muri terminal. Niba imbuga zitarafunguka, hagarika Wi-Fi wongere uyihuze, cyangwa ucomokore insinga y’umuyoboro wongere uyicomeke.
+Muri terminal, koresha @45. Niba inyuguti @46 igaragaye, kuraho ifungwa ry’idosiye ukoresheje @47, hanyuma wongere uhuze VPN. Reba kandi ko disiki ituzuye. Indi seriveri cyangwa indi porotokole byananirana mu buryo bumwe.
+Kanda @49: FuzeVPN ishyira iyi mudasobwa kuri konti yawe kandi igahuza. Niba yari isanzwe kuri konti kandi atari wowe wayikuyeho, reba urutonde muri @14, hanyuma ushyireho ijambobanga rishya ku rubuga rwa FuzeVPN.
+Muri @14, shaka iyi mudasobwa, kanda @50 maze wemeze. Hanyuma ukande @13: FuzeVPN ikora imfunguzo nshya.
+Muri @14, reba ahantu h’iyi mudasobwa. Kugira ngo uhagumane, ongera uhahitemo muri @26 maze wongere ugerageze guhuza. Kugira ngo uhahindure, vugurura FuzeVPN maze wongere ugerageze. Niba ubutumwa bugarutse, kanda @50 maze wemeze. Hanyuma uhitemo ahantu hashya maze ukande @13.
+Tegereza ko irindi huza, ryatangijwe muri terminal cyangwa ahandi hinjiwe muri Linux, rirangira. Hanyuma wongere ugerageze guhuza muri FuzeVPN.
+Tegereza umunota umwe: VPN ishobora kongera guhuza ubwayo. Niba bitabaye, reba Wi-Fi cyangwa insinga y’umuyoboro, hanyuma ukande @1. Niba ikibazo gikomeje, hitamo ahandi maze wongere ugerageze.
+Hagarika izindi VPN: porogaramu, VPN zo mu igenamiterere ry’umuyoboro rya Linux, serivisi zitangirana na mudasobwa. Hanyuma FuzeVPN yongera guhuza mu masegonda make. Niba utabonye iyo porogaramu, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Kugira ngo ukomeze kurindwa, fungura urubuga ku kindi gikoresho, urugero telefone yawe. Bitabaye ibyo, hagarika by’agateganyo imirimo ikeneye kurindwa, kanda @4, fungura urubuga, hanyuma wongere uhuze VPN.
+Vugurura FuzeVPN ukoresheje porogaramu icunga amapaki muri Linux ukoresha maze wongere utangize mudasobwa. Hanyuma uhindure igenamiterere.
+VPN ikora ubu iracyakoresha igenamiterere ryariho mbere. Kugira ngo ihinduka rikurikizwe ubu, hagarika by’agateganyo imirimo ikeneye kurindwa, kanda @4, hanyuma wongere uhuze VPN.
+VPN imaze guhagarara, fungura @5 hanyuma ufungure @32. Muri @33, kuraho itsinda rya aderesi ririmo aderesi ya VPN, akenshi riba ari ryo rinini kurusha ayandi, cyangwa urisimbuze gusa aderesi ukeneye. Hanyuma wongere uhuze VPN.
+Huza n’undi muyoboro wa Wi-Fi cyangwa interineti isangijwe na telefone, hanyuma wongere ugerageze. Niba ubutumwa bugarutse, hagarika kontineri na mudasobwa zikorera muri porogaramu (virtual machines): umuyoboro wazo ushobora kuba ukoresha iyo aderesi.
+Niba ukeneye ubu burinzi, hagarika VPN. Muri @33, hitamo @52 cyangwa uhagarike umuyoboro ugabanyije, hanyuma wongere uhuze VPN.
+Kanda @24 kugira ngo uhitemo indi seriveri. Niba ukeneye P2P, ongera uvugurure urutonde rw’ahantu nyuma.
+Fungura mucukumbuzi maze wemeze ibyo usabwa ku ipaji y’umuyoboro. Niba iyo paji itagaragaye, hagarika Wi-Fi wongere uyihuze, cyangwa ucomokore insinga y’umuyoboro wongere uyicomeke. Hanyuma wongere ugerageze muri FuzeVPN.

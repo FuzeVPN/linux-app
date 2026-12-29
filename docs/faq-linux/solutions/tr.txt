@@ -1,0 +1,122 @@
+Wi-Fi ağına yeniden bağlanın veya ağ kablosunu çıkarıp tekrar takın. Bir siteyi açabildiğinizi doğrulayıp @1 düğmesine tıklayın.
+İnternet bağlantınızı yeniden kurun. Liste hâlâ boşsa @2 düğmesine tıklayın.
+İnternete yeniden bağlanıp @3 düğmesine tıklayın.
+Hassas bilgileri kullanan uygulamaları kapatın. VPN olmadan internete girmeyi kabul ediyorsanız @4 düğmesine tıklayın, tarayıcıyı açın ve ağın giriş sayfasında onay verin. İşlemlerinize devam etmeden önce VPN bağlantısını yeniden kurun.
+@5 bölümünde varsa @41 seçeneğini belirleyin. Hizmete hâlâ erişilemiyorsa güvendiğiniz başka bir ağ deneyin.
+Linux ayarlarında tarihi, saati ve saat dilimini kontrol edin. Otomatik eşitlemeyi açın veya saati elle düzeltin, ardından yeniden bağlanın.
+Korunmaya devam etmek için Linux’un tarih ve saat ayarlarını açın, otomatik ayarı kapatın, saati elle düzeltin ve yeniden bağlanın. Bağlandıktan sonra otomatik ayarı yeniden açın. Bir süre VPN olmadan internete girmeyi kabul ediyorsanız bunun yerine @4 düğmesine tıklayın, otomatik ayarın açık olduğunu doğrulayın, saatin eşitlenmesini bekleyin, ardından yeniden bağlanın.
+Tarayıcıda bir site açın. İnternet çalışıyorsa güvendiğiniz başka bir ağ deneyin, ardından FuzeVPN’e yeniden bağlanın.
+Birkaç dakika bekleyip yeniden bağlanın. Mesaj hâlâ görünüyorsa @6 bölümünü açın.
+FuzeVPN’de @7 düğmesine tıklayın ve devam etmeden önce hesabınıza giriş işlemini tamamlayın.
+Korunması gereken işlemleri duraklatın. @4 düğmesine tıklayın, istediğiniz hesapla oturum açın ve VPN’i yeniden etkinleştirin.
+E-posta adresini, klavye düzenini ve büyük harf kullanımını kontrol edin. Gerekirse FuzeVPN sitesinde parolanızı sıfırlayın.
+Birkaç dakika bekleyip @1 düğmesine tıklayın. Giriş işlemi hâlâ tamamlanmadıysa FuzeVPN’i yeniden başlatın.
+Ekranda gösterilen süre dolana kadar bekleyin ve yalnızca bir kez daha deneyin.
+FuzeVPN’den gelen son e-postayı açıp onay bağlantısına tıklayın. Spam klasörünü kontrol edin veya @8 düğmesine tıklayın, ardından yeniden oturum açın.
+Gelen kutunuzu ve spam klasörünü kontrol edin. Bekleme süresi belirtilmişse @8 düğmesine tıklamadan önce sürenin dolmasını bekleyin.
+FuzeVPN’de aynı hesapla yeniden oturum açıp işleme devam edin.
+Kayıtlı oturumu kontrol etmek için @1 düğmesine tıklayın. Gerekirse FuzeVPN’i her zamanki Linux oturumunuzda yeniden açın.
+@9 düğmesine tekrar tıklayın. Bilgisayarı başkasına bırakmadan önce giriş ekranının göründüğünden emin olun.
+Linux’ta varsayılan bir tarayıcı belirleyin, açıldığını doğrulayın ve @10 düğmesine tıklayın.
+FuzeVPN’e dönüp e-posta adresiniz ve parolanızla giriş yapma seçeneğini belirleyin.
+Eski giriş sekmelerini kapatın. FuzeVPN’de @10 düğmesine tıklayıp işlemi yeni sekmede tamamlayın.
+Tarayıcıda hangi hesabın açık olduğunu kontrol edin. Giriş işlemini FuzeVPN’den yeniden başlatın ve yalnızca kendi isteğinizi onaylayın.
+@11 bölümünü açıp e-posta adresinize bağlı aboneliği kontrol edin. Gerekirse yenilemek için @12 seçeneğine tıklayın.
+@12 seçeneğini açıp ödemeyi kontrol edin. Faturayı ödediyseniz yeniden ödeme yapmadan önce destek ekibiyle iletişime geçin.
+İnternet bağlantınızı kontrol edip @11 bölümünü yeniden yükleyin. Durum hâlâ görünmüyorsa aboneliğinizi web sitesinden kontrol edin.
+Bir konum seçip @13 düğmesine tıklayın. Ardından @14 bölümündeki listeyi kontrol edin.
+@14 bölümünde artık kullanmadığınız bir cihaz seçip @15 düğmesine tıklayın. Onaylamadan önce cihaz adını kontrol edin, ardından yeni cihazı yeniden bağlayın.
+@14 bölümünü açıp @3 düğmesine tıklayın. Mesaj hâlâ görünüyorsa doğru hesapla oturum açtığınızdan emin olun.
+İnternet bağlantınızı kontrol edin, listeyi yenileyin ve yalnızca cihaz hâlâ listedeyse kaldırmayı tekrar deneyin.
+İlgili cihazda FuzeVPN’i yeniden açıp VPN bağlantısının kesildiğinden emin olun. Temizleme işlemi hâlâ tamamlanmadıysa destek ekibiyle iletişime geçin.
+İlk kullandığınız hesapla yeniden oturum açın. Başka bir hesap kullanmak için varsa @16 seçeneğini belirleyin. Bu işlem yerel VPN kimliğini değiştirir.
+Oturum açtığınız hesabı kontrol edin ve bu bilgisayar için @16 seçeneğine tıklayın. VPN bağlantısını yeniden kurun.
+VPN bağlantısı kesildikten sonra @5 bölümünü açın, “WireGuard”ı seçin ve yenileme işlemini yeniden başlatın.
+FuzeVPN’i her zamanki Linux oturumunuzda yeniden açıp tekrar deneyin. Kayıt yine başarısız olursa cihaz kaldırmadan önce destek ekibiyle iletişime geçin.
+Hassas işlemleri duraklatın. Başka bir konum seçip @13 düğmesine tıklayın ve devam etmeden önce durumun @17 olmasını bekleyin.
+Korunmaya devam etmek için kill switch özelliğini açık bırakıp yeniden bağlanmayı deneyin. VPN olmadan internete erişmek için yalnızca korumayı kaldırmayı kabul ediyorsanız @4 düğmesine tıklayın.
+İşlem tamamlanana kadar FuzeVPN’i açık bırakın. İşlemi durdurmak için @4 düğmesine tıklarsanız VPN korumaları da kalkar.
+Hassas işlemleri hemen duraklatın. VPN bağlantısını yeniden kurun ve devam etmeden önce durumun @17 olmasını bekleyin. Bir sonraki kesintide tüm trafiği engellemek için kill switch özelliğini açın ve bölünmüş tüneli @51 olarak ayarlamayın. Mesaj hâlâ görünüyorsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+Hassas işlemleri duraklatın, @4 düğmesine tıklayın ve onay bekleyin. VPN bağlantısını yeniden kurup durumun @17 olduğunu doğrulayın.
+Hassas işlemlere henüz devam etmeyin. VPN durumunu tekrar kontrol edin. Durum hâlâ bilinmiyorsa destek ekibiyle iletişime geçin.
+VPN’i durdurmak istiyorsanız @4 düğmesine tıklayın. FuzeVPN’den çıkmadan önce onay bekleyin.
+Bu bilgisayarda yerel bir oturum açın ve oturumu etkin tutun. Gerekirse yöneticiden sizi fuzevpn grubuna eklemesini isteyin, ardından Linux oturumunuzu kapatıp yeniden açın.
+Oturum açmış kişiden VPN bağlantısını kendi oturumundan kesmesini isteyin. Gerekirse bir yönetici diğer kullanıcıları bilgilendirdikten sonra @19 komutunu çalıştırabilir. Bağlantı tüm bilgisayar için kesilir.
+Diğer kullanıcıları bilgilendirin ve bilgisayardaki VPN’i serbest bırakmak için @4 düğmesine tıklayın. Kendi hesabınızla yeniden bağlanın.
+Terminalde @48 komutunu çalıştırıp FuzeVPN’i yeniden açın. Ağ hâlâ engelliyse ve tüm bilgisayarın korumasını kaldırmayı kabul ediyorsanız @21 komutuyla hizmeti durdurun, @22 komutunu çalıştırın ve @20 komutuyla hizmeti yeniden başlatın. VPN bağlantısını yeniden kurun.
+Otomatik yeniden denemeyi bekleyin. Engel devam ederse diğer kullanıcıları bilgilendirin ve hassas işlemleri duraklatın. Tüm bilgisayarın korumasını kaldırmak için sırasıyla @21, @22 ve @20 komutlarını çalıştırın. Ardından VPN bağlantısını yeniden kurun.
+FuzeVPN’i kapatıp yeniden açın. Hizmet hâlâ kullanılamıyorsa bir yöneticiden @20 komutunu çalıştırmasını isteyin.
+Biraz bekleyin ve komutu yeniden çalıştırmadan önce uygulamada VPN durumunu kontrol edin.
+Dağıtımınızın paket yöneticisiyle FuzeVPN uygulamasını ve hizmetini güncelleyin, ardından uygulamayı yeniden açın.
+FuzeVPN’i her zamanki Linux oturumunuzda yeniden açın. Depolama alanına hâlâ erişilemiyorsa veri silmeden önce destek ekibiyle iletişime geçin.
+Başlatmanın veya devam eden işlemin bitmesini bekleyin. Varsa sistem tepsisinden FuzeVPN penceresini yeniden açıp tekrar deneyin.
+@23 düğmesine tıklayın, @24 seçeneğini belirleyin ve ülkeyi veya şehri arayın.
+İnternet bağlantınızı kontrol edip @2 düğmesine tıklayın. Liste hâlâ boşsa protokol olarak @25 seçeneğini deneyin.
+@26 bölümünü açın, bir şehir veya sunucu seçip @13 düğmesine tıklayın.
+@26 bölümünde listeyi yenileyip aynı şehirde veya yakın bir şehirde başka bir sunucu seçin.
+Konumları yenileyip ana ekranda gösterilen sunucuyu kontrol edin. Belirli bir ülke gerekiyorsa devam etmeden önce o ülkenin doğrulanmasını bekleyin.
+Protokolünüzle uyumlu başka bir konum seçin. Aynı şehirde kalmak için VPN bağlantısını kesin ve @5 bölümünde @25 seçeneğini belirleyin. @25 zaten seçiliyse “OpenVPN”i seçin.
+Konumları yenileyin. Mesaj hâlâ görünüyorsa VPN bağlantısını kesin ve @5 bölümünde @25 seçeneğini belirleyin. @25 zaten seçiliyse “OpenVPN”i seçin.
+Başka bir konum seçin. @25 seçeneği OpenVPN’i hiçbir zaman denemez: bu şehirde kalmak için VPN bağlantısını kesin, @5 bölümünde “OpenVPN”i seçin, ardından yeniden bağlanın.
+Protokolünüzle uyumlu başka bir konum seçin. Aynı şehirde kalmak için VPN bağlantısını kesin ve @5 bölümünde @25 seçeneğini belirleyin.
+Uygulamayı açık bırakın, internet bağlantınızı kontrol edip @27 düğmesine tıklayın. Yeni konumun doğrulanmasını bekleyin.
+Devam eden değişikliğin tamamlanmasını bekleyin. Başka bir hedef seçmeden önce @27 düğmesine tıklayın.
+Değişiklik tamamlanana kadar FuzeVPN’i açık bırakın ve uygulamayı kapatmadan önce gösterilen hedefi kontrol edin.
+@2 düğmesine tıklayın, hedefi yeniden seçip tekrar deneyin. Gerekirse başka bir sunucu seçin.
+Takip bilgilerini yenileyin. Değişiklik hâlâ ilerlemiyorsa destek ekibine seçtiğiniz şehri ve deneme saatini bildirin.
+VPN bağlantısının kesilmesini bekleyin, @5 bölümünü açıp bir protokol seçin. Emin değilseniz @25 seçeneğini belirleyin, ardından VPN bağlantısını yeniden kurun.
+Başka bir konum deneyin. Sorun sürerse VPN bağlantısını kesin, @5 bölümünde elle “OpenVPN”i seçip yeniden bağlanın.
+Başka bir konum deneyin. Sorun sürerse VPN bağlantısını kesin, @5 bölümünde @25 seçeneğini belirleyip yeniden bağlanın: bu seçenek, kullanılabiliyorsa @41 modunu da dener. @25 zaten seçiliyse güvendiğiniz başka bir ağ deneyin.
+Kill switch özelliğini açık bırakın. Wi-Fi bağlantısını veya ağ kablosunu kontrol edip VPN’e yeniden bağlanmayı deneyin.
+İnternet bağlantınızı kontrol edin. Konumları yenileyip başka bir WireGuard sunucusu deneyin.
+Başka bir sunucu seçip WireGuard ile yeniden bağlanın. Bağlantı yine başarısız olursa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+Hassas işlemleri duraklatın. FuzeVPN’i yeniden açıp tekrar bağlanmayı deneyin. Mesaj hâlâ görünüyorsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+VPN protokolü ayarlarında @25 seçeneğini belirleyip yeniden bağlanın. İstediğiniz protokolü daha sonra tekrar deneyin.
+Dağıtımınızın paket yöneticisiyle FuzeVPN’i güncelleyin, ardından uygulamayı yeniden açıp istediğiniz protokolü seçin.
+Bu bilgisayarı güvendiğiniz başka bir ağa bağlayın ve erişim bilgilerini yenilemek için @41 modunu yeniden başlatın.
+Yeniden bağlanmayı denemeden birkaç dakika bekleyin, ardından bir kez daha deneyin.
+Başka bir konum deneyin, ardından elle “OpenVPN”i seçin. Bağlantı yine başarısız olursa güvendiğiniz başka bir ağ deneyin. Hiçbir ağda bağlanamıyorsanız terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+openvpn paketinin 2.5 veya daha yeni bir sürümünü yükleyin. Debian veya Ubuntu’da @29 komutunu, Fedora’da @30 komutunu kullanın. Ardından yeniden bağlanın.
+openvpn paketinin yüklü ve güncel olduğunu doğrulayın. FuzeVPN’i yeniden açıp tekrar deneyin. Gerekirse @25 seçeneğini belirleyin.
+Bu cihazın bağlı olduğu hesapla oturum açıp @31 düğmesine tıklayın.
+Etkin hesabı kontrol edip varsa @31 düğmesine tıklayın. Sorun sürerse destek ekibiyle iletişime geçin.
+Engellemenin sürmesini istiyorsanız kill switch özelliğini açık bırakın. OpenVPN bağlantısını yeniden deneyin. Yenileme yine başarısız olursa destek ekibiyle iletişime geçin.
+Mevcut profille yeniden bağlanın. FuzeVPN’de @31 seçeneği sunulursa bu seçeneği kullanın.
+Biraz bekleyin, ardından yeni bir cihaz oluşturmadan OpenVPN bağlantısını yeniden kurmayı deneyin.
+Daha sonra tekrar deneyin veya VPN protokolü ayarlarında @25 seçeneğini belirleyin.
+OpenVPN bağlantısını bir kez daha deneyin. Sertifika hâlâ doğrulanamıyorsa destek ekibiyle iletişime geçin.
+Linux’ta tarih ve saati kontrol edin. Güvendiğiniz bir ağda tekrar deneyin. Uyarı devam ederse bağlantıyı zorlamayın ve destek ekibiyle iletişime geçin.
+Başka bir OpenVPN sunucusu seçin. Yine zaman aşımı olursa güvendiğiniz başka bir ağ deneyin.
+OpenVPN’i ve FuzeVPN’i güncelleyip tekrar deneyin. Bu arada @5 bölümünde “WireGuard”ı seçebilirsiniz.
+@5 bölümünü yeniden açın, seçimi tekrar değiştirin ve uygulamayı kapatıp açtıktan sonra seçimin korunduğunu doğrulayın.
+Konumları yenileyin, sunucuyu yeniden seçin ve uygulamayı kapatıp açtıktan sonra favorilerinizi veya seçiminizi kontrol edin.
+Hassas işlemleri duraklatın, @4 düğmesine tıklayın, istediğiniz ayarları değiştirip VPN bağlantısını yeniden kurun.
+VPN bağlantısı kesildikten sonra @5 bölümünü, ardından @32 bölümünü açın. Her korumayı kontrol edin ve size uymayanları değiştirin: her değişiklik hemen kaydedilir. Hepsi size uyuyorsa bunları yeniden kaydetmek için birini değiştirin, sonra eski hâline getirin. Ardından VPN bağlantısını yeniden kurun.
+Tekrar deneyin. Mesaj yine görünürse FuzeVPN’i yeniden açıp artık gerekmeyen aralıkları kaldırın: liste 16 aralıkla sınırlıdır. Diskin dolu olmadığını da kontrol edin.
+Dağıtımınızın paket yöneticisiyle FuzeVPN’i güncelleyin, ardından uygulamayı yeniden açın. Mesaj hâlâ görünüyorsa ve iki adres listesinin de silinmesini kabul ediyorsanız terminalde @43 komutunu çalıştırın, FuzeVPN’i yeniden açın ve adreslerinizi @33 bölümüne tekrar girin.
+Alan adı veya bağlantı noktası belirtmeden @34 gibi bir adres ya da @35 gibi bir aralık girin.
+İstediğiniz cihazın veya ağın gerçek adresini girin. @36 gibi bir geri döngü adresi kullanmayın.
+Mevcut listeyi kontrol edin. Adres veya aralık zaten listedeyse yalnızca bir kayıt bırakın.
+Yeni bir aralık eklemeden önce artık gerekmediğini düşündüğünüz bir aralığı kaldırın. Seçili modun hâlâ ihtiyacınıza uygun olduğunu doğrulayın.
+İstediğiniz adresi veya aralığı ekleyin ve yeniden bağlanmadan önce bölünmüş tünelleme modunu kontrol edin.
+Bağlantınızı kontrol edin, @5 bölümünü yeniden açıp @37 seçeneğinin durumunu kontrol edin. Ayar hâlâ kullanılamıyorsa daha sonra tekrar deneyin.
+Bu başlığın altında gösterilen mesajı okuyun ve bu yardımda arayın. Mesaj burada yoksa terminalde @42 komutunu çalıştırın, @6 bölümünü açıp @40 düğmesine tıklayın ve sonucu iletin.
+FuzeVPN mevcut bağlantının protokolünü okuyamadı. Biraz bekleyin, ardından FuzeVPN’i kapatıp yeniden açın. Gösterge aynı kalırsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+İnternet bağlantınızı kontrol edip tekrar deneyin. Mesaj hâlâ görünüyorsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+Wi-Fi bağlantısını veya ağ kablosunu kontrol edip tekrar deneyin. Gerekirse güvendiğiniz başka bir ağ deneyin.
+Bir dakika bekleyin: ayarlar geri yüklendiğinde mesaj kaybolur. Mesaj kaybolmazsa terminalde @44 komutunu çalıştırın. Siteler hâlâ açılmıyorsa Wi-Fi bağlantısını kesip yeniden kurun veya ağ kablosunu çıkarıp tekrar takın.
+Terminalde @45 komutunu çalıştırın. @46 harfi görünürse @47 komutuyla dosyanın kilidini açın, ardından VPN bağlantısını yeniden kurun. Diskin dolu olmadığını da kontrol edin. Başka bir sunucu veya başka bir protokol de aynı şekilde başarısız olur.
+@49 düğmesine tıklayın: FuzeVPN bu bilgisayarı hesabınıza ekler ve bağlanır. Bilgisayar daha önce hesabınızdaysa ve onu siz kaldırmadıysanız @14 bölümündeki listeyi kontrol edin, ardından FuzeVPN sitesinde parolanızı sıfırlayın.
+@14 bölümünde bu bilgisayarı bulun, @50 düğmesine tıklayın ve onaylayın. Ardından @13 düğmesine tıklayın: FuzeVPN yeni anahtarlar oluşturur.
+@14 bölümünde bu bilgisayarın konumuna bakın. Bu konumu korumak için @26 bölümünde aynı konumu yeniden seçip tekrar bağlanın. Konumu değiştirmek için FuzeVPN’i güncelleyin ve tekrar deneyin. Mesaj yine görünürse @50 düğmesine tıklayın ve onaylayın. Ardından yeni konumu seçip @13 düğmesine tıklayın.
+Terminalde veya başka bir oturumda başlatılan diğer bağlantının tamamlanmasını bekleyin. Ardından FuzeVPN’de yeniden bağlanın.
+Bir dakika bekleyin: bağlantı kendiliğinden geri gelebilir. Gelmezse Wi-Fi bağlantısını veya ağ kablosunu kontrol edip @1 düğmesine tıklayın. Sorun sürerse başka bir konum seçip tekrar deneyin.
+Diğer VPN’lerin bağlantısını kesin: uygulamalar, Linux ağ ayarlarındaki VPN bağlantıları, bilgisayarla birlikte başlayan hizmetler. Ardından FuzeVPN birkaç saniye içinde bağlantıyı yeniden kurar. Programı bulamazsanız terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+Korunmaya devam etmek için siteyi başka bir cihazda, örneğin telefonunuzda açın. Aksi takdirde hassas işlemleri duraklatın, @4 düğmesine tıklayın, siteyi açın, ardından VPN bağlantısını yeniden kurun.
+Dağıtımınızın paket yöneticisiyle FuzeVPN’i güncelleyin ve bilgisayarı yeniden başlatın. Ardından ayarı değiştirin.
+Mevcut bağlantı önceki ayarları korur. Değişikliği şimdi uygulamak için hassas işlemleri duraklatın, @4 düğmesine tıklayın, ardından VPN bağlantısını yeniden kurun.
+VPN bağlantısı kesildikten sonra @5 bölümünü, ardından @32 bölümünü açın. @33 bölümünde VPN adresini içeren, genellikle en geniş olan aralığı kaldırın veya bu aralığın yerine yalnızca gerekli adresleri girin. Ardından VPN bağlantısını yeniden kurun.
+Başka bir Wi-Fi ağına veya bir telefonun mobil erişim noktasına bağlanın, ardından tekrar deneyin. Mesaj yine görünürse konteynerleri ve sanal makineleri durdurun: ağları aynı adresi kullanıyor olabilir.
+Bu korumaya ihtiyacınız varsa VPN bağlantısını kesin. @33 bölümünde @52 seçeneğini belirleyin veya bölünmüş tüneli kapatın, ardından VPN bağlantısını yeniden kurun.
+Başka bir sunucu seçmek için @24 seçeneğine tıklayın. P2P’ye ihtiyacınız varsa konumları daha sonra yenileyin.
+Tarayıcıyı açın ve ağın giriş sayfasında onay verin. Sayfa görünmüyorsa Wi-Fi bağlantısını kesip yeniden kurun veya ağ kablosunu çıkarıp tekrar takın. Ardından FuzeVPN’de tekrar deneyin.

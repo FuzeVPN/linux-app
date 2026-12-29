@@ -1,0 +1,122 @@
+Unganisha tena Wi-Fi au chomeka tena kebo ya mtandao. Hakikisha unaweza kufungua tovuti, kisha ubofye @1.
+Rejesha muunganisho wako wa intaneti, kisha ubofye @2 ikiwa orodha bado ni tupu.
+Unganisha tena kwenye intaneti, kisha ubofye @3.
+Funga programu zinazotumia taarifa nyeti. Ikiwa unakubali kuvinjari bila VPN, bofya @4, fungua kivinjari na ukamilishe uthibitishaji kwenye ukurasa wa mtandao. Unganisha tena VPN kabla ya kuendelea na shughuli zako.
+Katika @5, chagua @41 ikiwa chaguo hilo linapatikana. Ikiwa bado huwezi kufikia huduma, jaribu mtandao mwingine unaouamini.
+Kagua tarehe, saa na saa za eneo katika mipangilio ya Linux. Washa usawazishaji wa kiotomatiki au urekebishe saa mwenyewe, kisha ujaribu kuunganisha tena.
+Ili uendelee kulindwa, fungua mipangilio ya tarehe na saa ya Linux, zima mpangilio wa kiotomatiki, rekebisha saa mwenyewe na ujaribu kuunganisha tena. Baada ya kuunganishwa, washa tena mpangilio wa kiotomatiki. Ikiwa unakubali kuvinjari bila VPN kwa muda, badala yake bofya @4, hakikisha mpangilio wa kiotomatiki umewashwa, subiri saa isawazishwe, kisha uunganishe tena.
+Fungua tovuti katika kivinjari. Ikiwa intaneti inafanya kazi, jaribu mtandao mwingine unaouamini, kisha ujaribu tena kuunganisha kwenye FuzeVPN.
+Subiri dakika chache, kisha ujaribu kuunganisha tena. Ikiwa ujumbe utaendelea kuonekana, fungua @6.
+Bofya @7 katika FuzeVPN na ukamilishe kuingia kwenye akaunti kabla ya kuendelea.
+Sitisha kwa muda shughuli zinazohitaji ulinzi. Bofya @4, ingia kwenye akaunti unayotaka, kisha uwashe tena VPN.
+Kagua anwani ya barua pepe, mpangilio wa kibodi na matumizi ya herufi kubwa. Ikihitajika, weka upya nenosiri lako kwenye tovuti ya FuzeVPN.
+Subiri dakika chache, kisha ubofye @1. Ikiwa muunganisho bado haujakamilika, anzisha upya FuzeVPN.
+Subiri muda unaoonyeshwa uishe kabla ya kujaribu tena mara moja tu.
+Fungua barua pepe ya hivi karibuni zaidi kutoka FuzeVPN na ubofye kiungo cha uthibitishaji. Angalia folda ya barua taka au ubofye @8, kisha uingie tena.
+Angalia kikasha chako na folda ya barua taka. Ikiwa kuna muda wa kusubiri, subiri uishe kabla ya kubofya @8.
+Ingia tena kwenye FuzeVPN kwa akaunti ileile, kisha uendelee na ulichokuwa ukifanya.
+Bofya @1 ili kukagua kipindi kilichohifadhiwa. Ikihitajika, fungua tena FuzeVPN ukiwa umeingia kwenye Linux kama kawaida.
+Bofya @9 tena. Hakikisha skrini ya kuingia inaonekana kabla ya kumwachia mtu mwingine kompyuta.
+Weka kivinjari chaguomsingi katika Linux, hakikisha kinafunguka, kisha ubofye @10.
+Rudi kwenye FuzeVPN na uchague kuingia kwa kutumia barua pepe na nenosiri lako.
+Funga vichupo vya awali vya kuingia. Bofya @10 katika FuzeVPN na ukamilishe ombi kwenye kichupo kipya.
+Kagua akaunti iliyofunguliwa katika kivinjari. Anza tena kuingia kupitia FuzeVPN na uthibitishe ombi lako tu.
+Fungua @11 na ukague usajili unaohusishwa na anwani yako ya barua pepe. Ikihitajika, bofya @12 ili kuhuisha usajili.
+Fungua @12 na ukague malipo. Ikiwa tayari umelipa ankara, wasiliana na timu ya usaidizi kabla ya kulipa tena.
+Kagua muunganisho wako wa intaneti na upakie @11 upya. Ikiwa hali ya usajili bado haipatikani, angalia usajili wako kwenye tovuti.
+Chagua eneo na ubofye @13. Kisha kagua orodha katika @14.
+Katika @14, chagua kifaa ambacho hutumii tena na ubofye @15. Kagua jina kabla ya kuthibitisha, kisha uunganishe tena kifaa kipya.
+Fungua @14 na ubofye @3. Ikiwa ujumbe utaendelea kuonekana, hakikisha umeingia kwenye akaunti sahihi.
+Kagua muunganisho wa intaneti, onyesha upya orodha na ujaribu kuondoa kifaa tena ikiwa tu bado kimo kwenye orodha.
+Fungua tena FuzeVPN kwenye kifaa husika na uhakikishe muunganisho wa VPN umekatika. Wasiliana na timu ya usaidizi ikiwa usafishaji bado haujakamilika.
+Ingia tena kwenye akaunti ya awali. Ili kutumia akaunti nyingine, chagua @16 ikiwa inapatikana. Hatua hii itabadilisha utambulisho wa VPN kwenye kifaa hiki.
+Kagua akaunti uliyoingia, kisha ubofye @16 kwa kompyuta hii. Unganisha tena VPN.
+Baada ya muunganisho wa VPN kukatika, fungua @5, chagua « WireGuard » na ujaribu kuhuisha tena.
+Fungua tena FuzeVPN ukiwa umeingia kwenye Linux kama kawaida na ujaribu tena. Ikiwa usajili utashindikana tena, wasiliana na timu ya usaidizi kabla ya kuondoa kifaa.
+Sitisha shughuli nyeti kwa muda. Chagua eneo lingine, bofya @13 na usubiri hali @17 ionekane kabla ya kuendelea.
+Ili uendelee kulindwa, acha kipengele cha kill switch kikiwa kimewashwa na ujaribu kuunganisha tena. Ili kutumia intaneti bila VPN, bofya @4 ikiwa tu unakubali kuondoa ulinzi.
+Acha FuzeVPN ikiwa wazi hadi mchakato ukamilike. Ukibofya @4 ili kuukatiza, utaondoa pia ulinzi wa VPN.
+Sitisha shughuli nyeti mara moja. Rejesha muunganisho wa VPN na usubiri hali @17 ionekane kabla ya kuendelea. Ili kuzuia trafiki yote muunganisho utakapokatika tena, washa kipengele cha kill switch na usiweke tunnel iliyogawanywa kuwa @51. Ikiwa ujumbe utaendelea kuonekana, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Sitisha shughuli nyeti kwa muda, bofya @4 na usubiri uthibitisho. Unganisha tena VPN na uhakikishe hali @17 inaonekana.
+Usiendelee na shughuli nyeti kwa sasa. Kagua tena hali ya VPN. Ikiwa hali bado haijulikani, wasiliana na timu ya usaidizi.
+Ikiwa unataka kusimamisha VPN, bofya @4. Subiri uthibitisho kabla ya kufunga FuzeVPN.
+Ingia moja kwa moja kwenye kompyuta hii na uache kipindi chako kikiwa hai. Ikihitajika, mwombe msimamizi akuongeze kwenye kikundi cha fuzevpn, kisha utoke na uingie tena kwenye Linux.
+Mwombe mtumiaji aliyeingia akate muunganisho wa VPN katika kipindi chake. Ikihitajika, msimamizi anaweza kutekeleza @19 baada ya kuwajulisha watumiaji wengine. Kukata muunganisho kutaathiri kompyuta nzima.
+Wajulishe watumiaji wengine, kisha ubofye @4 ili kuachilia muunganisho wa VPN wa kompyuta. Unganisha tena VPN kwa akaunti yako.
+Katika terminali, tekeleza @48, kisha ufungue tena FuzeVPN. Ikiwa mtandao bado umezuiwa na unakubali kuondoa ulinzi wa kompyuta nzima, simamisha huduma kwa kutumia @21, tekeleza @22, kisha uanzishe tena huduma kwa kutumia @20. Unganisha tena VPN.
+Subiri mfumo ujaribu tena kiotomatiki. Ikiwa mtandao bado umezuiwa, wajulishe watumiaji wengine na usitishe shughuli nyeti kwa muda. Ili kuondoa ulinzi wa kompyuta nzima, tekeleza @21, @22 na @20 kwa mpangilio huo. Kisha unganisha tena VPN.
+Funga FuzeVPN kisha uifungue tena. Ikiwa huduma bado haipatikani, mwombe msimamizi atekeleze @20.
+Subiri kidogo na ukague hali ya VPN katika programu kabla ya kutekeleza amri tena.
+Sasisha programu na huduma ya FuzeVPN kwa kutumia kidhibiti cha vifurushi cha toleo lako la Linux, kisha ufungue tena programu.
+Fungua tena FuzeVPN ukiwa umeingia kwenye Linux kama kawaida. Ikiwa bado huwezi kufikia hifadhi, wasiliana na timu ya usaidizi kabla ya kufuta data.
+Subiri uanzishaji au mchakato unaoendelea ukamilike. Fungua tena dirisha la FuzeVPN kutoka kwenye upau wa mfumo ikiwa unapatikana, kisha ujaribu tena.
+Bofya @23, chagua @24 na utafute nchi au jiji.
+Kagua muunganisho wako wa intaneti na ubofye @2. Ikiwa orodha bado ni tupu, jaribu itifaki ya @25.
+Fungua @26, chagua jiji au seva, kisha ubofye @13.
+Katika @26, onyesha upya orodha na uchague seva nyingine katika jiji hilohilo au jiji la karibu.
+Onyesha upya orodha ya maeneo na ukague seva inayoonyeshwa kwenye skrini kuu. Ikiwa unahitaji nchi mahususi, subiri uthibitisho wa nchi hiyo kabla ya kuendelea.
+Chagua eneo lingine linalotumia itifaki yako. Ili kubaki katika jiji hilo, kata muunganisho wa VPN na uchague @25 katika @5. Ikiwa @25 tayari imechaguliwa, chagua « OpenVPN ».
+Onyesha upya orodha ya maeneo. Ikiwa ujumbe utaendelea kuonekana, kata muunganisho wa VPN na uchague @25 katika @5. Ikiwa @25 tayari imechaguliwa, chagua « OpenVPN ».
+Chagua eneo lingine. Chaguo la @25 halijaribu OpenVPN kamwe: ili kubaki katika jiji hili, kata muunganisho wa VPN, chagua « OpenVPN » katika @5, kisha uunganishe tena.
+Chagua eneo lingine linalotumia itifaki yako. Ili kubaki katika jiji hilo, kata muunganisho wa VPN na uchague @25 katika @5.
+Acha programu ikiwa wazi, kagua muunganisho wa intaneti, kisha ubofye @27. Subiri uthibitisho wa eneo jipya.
+Subiri mabadiliko yanayoendelea yakamilike. Bofya @27 kabla ya kuchagua eneo lingine.
+Acha FuzeVPN ikiwa wazi hadi mabadiliko yakamilike na ukague eneo linaloonyeshwa kabla ya kufunga programu.
+Bofya @2, chagua tena eneo na ujaribu tena. Ikihitajika, chagua seva nyingine.
+Onyesha upya taarifa za ufuatiliaji. Ikiwa mabadiliko bado yamekwama, wasiliana na timu ya usaidizi ukitaja jiji uliloomba na saa uliyojaribu kubadilisha eneo.
+Subiri muunganisho wa VPN ukatike, fungua @5 na uchague itifaki. Ikiwa huna uhakika, chagua @25, kisha uunganishe tena VPN.
+Jaribu eneo lingine. Ikiwa tatizo litaendelea, kata muunganisho wa VPN na uchague mwenyewe « OpenVPN » katika @5, kisha uunganishe tena.
+Jaribu eneo lingine. Ikiwa tatizo litaendelea, kata muunganisho wa VPN, chagua @25 katika @5, kisha uunganishe tena: chaguo hili pia hujaribu hali ya @41 ikiwa inapatikana. Ikiwa @25 tayari imechaguliwa, jaribu mtandao mwingine unaouamini.
+Acha kipengele cha kill switch kikiwa kimewashwa. Kagua Wi-Fi au kebo ya mtandao, kisha ujaribu kuunganisha VPN tena.
+Kagua muunganisho wako wa intaneti. Onyesha upya orodha ya maeneo na ujaribu seva nyingine ya WireGuard.
+Chagua seva nyingine na ujaribu kuunganisha WireGuard tena. Ikiwa muunganisho utashindikana tena, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Sitisha shughuli nyeti kwa muda. Fungua tena FuzeVPN na ujaribu kuunganisha tena. Ikiwa ujumbe utaendelea kuonekana, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Chagua @25 katika mipangilio ya itifaki ya VPN, kisha uunganishe tena. Jaribu tena itifaki unayotaka baadaye.
+Sasisha FuzeVPN kwa kutumia kidhibiti cha vifurushi cha toleo lako la Linux, kisha ufungue tena programu na uchague itifaki unayotaka.
+Unganisha kompyuta hii kwenye mtandao mwingine unaouamini na uanzishe tena hali ya @41 ili kuhuisha ruhusa za ufikiaji.
+Subiri dakika chache bila kujaribu kuunganisha tena, kisha ujaribu tena mara moja.
+Jaribu eneo lingine, kisha uchague mwenyewe « OpenVPN ». Ikiwa muunganisho utashindikana tena, jaribu mtandao mwingine unaouamini. Ikiwa hakuna mtandao unaofaa, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Sakinisha kifurushi cha openvpn cha toleo la 2.5 au jipya zaidi. Kwa Debian au Ubuntu, tumia @29. Kwa Fedora, tumia @30. Kisha jaribu kuunganisha tena.
+Hakikisha kifurushi cha openvpn kimesakinishwa na kimesasishwa. Fungua tena FuzeVPN na ujaribu tena. Ikihitajika, chagua @25.
+Ingia kwenye akaunti inayomiliki kifaa hiki, kisha ubofye @31.
+Kagua akaunti inayotumika, kisha ubofye @31 ikiwa chaguo hilo linapatikana. Ikiwa tatizo litaendelea, wasiliana na timu ya usaidizi.
+Acha kipengele cha kill switch kikiwa kimewashwa ikiwa unataka mtandao uendelee kuzuiwa. Jaribu kuunganisha OpenVPN tena. Ikiwa uhuishaji utashindikana tena, wasiliana na timu ya usaidizi.
+Jaribu kuunganisha tena kwa kutumia wasifu uliopo. Ikiwa FuzeVPN inatoa chaguo la @31, litumie.
+Subiri kidogo, kisha ujaribu kuunganisha OpenVPN tena bila kuunda kifaa kipya.
+Jaribu tena baadaye au uchague @25 katika mipangilio ya itifaki ya VPN.
+Jaribu kuunganisha OpenVPN tena mara moja. Ikiwa cheti bado hakijathibitishwa, wasiliana na timu ya usaidizi.
+Kagua tarehe na saa katika Linux. Jaribu tena kwenye mtandao unaouamini. Ikiwa onyo litaendelea kuonekana, usilazimishe muunganisho. Wasiliana na timu ya usaidizi.
+Chagua seva nyingine ya OpenVPN. Ikiwa muda wa kusubiri utaisha tena, jaribu mtandao mwingine unaouamini.
+Sasisha OpenVPN na FuzeVPN, kisha ujaribu tena. Kwa sasa, unaweza kuchagua « WireGuard » katika @5.
+Fungua tena @5, badilisha chaguo tena na uhakikishe kuwa limehifadhiwa baada ya kufungua tena programu.
+Onyesha upya orodha ya maeneo, chagua tena seva na ukague vipendwa vyako au chaguo lako baada ya kufungua tena programu.
+Sitisha shughuli nyeti kwa muda, bofya @4, badilisha mipangilio unayotaka na uunganishe tena VPN.
+Baada ya muunganisho wa VPN kukatika, fungua @5, kisha @32. Kagua kila kipengele cha ulinzi na ubadilishe vile visivyokufaa: kila badiliko huhifadhiwa papo hapo. Ikiwa vyote vinakufaa, badilisha kimoja, kisha ukirudishe kilivyokuwa ili kuvihifadhi vyote tena. Kisha unganisha tena VPN.
+Jaribu tena. Ikiwa ujumbe utarudi, fungua tena FuzeVPN na uondoe masafa ya anwani usiyohitaji tena: orodha ina kikomo cha masafa 16. Hakikisha pia kuwa diski haijajaa.
+Sasisha FuzeVPN kwa kutumia kidhibiti cha vifurushi cha toleo lako la Linux, kisha ufungue tena programu. Ikiwa ujumbe utaendelea kuonekana na unakubali kufuta orodha zote mbili za anwani, tekeleza @43 katika terminali, fungua tena FuzeVPN na uweke tena anwani zako katika @33.
+Weka anwani kama @34 au masafa ya anwani kama @35, bila jina la kikoa wala namba ya mlango.
+Weka anwani halisi ya kifaa au mtandao unaotaka. Usitumie anwani inayorejelea kifaa chenyewe kama @36.
+Kagua orodha iliyopo. Ikiwa anwani au masafa ya anwani tayari yamo kwenye orodha, hakikisha yameorodheshwa mara moja tu.
+Ondoa masafa ya anwani usiyohitaji tena kabla ya kuongeza mengine. Hakikisha hali uliyochagua bado inakidhi mahitaji yako.
+Ongeza anwani au masafa ya anwani unayotaka na ukague hali ya ugawaji wa trafiki ya VPN kabla ya kuunganisha tena.
+Kagua muunganisho wako, fungua tena @5, kisha ukague hali ya @37. Jaribu tena baadaye ikiwa mpangilio bado haupatikani.
+Soma ujumbe unaoonyeshwa chini ya kichwa hiki na uutafute katika msaada huu. Ikiwa haumo, tekeleza @42 katika terminali, fungua @6, kisha @40, na utume matokeo.
+FuzeVPN haikuweza kusoma itifaki ya muunganisho wa sasa. Subiri kidogo, kisha ufunge na ufungue tena FuzeVPN. Ikiwa kinachoonyeshwa hakitabadilika, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Kagua muunganisho wako wa intaneti na ujaribu tena. Ikiwa ujumbe utaendelea kuonekana, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Kagua Wi-Fi au kebo ya mtandao, kisha ujaribu tena. Ikihitajika, jaribu mtandao mwingine unaouamini.
+Subiri dakika moja: ujumbe hutoweka mipangilio inaporejeshwa. Ikiwa ujumbe utaendelea kuonekana, tekeleza @44 katika terminali. Ikiwa tovuti bado hazifunguki, tenganisha Wi-Fi au kebo ya mtandao, kisha uiunganishe tena.
+Katika terminali, tekeleza @45. Ikiwa herufi @46 itaonekana, ondoa kufuli ya faili kwa kutumia @47, kisha uunganishe tena VPN. Hakikisha pia kuwa diski haijajaa. Seva nyingine au itifaki nyingine ingeshindwa vivyo hivyo.
+Bofya @49: FuzeVPN itaongeza kompyuta hii kwenye akaunti yako na kuunganisha. Ikiwa tayari ilikuwa kwenye akaunti na si wewe uliyeiondoa, kagua orodha katika @14, kisha uweke upya nenosiri lako kwenye tovuti ya FuzeVPN.
+Katika @14, tafuta kompyuta hii, bofya @50 na uthibitishe. Kisha bofya @13: FuzeVPN itaunda funguo mpya.
+Katika @14, angalia eneo la kompyuta hii. Ili kubaki na eneo hilo, lichague tena katika @26 na ujaribu kuunganisha tena. Ili kulibadilisha, sasisha FuzeVPN na ujaribu tena. Ikiwa ujumbe utarudi, bofya @50 na uthibitishe. Kisha chagua eneo jipya na ubofye @13.
+Subiri muunganisho ule mwingine, ulioanzishwa katika terminali au kipindi kingine, ukamilike. Kisha jaribu kuunganisha tena katika FuzeVPN.
+Subiri dakika moja: huenda muunganisho ukarudi wenyewe. Usiporudi, kagua Wi-Fi au kebo ya mtandao, kisha ubofye @1. Ikiwa tatizo litaendelea, chagua eneo lingine na ujaribu tena.
+Kata muunganisho wa VPN nyingine zote: programu, miunganisho ya VPN katika mipangilio ya mtandao ya Linux, huduma zinazoanza kompyuta inapowashwa. Kisha FuzeVPN itarejesha muunganisho ndani ya sekunde chache. Ikiwa huipati programu inayohusika, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Ili uendelee kulindwa, fungua tovuti kwenye kifaa kingine, kwa mfano simu yako. Vinginevyo, sitisha shughuli nyeti kwa muda, bofya @4, fungua tovuti, kisha uunganishe tena VPN.
+Sasisha FuzeVPN kwa kutumia kidhibiti cha vifurushi cha toleo lako la Linux na uanzishe kompyuta upya. Kisha badilisha mpangilio.
+Muunganisho wa sasa unabaki na mipangilio ya awali. Ili mabadiliko yatumike sasa, sitisha shughuli nyeti kwa muda, bofya @4, kisha uunganishe tena VPN.
+Baada ya muunganisho wa VPN kukatika, fungua @5, kisha @32. Katika @33, ondoa masafa ya anwani yaliyo na anwani ya VPN, kwa kawaida yaliyo mapana zaidi, au uweke badala yake anwani unazohitaji pekee. Kisha unganisha tena VPN.
+Unganisha kwenye mtandao mwingine wa Wi-Fi au mtandao-hewa wa simu, kisha ujaribu tena. Ikiwa ujumbe utarudi, simamisha kontena na mashine pepe: huenda mtandao wake unatumia anwani hiyohiyo.
+Ikiwa unahitaji ulinzi huu, kata muunganisho wa VPN. Katika @33, chagua @52 au uzime tunnel iliyogawanywa, kisha uunganishe tena VPN.
+Bofya @24 ili kuchagua seva nyingine. Ikiwa unahitaji P2P, onyesha upya orodha ya maeneo baadaye.
+Fungua kivinjari na ukamilishe uthibitishaji kwenye ukurasa wa mtandao. Ikiwa ukurasa hauonekani, tenganisha Wi-Fi au kebo ya mtandao, kisha uiunganishe tena. Baada ya hapo, jaribu tena katika FuzeVPN.

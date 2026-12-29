@@ -1,0 +1,122 @@
+Znova se povežite z omrežjem Wi-Fi ali iztaknite in znova priključite omrežni kabel. Preverite, ali lahko odprete spletno stran, nato kliknite @1.
+Obnovite internetno povezavo. Če je seznam še vedno prazen, kliknite @2.
+Znova se povežite z internetom, nato kliknite @3.
+Zaprite aplikacije z občutljivimi podatki. Če se strinjate z brskanjem brez povezave VPN, kliknite @4, odprite brskalnik in potrdite dostop na prijavni strani omrežja. Pred nadaljevanjem znova vzpostavite povezavo VPN.
+V razdelku @5 izberite @41, če je ta možnost na voljo. Če storitev še vedno ni dostopna, poskusite z drugim zaupanja vrednim omrežjem.
+V nastavitvah sistema Linux preverite datum, uro in časovni pas. Vklopite samodejno sinhronizacijo ali ročno popravite uro, nato se poskusite znova povezati.
+Če želite ohraniti zaščito, v sistemu Linux odprite nastavitve datuma in ure, izklopite samodejno nastavljanje, ročno popravite uro in se poskusite znova povezati. Ko je povezava vzpostavljena, znova vklopite samodejno nastavljanje. Če se strinjate, da boste nekaj časa brskali brez povezave VPN, namesto tega kliknite @4, preverite, ali je samodejno nastavljanje vklopljeno, počakajte, da se ura sinhronizira, in se znova povežite.
+V brskalniku odprite spletno stran. Če internet deluje, poskusite z drugim zaupanja vrednim omrežjem, nato se znova povežite s FuzeVPN.
+Počakajte nekaj minut, nato se poskusite znova povezati. Če se sporočilo še vedno prikazuje, odprite @6.
+V aplikaciji FuzeVPN kliknite @7 in pred nadaljevanjem dokončajte prijavo v račun.
+Prekinite dejavnosti, ki zahtevajo zaščito. Kliknite @4, prijavite se v želeni račun in znova vklopite VPN.
+Preverite e-poštni naslov, razporeditev tipkovnice in velike črke. Po potrebi ponastavite geslo na spletnem mestu FuzeVPN.
+Počakajte nekaj minut in kliknite @1. Če povezovanje še vedno ni končano, znova zaženite FuzeVPN.
+Počakajte, da se prikazani čas izteče, nato poskusite samo še enkrat.
+Odprite najnovejše e-poštno sporočilo ponudnika FuzeVPN in kliknite potrditveno povezavo. Preverite vsiljeno pošto ali kliknite @8, nato se znova prijavite.
+Preverite prejeto in vsiljeno pošto. Če je prikazano odštevanje, počakajte, da se konča, preden kliknete @8.
+Z istim računom se znova prijavite v FuzeVPN in nadaljujte postopek.
+Kliknite @1, da preverite shranjeno sejo. Po potrebi znova odprite FuzeVPN v svoji običajni seji sistema Linux.
+Znova kliknite @9. Preden računalnik prepustite drugi osebi, se prepričajte, da se prikaže prijavni zaslon.
+V sistemu Linux nastavite privzeti brskalnik, preverite, ali se odpre, nato kliknite @10.
+Vrnite se v FuzeVPN in izberite prijavo z e-poštnim naslovom in geslom.
+Zaprite stare zavihke za prijavo. V aplikaciji FuzeVPN kliknite @10 in dokončajte zahtevo v novem zavihku.
+Preverite, v kateri račun ste prijavljeni v brskalniku. Znova začnite prijavo v aplikaciji FuzeVPN in potrdite samo svojo zahtevo.
+Odprite @11 in preverite naročnino, povezano z vašim e-poštnim naslovom. Po potrebi kliknite @12 za podaljšanje naročnine.
+Odprite @12 in preverite plačilo. Če ste račun že poravnali, se pred ponovnim plačilom obrnite na podporo.
+Preverite internetno povezavo in znova naložite @11. Če stanje še vedno ni na voljo, preverite naročnino na spletnem mestu.
+Izberite lokacijo in kliknite @13. Nato preverite seznam v razdelku @14.
+V razdelku @14 izberite napravo, ki je ne uporabljate več, in kliknite @15. Pred potrditvijo preverite ime, nato znova povežite novo napravo.
+Odprite @14 in kliknite @3. Če se sporočilo še vedno prikazuje, preverite, ali ste prijavljeni v pravi račun.
+Preverite internetno povezavo, osvežite seznam in poskusite napravo znova odstraniti le, če je še vedno na seznamu.
+Na zadevni napravi znova odprite FuzeVPN in preverite, ali je povezava VPN prekinjena. Če čiščenje še vedno ni končano, se obrnite na podporo.
+Znova se prijavite v prvotni račun. Če želite uporabljati drug račun, izberite @16, če je ta možnost na voljo. S tem zamenjate lokalno identiteto VPN.
+Preverite, v kateri račun ste prijavljeni, nato za ta računalnik kliknite @16. Znova vzpostavite povezavo VPN.
+Ko je povezava VPN prekinjena, odprite @5, izberite »WireGuard« in znova zaženite postopek obnovitve.
+Znova odprite FuzeVPN v svoji običajni seji sistema Linux in poskusite znova. Če registracija spet ne uspe, se pred odstranitvijo naprave obrnite na podporo.
+Prekinite občutljive dejavnosti. Izberite drugo lokacijo, kliknite @13 in nadaljujte šele, ko se prikaže stanje @17.
+Če želite ohraniti zaščito, pustite funkcijo kill switch vklopljeno in se poskusite znova povezati. Za dostop do interneta brez povezave VPN kliknite @4 le, če se strinjate z izklopom zaščite.
+Pustite aplikacijo FuzeVPN odprto do konca postopka. Če postopek prekinete s klikom na @4, izklopite tudi zaščito VPN.
+Takoj prekinite občutljive dejavnosti. Obnovite povezavo VPN in nadaljujte šele, ko se prikaže stanje @17. Če želite ob naslednji prekinitvi blokirati ves promet, vklopite funkcijo kill switch in razdeljenega predora ne nastavljajte na @51. Če se sporočilo še vedno prikazuje, v terminalu izvedite @42 in rezultat pošljite podpori.
+Prekinite občutljive dejavnosti, kliknite @4 in počakajte na potrditev. Znova vzpostavite povezavo VPN in preverite, ali je prikazano stanje @17.
+Občutljivih dejavnosti še ne nadaljujte. Znova preverite stanje povezave VPN. Če je stanje še vedno neznano, se obrnite na podporo.
+Če želite zaustaviti VPN, kliknite @4. Preden zaprete FuzeVPN, počakajte na potrditev.
+V tem računalniku se prijavite v aktivno lokalno sejo. Po potrebi prosite skrbnika, naj vas doda v skupino fuzevpn, nato se odjavite iz sistema Linux in se znova prijavite.
+Prosite prijavljenega uporabnika, naj v svoji seji prekine povezavo VPN. Po potrebi lahko skrbnik po predhodnem obvestilu drugim uporabnikom izvede @19. Povezava se prekine za celoten računalnik.
+Obvestite druge uporabnike in kliknite @4, da sprostite povezavo VPN v računalniku. Znova jo vzpostavite s svojim računom.
+V terminalu izvedite @48, nato znova odprite FuzeVPN. Če je omrežje še vedno blokirano in se strinjate z izklopom zaščite celotnega računalnika, ustavite storitev z ukazom @21, izvedite @22 in nato znova zaženite storitev z ukazom @20. Znova vzpostavite povezavo VPN.
+Počakajte na naslednji samodejni poskus. Če je dostop še vedno blokiran, obvestite druge uporabnike in prekinite občutljive dejavnosti. Za izklop zaščite celotnega računalnika zaporedoma izvedite @21, @22 in @20. Nato znova vzpostavite povezavo VPN.
+Zaprite in znova odprite FuzeVPN. Če storitev še vedno ni na voljo, prosite skrbnika, naj izvede @20.
+Malo počakajte in pred ponovitvijo ukaza v aplikaciji preverite stanje povezave VPN.
+Z upravljalnikom paketov svoje distribucije posodobite aplikacijo in storitev FuzeVPN, nato znova odprite aplikacijo.
+Znova odprite FuzeVPN v svoji običajni seji sistema Linux. Če shramba še vedno ni dostopna, se pred brisanjem podatkov obrnite na podporo.
+Počakajte, da se zagon ali trenutni postopek konča. Če je v sistemski vrstici na voljo ikona FuzeVPN, z njo znova odprite okno aplikacije in poskusite znova.
+Kliknite @23, izberite @24 in poiščite državo ali mesto.
+Preverite internetno povezavo in kliknite @2. Če je seznam še vedno prazen, za protokol poskusite izbrati @25.
+Odprite @26, izberite mesto ali strežnik in kliknite @13.
+V razdelku @26 osvežite seznam in izberite drug strežnik v istem ali bližnjem mestu.
+Osvežite seznam lokacij in preverite strežnik, prikazan na glavnem zaslonu. Če potrebujete določeno državo, pred nadaljevanjem počakajte na njeno potrditev.
+Izberite drugo lokacijo, ki podpira vaš protokol. Če želite obdržati isto mesto, prekinite povezavo VPN in v razdelku @5 izberite @25. Če je možnost @25 že izbrana, izberite »OpenVPN«.
+Osvežite lokacije. Če se sporočilo še vedno prikazuje, prekinite povezavo VPN in v razdelku @5 izberite @25. Če je možnost @25 že izbrana, izberite »OpenVPN«.
+Izberite drugo lokacijo. Možnost @25 nikoli ne poskusi s protokolom OpenVPN: če želite obdržati to mesto, prekinite povezavo VPN, v razdelku @5 izberite »OpenVPN« in se znova povežite.
+Izberite drugo lokacijo, ki podpira vaš protokol. Če želite obdržati isto mesto, prekinite povezavo VPN in v razdelku @5 izberite @25.
+Pustite aplikacijo odprto, preverite internetno povezavo in kliknite @27. Počakajte na potrditev nove lokacije.
+Počakajte, da se trenutna sprememba konča. Preden izberete drug cilj, kliknite @27.
+Pustite FuzeVPN odprt do konca spremembe in pred zaprtjem aplikacije preverite prikazani cilj.
+Kliknite @2, znova izberite cilj in poskusite znova. Po potrebi izberite drug strežnik.
+Osvežite podatke o napredku. Če se sprememba še vedno ne nadaljuje, se obrnite na podporo ter navedite želeno mesto in čas poskusa.
+Počakajte na prekinitev povezave VPN, odprite @5 in izberite protokol. Če niste prepričani, izberite @25 in nato znova vzpostavite povezavo VPN.
+Poskusite z drugo lokacijo. Če težava ni odpravljena, prekinite povezavo VPN, v razdelku @5 ročno izberite »OpenVPN« in se znova povežite.
+Poskusite z drugo lokacijo. Če težava ni odpravljena, prekinite povezavo VPN, v razdelku @5 izberite @25 in se znova povežite: ta možnost poskusi tudi z načinom @41, če je na voljo. Če je možnost @25 že izbrana, poskusite z drugim zaupanja vrednim omrežjem.
+Pustite funkcijo kill switch vklopljeno. Preverite Wi-Fi ali omrežni kabel in poskusite znova vzpostaviti povezavo VPN.
+Preverite internetno povezavo. Osvežite seznam lokacij in poskusite z drugim strežnikom WireGuard.
+Izberite drug strežnik in znova poskusite vzpostaviti povezavo WireGuard. Če povezava spet ne uspe, v terminalu izvedite @42 in rezultat pošljite podpori.
+Prekinite občutljive dejavnosti. Znova odprite FuzeVPN in se poskusite znova povezati. Če se sporočilo še vedno prikazuje, v terminalu izvedite @42 in rezultat pošljite podpori.
+V nastavitvah protokola VPN izberite @25 in se znova povežite. Želeni protokol znova preizkusite pozneje.
+Z upravljalnikom paketov svoje distribucije posodobite FuzeVPN, nato znova odprite aplikacijo in izberite želeni protokol.
+Povežite ta računalnik z drugim zaupanja vrednim omrežjem in znova zaženite način @41, da obnovite podatke za dostop.
+Počakajte nekaj minut, ne da bi se znova povezovali, nato poskusite še enkrat.
+Poskusite z drugo lokacijo, nato ročno izberite »OpenVPN«. Če povezava spet ne uspe, poskusite z drugim zaupanja vrednim omrežjem. Če ne uspe v nobenem omrežju, v terminalu izvedite @42 in rezultat pošljite podpori.
+Namestite paket openvpn različice 2.5 ali novejše. V distribucijah Debian in Ubuntu uporabite @29. V distribuciji Fedora uporabite @30. Nato se poskusite znova povezati.
+Preverite, ali je paket openvpn nameščen in posodobljen. Znova odprite FuzeVPN in poskusite znova. Po potrebi izberite @25.
+Prijavite se v račun, ki mu pripada ta naprava, nato kliknite @31.
+Preverite aktivni račun in kliknite @31, če je ta možnost na voljo. Če težava ni odpravljena, se obrnite na podporo.
+Če želite ohraniti blokado, pustite funkcijo kill switch vklopljeno. Znova poskusite vzpostaviti povezavo OpenVPN. Če obnovitev spet ne uspe, se obrnite na podporo.
+Znova vzpostavite povezavo z obstoječim profilom. Če FuzeVPN ponudi možnost @31, jo uporabite.
+Malo počakajte, nato znova vzpostavite povezavo OpenVPN, ne da bi ustvarili novo napravo.
+Poskusite znova pozneje ali v nastavitvah protokola VPN izberite @25.
+Še enkrat poskusite vzpostaviti povezavo OpenVPN. Če potrdilo še vedno ni potrjeno, se obrnite na podporo.
+Preverite datum in uro v sistemu Linux. Poskusite znova v zaupanja vrednem omrežju. Če se opozorilo še vedno prikazuje, povezave ne vzpostavljajte na silo in se obrnite na podporo.
+Izberite drug strežnik OpenVPN. Če se čas za povezavo znova izteče, poskusite z drugim zaupanja vrednim omrežjem.
+Posodobite OpenVPN in FuzeVPN ter poskusite znova. Medtem lahko v razdelku @5 izberete »WireGuard«.
+Znova odprite @5, še enkrat spremenite izbiro in preverite, ali se ohrani po ponovnem odprtju aplikacije.
+Osvežite seznam lokacij, znova izberite strežnik in po ponovnem odprtju aplikacije preverite priljubljene ali svojo izbiro.
+Prekinite občutljive dejavnosti, kliknite @4, spremenite želene nastavitve in znova vzpostavite povezavo VPN.
+Ko je povezava VPN prekinjena, odprite @5 in nato @32. Preverite vsako zaščito in spremenite tiste, ki vam ne ustrezajo: vsaka sprememba se takoj shrani. Če vam ustrezajo vse, eno spremenite in jo nato nastavite tako, kot je bila, da se vse znova shranijo. Nato znova vzpostavite povezavo VPN.
+Poskusite znova. Če se sporočilo spet prikaže, znova odprite FuzeVPN in odstranite obsege, ki jih ne potrebujete več: seznam je omejen na 16 obsegov. Preverite tudi, da disk ni poln.
+Z upravljalnikom paketov svoje distribucije posodobite FuzeVPN, nato znova odprite aplikacijo. Če se sporočilo še vedno prikazuje in se strinjate z izbrisom obeh seznamov naslovov, v terminalu izvedite @43, znova odprite FuzeVPN in v razdelku @33 znova vnesite svoje naslove.
+Vnesite naslov, na primer @34, ali obseg, na primer @35, brez imena domene in vrat.
+Vnesite dejanski naslov želene naprave ali omrežja. Ne uporabljajte naslova povratne zanke, kot je @36.
+Preverite obstoječi seznam. Če je naslov ali obseg že na seznamu, obdržite samo en vnos.
+Preden dodate drug obseg, odstranite obseg, ki ga ne potrebujete več. Preverite, ali izbrani način še vedno ustreza vašim potrebam.
+Dodajte želeni naslov ali obseg in pred ponovno povezavo preverite način deljenega tuneliranja.
+Preverite povezavo, znova odprite @5 in preverite stanje funkcije @37. Če nastavitev še vedno ni na voljo, poskusite znova pozneje.
+Preberite sporočilo, prikazano pod tem naslovom, in ga poiščite v tej pomoči. Če ga tu ni, v terminalu izvedite @42, odprite @6, kliknite @40 in pošljite rezultat.
+FuzeVPN ni mogel prebrati protokola trenutne povezave. Malo počakajte, nato zaprite in znova odprite FuzeVPN. Če se prikaz ne spremeni, v terminalu izvedite @42 in rezultat pošljite podpori.
+Preverite internetno povezavo in poskusite znova. Če se sporočilo še vedno prikazuje, v terminalu izvedite @42 in rezultat pošljite podpori.
+Preverite Wi-Fi ali omrežni kabel in poskusite znova. Po potrebi poskusite z drugim zaupanja vrednim omrežjem.
+Počakajte eno minuto: sporočilo izgine, ko so nastavitve obnovljene. Če ne izgine, v terminalu izvedite @44. Če se spletna mesta še vedno ne odpirajo, prekinite in znova vzpostavite povezavo Wi-Fi ali iztaknite in znova priključite omrežni kabel.
+V terminalu izvedite @45. Če se prikaže črka @46, odklenite datoteko z ukazom @47 in znova vzpostavite povezavo VPN. Preverite tudi, da disk ni poln. Z drugim strežnikom ali protokolom povezava prav tako ne bi uspela.
+Kliknite @49: FuzeVPN bo ta računalnik dodal v vaš račun in se povezal. Če je že bil v računu in ga niste odstranili vi, preverite seznam v razdelku @14, nato ponastavite geslo na spletnem mestu FuzeVPN.
+V razdelku @14 poiščite ta računalnik, kliknite @50 in potrdite. Nato kliknite @13: FuzeVPN bo ustvaril nove ključe.
+V razdelku @14 preverite lokacijo tega računalnika. Če jo želite obdržati, jo znova izberite v razdelku @26 in se poskusite znova povezati. Če jo želite zamenjati, posodobite FuzeVPN in poskusite znova. Če se sporočilo spet prikaže, kliknite @50 in potrdite. Nato izberite novo lokacijo in kliknite @13.
+Počakajte, da se konča druga povezava, ki je bila zagnana v terminalu ali v drugi seji. Nato se v aplikaciji FuzeVPN poskusite znova povezati.
+Počakajte eno minuto: povezava se lahko obnovi sama. Če se ne obnovi, preverite Wi-Fi ali omrežni kabel in kliknite @1. Če težava ni odpravljena, izberite drugo lokacijo in poskusite znova.
+Izklopite druge VPN-je: aplikacije, povezave VPN v omrežnih nastavitvah sistema Linux, storitve, ki se zaženejo ob zagonu računalnika. FuzeVPN nato v nekaj sekundah obnovi povezavo. Če programa ne najdete, v terminalu izvedite @42 in rezultat pošljite podpori.
+Če želite ohraniti zaščito, odprite spletno mesto v drugi napravi, na primer v telefonu. Sicer prekinite občutljive dejavnosti, kliknite @4, odprite spletno mesto in znova vzpostavite povezavo VPN.
+Z upravljalnikom paketov svoje distribucije posodobite FuzeVPN in znova zaženite računalnik. Nato spremenite nastavitev.
+Trenutna povezava ohrani prejšnje nastavitve. Če želite spremembo uveljaviti zdaj, prekinite občutljive dejavnosti, kliknite @4 in znova vzpostavite povezavo VPN.
+Ko je povezava VPN prekinjena, odprite @5 in nato @32. V razdelku @33 odstranite obseg, ki vsebuje naslov VPN, običajno največjega, ali ga zamenjajte samo s potrebnimi naslovi. Nato znova vzpostavite povezavo VPN.
+Povežite se z drugim omrežjem Wi-Fi ali z mobilno dostopno točko in poskusite znova. Če se sporočilo spet prikaže, zaustavite vsebnike in navidezne računalnike: njihovo omrežje morda uporablja isti naslov.
+Če potrebujete to zaščito, prekinite povezavo VPN. V razdelku @33 izberite @52 ali izklopite razdeljeni predor, nato znova vzpostavite povezavo VPN.
+Kliknite @24, da izberete drug strežnik. Če potrebujete P2P, osvežite lokacije pozneje.
+Odprite brskalnik in potrdite dostop na prijavni strani omrežja. Če se stran ne prikaže, prekinite in znova vzpostavite povezavo Wi-Fi ali iztaknite in znova priključite omrežni kabel. Nato poskusite znova v aplikaciji FuzeVPN.

@@ -1,0 +1,122 @@
+Kumonekta ulit sa Wi-Fi o isaksak ulit ang network cable. Tingnan kung nakakapagbukas ka ng website, saka i-click ang @1.
+Ibalik ang koneksyon sa Internet, saka i-click ang @2 kung wala pa ring laman ang listahan.
+Kumonekta ulit sa Internet, saka i-click ang @3.
+Isara ang mga app na may sensitibong impormasyon. Kung sang-ayon kang mag-browse nang walang VPN, i-click ang @4, buksan ang browser at kumpirmahin ang pag-access sa pahina ng network. Ikonekta ulit ang VPN bago ipagpatuloy ang mga ginagawa mo.
+Sa @5, piliin ang @41 kung available ito. Kung hindi mo pa rin ma-access ang serbisyo, subukan ang ibang pinagkakatiwalaang network.
+Suriin ang petsa, oras at time zone sa mga setting ng Linux. I-on ang awtomatikong pag-sync o itama nang manu-mano ang oras, saka kumonekta ulit.
+Para manatiling protektado, buksan ang mga setting ng petsa at oras ng Linux, i-off ang awtomatikong setting, itama nang manu-mano ang oras at kumonekta ulit. Kapag nakakonekta na, i-on ulit ang awtomatikong setting. Kung sang-ayon kang mag-browse sandali nang walang VPN, i-click na lang ang @4, tiyaking naka-on ang awtomatikong setting, hintaying ma-sync ang oras, saka kumonekta ulit.
+Magbukas ng website sa browser. Kung gumagana ang Internet, subukan ang ibang pinagkakatiwalaang network, saka kumonekta ulit sa FuzeVPN.
+Maghintay nang ilang minuto, saka kumonekta ulit. Kung lumalabas pa rin ang mensahe, buksan ang @6.
+I-click ang @7 sa FuzeVPN at tapusin ang pag-sign in sa account bago magpatuloy.
+Ihinto muna ang mga aktibidad na kailangang protektahan. I-click ang @4, mag-sign in sa gusto mong account, saka i-on ulit ang VPN.
+Suriin ang email address, layout ng keyboard at paggamit ng malalaking titik. Kung kailangan, i-reset ang password mo sa website ng FuzeVPN.
+Maghintay nang ilang minuto, saka i-click ang @1. Kung hindi pa rin tapos ang pagkonekta, i-restart ang FuzeVPN.
+Hintaying matapos ang nakasaad na oras ng paghihintay, saka subukan ulit nang isang beses lang.
+Buksan ang pinakabagong email mula sa FuzeVPN at i-click ang link sa pagkumpirma. Tingnan ang spam o i-click ang @8, saka mag-sign in ulit.
+Tingnan ang inbox at spam. Kung may nakasaad na oras ng paghihintay, hintayin itong matapos bago i-click ang @8.
+Mag-sign in ulit sa FuzeVPN gamit ang parehong account, saka ipagpatuloy ang ginagawa mo.
+I-click ang @1 para suriin ang naka-save na session. Kung kailangan, buksan ulit ang FuzeVPN mula sa karaniwan mong session sa Linux.
+I-click ulit ang @9. Tiyaking lumabas na ang screen ng pag-sign in bago ipagamit sa iba ang computer.
+Magtakda ng default na browser sa Linux, tiyaking nabubuksan ito, saka i-click ang @10.
+Bumalik sa FuzeVPN at piliing mag-sign in gamit ang email at password mo.
+Isara ang mga lumang tab ng pag-sign in. I-click ang @10 sa FuzeVPN at kumpletuhin ang kahilingan sa bagong tab.
+Suriin ang account na nakabukas sa browser. Simulan ulit ang pag-sign in mula sa FuzeVPN at kumpirmahin lang ang sarili mong kahilingan.
+Buksan ang @11 at suriin ang subscription na nauugnay sa email address mo. Kung kailangan, i-click ang @12 para i-renew ito.
+Buksan ang @12 at suriin ang bayad. Kung nabayaran mo na ang singil, makipag-ugnayan sa support bago magbayad ulit.
+Suriin ang koneksyon sa Internet at i-reload ang @11. Tingnan ang subscription mo sa website kung hindi pa rin makita ang status.
+Pumili ng lokasyon at i-click ang @13. Pagkatapos, tingnan ang listahan sa @14.
+Sa @14, pumili ng device na hindi mo na ginagamit at i-click ang @15. Suriin ang pangalan bago kumpirmahin, saka ikonekta ulit ang bagong device.
+Buksan ang @14 at i-click ang @3. Kung lumalabas pa rin ang mensahe, tiyaking sa tamang account ka naka-sign in.
+Suriin ang koneksyon sa Internet, i-refresh ang listahan at subukan lang ulit na alisin ang device kung nasa listahan pa ito.
+Buksan ulit ang FuzeVPN sa apektadong device at tiyaking nakadiskonekta ang VPN. Makipag-ugnayan sa support kung hindi pa rin kumpleto ang paglilinis.
+Mag-sign in ulit sa orihinal na account. Para gumamit ng ibang account, piliin ang @16 kung available ito. Papalitan nito ang lokal na pagkakakilanlan ng VPN.
+Suriin ang account na naka-sign in, saka i-click ang @16 para sa computer na ito. Ikonekta ulit ang VPN.
+Kapag nakadiskonekta na ang VPN, buksan ang @5, piliin ang “WireGuard” at subukang mag-renew ulit.
+Buksan ulit ang FuzeVPN sa karaniwan mong session sa Linux at subukan ulit. Kung hindi pa rin makapagrehistro, makipag-ugnayan sa support bago mag-alis ng device.
+Ihinto muna ang mga sensitibong aktibidad. Pumili ng ibang lokasyon, i-click ang @13 at hintaying maging @17 ang status bago magpatuloy.
+Para manatiling protektado, panatilihing naka-on ang kill switch at subukang kumonekta ulit. Para magamit ang Internet nang walang VPN, i-click lang ang @4 kung sang-ayon kang alisin ang proteksyon.
+Panatilihing bukas ang FuzeVPN hanggang sa matapos ang proseso. Kung i-click mo ang @4 para ihinto ito, maaalis din ang mga proteksyon ng VPN.
+Ihinto muna agad ang mga sensitibong aktibidad. Ibalik ang koneksyon sa VPN at hintaying maging @17 ang status bago magpatuloy. Para ma-block ang lahat ng trapiko sa susunod na maputol ang VPN, i-on ang kill switch at huwag itakda sa @51 ang split tunneling. Kung lumalabas pa rin ang mensahe, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Ihinto muna ang mga sensitibong aktibidad, i-click ang @4 at hintayin ang kumpirmasyon. Ikonekta ulit ang VPN at tiyaking @17 ang status.
+Huwag munang ipagpatuloy ang mga sensitibong aktibidad. Suriin ulit ang status ng VPN. Kung hindi pa rin matukoy ang status, makipag-ugnayan sa support.
+Kung gusto mong ihinto ang VPN, i-click ang @4. Hintayin ang kumpirmasyon bago isara ang FuzeVPN.
+Mag-sign in nang lokal sa computer na ito at panatilihing aktibo ang session. Kung kailangan, hilingin sa administrator na idagdag ka sa grupong fuzevpn, saka mag-sign out at mag-sign in ulit sa Linux.
+Hilingin sa taong naka-sign in na idiskonekta ang VPN mula sa sarili niyang session. Kung kailangan, puwedeng patakbuhin ng administrator ang @19 pagkatapos abisuhan ang ibang gumagamit. Madidiskonekta ang VPN sa buong computer.
+Abisuhan ang ibang gumagamit, saka i-click ang @4 para madiskonekta ang VPN ng computer at magamit mo ito. Kumonekta ulit gamit ang account mo.
+Sa terminal, patakbuhin ang @48, saka buksan ulit ang FuzeVPN. Kung naka-block pa rin ang network at sang-ayon kang alisin ang proteksyon ng buong computer, ihinto ang serbisyo gamit ang @21, patakbuhin ang @22, saka simulan ulit ang serbisyo gamit ang @20. Ikonekta ulit ang VPN.
+Hintayin ang susunod na awtomatikong pagsubok. Kung naka-block pa rin ang network, abisuhan ang ibang gumagamit at ihinto muna ang mga sensitibong aktibidad. Para alisin ang proteksyon ng buong computer, patakbuhin ang @21, @22 at @20 sa ganitong pagkakasunod-sunod. Pagkatapos, ikonekta ulit ang VPN.
+Isara at buksan ulit ang FuzeVPN. Kung hindi pa rin available ang serbisyo, hilingin sa administrator na patakbuhin ang @20.
+Maghintay sandali at suriin ang status ng VPN sa app bago patakbuhin ulit ang command.
+I-update ang app at serbisyo ng FuzeVPN gamit ang package manager ng distribusyon mo ng Linux, saka buksan ulit ang app.
+Buksan ulit ang FuzeVPN mula sa karaniwan mong session sa Linux. Kung hindi pa rin ma-access ang storage, makipag-ugnayan sa support bago mag-delete ng data.
+Hintaying matapos ang pagsisimula o ang kasalukuyang proseso. Kung available sa system tray ang FuzeVPN, buksan ulit ang window mula roon, saka subukan ulit.
+I-click ang @23, piliin ang @24 at hanapin ang bansa o lungsod.
+Suriin ang koneksyon sa Internet at i-click ang @2. Kung wala pa ring laman ang listahan, subukan ang protocol na @25.
+Buksan ang @26, pumili ng lungsod o server, saka i-click ang @13.
+Sa @26, i-refresh ang listahan at pumili ng ibang server sa parehong lungsod o sa kalapit na lungsod.
+I-refresh ang mga lokasyon at suriin ang server na nakasaad sa pangunahing screen. Kung partikular na bansa ang kailangan mo, hintayin munang makumpirma ito bago magpatuloy.
+Pumili ng ibang lokasyong tugma sa protocol mo. Para manatili sa parehong lungsod, idiskonekta ang VPN at piliin ang @25 sa @5. Kung napili na ang @25, piliin ang “OpenVPN”.
+I-refresh ang mga lokasyon. Kung lumalabas pa rin ang mensahe, idiskonekta ang VPN at piliin ang @25 sa @5. Kung napili na ang @25, piliin ang “OpenVPN”.
+Pumili ng ibang lokasyon. Hindi kailanman sinusubukan ng @25 ang OpenVPN: para manatili sa lungsod na ito, idiskonekta ang VPN, piliin ang “OpenVPN” sa @5, saka kumonekta ulit.
+Pumili ng ibang lokasyong tugma sa protocol mo. Para manatili sa parehong lungsod, idiskonekta ang VPN at piliin ang @25 sa @5.
+Panatilihing bukas ang app, suriin ang koneksyon sa Internet, saka i-click ang @27. Hintayin ang kumpirmasyon ng bagong lokasyon.
+Hintaying matapos ang kasalukuyang paglipat. I-click ang @27 bago pumili ng ibang destinasyon.
+Panatilihing bukas ang FuzeVPN hanggang sa matapos ang paglipat at suriin ang nakasaad na destinasyon bago isara ang app.
+I-click ang @2, piliin ulit ang destinasyon at subukan ulit. Kung kailangan, pumili ng ibang server.
+I-refresh ang pagsubaybay. Kung hindi pa rin umuusad ang paglipat, makipag-ugnayan sa support at sabihin kung aling lungsod ang hiniling mo at kung anong oras mo sinubukang lumipat.
+Hintaying madiskonekta ang VPN, buksan ang @5 at pumili ng protocol. Kung hindi sigurado, piliin ang @25, saka ikonekta ulit ang VPN.
+Subukan ang ibang lokasyon. Kung hindi pa rin maayos ang problema, idiskonekta ang VPN at direktang piliin ang “OpenVPN” sa @5, saka kumonekta ulit.
+Subukan ang ibang lokasyon. Kung hindi pa rin maayos ang problema, idiskonekta ang VPN, piliin ang @25 sa @5, saka kumonekta ulit: sinusubukan din ng opsyong ito ang mode na @41 kung available ito. Kung napili na ang @25, subukan ang ibang pinagkakatiwalaang network.
+Panatilihing naka-on ang kill switch. Suriin ang Wi-Fi o network cable, saka subukang kumonekta ulit sa VPN.
+Suriin ang koneksyon sa Internet. I-refresh ang mga lokasyon at subukan ang ibang server ng WireGuard.
+Pumili ng ibang server at kumonekta ulit gamit ang WireGuard. Kung hindi pa rin makakonekta, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Ihinto muna ang mga sensitibong aktibidad. Buksan ulit ang FuzeVPN at subukang kumonekta ulit. Kung lumalabas pa rin ang mensahe, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Piliin ang @25 sa mga setting ng protocol ng VPN, saka kumonekta ulit. Subukan ulit mamaya ang gusto mong protocol.
+I-update ang FuzeVPN gamit ang package manager ng distribusyon mo ng Linux, saka buksan ulit ang app at piliin ang gusto mong protocol.
+Ikonekta ang computer na ito sa ibang pinagkakatiwalaang network at simulan ulit ang mode na @41 para ma-renew ang access.
+Maghintay nang ilang minuto nang hindi kumokonekta ulit, saka subukan ulit nang isang beses.
+Subukan ang ibang lokasyon, saka manu-manong piliin ang “OpenVPN”. Kung hindi pa rin makakonekta, subukan ang ibang pinagkakatiwalaang network. Kung walang network na gumagana, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+I-install ang bersyon 2.5 o mas bago ng package na openvpn. Sa Debian o Ubuntu, gamitin ang @29. Sa Fedora, gamitin ang @30. Pagkatapos, kumonekta ulit.
+Tiyaking naka-install at napapanahon ang package na openvpn. Buksan ulit ang FuzeVPN at subukan ulit. Kung kailangan, piliin ang @25.
+Mag-sign in sa account na nagmamay-ari ng device na ito, saka i-click ang @31.
+Suriin ang aktibong account, saka i-click ang @31 kung available ito. Kung hindi pa rin maayos ang problema, makipag-ugnayan sa support.
+Panatilihing naka-on ang kill switch kung gusto mong manatiling naka-block ang koneksyon. Subukang kumonekta ulit sa OpenVPN. Kung hindi pa rin makapag-renew, makipag-ugnayan sa support.
+Kumonekta ulit gamit ang kasalukuyang profile. Kung inaalok ng FuzeVPN ang @31, gamitin ang opsyong ito.
+Maghintay sandali, saka kumonekta ulit sa OpenVPN nang hindi gumagawa ng bagong device.
+Subukan ulit mamaya o piliin ang @25 sa mga setting ng protocol ng VPN.
+Subukang kumonekta ulit sa OpenVPN nang isang beses. Kung hindi pa rin makumpirma ang sertipiko, makipag-ugnayan sa support.
+Suriin ang petsa at oras sa Linux. Subukan ulit sa isang pinagkakatiwalaang network. Kung lumalabas pa rin ang babala, huwag pilitin ang koneksyon at makipag-ugnayan sa support.
+Pumili ng ibang server ng OpenVPN. Kung lumampas ulit sa takdang oras, subukan ang ibang pinagkakatiwalaang network.
+I-update ang OpenVPN at FuzeVPN, saka subukan ulit. Habang naghihintay, puwede mong piliin ang “WireGuard” sa @5.
+Buksan ulit ang @5, baguhin ulit ang pinili mo at tingnan kung nananatili ang napili kapag binuksan ulit ang app.
+I-refresh ang mga lokasyon, piliin ulit ang server at suriin ang mga paborito mo o ang pinili mo pagkabukas ulit ng app.
+Ihinto muna ang mga sensitibong aktibidad, i-click ang @4, baguhin ang mga setting na gusto mong palitan at ikonekta ulit ang VPN.
+Kapag nakadiskonekta na ang VPN, buksan ang @5, saka ang @32. Suriin ang bawat proteksyon at baguhin ang mga hindi angkop sa iyo: agad na nase-save ang bawat pagbabago. Kung angkop sa iyo ang lahat, baguhin ang isa, saka ibalik ito sa dati para ma-save ulit ang mga ito. Pagkatapos, ikonekta ulit ang VPN.
+Subukan ulit. Kung lumabas ulit ang mensahe, buksan ulit ang FuzeVPN at alisin ang mga saklaw na hindi na kailangan: hanggang 16 na saklaw lang ang listahan. Tiyakin ding hindi puno ang disk.
+I-update ang FuzeVPN gamit ang package manager ng distribusyon mo ng Linux, saka buksan ulit ang app. Kung lumalabas pa rin ang mensahe at sang-ayon kang burahin ang dalawang listahan ng address, patakbuhin ang @43 sa terminal, buksan ulit ang FuzeVPN at ilagay ulit ang mga address mo sa @33.
+Maglagay ng address gaya ng @34 o saklaw ng mga address gaya ng @35, nang walang domain name o port.
+Ilagay ang aktuwal na address ng gusto mong device o network. Huwag gumamit ng loopback address gaya ng @36.
+Suriin ang kasalukuyang listahan. Kung nakalista na ang address o saklaw, magtira lang ng isang entry.
+Mag-alis ng saklaw na hindi na kailangan bago magdagdag ng iba. Tiyaking angkop pa rin sa pangangailangan mo ang napiling mode.
+Idagdag ang gusto mong address o saklaw at suriin ang mode ng split tunneling bago kumonekta ulit.
+Suriin ang koneksyon, buksan ulit ang @5, saka tingnan ang status ng @37. Subukan ulit mamaya kung hindi pa rin available ang setting.
+Basahin ang mensaheng nasa ilalim ng pamagat na ito at hanapin iyon sa tulong na ito. Kung wala iyon dito, patakbuhin ang @42 sa terminal, buksan ang @6, saka ang @40, at ipadala ang resulta.
+Hindi nabasa ng FuzeVPN ang protocol ng kasalukuyang koneksyon. Maghintay sandali, saka isara at buksan ulit ang FuzeVPN. Kung ganoon pa rin ang nakasaad, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Suriin ang koneksyon sa Internet at subukan ulit. Kung lumalabas pa rin ang mensahe, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Suriin ang Wi-Fi o network cable, saka subukan ulit. Kung kailangan, subukan ang ibang pinagkakatiwalaang network.
+Maghintay nang isang minuto: mawawala ang mensahe kapag naibalik na ang mga setting. Kung nandoon pa rin ito, patakbuhin ang @44 sa terminal. Kung hindi pa rin nagbubukas ang mga website, idiskonekta at ikonekta ulit ang Wi-Fi o network cable.
+Sa terminal, patakbuhin ang @45. Kung lumabas ang titik na @46, i-unlock ang file gamit ang @47, saka ikonekta ulit ang VPN. Tiyakin ding hindi puno ang disk. Mabibigo rin sa parehong paraan ang ibang server o ibang protocol.
+I-click ang @49: idaragdag ng FuzeVPN ang computer na ito sa account mo at kokonekta ito. Kung dati na itong nasa account mo at hindi ikaw ang nag-alis nito, suriin ang listahan sa @14, saka i-reset ang password mo sa website ng FuzeVPN.
+Sa @14, hanapin ang computer na ito, i-click ang @50 at kumpirmahin. Pagkatapos, i-click ang @13: gagawa ang FuzeVPN ng mga bagong key.
+Sa @14, tingnan ang lokasyon ng computer na ito. Para panatilihin ang lokasyon, piliin ulit ito sa @26 at kumonekta ulit. Para palitan ito, i-update ang FuzeVPN at subukan ulit. Kung lumabas ulit ang mensahe, i-click ang @50 at kumpirmahin. Pagkatapos, piliin ang bagong lokasyon at i-click ang @13.
+Hintaying matapos ang isa pang koneksyon, na sinimulan sa terminal o sa ibang session. Pagkatapos, kumonekta ulit sa FuzeVPN.
+Maghintay nang isang minuto: maaaring kusang bumalik ang koneksyon. Kung hindi, suriin ang Wi-Fi o network cable, saka i-click ang @1. Kung hindi pa rin maayos ang problema, pumili ng ibang lokasyon at subukan ulit.
+Idiskonekta ang ibang VPN: mga app, mga koneksyon sa VPN sa mga network setting ng Linux, mga serbisyong nagsisimula pagbukas ng computer. Pagkatapos, ibabalik ng FuzeVPN ang koneksyon sa loob ng ilang segundo. Kung hindi mo mahanap ang program, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Para manatiling protektado, buksan ang website sa ibang device, halimbawa sa telepono mo. Kung hindi, ihinto muna ang mga sensitibong aktibidad, i-click ang @4, buksan ang website, saka ikonekta ulit ang VPN.
+I-update ang FuzeVPN gamit ang package manager ng distribusyon mo ng Linux at i-restart ang computer. Pagkatapos, baguhin ang setting.
+Ginagamit pa rin ng kasalukuyang koneksyon ang mga dating setting. Para magkabisa na ngayon ang pagbabago, ihinto muna ang mga sensitibong aktibidad, i-click ang @4, saka ikonekta ulit ang VPN.
+Kapag nakadiskonekta na ang VPN, buksan ang @5, saka ang @32. Sa @33, alisin ang saklaw na kinabibilangan ng address ng VPN, na karaniwan ay ang pinakamalawak, o palitan ito ng mga address na kailangan mo lang. Pagkatapos, ikonekta ulit ang VPN.
+Kumonekta sa ibang Wi-Fi network o sa mobile hotspot, saka subukan ulit. Kung lumabas ulit ang mensahe, ihinto ang mga container at virtual machine: maaaring ginagamit ng network ng mga ito ang parehong address.
+Kung kailangan mo ang proteksyong ito, idiskonekta ang VPN. Sa @33, piliin ang @52 o i-off ang split tunneling, saka ikonekta ulit ang VPN.
+I-click ang @24 para pumili ng ibang server. Kung kailangan mo ng P2P, i-refresh ang mga lokasyon mamaya.
+Buksan ang browser at kumpirmahin ang pag-access sa pahina ng network. Kung hindi lumabas ang pahina, idiskonekta at ikonekta ulit ang Wi-Fi o network cable. Pagkatapos, subukan ulit sa FuzeVPN.

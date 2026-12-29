@@ -1,0 +1,122 @@
+Sambungkan kembali Wi-Fi atau pasang kembali kabel jaringan. Pastikan Anda bisa membuka situs web, lalu klik @1.
+Pulihkan koneksi internet, lalu klik @2 jika daftar masih kosong.
+Sambungkan kembali ke internet, lalu klik @3.
+Tutup aplikasi yang menangani data sensitif. Jika Anda bersedia menjelajah tanpa VPN, klik @4, buka peramban, lalu selesaikan verifikasi di halaman jaringan. Sambungkan kembali VPN sebelum melanjutkan aktivitas.
+Di @5, pilih @41 jika tersedia. Jika layanan masih tidak bisa diakses, coba jaringan tepercaya lain.
+Periksa tanggal, waktu, dan zona waktu di pengaturan Linux. Aktifkan sinkronisasi otomatis atau sesuaikan waktu secara manual, lalu coba sambungkan lagi.
+Agar tetap terlindungi, buka pengaturan tanggal dan waktu Linux, nonaktifkan pengaturan otomatis, sesuaikan waktu secara manual, lalu coba sambungkan lagi. Setelah tersambung, aktifkan kembali pengaturan otomatis. Jika Anda bersedia menjelajah sementara tanpa VPN, sebagai gantinya klik @4, pastikan pengaturan otomatis aktif, tunggu hingga waktu tersinkronisasi, lalu sambungkan kembali.
+Buka situs web di peramban. Jika internet berfungsi, coba jaringan tepercaya lain, lalu coba sambungkan kembali ke FuzeVPN.
+Tunggu beberapa menit, lalu coba sambungkan lagi. Jika pesan tetap muncul, buka @6.
+Klik @7 di FuzeVPN dan selesaikan proses masuk ke akun sebelum melanjutkan.
+Jeda aktivitas yang perlu dilindungi. Klik @4, masuk ke akun yang diinginkan, lalu aktifkan kembali VPN.
+Periksa alamat email, tata letak papan ketik, dan penggunaan huruf kapital. Jika perlu, atur ulang kata sandi di situs FuzeVPN.
+Tunggu beberapa menit, lalu klik @1. Jika proses masuk belum selesai, mulai ulang FuzeVPN.
+Tunggu hingga waktu yang ditampilkan habis, lalu coba lagi satu kali saja.
+Buka email terbaru dari FuzeVPN dan klik tautan konfirmasi. Periksa folder spam atau klik @8, lalu masuk kembali.
+Periksa kotak masuk dan folder spam. Jika ada waktu tunggu, tunggu hingga habis sebelum mengeklik @8.
+Masuk kembali ke FuzeVPN dengan akun yang sama, lalu lanjutkan prosesnya.
+Klik @1 untuk memeriksa sesi yang tersimpan. Jika perlu, buka kembali FuzeVPN dari sesi Linux yang biasa Anda gunakan.
+Klik @9 lagi. Pastikan layar masuk muncul sebelum menyerahkan komputer kepada orang lain.
+Tetapkan peramban default di Linux, pastikan peramban bisa dibuka, lalu klik @10.
+Kembali ke FuzeVPN dan pilih opsi masuk dengan email dan kata sandi.
+Tutup tab masuk yang lama. Klik @10 di FuzeVPN dan selesaikan permintaan di tab baru.
+Periksa akun yang aktif di peramban. Ulangi proses masuk dari FuzeVPN dan setujui hanya permintaan Anda sendiri.
+Buka @11 dan periksa langganan yang terkait dengan alamat email Anda. Jika perlu, klik @12 untuk memperpanjangnya.
+Buka @12 dan periksa pembayaran. Jika tagihan sudah dilunasi, hubungi tim dukungan sebelum membayar lagi.
+Periksa koneksi internet dan muat ulang @11. Jika status masih tidak tersedia, periksa langganan Anda di situs web.
+Pilih lokasi dan klik @13. Lalu periksa daftar di @14.
+Di @14, pilih perangkat yang sudah tidak digunakan dan klik @15. Periksa namanya sebelum mengonfirmasi, lalu sambungkan kembali perangkat baru.
+Buka @14 dan klik @3. Jika pesan tetap muncul, pastikan Anda masuk dengan akun yang benar.
+Periksa koneksi internet dan segarkan daftar. Coba hapus perangkat lagi hanya jika masih tercantum.
+Buka kembali FuzeVPN di perangkat terkait dan pastikan koneksi VPN sudah terputus. Hubungi tim dukungan jika pembersihan belum selesai.
+Masuk kembali ke akun awal. Untuk menggunakan akun lain, pilih @16 jika tersedia. Tindakan ini mengganti identitas VPN lokal.
+Periksa akun yang aktif, lalu klik @16 untuk komputer ini. Sambungkan kembali VPN.
+Setelah koneksi VPN terputus, buka @5, pilih “WireGuard”, lalu ulangi proses perpanjangan.
+Buka kembali FuzeVPN di sesi Linux yang biasa Anda gunakan dan coba lagi. Jika pendaftaran masih gagal, hubungi tim dukungan sebelum menghapus perangkat.
+Jeda aktivitas sensitif. Pilih lokasi lain, klik @13, lalu tunggu hingga status berubah menjadi @17 sebelum melanjutkan.
+Agar tetap terlindungi, biarkan kill switch aktif dan coba sambungkan lagi. Untuk mengakses internet tanpa VPN, klik @4 hanya jika Anda bersedia menonaktifkan perlindungan.
+Biarkan FuzeVPN terbuka hingga proses selesai. Jika Anda mengeklik @4 untuk menghentikan proses, perlindungan VPN juga akan dinonaktifkan.
+Segera jeda aktivitas sensitif. Pulihkan koneksi VPN dan tunggu hingga status berubah menjadi @17 sebelum melanjutkan. Untuk memblokir semua lalu lintas saat VPN terputus lagi, aktifkan kill switch dan jangan atur split tunneling ke @51. Jika pesan tetap muncul, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Jeda aktivitas sensitif, klik @4, lalu tunggu konfirmasi. Sambungkan kembali VPN dan pastikan statusnya @17.
+Jangan lanjutkan aktivitas sensitif dulu. Periksa kembali status VPN. Jika status masih tidak diketahui, hubungi tim dukungan.
+Jika Anda ingin menghentikan VPN, klik @4. Tunggu konfirmasi sebelum keluar dari FuzeVPN.
+Masuk ke sesi lokal aktif di komputer ini. Jika perlu, minta administrator menambahkan Anda ke grup fuzevpn, lalu keluar dan masuk kembali ke sesi Linux.
+Minta pengguna yang sedang masuk untuk memutuskan koneksi VPN dari sesinya. Jika perlu, administrator dapat menjalankan @19 setelah memberi tahu pengguna lain. Koneksi VPN akan terputus untuk semua pengguna komputer ini.
+Beri tahu pengguna lain, lalu klik @4 untuk memutuskan koneksi VPN komputer ini. Sambungkan kembali dengan akun Anda.
+Jalankan @48 di terminal, lalu buka kembali FuzeVPN. Jika jaringan masih diblokir dan Anda bersedia menonaktifkan perlindungan untuk seluruh komputer, hentikan layanan dengan @21, jalankan @22, lalu mulai kembali layanan dengan @20. Sambungkan kembali VPN.
+Tunggu percobaan ulang otomatis. Jika jaringan masih diblokir, beri tahu pengguna lain dan jeda aktivitas sensitif. Untuk menonaktifkan perlindungan seluruh komputer, jalankan @21, @22, dan @20 secara berurutan. Lalu sambungkan kembali VPN.
+Tutup lalu buka kembali FuzeVPN. Jika layanan masih tidak tersedia, minta administrator menjalankan @20.
+Tunggu sebentar dan periksa status VPN di aplikasi sebelum menjalankan perintah lagi.
+Perbarui aplikasi dan layanan FuzeVPN melalui pengelola paket distribusi Linux Anda, lalu buka kembali aplikasi.
+Buka kembali FuzeVPN dari sesi Linux yang biasa Anda gunakan. Jika penyimpanan masih tidak bisa diakses, hubungi tim dukungan sebelum menghapus data.
+Tunggu hingga proses awal atau proses yang sedang berjalan selesai. Buka kembali jendela FuzeVPN dari baki sistem jika tersedia, lalu coba lagi.
+Klik @23, pilih @24, lalu cari negara atau kota.
+Periksa koneksi internet dan klik @2. Jika daftar masih kosong, coba protokol @25.
+Buka @26, pilih kota atau server, lalu klik @13.
+Di @26, segarkan daftar dan pilih server lain di kota yang sama atau di kota terdekat.
+Segarkan daftar lokasi dan periksa server yang ditampilkan di layar utama. Jika Anda memerlukan negara tertentu, tunggu konfirmasi negara tersebut sebelum melanjutkan.
+Pilih lokasi lain yang mendukung protokol Anda. Untuk tetap menggunakan kota yang sama, putuskan koneksi VPN dan pilih @25 di @5. Jika @25 sudah dipilih, pilih “OpenVPN”.
+Segarkan daftar lokasi. Jika pesan tetap muncul, putuskan koneksi VPN dan pilih @25 di @5. Jika @25 sudah dipilih, pilih “OpenVPN”.
+Pilih lokasi lain. @25 tidak pernah mencoba OpenVPN: untuk tetap menggunakan kota ini, putuskan koneksi VPN, pilih “OpenVPN” di @5, lalu sambungkan kembali.
+Pilih lokasi lain yang mendukung protokol Anda. Untuk tetap menggunakan kota yang sama, putuskan koneksi VPN dan pilih @25 di @5.
+Biarkan aplikasi terbuka, periksa koneksi internet, lalu klik @27. Tunggu konfirmasi lokasi baru.
+Tunggu hingga perubahan saat ini selesai. Klik @27 sebelum memilih tujuan lain.
+Biarkan FuzeVPN terbuka hingga perubahan selesai dan periksa tujuan yang ditampilkan sebelum menutup aplikasi.
+Klik @2, pilih kembali tujuan, lalu coba lagi. Jika perlu, pilih server lain.
+Segarkan status perubahan. Jika proses masih macet, hubungi tim dukungan dan sebutkan kota yang diminta serta waktu percobaan.
+Tunggu hingga koneksi VPN terputus, buka @5, lalu pilih protokol. Jika ragu, pilih @25, lalu sambungkan kembali VPN.
+Coba lokasi lain. Jika masalah berlanjut, putuskan koneksi VPN, pilih “OpenVPN” secara manual di @5, lalu sambungkan kembali.
+Coba lokasi lain. Jika masalah berlanjut, putuskan koneksi VPN, pilih @25 di @5, lalu sambungkan kembali: pilihan ini juga mencoba mode @41 jika tersedia. Jika @25 sudah dipilih, coba jaringan tepercaya lain.
+Biarkan kill switch aktif. Periksa Wi-Fi atau kabel jaringan, lalu coba sambungkan VPN lagi.
+Periksa koneksi internet. Segarkan daftar lokasi dan coba server WireGuard lain.
+Pilih server lain dan coba sambungkan WireGuard lagi. Jika koneksi masih gagal, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Jeda aktivitas sensitif. Buka kembali FuzeVPN dan coba sambungkan lagi. Jika pesan tetap muncul, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Pilih @25 di pengaturan protokol VPN, lalu sambungkan kembali. Coba lagi protokol yang diinginkan nanti.
+Perbarui FuzeVPN melalui pengelola paket distribusi Linux Anda, lalu buka kembali aplikasi dan pilih protokol yang diinginkan.
+Sambungkan komputer ini ke jaringan tepercaya lain dan mulai ulang mode @41 untuk memperbarui akses.
+Tunggu beberapa menit tanpa mencoba menyambungkan kembali, lalu coba lagi satu kali.
+Coba lokasi lain, lalu pilih “OpenVPN” secara manual. Jika koneksi masih gagal, coba jaringan tepercaya lain. Jika tidak ada jaringan yang berhasil, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Instal paket openvpn versi 2.5 atau lebih baru. Di Debian atau Ubuntu, gunakan @29. Di Fedora, gunakan @30. Lalu coba sambungkan lagi.
+Pastikan paket openvpn sudah terinstal dan menggunakan versi terbaru. Buka kembali FuzeVPN dan coba lagi. Jika perlu, pilih @25.
+Masuk ke akun tempat perangkat ini terdaftar, lalu klik @31.
+Periksa akun yang aktif, lalu klik @31 jika tersedia. Jika masalah berlanjut, hubungi tim dukungan.
+Biarkan kill switch aktif jika Anda ingin mempertahankan pemblokiran. Coba sambungkan OpenVPN lagi. Jika perpanjangan masih gagal, hubungi tim dukungan.
+Coba sambungkan lagi dengan profil yang ada. Jika FuzeVPN menawarkan @31, gunakan opsi tersebut.
+Tunggu sebentar, lalu coba sambungkan OpenVPN lagi tanpa membuat perangkat baru.
+Coba lagi nanti atau pilih @25 di pengaturan protokol VPN.
+Coba sambungkan OpenVPN sekali lagi. Jika sertifikat masih belum dikonfirmasi, hubungi tim dukungan.
+Periksa tanggal dan waktu di Linux. Coba lagi di jaringan tepercaya. Jika peringatan tetap muncul, jangan paksa koneksi dan hubungi tim dukungan.
+Pilih server OpenVPN lain. Jika batas waktu kembali terlampaui, coba jaringan tepercaya lain.
+Perbarui OpenVPN dan FuzeVPN, lalu coba lagi. Sementara itu, Anda bisa memilih “WireGuard” di @5.
+Buka kembali @5, ubah lagi pilihan Anda, lalu pastikan pilihan tersebut tetap tersimpan setelah aplikasi dibuka kembali.
+Segarkan daftar lokasi, pilih kembali server, lalu periksa favorit atau pilihan Anda setelah membuka kembali aplikasi.
+Jeda aktivitas sensitif, klik @4, ubah pengaturan yang diinginkan, lalu sambungkan kembali VPN.
+Setelah koneksi VPN terputus, buka @5, lalu @32. Periksa setiap perlindungan dan ubah yang tidak sesuai untuk Anda: setiap perubahan langsung disimpan. Jika semuanya sudah sesuai, ubah salah satu, lalu kembalikan seperti semula agar semuanya disimpan lagi. Setelah itu, sambungkan kembali VPN.
+Coba lagi. Jika pesan muncul kembali, buka kembali FuzeVPN dan hapus rentang yang sudah tidak diperlukan: daftar dibatasi hingga 16 rentang. Pastikan juga disk tidak penuh.
+Perbarui FuzeVPN melalui pengelola paket distribusi Linux Anda, lalu buka kembali aplikasi. Jika pesan tetap muncul dan Anda bersedia menghapus kedua daftar alamat, jalankan @43 di terminal, buka kembali FuzeVPN, dan masukkan kembali alamat Anda di @33.
+Masukkan alamat seperti @34 atau rentang seperti @35, tanpa nama domain atau port.
+Masukkan alamat sebenarnya dari perangkat atau jaringan yang diinginkan. Jangan gunakan alamat loopback seperti @36.
+Periksa daftar yang ada. Jika alamat atau rentang sudah tercantum, sisakan satu entri saja.
+Hapus rentang yang sudah tidak diperlukan sebelum menambahkan rentang lain. Pastikan mode yang dipilih masih sesuai dengan kebutuhan Anda.
+Tambahkan alamat atau rentang yang diinginkan dan periksa mode split tunneling sebelum menyambungkan kembali VPN.
+Periksa koneksi, buka kembali @5, lalu periksa status @37. Coba lagi nanti jika pengaturan masih tidak tersedia.
+Baca pesan yang ditampilkan di bawah judul ini dan cari pesan tersebut di bantuan ini. Jika tidak ada, jalankan @42 di terminal, buka @6, lalu @40, dan kirimkan hasilnya.
+FuzeVPN tidak dapat membaca protokol koneksi yang sedang berjalan. Tunggu sebentar, lalu tutup dan buka kembali FuzeVPN. Jika tampilannya tetap sama, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Periksa koneksi internet dan coba lagi. Jika pesan tetap muncul, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Periksa Wi-Fi atau kabel jaringan, lalu coba lagi. Jika perlu, coba jaringan tepercaya lain.
+Tunggu satu menit: pesan akan hilang setelah pengaturan dipulihkan. Jika pesan masih ada, jalankan @44 di terminal. Jika situs web masih tidak bisa dibuka, putuskan lalu sambungkan kembali Wi-Fi atau kabel jaringan.
+Jalankan @45 di terminal. Jika huruf @46 muncul, buka kunci berkas dengan @47, lalu sambungkan kembali VPN. Pastikan juga disk tidak penuh. Server atau protokol lain akan gagal dengan cara yang sama.
+Klik @49: FuzeVPN akan menambahkan komputer ini ke akun Anda dan menyambungkannya. Jika sebelumnya komputer ini sudah ada di akun dan bukan Anda yang menghapusnya, periksa daftar di @14, lalu atur ulang kata sandi Anda di situs FuzeVPN.
+Di @14, temukan komputer ini, klik @50, lalu konfirmasikan. Setelah itu, klik @13: FuzeVPN akan membuat kunci baru.
+Di @14, lihat lokasi komputer ini. Untuk mempertahankannya, pilih kembali lokasi tersebut di @26 dan coba sambungkan lagi. Untuk menggantinya, perbarui FuzeVPN dan coba lagi. Jika pesan muncul kembali, klik @50 dan konfirmasikan. Lalu pilih lokasi baru dan klik @13.
+Tunggu hingga koneksi lain, yang dimulai di terminal atau sesi lain, selesai. Lalu coba sambungkan lagi di FuzeVPN.
+Tunggu satu menit: koneksi mungkin pulih dengan sendirinya. Jika tidak, periksa Wi-Fi atau kabel jaringan, lalu klik @1. Jika masalah berlanjut, pilih lokasi lain dan coba lagi.
+Putuskan VPN lain: aplikasi, koneksi VPN di pengaturan jaringan Linux, layanan yang berjalan saat komputer dinyalakan. Setelah itu, FuzeVPN akan memulihkan koneksi dalam beberapa detik. Jika Anda tidak menemukan programnya, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Agar tetap terlindungi, buka situs web di perangkat lain, misalnya ponsel Anda. Jika tidak, jeda aktivitas sensitif, klik @4, buka situs web, lalu sambungkan kembali VPN.
+Perbarui FuzeVPN melalui pengelola paket distribusi Linux Anda dan mulai ulang komputer. Setelah itu, ubah pengaturannya.
+Koneksi yang sedang berjalan tetap menggunakan pengaturan sebelumnya. Untuk menerapkan perubahan sekarang, jeda aktivitas sensitif, klik @4, lalu sambungkan kembali VPN.
+Setelah koneksi VPN terputus, buka @5, lalu @32. Di @33, hapus rentang yang mencakup alamat VPN, biasanya yang paling luas, atau ganti dengan alamat yang diperlukan saja. Lalu sambungkan kembali VPN.
+Sambungkan ke jaringan Wi-Fi lain atau hotspot seluler, lalu coba lagi. Jika pesan muncul kembali, hentikan kontainer dan mesin virtual: jaringannya mungkin menggunakan alamat yang sama.
+Jika Anda memerlukan perlindungan ini, putuskan koneksi VPN. Di @33, pilih @52 atau nonaktifkan split tunneling, lalu sambungkan kembali VPN.
+Klik @24 untuk memilih server lain. Jika Anda memerlukan P2P, segarkan daftar lokasi nanti.
+Buka peramban, lalu selesaikan verifikasi di halaman jaringan. Jika halaman itu tidak muncul, putuskan lalu sambungkan kembali Wi-Fi atau kabel jaringan. Setelah itu, coba lagi di FuzeVPN.

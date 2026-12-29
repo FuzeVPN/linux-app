@@ -1,0 +1,122 @@
+Reconnectez le Wi-Fi ou rebranchez le câble réseau. Vérifiez que vous pouvez ouvrir un site, puis cliquez sur @1.
+Rétablissez votre connexion Internet, puis cliquez sur @2 si la liste reste vide.
+Reconnectez-vous à Internet, puis cliquez sur @3.
+Fermez les applications sensibles. Si vous acceptez de naviguer sans VPN, cliquez sur @4, ouvrez le navigateur et validez la page du réseau. Reconnectez le VPN avant de reprendre vos activités.
+Dans @5, choisissez @41 si cette option est proposée. Si le service reste inaccessible, essayez un autre réseau de confiance.
+Vérifiez la date, l’heure et le fuseau horaire dans les paramètres de Linux. Activez la synchronisation automatique ou corrigez l’heure manuellement, puis relancez la connexion.
+Pour garder la protection, ouvrez les paramètres de date et d’heure de Linux, désactivez le réglage automatique, corrigez l’heure vous-même et relancez la connexion. Une fois connecté, réactivez le réglage automatique. Si vous acceptez de naviguer un moment sans VPN, cliquez plutôt sur @4, vérifiez que le réglage automatique est activé, attendez que l’heure soit synchronisée, puis reconnectez-vous.
+Ouvrez un site dans le navigateur. Si Internet fonctionne, essayez un autre réseau de confiance, puis relancez la connexion à FuzeVPN.
+Patientez quelques minutes, puis relancez la connexion. Si le message persiste, ouvrez @6.
+Cliquez sur @7 dans FuzeVPN et terminez la connexion au compte avant de reprendre.
+Suspendez les activités à protéger. Cliquez sur @4, connectez-vous au compte voulu, puis réactivez le VPN.
+Vérifiez l’adresse e-mail, la disposition du clavier et les majuscules. Si nécessaire, réinitialisez votre mot de passe sur le site FuzeVPN.
+Patientez quelques minutes puis cliquez sur @1. Si la connexion reste incomplète, relancez FuzeVPN.
+Attendez la fin du délai affiché avant de faire une seule nouvelle tentative.
+Ouvrez le dernier e-mail de FuzeVPN et cliquez sur le lien de confirmation. Vérifiez les courriers indésirables ou cliquez sur @8, puis reconnectez-vous.
+Vérifiez votre boîte de réception et les courriers indésirables. Attendez la fin du délai éventuel avant de cliquer sur @8.
+Reconnectez-vous dans FuzeVPN avec le même compte, puis reprenez l’opération.
+Cliquez sur @1 pour vérifier la session enregistrée. Si nécessaire, rouvrez FuzeVPN depuis votre session Linux habituelle.
+Cliquez à nouveau sur @9. Vérifiez que l’écran de connexion apparaît avant de laisser l’ordinateur à quelqu’un.
+Définissez un navigateur par défaut dans Linux, vérifiez qu’il s’ouvre, puis cliquez sur @10.
+Revenez dans FuzeVPN et choisissez la connexion par e-mail avec votre mot de passe.
+Fermez les anciens onglets de connexion. Cliquez sur @10 depuis FuzeVPN et terminez la demande dans le nouvel onglet.
+Vérifiez le compte ouvert dans le navigateur. Relancez la connexion depuis FuzeVPN et validez uniquement votre propre demande.
+Ouvrez @11 et vérifiez l’abonnement associé à votre adresse e-mail. Si nécessaire, cliquez sur @12 pour le renouveler.
+Ouvrez @12 et vérifiez le paiement. Si vous avez déjà réglé la facture, contactez l’assistance avant de payer à nouveau.
+Vérifiez votre connexion Internet et rechargez @11. Consultez votre abonnement sur le site si le statut reste indisponible.
+Choisissez un emplacement et cliquez sur @13. Vérifiez ensuite la liste dans @14.
+Dans @14, sélectionnez un appareil que vous n’utilisez plus et cliquez sur @15. Vérifiez le nom avant de confirmer, puis reconnectez le nouvel appareil.
+Ouvrez @14 et cliquez sur @3. Si le message persiste, vérifiez que le bon compte est connecté.
+Vérifiez Internet, actualisez la liste et réessayez le retrait uniquement si l’appareil y figure encore.
+Rouvrez FuzeVPN sur l’appareil concerné et vérifiez que le VPN est déconnecté. Contactez l’assistance si le nettoyage reste incomplet.
+Reconnectez-vous au compte d’origine. Pour utiliser un autre compte, choisissez @16 si proposé. Cette action remplace l’identité VPN locale.
+Vérifiez le compte connecté puis cliquez sur @16 pour cet ordinateur. Reconnectez le VPN.
+Une fois le VPN déconnecté, ouvrez @5, choisissez « WireGuard » et relancez le renouvellement.
+Rouvrez FuzeVPN dans votre session Linux habituelle et réessayez. Si l’inscription échoue encore, contactez l’assistance avant de retirer un appareil.
+Suspendez les activités sensibles. Sélectionnez un autre emplacement, cliquez sur @13 et attendez l’état @17 avant de reprendre.
+Pour rester protégé, laissez le kill switch actif et réessayez la connexion. Pour accéder à Internet sans VPN, cliquez sur @4 uniquement si vous acceptez de lever la protection.
+Laissez FuzeVPN ouvert jusqu’à la fin de l’opération. Pour l’interrompre, @4 retire aussi les protections du VPN.
+Suspendez immédiatement les activités sensibles. Rétablissez la connexion VPN et attendez l’état @17 avant de reprendre. Pour bloquer tout le trafic à la prochaine coupure, activez le kill switch et ne réglez pas le tunnel fractionné sur @51. Si le message persiste, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Suspendez les activités sensibles, cliquez sur @4 et attendez la confirmation. Reconnectez le VPN et vérifiez l’état @17.
+Laissez les activités sensibles en pause. Relancez la vérification de l’état du VPN. Si l’état reste inconnu, contactez l’assistance.
+Si vous souhaitez arrêter le VPN, cliquez sur @4. Attendez la confirmation avant de quitter FuzeVPN.
+Ouvrez une session locale active sur cet ordinateur. Si nécessaire, demandez à l’administrateur de vous ajouter au groupe fuzevpn, puis fermez et rouvrez votre session Linux.
+Demandez à la personne connectée de couper le VPN depuis sa session. Si nécessaire, un administrateur peut exécuter @19 après avoir prévenu les autres utilisateurs. La coupure concerne tout l’ordinateur.
+Prévenez les autres utilisateurs puis cliquez sur @4 pour libérer le VPN de l’ordinateur. Reconnectez-le avec votre compte.
+Dans un terminal, lancez @48, puis rouvrez FuzeVPN. Si le réseau reste bloqué et que vous acceptez de retirer la protection de tout l’ordinateur, arrêtez le service avec @21, lancez @22, puis redémarrez le service avec @20. Reconnectez le VPN.
+Attendez la nouvelle tentative automatique. Si le blocage persiste, prévenez les autres utilisateurs et suspendez les activités sensibles. Pour retirer la protection de tout l’ordinateur, exécutez successivement @21, @22 et @20. Reconnectez ensuite le VPN.
+Fermez puis rouvrez FuzeVPN. Si le service reste indisponible, demandez à un administrateur de lancer @20.
+Attendez quelques instants et vérifiez l’état du VPN dans l’application avant de relancer la commande.
+Mettez à jour l’application et le service FuzeVPN avec le gestionnaire de paquets de votre distribution, puis rouvrez l’application.
+Rouvrez FuzeVPN depuis votre session Linux habituelle. Si le stockage reste inaccessible, contactez l’assistance avant de supprimer des données.
+Attendez la fin du démarrage ou de l’opération en cours. Rouvrez la fenêtre FuzeVPN depuis la barre système si elle est disponible, puis réessayez.
+Cliquez sur @23, sélectionnez @24 et recherchez le pays ou la ville.
+Vérifiez votre connexion Internet et cliquez sur @2. Si la liste reste vide, essayez le protocole @25.
+Ouvrez @26, sélectionnez une ville ou un serveur, puis cliquez sur @13.
+Dans @26, actualisez la liste et choisissez un autre serveur dans la même ville ou dans une ville proche.
+Actualisez les emplacements et vérifiez le serveur indiqué sur l’écran principal. Si vous avez besoin d’un pays précis, attendez sa confirmation avant de reprendre.
+Choisissez un autre emplacement compatible avec votre protocole. Pour garder la ville, déconnectez le VPN et sélectionnez @25 dans @5. Si @25 est déjà sélectionné, choisissez « OpenVPN ».
+Actualisez les emplacements. Si le message persiste, déconnectez le VPN et sélectionnez @25 dans @5. Si @25 est déjà sélectionné, choisissez « OpenVPN ».
+Choisissez un autre emplacement. @25 n’essaie jamais OpenVPN : pour garder cette ville, déconnectez le VPN, choisissez « OpenVPN » dans @5, puis reconnectez-vous.
+Choisissez un autre emplacement compatible avec votre protocole. Pour garder la ville, déconnectez le VPN et sélectionnez @25 dans @5.
+Laissez l’application ouverte, vérifiez Internet puis cliquez sur @27. Attendez la confirmation du nouvel emplacement.
+Attendez la fin du changement en cours. Cliquez sur @27 avant de choisir une autre destination.
+Gardez FuzeVPN ouvert jusqu’à la fin du changement et vérifiez la destination affichée avant de fermer l’application.
+Cliquez sur @2, sélectionnez à nouveau la destination et réessayez. Si nécessaire, choisissez un autre serveur.
+Actualisez le suivi. Si le changement reste bloqué, contactez l’assistance en précisant la ville demandée et l’heure de la tentative.
+Attendez la déconnexion du VPN, ouvrez @5 et choisissez un protocole. Sélectionnez @25 en cas de doute, puis reconnectez le VPN.
+Essayez un autre emplacement. Si le problème persiste, déconnectez le VPN et choisissez explicitement « OpenVPN » dans @5, puis reconnectez-vous.
+Essayez un autre emplacement. Si le problème persiste, déconnectez le VPN, sélectionnez @25 dans @5, puis reconnectez-vous : ce choix essaie aussi le mode @41 s’il est disponible. Si @25 est déjà sélectionné, essayez un autre réseau de confiance.
+Laissez le kill switch actif. Vérifiez le Wi-Fi ou le câble réseau, puis réessayez la connexion VPN.
+Vérifiez votre connexion Internet. Actualisez les emplacements et essayez un autre serveur WireGuard.
+Choisissez un autre serveur et relancez WireGuard. Si la connexion échoue encore, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Suspendez les activités sensibles. Rouvrez FuzeVPN et réessayez la connexion. Si le message persiste, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Sélectionnez @25 dans les réglages du protocole VPN, puis reconnectez-vous. Réessayez le protocole souhaité plus tard.
+Mettez à jour FuzeVPN avec le gestionnaire de paquets de votre distribution, puis rouvrez l’application et sélectionnez le protocole souhaité.
+Connectez cet ordinateur à un autre réseau de confiance et relancez le mode @41 pour renouveler les accès.
+Attendez quelques minutes sans relancer la connexion, puis réessayez une fois.
+Essayez un autre emplacement, puis sélectionnez manuellement « OpenVPN ». Si la connexion échoue encore, testez un autre réseau de confiance. Si aucun réseau ne convient, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Installez le paquet openvpn en version 2.5 ou ultérieure. Sur Debian ou Ubuntu, utilisez @29. Sur Fedora, utilisez @30. Relancez ensuite la connexion.
+Vérifiez que le paquet openvpn est installé et à jour. Rouvrez FuzeVPN et réessayez. Si nécessaire, choisissez @25.
+Connectez-vous au compte auquel appartient cet appareil, puis cliquez sur @31.
+Vérifiez le compte actif puis cliquez sur @31 si cette option est proposée. Si le problème persiste, contactez l’assistance.
+Gardez le kill switch actif si vous souhaitez maintenir le blocage. Réessayez la connexion OpenVPN. Si le renouvellement échoue encore, contactez l’assistance.
+Relancez la connexion avec le profil existant. Si FuzeVPN propose @31, utilisez cette option.
+Patientez quelques instants, puis relancez la connexion OpenVPN sans créer de nouvel appareil.
+Réessayez plus tard ou choisissez @25 dans les réglages du protocole VPN.
+Retentez la connexion OpenVPN une fois. Si le certificat reste non confirmé, contactez l’assistance.
+Vérifiez la date et l’heure de Linux. Réessayez sur un réseau de confiance. Si l’alerte persiste, ne forcez pas la connexion et contactez l’assistance.
+Choisissez un autre serveur OpenVPN. Si le délai est à nouveau dépassé, essayez un autre réseau de confiance.
+Mettez à jour OpenVPN et FuzeVPN, puis réessayez. En attendant, vous pouvez sélectionner « WireGuard » dans @5.
+Rouvrez @5, modifiez à nouveau le choix et vérifiez qu’il est conservé après réouverture de l’application.
+Actualisez les emplacements, sélectionnez à nouveau le serveur et vérifiez vos favoris ou votre sélection après réouverture.
+Suspendez les activités sensibles, cliquez sur @4, modifiez les réglages souhaités et reconnectez le VPN.
+Une fois le VPN déconnecté, ouvrez @5 puis @32. Vérifiez chaque protection et modifiez celles qui ne vous conviennent pas : chaque changement est enregistré aussitôt. Si toutes vous conviennent, changez-en une, puis remettez-la comme avant pour les enregistrer à nouveau. Reconnectez ensuite le VPN.
+Réessayez. Si le message revient, rouvrez FuzeVPN et retirez les plages devenues inutiles : la liste est limitée à 16 plages. Vérifiez aussi que le disque n’est pas plein.
+Mettez à jour FuzeVPN avec le gestionnaire de paquets de votre distribution, puis rouvrez l’application. Si le message persiste et que vous acceptez d’effacer les deux listes d’adresses, lancez @43 dans un terminal, rouvrez FuzeVPN et saisissez à nouveau vos adresses dans @33.
+Saisissez une adresse comme @34 ou une plage comme @35, sans nom de domaine ni port.
+Indiquez l’adresse réelle de l’appareil ou du réseau voulu. N’utilisez pas une adresse de boucle locale comme @36.
+Vérifiez la liste existante. Si l’adresse ou la plage y figure déjà, conservez une seule entrée.
+Retirez une plage devenue inutile avant d’en ajouter une autre. Vérifiez que le mode sélectionné correspond toujours à votre besoin.
+Ajoutez l’adresse ou la plage voulue et vérifiez le mode du tunnel fractionné avant de vous reconnecter.
+Vérifiez votre connexion, rouvrez @5 puis contrôlez l’état de @37. Réessayez plus tard si le réglage reste indisponible.
+Lisez le message affiché sous ce titre et recherchez-le dans cette aide. S’il n’y figure pas, lancez @42 dans un terminal, ouvrez @6 puis @40 et transmettez le résultat.
+FuzeVPN n’a pas pu lire le protocole de la connexion en cours. Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Vérifiez le Wi-Fi ou le câble réseau, puis réessayez. Si nécessaire, essayez un autre réseau de confiance.
+Attendez une minute : le message disparaît quand les réglages sont rétablis. S’il reste, exécutez @44 dans un terminal. Si les sites ne s’ouvrent toujours pas, déconnectez puis reconnectez le Wi-Fi ou le câble réseau.
+Dans un terminal, exécutez @45. Si la lettre @46 apparaît, déverrouillez le fichier avec @47, puis reconnectez le VPN. Vérifiez aussi que le disque n’est pas plein. Un autre serveur ou un autre protocole échouerait de la même façon.
+Cliquez sur @49 : FuzeVPN ajoute cet ordinateur à votre compte et se connecte. S’il y figurait déjà et que vous ne l’avez pas retiré, vérifiez la liste dans @14, puis réinitialisez votre mot de passe sur le site FuzeVPN.
+Dans @14, trouvez cet ordinateur, cliquez sur @50 et confirmez. Cliquez ensuite sur @13 : FuzeVPN crée de nouvelles clés.
+Dans @14, regardez l’emplacement de cet ordinateur. Pour le garder, choisissez-le à nouveau dans @26 et relancez la connexion. Pour en changer, mettez FuzeVPN à jour et réessayez. Si le message revient, cliquez sur @50 et confirmez. Choisissez ensuite le nouvel emplacement et cliquez sur @13.
+Attendez la fin de l’autre connexion, lancée dans un terminal ou une autre session. Relancez ensuite la connexion dans FuzeVPN.
+Attendez une minute : la connexion peut revenir seule. Sinon, vérifiez le Wi-Fi ou le câble réseau, puis cliquez sur @1. Si le problème persiste, choisissez un autre emplacement et réessayez.
+Déconnectez les autres VPN : applications, connexions VPN des paramètres réseau de Linux, services lancés au démarrage. FuzeVPN reprend ensuite la connexion en quelques secondes. Si vous ne trouvez pas le programme, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Pour rester protégé, ouvrez le site sur un autre appareil, par exemple votre téléphone. Sinon, suspendez les activités sensibles, cliquez sur @4, ouvrez le site, puis reconnectez le VPN.
+Mettez à jour FuzeVPN avec le gestionnaire de paquets de votre distribution et redémarrez l’ordinateur. Modifiez ensuite le réglage.
+La connexion en cours garde les réglages précédents. Pour appliquer le changement maintenant, suspendez les activités sensibles, cliquez sur @4, puis reconnectez le VPN.
+Une fois le VPN déconnecté, ouvrez @5 puis @32. Dans @33, retirez la plage qui contient l’adresse du VPN, en général la plus large, ou remplacez-la par les seules adresses utiles. Reconnectez ensuite le VPN.
+Connectez-vous à un autre réseau Wi-Fi ou à un partage de connexion, puis réessayez. Si le message revient, arrêtez les conteneurs et les machines virtuelles : leur réseau utilise peut-être la même adresse.
+Si vous avez besoin de cette protection, déconnectez le VPN. Dans @33, choisissez @52 ou désactivez le tunnel fractionné, puis reconnectez le VPN.
+Cliquez sur @24 pour choisir un autre serveur. Si vous avez besoin du P2P, actualisez les emplacements plus tard.
+Ouvrez le navigateur et validez la page du réseau. Si elle ne s’affiche pas, déconnectez puis reconnectez le Wi-Fi ou le câble réseau. Réessayez ensuite dans FuzeVPN.

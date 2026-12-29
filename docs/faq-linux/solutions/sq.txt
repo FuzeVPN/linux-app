@@ -1,0 +1,122 @@
+Rilidhuni me Wi-Fi ose lidhni sërish kabllon e rrjetit. Sigurohuni që mund të hapni një faqe interneti, pastaj klikoni @1.
+Rivendosni lidhjen me internetin, pastaj klikoni @2 nëse lista mbetet bosh.
+Rilidhuni me internetin, pastaj klikoni @3.
+Mbyllni aplikacionet që përmbajnë të dhëna të ndjeshme. Nëse pranoni të shfletoni pa VPN, klikoni @4, hapni shfletuesin dhe përfundoni konfirmimin në faqen e rrjetit. Rilidhni VPN-në para se të rifilloni aktivitetet.
+Te @5, zgjidhni @41 nëse ky opsion ofrohet. Nëse ende nuk keni qasje në shërbim, provoni një rrjet tjetër të besuar.
+Kontrolloni datën, orën dhe zonën kohore te cilësimet e Linux. Aktivizoni sinkronizimin automatik ose korrigjoni orën manualisht, pastaj provoni të lidheni sërish.
+Për të ruajtur mbrojtjen, hapni cilësimet e datës dhe orës në Linux, çaktivizoni rregullimin automatik, korrigjoni vetë orën dhe provoni të lidheni sërish. Pasi të lidheni, riaktivizoni rregullimin automatik. Nëse pranoni të shfletoni për pak kohë pa VPN, në vend të kësaj klikoni @4, sigurohuni që rregullimi automatik është aktiv, prisni të sinkronizohet ora, pastaj rilidhuni.
+Hapni një faqe interneti në shfletues. Nëse interneti funksionon, provoni një rrjet tjetër të besuar, pastaj provoni sërish të lidheni me FuzeVPN.
+Prisni disa minuta, pastaj provoni të lidheni sërish. Nëse mesazhi vazhdon të shfaqet, hapni @6.
+Klikoni @7 në FuzeVPN dhe përfundoni hyrjen në llogari para se të vazhdoni.
+Pezulloni aktivitetet që kërkojnë mbrojtje. Klikoni @4, hyni në llogarinë e dëshiruar, pastaj riaktivizoni VPN-në.
+Kontrolloni adresën e emailit, paraqitjen e tastierës dhe shkronjat e mëdha. Nëse nevojitet, rivendosni fjalëkalimin në faqen e FuzeVPN.
+Prisni disa minuta, pastaj klikoni @1. Nëse lidhja nuk përfundon, rinisni FuzeVPN.
+Prisni të mbarojë koha e treguar, pastaj provoni edhe një herë të vetme.
+Hapni emailin më të fundit nga FuzeVPN dhe klikoni lidhjen e konfirmimit. Kontrolloni dosjen e mesazheve të padëshiruara ose klikoni @8, pastaj hyni sërish në llogari.
+Kontrolloni mesazhet e marra dhe ato të padëshiruara. Nëse shfaqet një kohë pritjeje, prisni të mbarojë para se të klikoni @8.
+Hyni sërish në FuzeVPN me të njëjtën llogari, pastaj vazhdoni veprimin.
+Klikoni @1 për të kontrolluar sesionin e ruajtur. Nëse nevojitet, rihapni FuzeVPN nga sesioni juaj i zakonshëm në Linux.
+Klikoni sërish @9. Sigurohuni që të shfaqet ekrani i hyrjes para se t’ia lini kompjuterin dikujt tjetër.
+Caktoni një shfletues të parazgjedhur në Linux, sigurohuni që hapet, pastaj klikoni @10.
+Kthehuni në FuzeVPN dhe zgjidhni hyrjen me email dhe fjalëkalim.
+Mbyllni skedat e vjetra të hyrjes. Klikoni @10 në FuzeVPN dhe përfundoni kërkesën në skedën e re.
+Kontrolloni se me cilën llogari keni hyrë në shfletues. Rinisni hyrjen nga FuzeVPN dhe miratoni vetëm kërkesën tuaj.
+Hapni @11 dhe kontrolloni abonimin e lidhur me adresën tuaj të emailit. Nëse nevojitet, klikoni @12 për ta rinovuar.
+Hapni @12 dhe kontrolloni pagesën. Nëse e keni paguar tashmë faturën, kontaktoni ekipin e mbështetjes para se të paguani sërish.
+Kontrolloni lidhjen me internetin dhe ringarkoni @11. Nëse gjendja ende nuk shfaqet, kontrolloni abonimin në faqen e internetit.
+Zgjidhni një vendndodhje dhe klikoni @13. Pastaj kontrolloni listën te @14.
+Te @14, zgjidhni një pajisje që nuk e përdorni më dhe klikoni @15. Kontrolloni emrin para se të konfirmoni, pastaj rilidhni pajisjen e re.
+Hapni @14 dhe klikoni @3. Nëse mesazhi vazhdon të shfaqet, sigurohuni që keni hyrë në llogarinë e duhur.
+Kontrolloni lidhjen me internetin, rifreskoni listën dhe provoni sërish ta hiqni pajisjen vetëm nëse ajo figuron ende aty.
+Rihapni FuzeVPN në pajisjen përkatëse dhe sigurohuni që VPN-ja është shkëputur. Nëse pastrimi nuk përfundon, kontaktoni ekipin e mbështetjes.
+Hyni sërish në llogarinë fillestare. Për të përdorur një llogari tjetër, zgjidhni @16 nëse ofrohet. Ky veprim zëvendëson identitetin lokal të VPN-së.
+Kontrolloni llogarinë me të cilën keni hyrë, pastaj klikoni @16 për këtë kompjuter. Rilidhni VPN-në.
+Pasi të shkëputet VPN-ja, hapni @5, zgjidhni «WireGuard» dhe rinisni rinovimin.
+Rihapni FuzeVPN në sesionin tuaj të zakonshëm në Linux dhe provoni sërish. Nëse regjistrimi dështon përsëri, kontaktoni ekipin e mbështetjes para se të hiqni ndonjë pajisje.
+Pezulloni aktivitetet e ndjeshme. Zgjidhni një vendndodhje tjetër, klikoni @13 dhe prisni të shfaqet gjendja @17 para se të vazhdoni.
+Për të ruajtur mbrojtjen, mbajeni aktiv funksionin kill switch dhe provoni të lidheni sërish. Për të hyrë në internet pa VPN, klikoni @4 vetëm nëse pranoni të hiqni mbrojtjen.
+Mbajeni FuzeVPN hapur derisa të përfundojë veprimi. Nëse e ndërprisni duke klikuar @4, hiqen edhe mbrojtjet e VPN-së.
+Pezulloni menjëherë aktivitetet e ndjeshme. Rivendosni lidhjen VPN dhe prisni të shfaqet gjendja @17 para se të vazhdoni. Për të bllokuar të gjithë trafikun në ndërprerjen e ardhshme, aktivizoni funksionin kill switch dhe mos e vendosni tunelin e ndarë në @51. Nëse mesazhi vazhdon të shfaqet, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Pezulloni aktivitetet e ndjeshme, klikoni @4 dhe prisni konfirmimin. Rilidhni VPN-në dhe verifikoni që shfaqet gjendja @17.
+Mbajini pezull aktivitetet e ndjeshme. Kontrolloni sërish gjendjen e VPN-së. Nëse gjendja mbetet e panjohur, kontaktoni ekipin e mbështetjes.
+Nëse doni ta ndalni VPN-në, klikoni @4. Prisni konfirmimin para se të dilni nga FuzeVPN.
+Hapni një sesion lokal aktiv në këtë kompjuter. Nëse nevojitet, kërkojini administratorit t’ju shtojë në grupin fuzevpn, pastaj mbyllni dhe rihapni sesionin në Linux.
+Kërkojini përdoruesit të lidhur ta shkëputë VPN-në nga sesioni i vet. Nëse nevojitet, një administrator mund të ekzekutojë @19 pasi të njoftojë përdoruesit e tjerë. Shkëputja prek të gjithë kompjuterin.
+Njoftoni përdoruesit e tjerë, pastaj klikoni @4 për të liruar VPN-në e kompjuterit. Rilidheni me llogarinë tuaj.
+Në një terminal, ekzekutoni @48, pastaj rihapni FuzeVPN. Nëse rrjeti mbetet i bllokuar dhe pranoni të hiqni mbrojtjen e të gjithë kompjuterit, ndaloni shërbimin me @21, ekzekutoni @22, pastaj rinisni shërbimin me @20. Rilidhni VPN-në.
+Prisni përpjekjen e radhës automatike. Nëse bllokimi vazhdon, njoftoni përdoruesit e tjerë dhe pezulloni aktivitetet e ndjeshme. Për të hequr mbrojtjen e të gjithë kompjuterit, ekzekutoni me radhë @21, @22 dhe @20. Pastaj rilidhni VPN-në.
+Mbyllni dhe rihapni FuzeVPN. Nëse shërbimi mbetet i padisponueshëm, kërkojini një administratori të ekzekutojë @20.
+Prisni pak dhe kontrolloni gjendjen e VPN-së në aplikacion para se ta ekzekutoni sërish komandën.
+Përditësoni aplikacionin dhe shërbimin FuzeVPN me menaxherin e paketave të shpërndarjes suaj, pastaj rihapni aplikacionin.
+Rihapni FuzeVPN nga sesioni juaj i zakonshëm në Linux. Nëse ende nuk keni qasje në hapësirën e ruajtjes, kontaktoni ekipin e mbështetjes para se të fshini të dhëna.
+Prisni të përfundojë nisja ose veprimi në vazhdim. Rihapni dritaren e FuzeVPN nga zona e njoftimeve të sistemit nëse është e disponueshme, pastaj provoni sërish.
+Klikoni @23, zgjidhni @24 dhe kërkoni shtetin ose qytetin.
+Kontrolloni lidhjen me internetin dhe klikoni @2. Nëse lista mbetet bosh, provoni opsionin @25 për protokollin.
+Hapni @26, zgjidhni një qytet ose server, pastaj klikoni @13.
+Te @26, rifreskoni listën dhe zgjidhni një server tjetër në të njëjtin qytet ose në një qytet të afërt.
+Rifreskoni vendndodhjet dhe kontrolloni serverin që shfaqet në ekranin kryesor. Nëse ju duhet një shtet i caktuar, prisni të konfirmohet para se të vazhdoni.
+Zgjidhni një vendndodhje tjetër që mbështet protokollin tuaj. Për të mbajtur të njëjtin qytet, shkëputni VPN-në dhe zgjidhni @25 te @5. Nëse @25 është zgjedhur tashmë, zgjidhni «OpenVPN».
+Përditësoni vendndodhjet. Nëse mesazhi vazhdon të shfaqet, shkëputni VPN-në dhe zgjidhni @25 te @5. Nëse @25 është zgjedhur tashmë, zgjidhni «OpenVPN».
+Zgjidhni një vendndodhje tjetër. Opsioni @25 nuk e provon kurrë OpenVPN: për të mbajtur këtë qytet, shkëputni VPN-në, zgjidhni «OpenVPN» te @5, pastaj rilidhuni.
+Zgjidhni një vendndodhje tjetër që mbështet protokollin tuaj. Për të mbajtur të njëjtin qytet, shkëputni VPN-në dhe zgjidhni @25 te @5.
+Mbajeni aplikacionin hapur, kontrolloni lidhjen me internetin, pastaj klikoni @27. Prisni konfirmimin e vendndodhjes së re.
+Prisni të përfundojë ndryshimi në vazhdim. Klikoni @27 para se të zgjidhni një destinacion tjetër.
+Mbajeni FuzeVPN hapur derisa të përfundojë ndryshimi dhe kontrolloni destinacionin e shfaqur para se të mbyllni aplikacionin.
+Klikoni @2, zgjidhni sërish destinacionin dhe riprovoni. Nëse nevojitet, zgjidhni një server tjetër.
+Rifreskoni ecurinë e ndryshimit. Nëse ndryshimi mbetet i bllokuar, kontaktoni ekipin e mbështetjes dhe tregoni qytetin e kërkuar dhe orën kur e provuat.
+Prisni të shkëputet VPN-ja, hapni @5 dhe zgjidhni një protokoll. Nëse keni dyshime, zgjidhni @25, pastaj rilidhni VPN-në.
+Provoni një vendndodhje tjetër. Nëse problemi vazhdon, shkëputni VPN-në, zgjidhni manualisht «OpenVPN» te @5 dhe rilidhuni.
+Provoni një vendndodhje tjetër. Nëse problemi vazhdon, shkëputni VPN-në, zgjidhni @25 te @5, pastaj rilidhuni: ky opsion provon edhe modalitetin @41, nëse është i disponueshëm. Nëse @25 është zgjedhur tashmë, provoni një rrjet tjetër të besuar.
+Mbajeni aktiv funksionin kill switch. Kontrolloni Wi-Fi ose kabllon e rrjetit, pastaj provoni të lidheni sërish me VPN-në.
+Kontrolloni lidhjen me internetin. Rifreskoni vendndodhjet dhe provoni një server tjetër WireGuard.
+Zgjidhni një server tjetër dhe provoni sërish të lidheni me WireGuard. Nëse lidhja dështon përsëri, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Pezulloni aktivitetet e ndjeshme. Rihapni FuzeVPN dhe provoni të lidheni sërish. Nëse mesazhi vazhdon të shfaqet, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Zgjidhni @25 te cilësimet e protokollit VPN, pastaj rilidhuni. Provojeni sërish më vonë protokollin e dëshiruar.
+Përditësoni FuzeVPN me menaxherin e paketave të shpërndarjes suaj, pastaj rihapni aplikacionin dhe zgjidhni protokollin e dëshiruar.
+Lidheni këtë kompjuter me një rrjet tjetër të besuar dhe riaktivizoni modalitetin @41 për të rinovuar të dhënat e qasjes.
+Prisni disa minuta pa rinisur lidhjen, pastaj provoni edhe një herë.
+Provoni një vendndodhje tjetër, pastaj zgjidhni manualisht «OpenVPN». Nëse lidhja dështon përsëri, provoni një rrjet tjetër të besuar. Nëse asnjë rrjet nuk funksionon, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Instaloni versionin 2.5 ose më të ri të paketës openvpn. Në Debian ose Ubuntu, përdorni @29. Në Fedora, përdorni @30. Pastaj rinisni lidhjen.
+Sigurohuni që paketa openvpn është e instaluar dhe e përditësuar. Rihapni FuzeVPN dhe provoni sërish. Nëse nevojitet, zgjidhni @25.
+Hyni në llogarinë së cilës i përket kjo pajisje, pastaj klikoni @31.
+Kontrolloni llogarinë aktive, pastaj klikoni @31 nëse ofrohet ky opsion. Nëse problemi vazhdon, kontaktoni ekipin e mbështetjes.
+Mbajeni aktiv funksionin kill switch nëse doni të ruani bllokimin. Provoni të lidheni sërish me OpenVPN. Nëse rinovimi dështon përsëri, kontaktoni ekipin e mbështetjes.
+Rinisni lidhjen me profilin ekzistues. Nëse FuzeVPN ju propozon @31, përdoreni këtë opsion.
+Prisni pak, pastaj rinisni lidhjen OpenVPN pa krijuar pajisje të re.
+Provoni sërish më vonë ose zgjidhni @25 te cilësimet e protokollit VPN.
+Provoni edhe një herë të lidheni me OpenVPN. Nëse certifikata mbetet e pakonfirmuar, kontaktoni ekipin e mbështetjes.
+Kontrolloni datën dhe orën në Linux. Provoni sërish në një rrjet të besuar. Nëse paralajmërimi vazhdon, mos e detyroni lidhjen dhe kontaktoni ekipin e mbështetjes.
+Zgjidhni një server tjetër OpenVPN. Nëse afati i pritjes tejkalohet sërish, provoni një rrjet tjetër të besuar.
+Përditësoni OpenVPN dhe FuzeVPN, pastaj provoni sërish. Ndërkohë mund të zgjidhni «WireGuard» te @5.
+Rihapni @5, ndryshoni përsëri zgjedhjen dhe kontrolloni nëse ruhet pasi të rihapni aplikacionin.
+Rifreskoni vendndodhjet, zgjidhni sërish serverin dhe kontrolloni të preferuarat ose zgjedhjen tuaj pasi të rihapni aplikacionin.
+Pezulloni aktivitetet e ndjeshme, klikoni @4, ndryshoni cilësimet e dëshiruara dhe rilidhni VPN-në.
+Pasi të shkëputet VPN-ja, hapni @5, pastaj @32. Kontrolloni çdo mbrojtje dhe ndryshoni ato që nuk ju përshtaten: çdo ndryshim ruhet menjëherë. Nëse të gjitha ju përshtaten, ndryshoni njërën, pastaj kthejeni si më parë për t’i ruajtur sërish. Më pas rilidhni VPN-në.
+Provoni sërish. Nëse mesazhi shfaqet përsëri, rihapni FuzeVPN dhe hiqni intervalet që nuk ju duhen më: lista është e kufizuar në 16 intervale. Kontrolloni gjithashtu që disku të mos jetë plot.
+Përditësoni FuzeVPN me menaxherin e paketave të shpërndarjes suaj, pastaj rihapni aplikacionin. Nëse mesazhi vazhdon të shfaqet dhe pranoni të fshihen të dyja listat e adresave, ekzekutoni @43 në një terminal, rihapni FuzeVPN dhe vendosni sërish adresat tuaja te @33.
+Vendosni një adresë si @34 ose një interval si @35, pa emër domeni ose portë.
+Vendosni adresën reale të pajisjes ose rrjetit të dëshiruar. Mos përdorni adresë të kthimit lokal si @36.
+Kontrolloni listën ekzistuese. Nëse adresa ose intervali figuron tashmë aty, mbani vetëm një zë.
+Hiqni një interval që nuk ju duhet më para se të shtoni një tjetër. Sigurohuni që modaliteti i zgjedhur u përgjigjet ende nevojave tuaja.
+Shtoni adresën ose intervalin e dëshiruar dhe kontrolloni modalitetin e tunelit të ndarë para se të rilidheni.
+Kontrolloni lidhjen, rihapni @5 dhe kontrolloni gjendjen e opsionit @37. Provoni sërish më vonë nëse cilësimi mbetet i padisponueshëm.
+Lexoni mesazhin që shfaqet nën këtë titull dhe kërkojeni në këtë ndihmë. Nëse nuk gjendet këtu, ekzekutoni @42 në një terminal, hapni @6, pastaj @40, dhe dërgoni rezultatin.
+FuzeVPN nuk arriti ta lexojë protokollin e lidhjes aktuale. Prisni pak, pastaj mbyllni dhe rihapni FuzeVPN. Nëse treguesi mbetet i njëjtë, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Kontrolloni lidhjen me internetin dhe provoni sërish. Nëse mesazhi vazhdon të shfaqet, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Kontrolloni Wi-Fi ose kabllon e rrjetit, pastaj provoni sërish. Nëse nevojitet, provoni një rrjet tjetër të besuar.
+Prisni një minutë: mesazhi zhduket kur rikthehen cilësimet. Nëse nuk zhduket, ekzekutoni @44 në një terminal. Nëse faqet e internetit ende nuk hapen, shkëputni dhe rilidhni Wi-Fi ose kabllon e rrjetit.
+Në një terminal, ekzekutoni @45. Nëse shfaqet shkronja @46, shkyçeni skedarin me @47, pastaj rilidhni VPN-në. Kontrolloni gjithashtu që disku të mos jetë plot. Një server tjetër ose një protokoll tjetër do të dështonte në të njëjtën mënyrë.
+Klikoni @49: FuzeVPN e shton këtë kompjuter në llogarinë tuaj dhe lidhet. Nëse ishte tashmë në llogari dhe nuk e keni hequr ju, kontrolloni listën te @14, pastaj rivendosni fjalëkalimin në faqen e FuzeVPN.
+Te @14, gjeni këtë kompjuter, klikoni @50 dhe konfirmoni. Pastaj klikoni @13: FuzeVPN krijon çelësa të rinj.
+Te @14, shihni vendndodhjen e këtij kompjuteri. Për ta mbajtur, zgjidheni sërish te @26 dhe provoni përsëri të lidheni. Për ta ndryshuar, përditësoni FuzeVPN dhe provoni sërish. Nëse mesazhi shfaqet përsëri, klikoni @50 dhe konfirmoni. Pastaj zgjidhni vendndodhjen e re dhe klikoni @13.
+Prisni të përfundojë lidhja tjetër, e nisur në një terminal ose në një sesion tjetër. Pastaj provoni sërish të lidheni në FuzeVPN.
+Prisni një minutë: lidhja mund të rikthehet vetë. Nëse jo, kontrolloni Wi-Fi ose kabllon e rrjetit, pastaj klikoni @1. Nëse problemi vazhdon, zgjidhni një vendndodhje tjetër dhe provoni sërish.
+Shkëputni VPN-të e tjera: aplikacionet, lidhjet VPN te cilësimet e rrjetit në Linux, shërbimet që nisen bashkë me kompjuterin. Më pas FuzeVPN e rifillon lidhjen brenda pak sekondash. Nëse nuk e gjeni programin, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Për të ruajtur mbrojtjen, hapeni faqen e internetit në një pajisje tjetër, për shembull në telefonin tuaj. Përndryshe, pezulloni aktivitetet e ndjeshme, klikoni @4, hapni faqen, pastaj rilidhni VPN-në.
+Përditësoni FuzeVPN me menaxherin e paketave të shpërndarjes suaj dhe rinisni kompjuterin. Pastaj ndryshoni cilësimin.
+Lidhja aktuale ruan cilësimet e mëparshme. Për ta zbatuar ndryshimin tani, pezulloni aktivitetet e ndjeshme, klikoni @4, pastaj rilidhni VPN-në.
+Pasi të shkëputet VPN-ja, hapni @5, pastaj @32. Te @33, hiqni intervalin që përmban adresën e VPN-së, zakonisht më të gjerin, ose zëvendësojeni vetëm me adresat që ju duhen. Më pas rilidhni VPN-në.
+Lidhuni me një rrjet tjetër Wi-Fi ose me internetin e ndarë nga një telefon, pastaj provoni sërish. Nëse mesazhi shfaqet përsëri, ndaloni kontejnerët dhe makinat virtuale: rrjeti i tyre mund të jetë duke përdorur të njëjtën adresë.
+Nëse keni nevojë për këtë mbrojtje, shkëputni VPN-në. Te @33, zgjidhni @52 ose çaktivizoni tunelin e ndarë, pastaj rilidhni VPN-në.
+Klikoni @24 për të zgjedhur një server tjetër. Nëse ju duhet P2P, përditësoni vendndodhjet më vonë.
+Hapni shfletuesin dhe përfundoni konfirmimin në faqen e rrjetit. Nëse faqja nuk shfaqet, shkëputni dhe rilidhni Wi-Fi ose kabllon e rrjetit. Pastaj provoni përsëri në FuzeVPN.

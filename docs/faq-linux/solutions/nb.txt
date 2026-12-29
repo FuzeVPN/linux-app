@@ -1,0 +1,122 @@
+Koble til Wi-Fi på nytt eller sett inn nettverkskabelen igjen. Sjekk at du kan åpne et nettsted, og klikk deretter på @1.
+Gjenopprett internettforbindelsen og klikk på @2 hvis listen fortsatt er tom.
+Koble til internett igjen og klikk på @3.
+Lukk apper som håndterer sensitive opplysninger. Hvis du godtar å surfe uten VPN, klikker du på @4, åpner nettleseren og bekrefter på nettverkets innloggingsside. Koble til VPN igjen før du fortsetter.
+Velg @41 under @5 hvis alternativet er tilgjengelig. Hvis du fortsatt ikke får tilgang til tjenesten, kan du prøve et annet nettverk du stoler på.
+Kontroller dato, klokkeslett og tidssone i Linux-innstillingene. Slå på automatisk synkronisering eller still klokken manuelt, og prøv å koble til igjen.
+For å beholde beskyttelsen åpner du innstillingene for dato og klokkeslett i Linux, slår av automatisk innstilling, stiller klokken selv og prøver å koble til igjen. Slå på automatisk innstilling igjen når du er koblet til. Hvis du godtar å surfe uten VPN en liten stund, klikker du i stedet på @4, sjekker at automatisk innstilling er slått på, venter til klokken er synkronisert, og kobler deretter til igjen.
+Åpne et nettsted i nettleseren. Hvis internett fungerer, prøver du et annet nettverk du stoler på, og kobler til FuzeVPN på nytt.
+Vent noen minutter og prøv å koble til igjen. Åpne @6 hvis meldingen fortsatt vises.
+Klikk på @7 i FuzeVPN og fullfør innloggingen på kontoen før du fortsetter.
+Sett aktiviteter som krever beskyttelse, på pause. Klikk på @4, logg inn på ønsket konto og slå på VPN igjen.
+Kontroller e-postadressen, tastaturoppsettet og bruken av store bokstaver. Tilbakestill om nødvendig passordet på nettstedet til FuzeVPN.
+Vent noen minutter og klikk på @1. Start FuzeVPN på nytt hvis innloggingen fortsatt ikke er fullført.
+Vent til den viste ventetiden er ute, og prøv deretter bare én gang til.
+Åpne den siste e-posten fra FuzeVPN og klikk på bekreftelseslenken. Sjekk søppelposten eller klikk på @8, og logg inn igjen.
+Sjekk innboksen og søppelposten. Vent til eventuell ventetid er ute før du klikker på @8.
+Logg inn i FuzeVPN igjen med samme konto og fortsett der du slapp.
+Klikk på @1 for å kontrollere den lagrede økten. Åpne om nødvendig FuzeVPN på nytt fra den vanlige Linux-økten din.
+Klikk på @9 igjen. Sjekk at innloggingsskjermen vises før du overlater datamaskinen til noen andre.
+Angi en standardnettleser i Linux, sjekk at den åpnes, og klikk på @10.
+Gå tilbake til FuzeVPN og velg å logge inn med e-postadresse og passord.
+Lukk gamle innloggingsfaner. Klikk på @10 i FuzeVPN og fullfør forespørselen i den nye fanen.
+Sjekk hvilken konto du er logget inn på i nettleseren. Start innloggingen på nytt fra FuzeVPN og godkjenn bare din egen forespørsel.
+Åpne @11 og kontroller abonnementet som er knyttet til e-postadressen din. Klikk om nødvendig på @12 for å fornye det.
+Åpne @12 og kontroller betalingen. Hvis du allerede har betalt fakturaen, kontakter du brukerstøtte før du betaler på nytt.
+Sjekk internettforbindelsen og last inn @11 på nytt. Sjekk abonnementet på nettstedet hvis statusen fortsatt er utilgjengelig.
+Velg en plassering og klikk på @13. Sjekk deretter listen under @14.
+Velg en enhet du ikke bruker lenger, under @14 og klikk på @15. Kontroller navnet før du bekrefter, og koble deretter til den nye enheten igjen.
+Åpne @14 og klikk på @3. Hvis meldingen fortsatt vises, sjekker du at du er logget inn på riktig konto.
+Sjekk internettforbindelsen, oppdater listen og prøv bare å fjerne enheten igjen hvis den fortsatt står på listen.
+Åpne FuzeVPN på nytt på den aktuelle enheten og sjekk at VPN er frakoblet. Kontakt brukerstøtte hvis oppryddingen fortsatt er ufullstendig.
+Logg inn på den opprinnelige kontoen igjen. Hvis du vil bruke en annen konto, velger du @16 hvis det er tilgjengelig. Dette erstatter den lokale VPN-identiteten.
+Kontroller hvilken konto du er logget inn på, og klikk på @16 for denne datamaskinen. Koble til VPN igjen.
+Når VPN er frakoblet, åpner du @5, velger «WireGuard» og starter fornyelsen på nytt.
+Åpne FuzeVPN på nytt i den vanlige Linux-økten din og prøv igjen. Hvis registreringen fortsatt mislykkes, kontakter du brukerstøtte før du fjerner en enhet.
+Sett sensitive aktiviteter på pause. Velg en annen plassering, klikk på @13 og vent til statusen er @17 før du fortsetter.
+La kill switch være aktiv og prøv å koble til igjen for å beholde beskyttelsen. Hvis du vil bruke internett uten VPN, klikker du bare på @4 hvis du godtar å fjerne beskyttelsen.
+Hold FuzeVPN åpent til operasjonen er fullført. Hvis du avbryter med @4, fjernes også VPN-beskyttelsen.
+Sett sensitive aktiviteter på pause umiddelbart. Gjenopprett VPN-forbindelsen og vent til statusen er @17 før du fortsetter. For å blokkere all trafikk ved neste brudd slår du på kill switch og lar være å sette delt tunnel til @51. Hvis meldingen fortsatt vises, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Sett sensitive aktiviteter på pause, klikk på @4 og vent på bekreftelse. Koble til VPN igjen og sjekk at statusen er @17.
+La sensitive aktiviteter stå på pause. Kontroller VPN-statusen på nytt. Kontakt brukerstøtte hvis statusen fortsatt er ukjent.
+Hvis du vil stoppe VPN, klikker du på @4. Vent på bekreftelsen før du avslutter FuzeVPN.
+Logg inn lokalt på denne datamaskinen i en aktiv økt. Be om nødvendig administratoren om å legge deg til i gruppen fuzevpn. Logg deretter ut av Linux og inn igjen.
+Be brukeren som er logget inn, om å koble fra VPN i sin økt. Om nødvendig kan en administrator kjøre @19 etter å ha varslet de andre brukerne. Frakoblingen gjelder hele datamaskinen.
+Varsle de andre brukerne og klikk på @4 for å frigjøre VPN-forbindelsen på datamaskinen. Koble til igjen med din egen konto.
+Kjør @48 i en terminal og åpne FuzeVPN på nytt. Hvis nettverket fortsatt er blokkert og du godtar å fjerne beskyttelsen for hele datamaskinen, stopper du tjenesten med @21, kjører @22 og starter tjenesten igjen med @20. Koble til VPN igjen.
+Vent på neste automatiske forsøk. Hvis blokkeringen vedvarer, varsler du de andre brukerne og setter sensitive aktiviteter på pause. For å fjerne beskyttelsen for hele datamaskinen kjører du @21, @22 og @20 i den rekkefølgen. Koble deretter til VPN igjen.
+Lukk FuzeVPN og åpne det igjen. Hvis tjenesten fortsatt er utilgjengelig, ber du en administrator om å kjøre @20.
+Vent litt og sjekk VPN-statusen i appen før du kjører kommandoen på nytt.
+Oppdater FuzeVPN-appen og tjenesten med pakkebehandleren for distribusjonen din, og åpne appen på nytt.
+Åpne FuzeVPN på nytt fra den vanlige Linux-økten din. Hvis du fortsatt ikke får tilgang til lagringsområdet, kontakter du brukerstøtte før du sletter data.
+Vent til oppstarten eller den pågående operasjonen er fullført. Åpne FuzeVPN-vinduet igjen fra systemstatusfeltet hvis det er tilgjengelig, og prøv på nytt.
+Klikk på @23, velg @24 og søk etter landet eller byen.
+Sjekk internettforbindelsen og klikk på @2. Prøv protokollen @25 hvis listen fortsatt er tom.
+Åpne @26, velg en by eller server og klikk på @13.
+Oppdater listen under @26 og velg en annen server i samme by eller en by i nærheten.
+Oppdater plasseringene og sjekk hvilken server som vises på hovedskjermen. Hvis du trenger et bestemt land, venter du til landet er bekreftet før du fortsetter.
+Velg en annen lokasjon som støtter protokollen din. Hvis du vil beholde byen, kobler du fra VPN og velger @25 under @5. Hvis @25 allerede er valgt, velger du «OpenVPN».
+Oppdater lokasjonene. Hvis meldingen fortsatt vises, kobler du fra VPN og velger @25 under @5. Hvis @25 allerede er valgt, velger du «OpenVPN».
+Velg en annen lokasjon. @25 prøver aldri OpenVPN: Hvis du vil beholde denne byen, kobler du fra VPN, velger «OpenVPN» under @5 og kobler til igjen.
+Velg en annen plassering som støtter protokollen din. Hvis du vil beholde byen, kobler du fra VPN og velger @25 under @5.
+Hold appen åpen, sjekk internettforbindelsen og klikk på @27. Vent til den nye plasseringen er bekreftet.
+Vent til den pågående endringen er fullført. Klikk på @27 før du velger et annet mål.
+Hold FuzeVPN åpent til endringen er fullført, og sjekk hvilket mål som vises før du lukker appen.
+Klikk på @2, velg målet på nytt og prøv igjen. Velg om nødvendig en annen server.
+Oppdater sporingen. Hvis endringen fortsatt står fast, kontakter du brukerstøtte og oppgir ønsket by og tidspunktet for forsøket.
+Vent til VPN er frakoblet, åpne @5 og velg en protokoll. Velg @25 hvis du er usikker, og koble deretter til VPN igjen.
+Prøv en annen plassering. Hvis problemet vedvarer, kobler du fra VPN, velger «OpenVPN» manuelt under @5 og kobler til igjen.
+Prøv en annen lokasjon. Hvis problemet vedvarer, kobler du fra VPN, velger @25 under @5 og kobler til igjen: Dette valget prøver også modusen @41 hvis den er tilgjengelig. Hvis @25 allerede er valgt, prøver du et annet nettverk du stoler på.
+La kill switch være aktiv. Sjekk Wi-Fi eller nettverkskabelen og prøv å koble til VPN igjen.
+Sjekk internettforbindelsen. Oppdater plasseringene og prøv en annen WireGuard-server.
+Velg en annen server og prøv å koble til med WireGuard igjen. Hvis tilkoblingen fortsatt mislykkes, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Sett sensitive aktiviteter på pause. Åpne FuzeVPN på nytt og prøv å koble til igjen. Hvis meldingen fortsatt vises, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Velg @25 i innstillingene for VPN-protokollen og koble til igjen. Prøv ønsket protokoll på nytt senere.
+Oppdater FuzeVPN med pakkebehandleren for distribusjonen din, åpne appen på nytt og velg ønsket protokoll.
+Koble denne datamaskinen til et annet nettverk du stoler på, og start modusen @41 på nytt for å fornye tilgangen.
+Vent noen minutter uten å starte tilkoblingen på nytt, og prøv deretter én gang til.
+Prøv en annen lokasjon, og velg deretter «OpenVPN» manuelt. Hvis tilkoblingen fortsatt mislykkes, prøver du et annet nettverk du stoler på. Hvis ingen nettverk fungerer, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Installer versjon 2.5 eller nyere av pakken openvpn. Bruk @29 på Debian eller Ubuntu. Bruk @30 på Fedora. Prøv deretter å koble til igjen.
+Sjekk at pakken openvpn er installert og oppdatert. Åpne FuzeVPN på nytt og prøv igjen. Velg om nødvendig @25.
+Logg inn på kontoen som denne enheten tilhører, og klikk på @31.
+Sjekk hvilken konto som er aktiv, og klikk på @31 hvis alternativet er tilgjengelig. Kontakt brukerstøtte hvis problemet vedvarer.
+La kill switch være aktiv hvis du vil beholde blokkeringen. Prøv å koble til med OpenVPN igjen. Kontakt brukerstøtte hvis fornyelsen fortsatt mislykkes.
+Koble til på nytt med den eksisterende profilen. Velg @31 hvis FuzeVPN tilbyr dette alternativet.
+Vent litt og prøv å koble til med OpenVPN igjen uten å opprette en ny enhet.
+Prøv igjen senere eller velg @25 i innstillingene for VPN-protokollen.
+Prøv å koble til med OpenVPN én gang til. Kontakt brukerstøtte hvis sertifikatet fortsatt ikke er bekreftet.
+Kontroller dato og klokkeslett i Linux. Prøv igjen på et nettverk du stoler på. Hvis varselet vedvarer, må du ikke tvinge gjennom tilkoblingen. Kontakt brukerstøtte.
+Velg en annen OpenVPN-server. Hvis tidsfristen overskrides igjen, prøver du et annet nettverk du stoler på.
+Oppdater OpenVPN og FuzeVPN og prøv igjen. I mellomtiden kan du velge «WireGuard» under @5.
+Åpne @5 på nytt, endre valget igjen og sjekk at det er lagret når du åpner appen på nytt.
+Oppdater plasseringene, velg serveren på nytt og sjekk favorittene eller valget ditt når du åpner appen igjen.
+Sett sensitive aktiviteter på pause, klikk på @4, endre de aktuelle innstillingene og koble til VPN igjen.
+Når VPN er frakoblet, åpner du @5 og deretter @32. Kontroller hver beskyttelse og endre dem som ikke passer for deg: Hver endring lagres med en gang. Hvis alle passer for deg, endrer du én av dem og setter den deretter tilbake for å lagre dem på nytt. Koble deretter til VPN igjen.
+Prøv igjen. Hvis meldingen kommer tilbake, åpner du FuzeVPN på nytt og fjerner adresseområder du ikke lenger trenger: Listen er begrenset til 16 områder. Sjekk også at disken ikke er full.
+Oppdater FuzeVPN med pakkebehandleren for distribusjonen din, og åpne appen på nytt. Hvis meldingen fortsatt vises og du godtar å slette begge adresselistene, kjører du @43 i en terminal, åpner FuzeVPN på nytt og skriver inn adressene dine igjen under @33.
+Skriv inn en adresse som @34 eller et adresseområde som @35, uten domenenavn eller port.
+Oppgi den faktiske adressen til ønsket enhet eller nettverk. Ikke bruk en lokal sløyfeadresse som @36.
+Sjekk den eksisterende listen. Hvis adressen eller adresseområdet allerede er oppført, beholder du bare én oppføring.
+Fjern et adresseområde du ikke lenger trenger, før du legger til et nytt. Sjekk at den valgte modusen fortsatt passer til behovene dine.
+Legg til ønsket adresse eller adresseområde og sjekk modusen for delt tunnelering før du kobler til igjen.
+Sjekk forbindelsen, åpne @5 på nytt og kontroller statusen for @37. Prøv igjen senere hvis innstillingen fortsatt er utilgjengelig.
+Les meldingen som vises under denne tittelen, og søk etter den i denne hjelpen. Hvis den ikke finnes her, kjører du @42 i en terminal, åpner @6, klikker på @40 og sender resultatet.
+FuzeVPN kunne ikke lese protokollen for den gjeldende tilkoblingen. Vent litt, lukk FuzeVPN og åpne det igjen. Hvis det fortsatt står det samme, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Sjekk internettforbindelsen og prøv igjen. Hvis meldingen fortsatt vises, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Sjekk Wi-Fi eller nettverkskabelen og prøv igjen. Prøv om nødvendig et annet nettverk du stoler på.
+Vent et minutt: Meldingen forsvinner når innstillingene er gjenopprettet. Hvis den blir stående, kjører du @44 i en terminal. Hvis nettsteder fortsatt ikke åpnes, kobler du fra Wi-Fi eller nettverkskabelen og kobler deretter til igjen.
+Kjør @45 i en terminal. Hvis bokstaven @46 vises, låser du opp filen med @47 og kobler deretter til VPN igjen. Sjekk også at disken ikke er full. Med en annen server eller en annen protokoll ville tilkoblingen mislykkes på samme måte.
+Klikk på @49: FuzeVPN legger denne datamaskinen til kontoen din og kobler til. Hvis den allerede var på kontoen og det ikke var du som fjernet den, sjekker du listen under @14 og tilbakestiller deretter passordet på nettstedet til FuzeVPN.
+Finn denne datamaskinen under @14, klikk på @50 og bekreft. Klikk deretter på @13: FuzeVPN oppretter nye nøkler.
+Se under @14 hvilken lokasjon denne datamaskinen har. Hvis du vil beholde den, velger du den på nytt under @26 og prøver å koble til igjen. Hvis du vil bytte lokasjon, oppdaterer du FuzeVPN og prøver igjen. Hvis meldingen kommer tilbake, klikker du på @50 og bekrefter. Velg deretter den nye lokasjonen og klikk på @13.
+Vent til det andre tilkoblingsforsøket, som er startet i en terminal eller en annen økt, er ferdig. Prøv deretter å koble til igjen i FuzeVPN.
+Vent et minutt: Forbindelsen kan komme tilbake av seg selv. Hvis ikke, sjekker du Wi-Fi eller nettverkskabelen og klikker deretter på @1. Hvis problemet vedvarer, velger du en annen lokasjon og prøver igjen.
+Koble fra andre VPN-er: apper, VPN-tilkoblinger i nettverksinnstillingene i Linux og tjenester som starter sammen med datamaskinen. FuzeVPN gjenopptar deretter forbindelsen i løpet av noen sekunder. Hvis du ikke finner programmet, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+For å forbli beskyttet åpner du nettstedet på en annen enhet, for eksempel telefonen din. Ellers setter du sensitive aktiviteter på pause, klikker på @4, åpner nettstedet og kobler deretter til VPN igjen.
+Oppdater FuzeVPN med pakkebehandleren for distribusjonen din, og start datamaskinen på nytt. Endre deretter innstillingen.
+Den gjeldende tilkoblingen beholder de tidligere innstillingene. For å ta i bruk endringen nå setter du sensitive aktiviteter på pause, klikker på @4 og kobler deretter til VPN igjen.
+Når VPN er frakoblet, åpner du @5 og deretter @32. Under @33 fjerner du adresseområdet som inneholder VPN-adressen, vanligvis det største, eller erstatter det med bare de adressene du trenger. Koble deretter til VPN igjen.
+Koble til et annet Wi-Fi-nettverk eller bruk internettdeling fra mobilen, og prøv igjen. Hvis meldingen kommer tilbake, stopper du containere og virtuelle maskiner: Nettverket deres bruker kanskje den samme adressen.
+Hvis du trenger denne beskyttelsen, kobler du fra VPN. Velg @52 under @33 eller slå av delt tunnel, og koble deretter til VPN igjen.
+Klikk på @24 for å velge en annen server. Hvis du trenger P2P, oppdaterer du lokasjonene senere.
+Åpne nettleseren og bekreft på nettverkets innloggingsside. Hvis siden ikke vises, kobler du fra Wi-Fi eller nettverkskabelen og kobler deretter til igjen. Prøv deretter igjen i FuzeVPN.

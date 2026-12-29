@@ -1,0 +1,122 @@
+Kết nối lại Wi-Fi hoặc cắm lại cáp mạng. Kiểm tra xem bạn có mở được một trang web không, rồi nhấp vào @1.
+Khôi phục kết nối Internet, rồi nhấp vào @2 nếu danh sách vẫn trống.
+Kết nối lại Internet, rồi nhấp vào @3.
+Đóng các ứng dụng có dữ liệu nhạy cảm. Nếu bạn chấp nhận duyệt web mà không dùng VPN, hãy nhấp vào @4, mở trình duyệt và xác nhận trên trang đăng nhập của mạng. Kết nối lại VPN trước khi tiếp tục công việc.
+Trong @5, chọn @41 nếu có tùy chọn này. Nếu vẫn không truy cập được dịch vụ, hãy thử một mạng đáng tin cậy khác.
+Kiểm tra ngày, giờ và múi giờ trong phần cài đặt Linux. Bật đồng bộ hóa tự động hoặc chỉnh giờ thủ công, rồi kết nối lại.
+Để tiếp tục được bảo vệ, hãy mở phần cài đặt ngày và giờ của Linux, tắt chế độ đặt giờ tự động, chỉnh giờ thủ công rồi kết nối lại. Sau khi đã kết nối, hãy bật lại chế độ đặt giờ tự động. Nếu bạn chấp nhận duyệt web một lúc mà không dùng VPN, thay vào đó hãy nhấp vào @4, kiểm tra xem chế độ đặt giờ tự động đã bật chưa, đợi giờ được đồng bộ hóa, rồi kết nối lại.
+Mở một trang web trong trình duyệt. Nếu Internet hoạt động, hãy thử một mạng đáng tin cậy khác, rồi kết nối lại với FuzeVPN.
+Đợi vài phút, rồi kết nối lại. Nếu thông báo vẫn xuất hiện, hãy mở @6.
+Nhấp vào @7 trong FuzeVPN và hoàn tất đăng nhập vào tài khoản trước khi tiếp tục.
+Tạm dừng các hoạt động cần bảo vệ. Nhấp vào @4, đăng nhập vào tài khoản mong muốn, rồi bật lại VPN.
+Kiểm tra địa chỉ email, bố cục bàn phím và chữ hoa. Nếu cần, hãy đặt lại mật khẩu trên trang web FuzeVPN.
+Đợi vài phút rồi nhấp vào @1. Nếu quá trình kết nối vẫn chưa hoàn tất, hãy khởi động lại FuzeVPN.
+Đợi hết thời gian hiển thị rồi chỉ thử lại một lần.
+Mở email mới nhất của FuzeVPN và nhấp vào liên kết xác nhận. Kiểm tra thư rác hoặc nhấp vào @8, rồi đăng nhập lại.
+Kiểm tra hộp thư đến và thư rác. Nếu có thời gian chờ, hãy đợi hết thời gian đó trước khi nhấp vào @8.
+Đăng nhập lại vào FuzeVPN bằng cùng tài khoản, rồi tiếp tục thao tác.
+Nhấp vào @1 để kiểm tra phiên đã lưu. Nếu cần, hãy mở lại FuzeVPN từ phiên đăng nhập Linux thường dùng.
+Nhấp lại vào @9. Đảm bảo màn hình đăng nhập xuất hiện trước khi giao máy tính cho người khác.
+Đặt trình duyệt mặc định trong Linux, kiểm tra xem trình duyệt có mở được không, rồi nhấp vào @10.
+Quay lại FuzeVPN và chọn đăng nhập bằng email và mật khẩu.
+Đóng các thẻ đăng nhập cũ. Nhấp vào @10 trong FuzeVPN và hoàn tất yêu cầu trong thẻ mới.
+Kiểm tra tài khoản đang đăng nhập trong trình duyệt. Bắt đầu đăng nhập lại từ FuzeVPN và chỉ xác nhận yêu cầu của chính bạn.
+Mở @11 và kiểm tra gói đăng ký liên kết với địa chỉ email của bạn. Nếu cần, hãy nhấp vào @12 để gia hạn.
+Mở @12 và kiểm tra khoản thanh toán. Nếu đã thanh toán hóa đơn, hãy liên hệ với bộ phận hỗ trợ trước khi thanh toán lần nữa.
+Kiểm tra kết nối Internet và tải lại @11. Nếu vẫn không xem được trạng thái, hãy kiểm tra gói đăng ký trên trang web.
+Chọn một vị trí và nhấp vào @13. Sau đó kiểm tra danh sách trong @14.
+Trong @14, chọn một thiết bị bạn không còn sử dụng và nhấp vào @15. Kiểm tra tên trước khi xác nhận, rồi kết nối lại thiết bị mới.
+Mở @14 và nhấp vào @3. Nếu thông báo vẫn xuất hiện, hãy kiểm tra xem bạn đã đăng nhập đúng tài khoản chưa.
+Kiểm tra kết nối Internet, làm mới danh sách và chỉ thử gỡ lại nếu thiết bị vẫn có trong danh sách.
+Mở lại FuzeVPN trên thiết bị liên quan và kiểm tra xem VPN đã ngắt kết nối chưa. Nếu quá trình dọn dẹp vẫn chưa hoàn tất, hãy liên hệ với bộ phận hỗ trợ.
+Đăng nhập lại vào tài khoản ban đầu. Để dùng tài khoản khác, hãy chọn @16 nếu có tùy chọn này. Thao tác này sẽ thay thế danh tính VPN cục bộ.
+Kiểm tra tài khoản đang đăng nhập rồi nhấp vào @16 cho máy tính này. Kết nối lại VPN.
+Sau khi VPN ngắt kết nối, mở @5, chọn “WireGuard” và thử gia hạn lại.
+Mở lại FuzeVPN trong phiên đăng nhập Linux thường dùng và thử lại. Nếu vẫn không đăng ký được, hãy liên hệ với bộ phận hỗ trợ trước khi gỡ thiết bị.
+Tạm dừng các hoạt động nhạy cảm. Chọn vị trí khác, nhấp vào @13 và đợi đến khi trạng thái chuyển sang @17 rồi mới tiếp tục.
+Để tiếp tục được bảo vệ, hãy giữ tính năng kill switch ở trạng thái bật và thử kết nối lại. Để truy cập Internet mà không dùng VPN, chỉ nhấp vào @4 nếu bạn chấp nhận tắt tính năng bảo vệ.
+Giữ FuzeVPN mở cho đến khi thao tác hoàn tất. Nếu nhấp vào @4 để dừng thao tác, bạn cũng sẽ tắt các tính năng bảo vệ của VPN.
+Tạm dừng ngay các hoạt động nhạy cảm. Khôi phục kết nối VPN và đợi đến khi trạng thái chuyển sang @17 rồi mới tiếp tục. Để chặn toàn bộ lưu lượng trong lần VPN bị ngắt tiếp theo, hãy bật kill switch và đừng đặt đường hầm phân tách thành @51. Nếu thông báo vẫn xuất hiện, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Tạm dừng các hoạt động nhạy cảm, nhấp vào @4 và đợi xác nhận. Kết nối lại VPN và kiểm tra xem trạng thái đã chuyển sang @17 chưa.
+Tiếp tục tạm dừng các hoạt động nhạy cảm. Kiểm tra lại trạng thái VPN. Nếu vẫn không xác định được trạng thái, hãy liên hệ với bộ phận hỗ trợ.
+Nếu muốn dừng VPN, hãy nhấp vào @4. Đợi xác nhận trước khi thoát FuzeVPN.
+Đăng nhập trực tiếp trên máy tính này và giữ phiên hoạt động. Nếu cần, hãy nhờ quản trị viên thêm bạn vào nhóm fuzevpn, rồi đăng xuất và đăng nhập lại vào Linux.
+Yêu cầu người đang đăng nhập ngắt kết nối VPN từ phiên của họ. Nếu cần, quản trị viên có thể chạy @19 sau khi thông báo cho những người dùng khác. Việc ngắt kết nối ảnh hưởng đến toàn bộ máy tính.
+Thông báo cho những người dùng khác rồi nhấp vào @4 để ngắt kết nối VPN của máy tính. Kết nối lại bằng tài khoản của bạn.
+Trong cửa sổ dòng lệnh, chạy @48, rồi mở lại FuzeVPN. Nếu mạng vẫn bị chặn và bạn chấp nhận tắt tính năng bảo vệ trên toàn bộ máy tính, hãy dừng dịch vụ bằng @21, chạy @22, rồi khởi động lại dịch vụ bằng @20. Kết nối lại VPN.
+Đợi hệ thống tự động thử lại. Nếu mạng vẫn bị chặn, hãy thông báo cho những người dùng khác và tạm dừng các hoạt động nhạy cảm. Để tắt tính năng bảo vệ trên toàn bộ máy tính, hãy lần lượt chạy @21, @22 và @20. Sau đó kết nối lại VPN.
+Đóng rồi mở lại FuzeVPN. Nếu dịch vụ vẫn không khả dụng, hãy nhờ quản trị viên chạy @20.
+Đợi một lát và kiểm tra trạng thái VPN trong ứng dụng trước khi chạy lại lệnh.
+Dùng trình quản lý gói của bản phân phối Linux để cập nhật ứng dụng và dịch vụ FuzeVPN, rồi mở lại ứng dụng.
+Mở lại FuzeVPN từ phiên đăng nhập Linux thường dùng. Nếu vẫn không truy cập được bộ nhớ, hãy liên hệ với bộ phận hỗ trợ trước khi xóa dữ liệu.
+Đợi quá trình khởi động hoặc thao tác hiện tại hoàn tất. Nếu có biểu tượng FuzeVPN trong khay hệ thống, hãy mở lại cửa sổ từ đó, rồi thử lại.
+Nhấp vào @23, chọn @24 và tìm quốc gia hoặc thành phố.
+Kiểm tra kết nối Internet và nhấp vào @2. Nếu danh sách vẫn trống, hãy thử giao thức @25.
+Mở @26, chọn một thành phố hoặc máy chủ, rồi nhấp vào @13.
+Trong @26, làm mới danh sách và chọn máy chủ khác trong cùng thành phố hoặc một thành phố lân cận.
+Làm mới danh sách vị trí và kiểm tra máy chủ hiển thị trên màn hình chính. Nếu cần một quốc gia cụ thể, hãy đợi xác nhận đúng quốc gia đó rồi mới tiếp tục.
+Chọn địa điểm khác tương thích với giao thức của bạn. Để giữ nguyên thành phố, hãy ngắt kết nối VPN và chọn @25 trong @5. Nếu @25 đã được chọn sẵn, hãy chọn “OpenVPN”.
+Làm mới danh sách địa điểm. Nếu thông báo vẫn xuất hiện, hãy ngắt kết nối VPN và chọn @25 trong @5. Nếu @25 đã được chọn sẵn, hãy chọn “OpenVPN”.
+Chọn địa điểm khác. @25 không bao giờ thử OpenVPN: để giữ nguyên thành phố này, hãy ngắt kết nối VPN, chọn “OpenVPN” trong @5, rồi kết nối lại.
+Chọn vị trí khác tương thích với giao thức của bạn. Để giữ nguyên thành phố, hãy ngắt kết nối VPN và chọn @25 trong @5.
+Giữ ứng dụng mở, kiểm tra kết nối Internet rồi nhấp vào @27. Đợi xác nhận vị trí mới.
+Đợi quá trình chuyển đổi hiện tại hoàn tất. Nhấp vào @27 trước khi chọn điểm đến khác.
+Giữ FuzeVPN mở cho đến khi quá trình chuyển đổi hoàn tất và kiểm tra điểm đến hiển thị trước khi đóng ứng dụng.
+Nhấp vào @2, chọn lại điểm đến và thử lại. Nếu cần, hãy chọn máy chủ khác.
+Làm mới thông tin theo dõi. Nếu quá trình chuyển đổi vẫn bị kẹt, hãy liên hệ với bộ phận hỗ trợ và cho biết thành phố đã yêu cầu cùng thời điểm bạn thử chuyển đổi.
+Đợi VPN ngắt kết nối, mở @5 và chọn một giao thức. Nếu chưa chắc, hãy chọn @25, rồi kết nối lại VPN.
+Thử vị trí khác. Nếu sự cố vẫn tiếp diễn, hãy ngắt kết nối VPN và chọn trực tiếp “OpenVPN” trong @5, rồi kết nối lại.
+Thử địa điểm khác. Nếu sự cố vẫn tiếp diễn, hãy ngắt kết nối VPN, chọn @25 trong @5, rồi kết nối lại: lựa chọn này cũng thử chế độ @41 nếu có. Nếu @25 đã được chọn sẵn, hãy thử một mạng đáng tin cậy khác.
+Giữ tính năng kill switch ở trạng thái bật. Kiểm tra Wi-Fi hoặc cáp mạng, rồi thử kết nối lại VPN.
+Kiểm tra kết nối Internet. Làm mới danh sách vị trí và thử máy chủ WireGuard khác.
+Chọn máy chủ khác và kết nối lại bằng WireGuard. Nếu vẫn không kết nối được, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Tạm dừng các hoạt động nhạy cảm. Mở lại FuzeVPN và thử kết nối lại. Nếu thông báo vẫn xuất hiện, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Chọn @25 trong phần cài đặt giao thức VPN, rồi kết nối lại. Hãy thử lại giao thức mong muốn sau.
+Dùng trình quản lý gói của bản phân phối Linux để cập nhật FuzeVPN, rồi mở lại ứng dụng và chọn giao thức mong muốn.
+Kết nối máy tính này với một mạng đáng tin cậy khác và khởi động lại chế độ @41 để gia hạn quyền truy cập.
+Đợi vài phút mà không kết nối lại, rồi thử lại một lần.
+Thử địa điểm khác, rồi chọn “OpenVPN” theo cách thủ công. Nếu vẫn không kết nối được, hãy thử một mạng đáng tin cậy khác. Nếu không mạng nào dùng được, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Cài đặt gói openvpn phiên bản 2.5 trở lên. Trên Debian hoặc Ubuntu, dùng @29. Trên Fedora, dùng @30. Sau đó kết nối lại.
+Đảm bảo gói openvpn đã được cài đặt và cập nhật. Mở lại FuzeVPN và thử lại. Nếu cần, hãy chọn @25.
+Đăng nhập vào tài khoản sở hữu thiết bị này, rồi nhấp vào @31.
+Kiểm tra tài khoản đang dùng rồi nhấp vào @31 nếu có tùy chọn này. Nếu sự cố vẫn tiếp diễn, hãy liên hệ với bộ phận hỗ trợ.
+Nếu muốn tiếp tục chặn kết nối, hãy giữ tính năng kill switch ở trạng thái bật. Thử kết nối lại OpenVPN. Nếu vẫn không gia hạn được, hãy liên hệ với bộ phận hỗ trợ.
+Kết nối lại bằng hồ sơ hiện có. Nếu FuzeVPN hiển thị tùy chọn @31, hãy dùng tùy chọn đó.
+Đợi một lát, rồi kết nối lại OpenVPN mà không tạo thiết bị mới.
+Thử lại sau hoặc chọn @25 trong phần cài đặt giao thức VPN.
+Thử kết nối lại OpenVPN một lần. Nếu chứng chỉ vẫn chưa được xác nhận, hãy liên hệ với bộ phận hỗ trợ.
+Kiểm tra ngày và giờ trong Linux. Thử lại trên một mạng đáng tin cậy. Nếu cảnh báo vẫn xuất hiện, đừng cố kết nối và hãy liên hệ với bộ phận hỗ trợ.
+Chọn máy chủ OpenVPN khác. Nếu lại hết thời gian chờ, hãy thử một mạng đáng tin cậy khác.
+Cập nhật OpenVPN và FuzeVPN, rồi thử lại. Trong lúc chờ, bạn có thể chọn “WireGuard” trong @5.
+Mở lại @5, thay đổi lựa chọn lần nữa rồi mở lại ứng dụng để kiểm tra xem lựa chọn đã được lưu chưa.
+Làm mới danh sách vị trí, chọn lại máy chủ rồi mở lại ứng dụng để kiểm tra mục yêu thích hoặc lựa chọn của bạn.
+Tạm dừng các hoạt động nhạy cảm, nhấp vào @4, thay đổi các cài đặt mong muốn rồi kết nối lại VPN.
+Sau khi VPN ngắt kết nối, mở @5 rồi @32. Kiểm tra từng biện pháp bảo vệ và thay đổi những mục không phù hợp với bạn: mỗi thay đổi đều được lưu ngay. Nếu tất cả đều phù hợp, hãy thay đổi một mục, rồi đặt lại như cũ để lưu lại toàn bộ. Sau đó kết nối lại VPN.
+Thử lại. Nếu thông báo lại xuất hiện, hãy mở lại FuzeVPN và gỡ các dải địa chỉ không còn cần thiết: danh sách giới hạn tối đa 16 dải. Ngoài ra, hãy đảm bảo ổ đĩa không bị đầy.
+Dùng trình quản lý gói của bản phân phối Linux để cập nhật FuzeVPN, rồi mở lại ứng dụng. Nếu thông báo vẫn xuất hiện và bạn chấp nhận xóa cả hai danh sách địa chỉ, hãy chạy @43 trong cửa sổ dòng lệnh, mở lại FuzeVPN và nhập lại các địa chỉ của bạn trong @33.
+Nhập một địa chỉ như @34 hoặc một dải địa chỉ như @35, không kèm tên miền hay cổng.
+Nhập địa chỉ thực của thiết bị hoặc mạng mong muốn. Không dùng địa chỉ vòng lặp cục bộ như @36.
+Kiểm tra danh sách hiện có. Nếu địa chỉ hoặc dải địa chỉ đã có trong danh sách, chỉ giữ lại một mục.
+Gỡ một dải địa chỉ không còn cần thiết trước khi thêm dải khác. Kiểm tra xem chế độ đã chọn có còn phù hợp với nhu cầu của bạn không.
+Thêm địa chỉ hoặc dải địa chỉ mong muốn và kiểm tra chế độ định tuyến phân tách trước khi kết nối lại.
+Kiểm tra kết nối, mở lại @5 rồi kiểm tra trạng thái của @37. Nếu cài đặt vẫn không khả dụng, hãy thử lại sau.
+Đọc thông báo hiển thị bên dưới tiêu đề này và tìm thông báo đó trong phần trợ giúp này. Nếu không có, hãy chạy @42 trong cửa sổ dòng lệnh, mở @6 rồi @40 và gửi kết quả.
+FuzeVPN không đọc được giao thức của kết nối hiện tại. Đợi một lát, rồi đóng và mở lại FuzeVPN. Nếu vẫn hiển thị như cũ, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Kiểm tra kết nối Internet và thử lại. Nếu thông báo vẫn xuất hiện, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Kiểm tra Wi-Fi hoặc cáp mạng, rồi thử lại. Nếu cần, hãy thử một mạng đáng tin cậy khác.
+Đợi một phút: thông báo sẽ biến mất khi các cài đặt được khôi phục. Nếu thông báo vẫn còn, hãy chạy @44 trong cửa sổ dòng lệnh. Nếu vẫn không mở được các trang web, hãy ngắt rồi kết nối lại Wi-Fi hoặc cáp mạng.
+Trong cửa sổ dòng lệnh, chạy @45. Nếu chữ @46 xuất hiện, hãy mở khóa tệp bằng @47, rồi kết nối lại VPN. Ngoài ra, hãy đảm bảo ổ đĩa không bị đầy. Máy chủ khác hoặc giao thức khác cũng sẽ gặp lỗi tương tự.
+Nhấp vào @49: FuzeVPN sẽ thêm máy tính này vào tài khoản của bạn và kết nối. Nếu máy tính này từng có trong tài khoản và bạn không phải là người đã gỡ, hãy kiểm tra danh sách trong @14, rồi đặt lại mật khẩu trên trang web FuzeVPN.
+Trong @14, tìm máy tính này, nhấp vào @50 và xác nhận. Sau đó nhấp vào @13: FuzeVPN sẽ tạo khóa mới.
+Trong @14, xem địa điểm của máy tính này. Để giữ nguyên, hãy chọn lại địa điểm đó trong @26 và kết nối lại. Để đổi, hãy cập nhật FuzeVPN rồi thử lại. Nếu thông báo lại xuất hiện, hãy nhấp vào @50 và xác nhận. Sau đó chọn địa điểm mới và nhấp vào @13.
+Một kết nối khác đã được bắt đầu trong cửa sổ dòng lệnh hoặc một phiên khác: hãy đợi quá trình đó hoàn tất. Sau đó kết nối lại trong FuzeVPN.
+Đợi một phút: kết nối có thể tự khôi phục. Nếu không, hãy kiểm tra Wi-Fi hoặc cáp mạng, rồi nhấp vào @1. Nếu sự cố vẫn tiếp diễn, hãy chọn địa điểm khác và thử lại.
+Ngắt kết nối các VPN khác: ứng dụng, kết nối VPN trong phần cài đặt mạng của Linux, dịch vụ chạy khi khởi động máy. Sau đó, FuzeVPN sẽ khôi phục kết nối trong vài giây. Nếu không tìm thấy chương trình đó, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Để tiếp tục được bảo vệ, hãy mở trang web trên một thiết bị khác, chẳng hạn như điện thoại của bạn. Nếu không, hãy tạm dừng các hoạt động nhạy cảm, nhấp vào @4, mở trang web, rồi kết nối lại VPN.
+Dùng trình quản lý gói của bản phân phối Linux để cập nhật FuzeVPN và khởi động lại máy tính. Sau đó thay đổi cài đặt.
+Kết nối hiện tại vẫn giữ các cài đặt trước đó. Để áp dụng thay đổi ngay bây giờ, hãy tạm dừng các hoạt động nhạy cảm, nhấp vào @4, rồi kết nối lại VPN.
+Sau khi VPN ngắt kết nối, mở @5 rồi @32. Trong @33, gỡ dải chứa địa chỉ của VPN, thường là dải rộng nhất, hoặc thay dải đó bằng đúng những địa chỉ cần thiết. Sau đó kết nối lại VPN.
+Kết nối với một mạng Wi-Fi khác hoặc một điểm phát sóng di động, rồi thử lại. Nếu thông báo lại xuất hiện, hãy dừng các container và máy ảo: mạng của chúng có thể đang dùng cùng địa chỉ.
+Nếu bạn cần biện pháp bảo vệ này, hãy ngắt kết nối VPN. Trong @33, chọn @52 hoặc tắt đường hầm phân tách, rồi kết nối lại VPN.
+Nhấp vào @24 để chọn máy chủ khác. Nếu bạn cần P2P, hãy làm mới danh sách địa điểm vào lúc khác.
+Mở trình duyệt và xác nhận trên trang đăng nhập của mạng. Nếu trang này không hiện ra, hãy ngắt rồi kết nối lại Wi-Fi hoặc cáp mạng. Sau đó, thử lại trong FuzeVPN.

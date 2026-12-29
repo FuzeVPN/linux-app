@@ -1,0 +1,122 @@
+Dib ugu xir Wi-Fi ama mar kale geli fiilada shabakadda. Hubi inaad furi karto bog internet, dabadeed guji @1.
+Soo celi xiriirka internetka, dabadeed guji @2 haddii liisku weli madhan yahay.
+Dib ugu xir internetka, dabadeed guji @3.
+Xir barnaamijyada haya xogta xasaasiga ah. Haddii aad oggol tahay inaad internetka isticmaasho VPN la’aan, guji @4, fur biraawsarka oo ku xaqiiji gelitaanka bogga shabakadda. Dib ugu xirnow VPN-ka ka hor intaadan hawlahaaga sii wadin.
+Gudaha @5, dooro @41 haddii la heli karo. Haddii adeegga weli aan la geli karin, isku day shabakad kale oo aad ku kalsoon tahay.
+Ka hubi taariikhda, saacadda iyo aagga waqtiga dejimaha Linux. Daar iswaafajinta tooska ah ama gacanta ku sax saacadda, dabadeed dib u bilow isku xirka.
+Si ilaalintu u sii socoto, fur dejimaha taariikhda iyo saacadda ee Linux, dami dejinta tooska ah, gacanta ku sax saacadda oo dib u bilow isku xirka. Marka xiriirku samaysmo, dib u daar dejinta tooska ah. Haddii aad oggol tahay inaad muddo kooban internetka isticmaasho VPN la’aan, taas beddelkeeda guji @4, hubi in dejinta tooska ahi shidan tahay, sug ilaa saacaddu iswaafajiso, dabadeed dib u xir.
+Bog internet ka fur biraawsarka. Haddii internetku shaqaynayo, isku day shabakad kale oo aad ku kalsoon tahay, dabadeed dib ugu xir FuzeVPN.
+Sug dhowr daqiiqo, dabadeed dib u bilow isku xirka. Haddii farriintu sii muuqato, fur @6.
+Guji @7 gudaha FuzeVPN oo dhammaystir gelitaanka koontada ka hor intaadan sii wadin.
+Hakad geli hawlaha u baahan ilaalin. Guji @4, gal koontada aad rabto, dabadeed dib u daar VPN-ka.
+Hubi cinwaanka iimaylka, qaabka kiiboodhka iyo xarfaha waaweyn. Haddii loo baahdo, dib uga deji eraygaaga sirta ah bogga FuzeVPN.
+Sug dhowr daqiiqo dabadeed guji @1. Haddii xiriirku weli uusan dhammaystirmin, dib u bilow FuzeVPN.
+Sug inta waqtiga la muujiyey ka dhammaanayo ka hor intaadan mar keliya dib u tijaabin.
+Fur iimaylkii ugu dambeeyey ee FuzeVPN oo guji xiriiriyaha xaqiijinta. Hubi galka farriimaha aan loo baahnayn ama guji @8, dabadeed mar kale gal.
+Hubi sanduuqa farriimaha soo galay iyo galka farriimaha aan loo baahnayn. Haddii uu jiro waqti sugitaan, sug inta uu ka dhammaanayo ka hor intaadan gujin @8.
+Mar kale ku gal FuzeVPN isla koontada, dabadeed sii wad hawsha.
+Guji @1 si aad u hubiso fadhiga kaydsan. Haddii loo baahdo, mar kale ka fur FuzeVPN fadhigaaga caadiga ah ee Linux.
+Mar kale guji @9. Hubi inuu shaashadda ka soo muuqdo bogga gelitaanku ka hor intaadan kombiyuutarka qof kale uga tegin.
+Linux u deji biraawsar asal ah, hubi inuu furmo, dabadeed guji @10.
+Ku noqo FuzeVPN oo dooro inaad ku gasho iimaylka iyo eraygaaga sirta ah.
+Xir tababkii hore ee gelitaanka. Guji @10 gudaha FuzeVPN oo codsiga ku dhammaystir tabka cusub.
+Hubi koontada ka furan biraawsarka. Dib uga bilow gelitaanka FuzeVPN oo xaqiiji codsigaaga oo keliya.
+Fur @11 oo hubi rukumashada ku xiran cinwaankaaga iimaylka. Haddii loo baahdo, guji @12 si aad u cusboonaysiiso.
+Fur @12 oo hubi lacag-bixinta. Haddii aad hore u bixisay biilka, la xiriir kooxda taageerada ka hor intaadan mar kale bixin.
+Hubi xiriirka internetka oo dib u soo geli @11. Ka eeg rukumashadaada bogga internetka haddii xaaladdeeda weli aan la heli karin.
+Dooro goob oo guji @13. Dabadeed hubi liiska ku jira @14.
+Gudaha @14, dooro qalab aadan hadda isticmaalin oo guji @15. Hubi magaca ka hor intaadan xaqiijin, dabadeed dib u xir qalabka cusub.
+Fur @14 oo guji @3. Haddii farriintu sii muuqato, hubi inaad ku jirto koontada saxda ah.
+Hubi internetka, cusboonaysii liiska oo mar kale isku day ka saarista keliya haddii qalabku weli ku jiro liiska.
+Mar kale ka fur FuzeVPN qalabka ay arrintu khusayso oo hubi in xiriirka VPN-ku go’an yahay. La xiriir kooxda taageerada haddii nadiifintu weli aanay dhammaystirmin.
+Dib u gal koontadii hore. Si aad u isticmaasho koonto kale, dooro @16 haddii la heli karo. Tani waxay beddelaysaa aqoonsiga VPN-ka ee qalabkan.
+Hubi koontada aad ku jirto dabadeed guji @16 kombiyuutarkan. Dib ugu xirnow VPN-ka.
+Marka xiriirka VPN-ku go’o, fur @5, dooro “WireGuard” oo dib u bilow cusboonaysiinta.
+Mar kale ka fur FuzeVPN fadhigaaga caadiga ah ee Linux oo dib u tijaabi. Haddii diiwaangelintu mar kale fashilanto, la xiriir kooxda taageerada ka hor intaadan qalab ka saarin.
+Hakad geli hawlaha xasaasiga ah. Dooro goob kale, guji @13 oo sug inta ay ka muuqanayso xaaladda @17 ka hor intaadan sii wadin.
+Si ilaalintu u sii socoto, daa kill switch-ka oo shidan oo mar kale isku day inaad xiriir samayso. Si aad internetka u gasho VPN la’aan, guji @4 keliya haddii aad oggol tahay in ilaalinta la qaado.
+FuzeVPN ha furnaado ilaa hawshu dhammaato. Haddii aad gujiso @4 si aad hawsha u joojiso, ilaalinta VPN-ka ayaa iyaduna meesha ka baxaysa.
+Isla markiiba hakad geli hawlaha xasaasiga ah. Soo celi xiriirka VPN-ka oo sug inta ay ka muuqanayso xaaladda @17 ka hor intaadan sii wadin. Si taraafikada oo dhan loo xannibo marka xigta ee xiriirku go’o, daar kill switch-ka oo tunnel-ka kala qaybsan ha u dejin @51. Haddii farriintu sii muuqato, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Hakad geli hawlaha xasaasiga ah, guji @4 oo sug xaqiijinta. Dib ugu xirnow VPN-ka oo hubi in xaaladdu tahay @17.
+Hawlaha xasaasiga ah hakad ku sii hay. Mar kale hubi xaaladda VPN-ka. Haddii weli aan la garanayn xaaladda, la xiriir kooxda taageerada.
+Haddii aad rabto inaad joojiso VPN-ka, guji @4. Sug xaqiijinta ka hor intaadan ka bixin FuzeVPN.
+Si toos ah u gal kombiyuutarkan oo fur fadhi shaqaynaya. Haddii loo baahdo, maamulaha ka codso inuu kugu daro kooxda fuzevpn, dabadeed ka bax oo dib u gal Linux.
+Qofka ku jira koontada ka codso inuu xiriirka VPN-ka ka jaro fadhigiisa. Haddii loo baahdo, maamule ayaa fulin kara @19 marka uu wargeliyo isticmaalayaasha kale. Goyntu waxay saamaynaysaa kombiyuutarka oo dhan.
+Wargeli isticmaalayaasha kale dabadeed guji @4 si aad u fasaxdo VPN-ka kombiyuutarka. Dib ugu xir adigoo isticmaalaya koontadaada.
+Terminalka ku fuli @48, dabadeed mar kale fur FuzeVPN. Haddii shabakaddu weli xanniban tahay oo aad oggol tahay in ilaalinta laga qaado kombiyuutarka oo dhan, adeegga ku jooji @21, fuli @22, dabadeed adeegga dib ugu bilow @20. Dib ugu xirnow VPN-ka.
+Sug isku dayga xiga ee tooska ah. Haddii xannibaaddu sii socoto, wargeli isticmaalayaasha kale oo hakad geli hawlaha xasaasiga ah. Si aad ilaalinta uga qaaddo kombiyuutarka oo dhan, u kala fuli @21, @22 iyo @20 siday u kala horreeyaan. Dabadeed dib ugu xirnow VPN-ka.
+Xir dabadeed mar kale fur FuzeVPN. Haddii adeegga weli aan la heli karin, maamule ka codso inuu fuliyo @20.
+Sug wax yar oo barnaamijka ka hubi xaaladda VPN-ka ka hor intaadan mar kale fulin amarka.
+Ku cusboonaysii barnaamijka iyo adeegga FuzeVPN maamulaha xirmooyinka nooca Linux ee aad isticmaasho, dabadeed mar kale fur barnaamijka.
+Mar kale ka fur FuzeVPN fadhigaaga caadiga ah ee Linux. Haddii kaydka weli aan la geli karin, la xiriir kooxda taageerada ka hor intaadan tirtirin xog.
+Sug inta ay dhammaanayso bilaabistu ama hawsha socota. Mar kale ka fur daaqadda FuzeVPN barta nidaamka haddii la heli karo, dabadeed dib u tijaabi.
+Guji @23, dooro @24 oo raadi dalka ama magaalada.
+Hubi xiriirka internetka oo guji @2. Haddii liisku weli madhan yahay, tijaabi hab-maamuuska @25.
+Fur @26, dooro magaalo ama seerfar, dabadeed guji @13.
+Gudaha @26, cusboonaysii liiska oo dooro seerfar kale oo ku yaal isla magaalada ama magaalo u dhow.
+Cusboonaysii goobaha oo hubi seerfarka ka muuqda shaashadda weyn. Haddii aad u baahan tahay dal gaar ah, sug xaqiijintiisa ka hor intaadan sii wadin.
+Dooro goob kale oo la jaanqaadaysa hab-maamuuskaaga. Si aad u sii haysato magaalada, jar xiriirka VPN-ka oo dooro @25 gudaha @5. Haddii @25 horeba loo doortay, dooro “OpenVPN”.
+Cusboonaysii goobaha. Haddii farriintu sii muuqato, jar xiriirka VPN-ka oo dooro @25 gudaha @5. Haddii @25 horeba loo doortay, dooro “OpenVPN”.
+Dooro goob kale. Doorashada @25 weligeed ma tijaabiso OpenVPN: si aad u sii haysato magaaladan, jar xiriirka VPN-ka, dooro “OpenVPN” gudaha @5, dabadeed dib u xir.
+Dooro goob kale oo la jaanqaadaysa hab-maamuuskaaga. Si aad u sii haysato magaalada, jar xiriirka VPN-ka oo dooro @25 gudaha @5.
+Barnaamijku ha furnaado, hubi internetka dabadeed guji @27. Sug xaqiijinta goobta cusub.
+Sug inta uu dhammaanayo isbeddelka socda. Guji @27 ka hor intaadan dooran meel kale.
+FuzeVPN ha furnaado ilaa isbeddelku dhammaado oo hubi meesha la muujiyey ka hor intaadan xirin barnaamijka.
+Guji @2, mar kale dooro meesha aad rabto oo dib u tijaabi. Haddii loo baahdo, dooro seerfar kale.
+Cusboonaysii xogta dabagalka. Haddii isbeddelku weli hakad ku jiro, la xiriir kooxda taageerada oo u sheeg magaalada aad codsatay iyo waqtigii aad isku dayday.
+Sug inta xiriirka VPN-ku ka go’ayo, fur @5 oo dooro hab-maamuus. Dooro @25 haddii aadan hubin, dabadeed dib ugu xirnow VPN-ka.
+Tijaabi goob kale. Haddii dhibaatadu sii socoto, jar xiriirka VPN-ka oo gacanta uga dooro “OpenVPN” gudaha @5, dabadeed dib u xir.
+Tijaabi goob kale. Haddii dhibaatadu sii socoto, jar xiriirka VPN-ka, dooro @25 gudaha @5, dabadeed dib u xir: doorashadani waxay sidoo kale tijaabisaa habka @41 haddii la heli karo. Haddii @25 horeba loo doortay, isku day shabakad kale oo aad ku kalsoon tahay.
+Daa kill switch-ka oo shidan. Hubi Wi-Fi ama fiilada shabakadda, dabadeed isku day inaad mar kale ku xirnaato VPN-ka.
+Hubi xiriirka internetka. Cusboonaysii goobaha oo tijaabi seerfar kale oo WireGuard ah.
+Dooro seerfar kale oo dib u tijaabi xiriirka WireGuard. Haddii xiriirku mar kale fashilmo, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Hakad geli hawlaha xasaasiga ah. Mar kale fur FuzeVPN oo dib u tijaabi xiriirka. Haddii farriintu sii muuqato, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Dooro @25 gudaha dejimaha hab-maamuuska VPN-ka, dabadeed dib u xir. Mar dambe dib u tijaabi hab-maamuuska aad rabto.
+Ku cusboonaysii FuzeVPN maamulaha xirmooyinka nooca Linux ee aad isticmaasho, dabadeed mar kale fur barnaamijka oo dooro hab-maamuuska aad rabto.
+Kombiyuutarkan ku xir shabakad kale oo aad ku kalsoon tahay oo dib u bilow habka @41 si aad u cusboonaysiiso oggolaanshaha gelitaanka.
+Sug dhowr daqiiqo adigoon dib u bilaabin isku xirka, dabadeed mar keliya dib u tijaabi.
+Tijaabi goob kale, dabadeed gacanta ku dooro “OpenVPN”. Haddii xiriirku mar kale fashilmo, isku day shabakad kale oo aad ku kalsoon tahay. Haddii aanay shabakadna shaqayn, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Rakib xirmada openvpn oo ah nooca 2.5 ama mid ka dambeeya. Debian ama Ubuntu, isticmaal @29. Fedora, isticmaal @30. Dabadeed dib u bilow isku xirka.
+Hubi in xirmada openvpn rakiban tahay oo la cusboonaysiiyey. Mar kale fur FuzeVPN oo dib u tijaabi. Haddii loo baahdo, dooro @25.
+Gal koontada uu qalabkani ka tirsan yahay, dabadeed guji @31.
+Hubi koontada shaqaynaysa dabadeed guji @31 haddii la heli karo. Haddii dhibaatadu sii socoto, la xiriir kooxda taageerada.
+Daa kill switch-ka oo shidan haddii aad rabto in xannibaaddu sii socoto. Dib u tijaabi xiriirka OpenVPN. Haddii cusboonaysiintu mar kale fashilanto, la xiriir kooxda taageerada.
+Dib u bilow isku xirka adigoo isticmaalaya borofaylka jira. Haddii FuzeVPN kuu soo bandhigo @31, isticmaal doorashadaas.
+Sug wax yar, dabadeed dib u bilow xiriirka OpenVPN adigoon abuurin qalab cusub.
+Mar dambe dib u tijaabi ama dooro @25 gudaha dejimaha hab-maamuuska VPN-ka.
+Mar keliya dib u tijaabi xiriirka OpenVPN. Haddii shahaadada weli aan la xaqiijin, la xiriir kooxda taageerada.
+Hubi taariikhda iyo saacadda Linux. Mar kale ku tijaabi shabakad aad ku kalsoon tahay. Haddii digniintu sii socoto, ha khasbin xiriirka oo la xiriir kooxda taageerada.
+Dooro seerfar kale oo OpenVPN ah. Haddii waqtiga sugitaanku mar kale dhammaado, isku day shabakad kale oo aad ku kalsoon tahay.
+Cusboonaysii OpenVPN iyo FuzeVPN, dabadeed dib u tijaabi. Inta ka horreysa, waxaad ka dooran kartaa “WireGuard” gudaha @5.
+Mar kale fur @5, mar kale beddel doorashada oo hubi inay kaydsan tahay markaad dib u furto barnaamijka.
+Cusboonaysii goobaha, mar kale dooro seerfarka oo hubi kuwa aad ugu jeceshahay ama doorashadaada markaad dib u furto barnaamijka.
+Hakad geli hawlaha xasaasiga ah, guji @4, beddel dejimaha aad rabto oo dib ugu xirnow VPN-ka.
+Marka xiriirka VPN-ku go’o, fur @5, dabadeed @32. Hubi ilaalin kasta oo beddel kuwa aan kugu habboonayn: isbeddel kasta isla markiiba waa la kaydiyaa. Haddii dhammaantood kugu habboon yihiin, mid beddel, dabadeed ku celi sidii hore si dhammaantood mar kale loo kaydiyo. Intaas ka dib, dib ugu xirnow VPN-ka.
+Mar kale isku day. Haddii farriintu soo noqoto, mar kale fur FuzeVPN oo ka saar baaxadaha cinwaannada ee aadan hadda u baahnayn: liisku wuxuu ku kooban yahay 16 baaxadood. Sidoo kale hubi in diskigu aanu buuxin.
+Ku cusboonaysii FuzeVPN maamulaha xirmooyinka nooca Linux ee aad isticmaasho, dabadeed mar kale fur barnaamijka. Haddii farriintu sii muuqato oo aad oggol tahay in la tirtiro labada liis ee cinwaannada, terminalka ku fuli @43, mar kale fur FuzeVPN oo cinwaannadaada dib u geli gudaha @33.
+Geli cinwaan sida @34 ama cinwaanno isku xiga sida @35, adigoon ku darin magac domain ama lambarka dekedda.
+Geli cinwaanka dhabta ah ee qalabka ama shabakadda aad rabto. Ha isticmaalin cinwaan ku soo laabanaya isla qalabka sida @36.
+Hubi liiska jira. Haddii cinwaanka ama cinwaannada isku xiga ay hore ugu jireen, hal mar oo keliya ku reeb liiska.
+Ka saar cinwaannada isku xiga ee aadan hadda u baahnayn ka hor intaadan ku darin kuwo kale. Hubi in habka la doortay weli ku habboon yahay baahidaada.
+Ku dar cinwaanka ama cinwaannada isku xiga ee aad rabto oo hubi habka kala qaybinta taraafikada VPN-ka ka hor intaadan dib u xirin.
+Hubi xiriirkaaga, mar kale fur @5 dabadeed hubi xaaladda @37. Mar dambe dib u tijaabi haddii dejinta weli aan la heli karin.
+Akhri farriinta ka hoos muuqata cinwaankan oo ka raadi caawintan. Haddii aanay ku jirin, terminalka ku fuli @42, fur @6, dabadeed @40, oo dir natiijada.
+FuzeVPN ma akhrin karin hab-maamuuska xiriirka hadda socda. Sug wax yar, dabadeed xir oo mar kale fur FuzeVPN. Haddii aan waxba iska beddelin, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Hubi xiriirka internetka oo mar kale isku day. Haddii farriintu sii muuqato, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Hubi Wi-Fi ama fiilada shabakadda, dabadeed mar kale isku day. Haddii loo baahdo, isku day shabakad kale oo aad ku kalsoon tahay.
+Sug hal daqiiqo: farriintu way baaba’daa marka dejimaha la soo celiyo. Haddii ay sii muuqato, terminalka ku fuli @44. Haddii bogagga internetku weli furmi waayaan, jar xiriirka Wi-Fi oo dib ugu xir, ama ka saar fiilada shabakadda oo mar kale geli.
+Terminalka ku fuli @45. Haddii xarafka @46 soo muuqdo, qufulka faylka kaga qaad @47, dabadeed dib ugu xirnow VPN-ka. Sidoo kale hubi in diskigu aanu buuxin. Seerfar kale ama hab-maamuus kale sidaas oo kale ayuu u fashilmi lahaa.
+Guji @49: FuzeVPN wuxuu kombiyuutarkan ku darayaa koontadaada oo samaynayaa xiriirka. Haddii uu hore ugu jiray koontada oo aadan adigu ka saarin, hubi liiska ku jira @14, dabadeed dib uga deji eraygaaga sirta ah bogga FuzeVPN.
+Gudaha @14, ka raadi kombiyuutarkan, guji @50 oo xaqiiji. Dabadeed guji @13: FuzeVPN wuxuu samaynayaa furayaal cusub.
+Gudaha @14, ka eeg goobta kombiyuutarkan. Si aad u sii haysato, mar kale ka dooro @26 oo dib u bilow isku xirka. Si aad u beddesho, cusboonaysii FuzeVPN oo mar kale isku day. Haddii farriintu soo noqoto, guji @50 oo xaqiiji. Dabadeed dooro goobta cusub oo guji @13.
+Sug inta uu dhammaanayo xiriirka kale ee laga bilaabay terminalka ama fadhi kale. Dabadeed dib uga bilow isku xirka FuzeVPN.
+Sug hal daqiiqo: xiriirku keligiis ayuu soo noqon karaa. Haddii kale, hubi Wi-Fi ama fiilada shabakadda, dabadeed guji @1. Haddii dhibaatadu sii socoto, dooro goob kale oo mar kale isku day.
+Jar xiriirka VPN-yada kale: barnaamijyada, xiriirrada VPN-ka ee dejimaha shabakadda Linux, adeegyada bilaabma marka kombiyuutarka la shido. Dabadeed FuzeVPN dhowr ilbiriqsi gudahood ayuu xiriirka ku soo celinayaa. Haddii aad heli waydo barnaamijka, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Si ilaalintu u sii socoto, bogga internetka ku fur qalab kale, tusaale ahaan taleefankaaga. Haddii kale, hakad geli hawlaha xasaasiga ah, guji @4, fur bogga internetka, dabadeed dib ugu xirnow VPN-ka.
+Ku cusboonaysii FuzeVPN maamulaha xirmooyinka nooca Linux ee aad isticmaasho oo dib u bilow kombiyuutarka. Dabadeed beddel dejinta.
+Xiriirka hadda socda wuxuu sii haystaa dejimihii hore. Si isbeddelku hadda u dhaqan galo, hakad geli hawlaha xasaasiga ah, guji @4, dabadeed dib ugu xirnow VPN-ka.
+Marka xiriirka VPN-ku go’o, fur @5, dabadeed @32. Gudaha @33, ka saar baaxadda uu ku jiro cinwaanka VPN-ku, inta badan tan ugu ballaaran, ama ku beddel cinwaannada aad u baahan tahay oo keliya. Intaas ka dib, dib ugu xirnow VPN-ka.
+Kombiyuutarka ku xir shabakad kale oo Wi-Fi ah ama hotspot-ka taleefanka, dabadeed mar kale isku day. Haddii farriintu soo noqoto, jooji containers-ka iyo virtual machines-ka: waxaa laga yaabaa in shabakaddoodu isticmaalayso isla cinwaankaas.
+Haddii aad u baahan tahay ilaalintan, jar xiriirka VPN-ka. Gudaha @33, dooro @52 ama dami tunnel-ka kala qaybsan, dabadeed dib ugu xirnow VPN-ka.
+Guji @24 si aad u doorato seerfar kale. Haddii aad u baahan tahay P2P, goobaha mar dambe cusboonaysii.
+Fur biraawsarka oo ku xaqiiji gelitaanka bogga shabakadda. Haddii boggu soo bixi waayo, jar xiriirka Wi-Fi oo dib ugu xir, ama ka saar fiilada shabakadda oo mar kale geli. Dabadeed mar kale isku day gudaha FuzeVPN.

@@ -12,6 +12,10 @@
 linux/flutter/ephemeral/
 /coverage/
 
+# Built by docs/faq-linux/build.cjs for the website
+/docs/faq-linux/site/
+/docs/faq-linux-site.zip
+
 # Local toolchains
 /.toolchain/
 

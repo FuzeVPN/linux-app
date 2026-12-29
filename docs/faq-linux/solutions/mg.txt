@@ -1,0 +1,122 @@
+Ampifandraiso indray ny Wi-Fi na avereno atsofoka ny taribin’ny tambajotra. Hamarino fa afaka manokatra tranonkala ianao, dia tsindrio @1.
+Avereno ny fifandraisana amin’ny Internet, dia tsindrio @2 raha mbola foana ny lisitra.
+Mifandraisa indray amin’ny Internet, dia tsindrio @3.
+Akatony ireo rindranasa mila fiarovana. Raha manaiky hitety tranonkala tsy misy VPN ianao, tsindrio @4, sokafy ny mpitety tranonkala ary hamafiso izay angatahin’ny pejin’ny tambajotra. Ampifandraiso indray ny VPN vao manohy ny asanao.
+Ao amin’ny @5, fidio @41 raha misy io safidy io. Raha mbola tsy azo idirana ilay tolotra, manandrama tambajotra hafa azo itokisana.
+Zahao ao amin’ny fikirakirana Linux ny daty, ny ora ary ny faritr’ora. Alefaso ny fandrindrana ora mandeha ho azy na ahitsio tanana ny ora, dia andramo indray ny mampifandray.
+Raha te ho voaaro hatrany ianao, sokafy ny fikirakirana ny daty sy ny ora ao amin’ny Linux, atsaharo ny fandrindrana ora mandeha ho azy, ahitsio tanana ny ora, dia andramo indray ny mampifandray. Rehefa tafifandray ianao, alefaso indray ny fandrindrana ora mandeha ho azy. Raha manaiky hitety tranonkala vetivety tsy misy VPN ianao, tsindrio kosa @4, hamarino fa mandeha ny fandrindrana ora mandeha ho azy, andraso ho voarindra ny ora, dia mifandraisa indray.
+Sokafy amin’ny mpitety tranonkala ny tranonkala iray. Raha mandeha ny Internet, manandrama tambajotra hafa azo itokisana, dia mifandraisa indray amin’ny FuzeVPN.
+Miandrasa minitra vitsivitsy, dia andramo indray ny mampifandray. Raha mbola miseho ilay hafatra, sokafy @6.
+Tsindrio @7 ao amin’ny FuzeVPN ary farano ny fidirana amin’ny kaonty vao manohy.
+Ajanony vetivety ny asa mila fiarovana. Tsindrio @4, midira amin’ny kaonty tianao, dia alefaso indray ny VPN.
+Zahao ny adiresy mailaka, ny filaharan’ny bokotra eo amin’ny kitendry ary ny sora-baventy. Raha ilaina, mametraha tenimiafina vaovao ao amin’ny tranonkalan’ny FuzeVPN.
+Miandrasa minitra vitsivitsy, dia tsindrio @1. Raha mbola tsy vita ny fidirana, avereno alefa ny FuzeVPN.
+Andraso ho tapitra ny fe-potoana aseho vao manandrana indray mandeha monja.
+Sokafy ny mailaka farany avy amin’ny FuzeVPN ary tsindrio ny rohy fanamafisana. Zahao ny mailaka tsy ilaina na tsindrio @8, dia midira indray.
+Zahao ny mailaka voaray sy ny mailaka tsy ilaina. Raha misy fe-potoana fiandrasana, andraso ho tapitra izany vao manindry @8.
+Midira indray ao amin’ny FuzeVPN amin’ilay kaonty teo ihany, dia tohizo ny asa.
+Tsindrio @1 hanamarinana ny fotoam-pidirana voatahiry. Raha ilaina, sokafy indray ny FuzeVPN ao amin’ny kaonty Linux fampiasanao.
+Tsindrio indray @9. Hamarino fa miseho ny efijery fidirana vao mamela olon-kafa hampiasa ny solosaina.
+Mametraha mpitety tranonkala ampiasain’ny Linux ho azy, hamarino fa misokatra izy io, dia tsindrio @10.
+Miverena ao amin’ny FuzeVPN ary fidio ny fidirana amin’ny adiresy mailaka sy tenimiafina.
+Akatony ireo kiheba fidirana taloha. Tsindrio @10 ao amin’ny FuzeVPN ary farano ao amin’ny kiheba vaovao ilay fangatahana.
+Zahao ny kaonty misokatra ao amin’ny mpitety tranonkala. Atombohy indray ao amin’ny FuzeVPN ny fidirana ary ny fangatahana nataonao ihany no hamafiso.
+Sokafy @11 ary zahao ny famandrihana mifandray amin’ny adiresy mailakao. Raha ilaina, tsindrio @12 hanavaozana azy.
+Sokafy @12 ary zahao ny fandoavam-bola. Raha efa voaloanao ny faktiora, mifandraisa amin’ny mpanampy ara-teknika vao mandoa indray.
+Zahao ny fifandraisanao amin’ny Internet ary avereno aseho @11. Raha mbola tsy hita ny satan’ny famandrihanao, zahao ao amin’ny tranonkala izany.
+Mifidiana toerana iray ary tsindrio @13. Zahao avy eo ny lisitra ao amin’ny @14.
+Ao amin’ny @14, mifidiana fitaovana tsy ampiasainao intsony ary tsindrio @15. Zahao ny anarany vao manamafy, dia ampifandraiso indray ilay fitaovana vaovao.
+Sokafy @14 ary tsindrio @3. Raha mbola miseho ilay hafatra, hamarino fa ny kaonty tokony hampiasaina no misokatra.
+Zahao ny Internet, havaozy ny lisitra ary raha mbola ao ilay fitaovana dia andramo esorina indray.
+Sokafy indray ny FuzeVPN amin’ilay fitaovana ary hamarino fa tapaka ny fifandraisan’ny VPN. Raha mbola tsy vita ny fanadiovana, mifandraisa amin’ny mpanampy ara-teknika.
+Midira indray amin’ny kaonty niandohana. Raha hampiasa kaonty hafa ianao, fidio @16 raha misy izany. Hisolo ny mari-panondroana VPN eto amin’ny fitaovana izany.
+Zahao ny kaonty misokatra, dia tsindrio @16 ho an’ity solosaina ity. Ampifandraiso indray ny VPN.
+Rehefa tapaka ny fifandraisan’ny VPN, sokafy @5, fidio « WireGuard » ary atombohy indray ny fanavaozana.
+Sokafy indray ny FuzeVPN ao amin’ny kaonty Linux fampiasanao ary andramo indray. Raha mbola tsy mety ny fisoratana anarana, mifandraisa amin’ny mpanampy ara-teknika vao manaisotra fitaovana.
+Ajanony vetivety ny asa mila fiarovana. Mifidiana toerana hafa, tsindrio @13 ary andraso hiseho ny sata @17 vao manohy.
+Raha te ho voaaro hatrany ianao, avelao handeha ny kill switch ary andramo indray ny mampifandray. Raha hiditra Internet tsy misy VPN ianao, tsindrio @4 raha manaiky hanaisotra ny fiarovana ihany.
+Avelao hisokatra ny FuzeVPN mandra-pahavitan’ny asa. Raha mampiasa @4 hampijanonana azy ianao, dia ho foana koa ny fiarovan’ny VPN.
+Ajanony avy hatrany ny asa mila fiarovana. Avereno ny fifandraisan’ny VPN ary andraso hiseho ny sata @17 vao manohy. Raha tianao hosakanana ny fifamoivoizana rehetra rehefa tapaka indray ny VPN, alefaso ny kill switch ary aza apetraka amin’ny @51 ny tonelina mizara. Raha mbola miseho ilay hafatra, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Ajanony vetivety ny asa mila fiarovana, tsindrio @4 ary andraso ny fanamafisana. Ampifandraiso indray ny VPN ary hamarino fa @17 ny sata.
+Aza tohizana aloha ny asa mila fiarovana. Avereno ny fanamarinana ny satan’ny VPN. Raha mbola tsy fantatra ny sata, mifandraisa amin’ny mpanampy ara-teknika.
+Raha te hampijanona ny VPN ianao, tsindrio @4. Andraso ny fanamafisana vao miala amin’ny FuzeVPN.
+Midira mivantana amin’ity solosaina ity amin’ny kaonty eto an-toerana. Raha ilaina, angataho ny mpitantana hampiditra anao ao amin’ny vondrona fuzevpn, dia mivoaha amin’ny kaonty Linux ary midira indray.
+Angataho ny olona efa tafiditra hanapaka ny fifandraisan’ny VPN ao amin’ny kaontiny. Raha ilaina, azon’ny mpitantana alefa ny baiko @19 rehefa avy nampandre ny mpampiasa hafa izy. Mihatra amin’ny solosaina manontolo ny fanapahana.
+Ampandreneso ny mpampiasa hafa, dia tsindrio @4 hanafahana ny VPN amin’ny solosaina. Ampifandraiso indray amin’ny kaontinao izany.
+Alefaso ao amin’ny terminal ny baiko @48, dia sokafy indray ny FuzeVPN. Raha mbola voasakana ny tambajotra ary manaiky hanaisotra ny fiarovana amin’ny solosaina manontolo ianao, ajanony amin’ny @21 ilay tolotra, alefaso @22, dia avereno alefa amin’ny @20 ilay tolotra. Ampifandraiso indray ny VPN.
+Andraso ny andrana manaraka mandeha ho azy. Raha mbola voasakana ny tambajotra, ampandreneso ny mpampiasa hafa ary ajanony vetivety ny asa mila fiarovana. Hanaisotra ny fiarovana amin’ny solosaina manontolo, alefaso misesy @21, @22 ary @20. Ampifandraiso indray avy eo ny VPN.
+Akatony ary sokafy indray ny FuzeVPN. Raha mbola tsy azo ampiasaina ilay tolotra, angataho ny mpitantana handefa @20.
+Miandrasa kely ary zahao ao amin’ny rindranasa ny satan’ny VPN vao mamerina ilay baiko.
+Havaozy amin’ny mpitantana fonosana ao amin’ny kinova Linux ampiasainao ny rindranasa sy ny tolotra FuzeVPN, dia sokafy indray ny rindranasa.
+Sokafy indray ny FuzeVPN ao amin’ny kaonty Linux fampiasanao. Raha mbola tsy azo idirana ny fitahirizana, mifandraisa amin’ny mpanampy ara-teknika vao mamafa angona.
+Andraso ho vita ny fanombohana na ny asa mandeha izao. Sokafy indray avy eo amin’ny bara misy ny kisarin’ny rafitra ny varavarankelin’ny FuzeVPN raha misy izany, dia andramo indray.
+Tsindrio @23, fidio @24 ary tadiavo ilay firenena na tanàna.
+Zahao ny fifandraisanao amin’ny Internet ary tsindrio @2. Raha mbola foana ny lisitra, andramo ny protokola @25.
+Sokafy @26, mifidiana tanàna na lohamilina, dia tsindrio @13.
+Ao amin’ny @26, havaozy ny lisitra ary mifidiana lohamilina hafa ao amin’io tanàna io na amin’ny tanàna akaiky.
+Havaozy ny lisitry ny toerana ary zahao ny lohamilina aseho eo amin’ny efijery fototra. Raha firenena manokana no ilainao, andraso ny fanamafisana azy vao manohy.
+Mifidiana toerana hafa mifanaraka amin’ny protokola ampiasainao. Raha tianao hotazonina ilay tanàna, tapaho ny fifandraisan’ny VPN ary fidio @25 ao amin’ny @5. Raha efa voafidy @25, fidio « OpenVPN ».
+Havaozy ny lisitry ny toerana. Raha mbola miseho ilay hafatra, tapaho ny fifandraisan’ny VPN ary fidio @25 ao amin’ny @5. Raha efa voafidy @25, fidio « OpenVPN ».
+Mifidiana toerana hafa. Tsy manandrana OpenVPN mihitsy ny safidy @25: raha tianao hotazonina ity tanàna ity, tapaho ny fifandraisan’ny VPN, fidio « OpenVPN » ao amin’ny @5, dia mifandraisa indray.
+Mifidiana toerana hafa mifanaraka amin’ny protokola ampiasainao. Raha tianao hotazonina ilay tanàna, tapaho ny fifandraisan’ny VPN ary fidio @25 ao amin’ny @5.
+Avelao hisokatra ny rindranasa, zahao ny Internet, dia tsindrio @27. Andraso ny fanamafisana ny toerana vaovao.
+Andraso ho vita ny fanovana mandeha izao. Tsindrio @27 alohan’ny hisafidianana toerana hafa.
+Avelao hisokatra ny FuzeVPN mandra-pahavitan’ny fanovana ary zahao ny toerana aseho vao manakatona ny rindranasa.
+Tsindrio @2, fidio indray ilay toerana ary andramo indray. Raha ilaina, mifidiana lohamilina hafa.
+Havaozy ny fanaraha-maso. Raha mbola mihitsoka ny fanovana, mifandraisa amin’ny mpanampy ara-teknika ary lazao ny tanàna nangatahinao sy ny ora nanandramanao.
+Andraso ho tapaka ny fifandraisan’ny VPN, sokafy @5 ary mifidiana protokola. Raha misalasala ianao, fidio @25, dia ampifandraiso indray ny VPN.
+Manandrama toerana hafa. Raha mbola misy ny olana, tapaho ny fifandraisan’ny VPN ary fidio mivantana « OpenVPN » ao amin’ny @5, dia mifandraisa indray.
+Manandrama toerana hafa. Raha mbola misy ny olana, tapaho ny fifandraisan’ny VPN, fidio @25 ao amin’ny @5, dia mifandraisa indray: manandrana ny fomba @41 koa io safidy io raha misy izany. Raha efa voafidy @25, manandrama tambajotra hafa azo itokisana.
+Avelao handeha ny kill switch. Zahao ny Wi-Fi na ny taribin’ny tambajotra, dia andramo ampifandraisina indray ny VPN.
+Zahao ny fifandraisanao amin’ny Internet. Havaozy ny lisitry ny toerana ary manandrama lohamilina WireGuard hafa.
+Mifidiana mpizara hafa ary andramo ampifandraisina indray ny WireGuard. Raha mbola tsy mety ny fifandraisana, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Ajanony vetivety ny asa mila fiarovana. Sokafy indray ny FuzeVPN ary andramo indray ny mampifandray. Raha mbola miseho ilay hafatra, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Fidio @25 ao amin’ny fikirakirana ny protokola VPN, dia mifandraisa indray. Andramo indray any aoriana ny protokola tianao.
+Havaozy amin’ny mpitantana fonosana ao amin’ny kinova Linux ampiasainao ny FuzeVPN, dia sokafy indray ny rindranasa ary fidio ny protokola tianao.
+Ampifandraiso amin’ny tambajotra hafa azo itokisana ity solosaina ity ary avereno alefa ny fomba @41 hanavaozana ny fahazoan-dalana hiditra.
+Miandrasa minitra vitsivitsy nefa aza mamerina ny fampifandraisana, dia andramo indray mandeha.
+Manandrama toerana hafa, dia fidio mivantana « OpenVPN ». Raha mbola tsy mety ny fifandraisana, manandrama tambajotra hafa azo itokisana. Raha tsy misy tambajotra mety, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Apetraho ny fonosana openvpn kinova 2.5 na vaovao kokoa. Ampiasao @29 amin’ny Debian na Ubuntu ary @30 amin’ny Fedora. Andramo indray avy eo ny mampifandray.
+Hamarino fa voapetraka sy nohavaozina ny fonosana openvpn. Sokafy indray ny FuzeVPN ary andramo indray. Raha ilaina, fidio @25.
+Midira amin’ny kaonty tompon’ity fitaovana ity, dia tsindrio @31.
+Zahao ny kaonty ampiasaina, dia tsindrio @31 raha misy io safidy io. Raha mbola misy ny olana, mifandraisa amin’ny mpanampy ara-teknika.
+Avelao handeha ny kill switch raha tianao hitohy ny fanakanana. Andramo ampifandraisina indray ny OpenVPN. Raha mbola tsy mety ny fanavaozana, mifandraisa amin’ny mpanampy ara-teknika.
+Andramo indray ny mampifandray amin’ny mombamomba efa misy. Raha manolotra @31 ny FuzeVPN, ampiasao io safidy io.
+Miandrasa kely, dia ampifandraiso indray ny OpenVPN nefa aza mamorona fitaovana vaovao.
+Andramo indray any aoriana na fidio @25 ao amin’ny fikirakirana ny protokola VPN.
+Andramo ampifandraisina indray mandeha ny OpenVPN. Raha mbola tsy voamarina ny taratasy fanamarinana, mifandraisa amin’ny mpanampy ara-teknika.
+Zahao ny daty sy ny ora ao amin’ny Linux. Andramo indray amin’ny tambajotra azo itokisana. Raha mbola miseho ny fampitandremana, aza terena ny fifandraisana ary mifandraisa amin’ny mpanampy ara-teknika.
+Mifidiana lohamilina OpenVPN hafa. Raha lany indray ny fe-potoana, manandrama tambajotra hafa azo itokisana.
+Havaozy ny OpenVPN sy ny FuzeVPN, dia andramo indray. Mandra-pahatongan’izay, azonao fidina ny « WireGuard » ao amin’ny @5.
+Sokafy indray @5, ovay indray ny safidy ary hamarino fa voatahiry izany rehefa sokafana indray ny rindranasa.
+Havaozy ny lisitry ny toerana, fidio indray ilay lohamilina ary zahao ny ankafizinao na ny safidinao rehefa sokafana indray ny rindranasa.
+Ajanony vetivety ny asa mila fiarovana, tsindrio @4, ovay izay fikirakirana tianao ary ampifandraiso indray ny VPN.
+Rehefa tapaka ny fifandraisan’ny VPN, sokafy @5, dia @32. Zahao tsirairay ny fiarovana ary ovay izay tsy mety aminao: voatahiry avy hatrany ny fanovana tsirairay. Raha mety aminao daholo izy rehetra, ovay ny iray, dia avereno amin’ny teo aloha mba hitehirizana azy rehetra indray. Ampifandraiso indray avy eo ny VPN.
+Andramo indray. Raha miverina ilay hafatra, sokafy indray ny FuzeVPN ary esory ny andiana adiresy tsy ilaina intsony: andiana adiresy 16 ihany no azo atao ao amin’ny lisitra. Hamarino koa fa tsy feno ny kapila mafy.
+Havaozy amin’ny mpitantana fonosana ao amin’ny kinova Linux ampiasainao ny FuzeVPN, dia sokafy indray ny rindranasa. Raha mbola miseho ilay hafatra ary manaiky hamafa ny lisitra adiresy roa ianao, alefaso ao amin’ny terminal ny baiko @43, sokafy indray ny FuzeVPN ary ampidiro indray ao amin’ny @33 ny adiresinao.
+Ampidiro adiresy toy ny @34 na andiana adiresy toy ny @35, tsy misy anaran-tsehatra na laharan-tseranana.
+Ampidiro ny tena adiresin’ilay fitaovana na tambajotra tianao. Aza mampiasa adiresy miverina amin’ity fitaovana ity toy ny @36.
+Zahao ny lisitra efa misy. Raha efa ao ilay adiresy na andiana adiresy, iray ihany no tehirizo.
+Esory ny andiana adiresy tsy ilaina intsony vao manampy hafa. Hamarino fa mbola mifanaraka amin’ny filanao ny fomba fiasa voafidy.
+Ampio ny adiresy na andiana adiresy tianao ary zahao ny fomba fizarana ny fifamoivoizana ao amin’ny tonelina VPN vao mifandray indray.
+Zahao ny fifandraisanao, sokafy indray @5, dia zahao ny satan’ny @37. Andramo indray any aoriana raha mbola tsy azo ampiasaina ilay fikirakirana.
+Vakio ny hafatra aseho eo ambanin’ity lohateny ity ary tadiavo ato amin’ity fanampiana ity izany. Raha tsy ato izany, alefaso ao amin’ny terminal ny baiko @42, sokafy @6, dia @40, ary ampitao ny valiny.
+Tsy afaka namaky ny protokolan’ny fifandraisana mandeha izao ny FuzeVPN. Miandrasa kely, dia akatony ary sokafy indray ny FuzeVPN. Raha mbola izany ihany no aseho, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Zahao ny fifandraisanao amin’ny Internet ary andramo indray. Raha mbola miseho ilay hafatra, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Zahao ny Wi-Fi na ny taribin’ny tambajotra, dia andramo indray. Raha ilaina, manandrama tambajotra hafa azo itokisana.
+Miandrasa iray minitra: hanjavona ilay hafatra rehefa tafaverina ny fandrindrana. Raha mbola eo izy, alefaso ao amin’ny terminal ny baiko @44. Raha mbola tsy misokatra ny tranonkala, tapaho ary ampifandraiso indray ny Wi-Fi na ny taribin’ny tambajotra.
+Alefaso ao amin’ny terminal ny baiko @45. Raha miseho ny litera @46, esory amin’ny @47 ny hidin’ilay rakitra, dia ampifandraiso indray ny VPN. Hamarino koa fa tsy feno ny kapila mafy. Tsy hahomby toy izany koa ny mpizara hafa na ny protokola hafa.
+Tsindrio @49: hampidirin’ny FuzeVPN ao amin’ny kaontinao ity solosaina ity, dia hifandray izy. Raha efa tao amin’ny kaonty izy ka tsy ianao no nanaisotra azy, zahao ny lisitra ao amin’ny @14, dia mametraha tenimiafina vaovao ao amin’ny tranonkalan’ny FuzeVPN.
+Ao amin’ny @14, tadiavo ity solosaina ity, tsindrio @50 ary hamafiso. Tsindrio @13 avy eo: hamorona fanalahidy vaovao ny FuzeVPN.
+Ao amin’ny @14, jereo ny toeran’ity solosaina ity. Raha hitazona azy ianao, fidio indray ao amin’ny @26 io toerana io ary andramo indray ny mampifandray. Raha hanova azy ianao, havaozy ny FuzeVPN ary andramo indray. Raha miverina ilay hafatra, tsindrio @50 ary hamafiso. Fidio avy eo ny toerana vaovao ary tsindrio @13.
+Andraso ho vita ilay fifandraisana hafa natomboka tao amin’ny terminal na tao amin’ny fotoam-pidirana hafa. Andramo indray avy eo ny mampifandray ao amin’ny FuzeVPN.
+Miandrasa iray minitra: mety hiverina ho azy ny fifandraisana. Raha tsy izany, zahao ny Wi-Fi na ny taribin’ny tambajotra, dia tsindrio @1. Raha mbola misy ny olana, mifidiana toerana hafa ary andramo indray.
+Tapaho ny fifandraisan’ny VPN hafa: rindranasa, fifandraisana VPN ao amin’ny fikirakirana ny tambajotran’ny Linux, tolotra mandeha ho azy rehefa mirehitra ny solosaina. Haverin’ny FuzeVPN ao anatin’ny segondra vitsivitsy ny fifandraisana avy eo. Raha tsy hitanao ilay programa, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Raha te ho voaaro hatrany ianao, sokafy amin’ny fitaovana hafa ny tranonkala, ohatra amin’ny findainao. Raha tsy izany, ajanony vetivety ny asa mila fiarovana, tsindrio @4, sokafy ny tranonkala, dia ampifandraiso indray ny VPN.
+Havaozy amin’ny mpitantana fonosana ao amin’ny kinova Linux ampiasainao ny FuzeVPN ary avereno alefa ny solosaina. Ovay avy eo ilay fandrindrana.
+Mbola mampiasa ny fandrindrana teo aloha ny fifandraisana mandeha izao. Raha hampihatra ny fanovana dieny izao ianao, ajanony vetivety ny asa mila fiarovana, tsindrio @4, dia ampifandraiso indray ny VPN.
+Rehefa tapaka ny fifandraisan’ny VPN, sokafy @5, dia @32. Ao amin’ny @33, esory ny andiana adiresy misy ny adiresin’ny VPN, matetika ny midadasika indrindra, na soloy amin’ny adiresy ilaina ihany izy. Ampifandraiso indray avy eo ny VPN.
+Mifandraisa amin’ny tambajotra Wi-Fi hafa na amin’ny fizarana fifandraisana avy amin’ny finday, dia andramo indray. Raha miverina ilay hafatra, ajanony ny container sy ny milina virtoaly: mety mampiasa io adiresy io ihany ny tambajotran’izy ireo.
+Raha mila ity fiarovana ity ianao, tapaho ny fifandraisan’ny VPN. Ao amin’ny @33, fidio @52 na atsaharo ny tonelina mizara, dia ampifandraiso indray ny VPN.
+Tsindrio @24 raha hifidy mpizara hafa. Raha mila P2P ianao, havaozy any aoriana ny lisitry ny toerana.
+Sokafy ny mpitety tranonkala ary hamafiso izay angatahin’ny pejin’ny tambajotra. Raha tsy miseho ilay pejy, tapaho ary ampifandraiso indray ny Wi-Fi na ny taribin’ny tambajotra. Avy eo, andramo indray ao amin’ny FuzeVPN.

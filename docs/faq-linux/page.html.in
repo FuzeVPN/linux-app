@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FuzeVPN · Linux</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fa;color:#12233e;font:16px/1.6 system-ui,sans-serif}
+main{width:min(920px,94%);margin:auto;padding:32px 0 90px}
+header,.filters,summary{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between}
+strong{font-size:20px;letter-spacing:-.03em}
+strong span{color:#087267;font-weight:550}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.2;margin:26px 0 10px}
+nav{position:sticky;top:0;background:#f4f7fa;padding:14px 0;z-index:1}
+input,select{border:1px solid #aebccd;border-radius:10px;font:inherit;background:white;color:inherit;padding:10px 12px;min-width:0}
+select{max-width:48%}
+input{width:100%;padding-inline-start:42px}
+label{position:relative;flex:1}
+svg{position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-50%);color:#516780}
+output{display:block;color:#546781;margin-top:8px;font-size:14px;font-variant-numeric:tabular-nums}
+h2{font-size:20px;margin:18px 0 12px}
+details{border:1px solid #d8e1eb;background:white;border-radius:12px;margin:8px 0;overflow-wrap:anywhere}
+details[open]{border-color:#72aaa3}
+summary{cursor:pointer;list-style:none;padding:17px 20px;font-weight:600;white-space:pre-line}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';color:#087267;font-size:22px;line-height:1;margin-inline-start:auto}
+details[open] summary:after{content:'−'}
+p{margin:0;padding:16px 20px 20px;border-top:1px solid #e8edf2;color:#253b53}
+code{background:#e8f4f1;color:#07584d;padding:2px 4px;direction:ltr;unicode-bidi:isolate;border-radius:4px}
+:focus-visible{outline:3px solid #087267;outline-offset:2px}
+@media(max-width:600px){main{padding-top:16px}.filters{display:grid;gap:6px}.filters select{max-width:100%;width:100%}summary,p{padding:14px}h1{margin-top:16px}nav{padding:8px 0}}
+</style>
+</head>
+<body>
+<main>
+<header><strong dir="ltr">FuzeVPN <span>Linux</span></strong><select id="lang" dir="auto"></select></header>
+<h1></h1>
+<nav>
+<div class="filters">
+<label><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input id="q" type="search" dir="auto"></label>
+<select id="topic"></select>
+</div>
+<output aria-live="polite"></output>
+</nav>
+<article></article>
+</main>
+<script>
+// build.cjs runs this block to check the search and the choice of the language.
+const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// The number of a message varies and can touch its unit, as in “12秒”.
+const wordsOf=s=>clean(s.replace(/\p{Nd}+/gu,' ')).split(' ').filter(Boolean);
+// Same choice as the application: the script comes before the region.
+const languageOf=tag=>{
+ const [code,...rest]=tag.split('-');
+ if(code==='zh')return /hans/i.test(rest)||!/hant|tw|hk|mo/i.test(rest)?'zh_Hans':'zh_Hant';
+ return {pt:'pt_BR',no:'nb',tl:'fil',iw:'he'}[code]||code;
+};
+const shown=message=>message.replace(/\{(seconds|city)\}/g,'…');
+const itemOf=message=>({text:clean(shown(message)),around:message.split('{city}').map(clean)});
+const searchOf=query=>({text:clean(query),words:wordsOf(query)});
+// Pasted from the window, a message also holds the name of the city: what surrounds it is enough.
+const matches=(search,item)=>search.words.every(w=>item.text.includes(w))||item.around.length>1&&item.around.every(part=>search.text.includes(part));
+</script>
+<script>
+const data=/*DATA*/;
+const el=s=>document.querySelector(s), lang=el('#lang'),topic=el('#topic'),q=el('#q'),article=el('article');
+const make=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
+const byCode=code=>Object.hasOwn(data,code);
+for(const l of Object.values(data).sort((a,b)=>a.name.localeCompare(b.name,'fr')))lang.add(new Option(l.name,l.code));
+lang.value=[location.hash.slice(1),languageOf(navigator.language),'fr'].find(byCode);
+let items,groups;
+function filter(){
+ const search=searchOf(q.value);
+ let count=0;
+ for(const {node,item,index} of items){
+   node.hidden=(topic.value!=='all'&&Number(topic.value)!==index)||!matches(search,item);
+   if(!node.hidden)count++;
+ }
+ for(const group of groups)group.hidden=!group.querySelector('details:not([hidden])');
+ el('output').textContent=count+' / '+items.length;
+ window.scrollTo(0,0);
+}
+function display(){
+ const d=data[lang.value],selected=topic.value||'all';
+ document.documentElement.lang=d.code.replaceAll('_','-');
+ document.documentElement.dir=d.dir;
+ document.title=d.title+' · FuzeVPN Linux';
+ el('h1').textContent=d.title;
+ lang.setAttribute('aria-label',d.language);
+ q.setAttribute('aria-label',d.title);
+ q.placeholder=d.entries[0].message;
+ topic.setAttribute('aria-label',d.all);
+ topic.replaceChildren(new Option(d.all,'all'));
+ article.replaceChildren();
+ groups=d.topics.map((name,i)=>{
+   topic.add(new Option(name,i));
+   const section=make('section','');
+   section.append(make('h2',name));article.append(section);return section;
+ });
+ topic.value=selected;
+ items=d.entries.map(r=>{
+   const node=make('details',''),answer=make('p','');
+   node.append(make('summary',shown(r.message)),answer);
+   r.solution.split('\x60').forEach((part,i)=>answer.append(i%2?make('code',part):document.createTextNode(part)));
+   groups[r.topic].append(node);
+   return {node,item:itemOf(r.message),index:r.topic};
+ });
+ q.value='';filter();
+}
+lang.onchange=()=>{location.hash=lang.value;display()};
+window.onhashchange=()=>{const code=location.hash.slice(1);if(byCode(code)&&lang.value!==code){lang.value=code;display()}};
+q.oninput=topic.onchange=filter;
+display();
+</script>
+</body>
+</html>
