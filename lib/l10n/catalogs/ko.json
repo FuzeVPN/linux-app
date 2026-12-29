@@ -906,6 +906,7 @@
   "Copier": "복사",
   "Envoyer": "전송",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "이 기기에서 전체 진단을 수집했습니다. 복사하거나 지원팀에 전송할 수 있습니다.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "진단 버튼은 검사 결과, 서비스 상태 및 기술 타임라인을 수집합니다. 자동 전송이 켜져 있으면 FuzeVPN 지원팀에 전송되고, 그렇지 않으면 '전송'을 누를 때만 전송됩니다. 비밀 정보와 검색 기록은 제외됩니다. 서버 보관 기간: 30일.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "진단 버튼은 검사 결과, 서비스 상태 및 기술 로그를 수집합니다. 자동 전송이 켜져 있으면 FuzeVPN 지원팀에 전송되고, 그렇지 않으면 '전송'을 누를 때만 전송됩니다. 비밀 정보와 검색 기록은 제외됩니다. 서버 보관 기간: 30일.",
   "P2P autorisé": "P2P 허용",
   "Tous": "전체",

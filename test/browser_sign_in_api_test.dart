@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 
@@ -59,7 +60,7 @@ void main() {
           'authorization': null,
           'cookie': null,
           'body': {
-            'client_id': 'fuzevpn-windows',
+            'client_id': BrandConfig.desktopClientId,
             'code': _code,
             'redirect_uri': _redirect.toString(),
             'code_verifier': _verifier,

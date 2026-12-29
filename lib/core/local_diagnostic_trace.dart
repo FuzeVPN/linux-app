@@ -218,6 +218,12 @@ class LocalDiagnosticTrace {
       return null;
     }
     if (input['area'] == null || input['event'] == null) return null;
+    // Only the Linux log has these. A report of another platform cannot name
+    // them, and its log carries their reportable category instead.
+    if (!PlatformFeatures.isLinux &&
+        openVpnClientCertificateTraceCodes.contains(input['code'])) {
+      return null;
+    }
     for (final entry in input.entries) {
       final key = entry.key;
       final value = entry.value;
@@ -471,6 +477,7 @@ class LocalDiagnosticTrace {
       ...browserAuthTraceCodes,
       ...deviceEnrollmentTraceCodes,
       ...linuxServiceTraceCodes,
+      ...openVpnClientCertificateTraceCodes,
       'browser_auth_token',
       'operation_cancelled',
       ...WindowsUpdateTraceCodes.values,

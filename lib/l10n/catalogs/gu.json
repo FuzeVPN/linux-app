@@ -906,6 +906,7 @@
   "Copier": "નકલ કરો",
   "Envoyer": "મોકલો",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "સંપૂર્ણ નિદાન આ ઉપકરણ પર એકત્ર થયું. તમે તેની નકલ કરી શકો છો અથવા તેને સપોર્ટને મોકલી શકો છો.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "નિદાન બટન તપાસો, સેવાની સ્થિતિ અને તકનીકી સમયરેખા એકત્ર કરે છે. આપમેળે મોકલવાનું ચાલુ હોય, તો તે FuzeVPN સપોર્ટને મોકલવામાં આવે છે; નહીં તો ફક્ત તમે “મોકલો” દબાવો ત્યારે જ. ગુપ્ત માહિતી અને બ્રાઉઝિંગ ઇતિહાસ સામેલ નથી. સર્વર પર સંગ્રહ: 30 દિવસ.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "નિદાન બટન તપાસો, સેવાની સ્થિતિ અને તકનીકી લોગ એકત્ર કરે છે. આપમેળે મોકલવાનું ચાલુ હોય, તો તે FuzeVPN સપોર્ટને મોકલવામાં આવે છે; નહીં તો ફક્ત તમે “મોકલો” દબાવો ત્યારે જ. ગુપ્ત માહિતી અને બ્રાઉઝિંગ ઇતિહાસ સામેલ નથી. સર્વર પર સંગ્રહ: 30 દિવસ.",
   "P2P autorisé": "P2P મંજૂર",
   "Tous": "બધા",

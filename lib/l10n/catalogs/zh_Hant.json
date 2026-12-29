@@ -906,6 +906,7 @@
   "Copier": "複製",
   "Envoyer": "傳送",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "已在此裝置上收集完整診斷。您可以複製它或傳送給支援團隊。",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "診斷按鈕會收集檢查結果、服務狀態和技術時間軸。如果已開啟自動傳送，這些資訊會傳送給 FuzeVPN 支援團隊；否則，僅在您點選「傳送」時傳送。其中不包含秘密資訊和瀏覽歷程。伺服器保留時間：30 天。",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "診斷按鈕會收集檢查結果、服務狀態和技術記錄。如果已開啟自動傳送，這些資訊會傳送給 FuzeVPN 支援團隊；否則，僅在您點選「傳送」時傳送。其中不包含秘密資訊和瀏覽歷程。伺服器保留時間：30 天。",
   "P2P autorisé": "允許 P2P",
   "Tous": "全部",

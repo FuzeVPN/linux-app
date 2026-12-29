@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/browser_auth.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
@@ -253,7 +254,7 @@ void main() {
       expect(fixture.openedUrl?.path, '/desktop/connect');
       expect(
         fixture.openedUrl?.queryParameters['client_id'],
-        'fuzevpn-windows',
+        BrandConfig.desktopClientId,
       );
       await _authorize(attempt);
       expect(await operation, isTrue);

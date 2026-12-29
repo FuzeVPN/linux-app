@@ -178,9 +178,15 @@ service sur un socket Unix temporaire (sous Linux) : boucle `waitEvent`
 installation reconnue comme installée et son effet sur la confirmation de
 sortie, démarrage à l'ouverture de session dans un `XDG_CONFIG_HOME`
 temporaire, et, par des tests d'écran sur la vraie fenêtre (sous tous les
-systèmes), l'absence de la catégorie « Mises à jour » des réglages, du
-rapport de diagnostic dans l'Aide et des liens de mise à jour et de
-diagnostic local de l'écran de connexion, présents en mode Windows.
+systèmes), l'absence de la catégorie « Mises à jour » des réglages et du
+lien de mise à jour de l'écran de connexion, présents en mode Windows, et
+le rapport de diagnostic de l'Aide selon son interrupteur.
+`test/linux_diagnostics_contract_test.dart` compare au contrat de l'API
+(`test/support/linux_report_contract.dart`, copie de ses listes fermées)
+chaque mot et chaque champ qu'un rapport pourrait porter,
+`test/linux_diagnostics_test.dart` les rapports de la vraie fenêtre, et
+`test/linux_diagnostics_store_test.dart` la file gardée sur l'ordinateur.
+Quand l'API ajoute un mot, mettre cette copie à jour d'abord.
 `test/linux_release_pending_test.dart` vérifie qu'une table de protection
 que le service n'a pas encore pu retirer (`releasePending`) n'est jamais
 présentée comme une connexion libre, sans annuler la connexion au lancement

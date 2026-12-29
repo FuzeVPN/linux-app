@@ -877,7 +877,7 @@ class ApiClient {
       'POST',
       '/v1/auth/desktop/token',
       body: {
-        'client_id': BrandConfig.windowsBrowserClientId,
+        'client_id': BrandConfig.desktopClientId,
         'code': code,
         'redirect_uri': redirectUri.toString(),
         'code_verifier': codeVerifier,

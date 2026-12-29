@@ -54,12 +54,7 @@ void main() {
     expect(codes, containsAll(linuxServiceTraceCodes));
     for (final code in codes) {
       final line = await logged(PlatformException(code: code));
-      // What concerns the certificate of this device is written under the
-      // category that reports use.
-      final written = openVpnClientCertificateTraceCodes.contains(code)
-          ? diagnosticCode(code)
-          : code;
-      expect(line, contains(' code=$written '), reason: code);
+      expect(line, contains(' code=$code '), reason: code);
       final trace = await LocalDiagnosticTrace.collect(
         path: 'absent-synthetic-service-codes.log',
         currentLines: [line],

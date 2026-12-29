@@ -116,7 +116,9 @@ stays blocked, then the cause.
 
 `fuzevpn diagnostics` prints local information for support. The app also
 keeps a local log in `~/.local/state/fuzevpn/diagnostic.log` (in
-`$XDG_STATE_HOME` if it is set); its Help page shows the path.
+`$XDG_STATE_HOME` if it is set). Its Diagnostics page shows the path and can
+send a diagnostic report. Reports are sent automatically only if you allow it
+there; they hold no address, domain, file path or computer name.
 
 `fuzevpn set` changes one setting and keeps the others, even when the app
 changes one at the same time. A connection never lowers a protection

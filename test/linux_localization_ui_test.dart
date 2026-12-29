@@ -51,10 +51,22 @@ void main() {
     },
   );
 
-  for (final browserOpens in [true, false]) {
+  for (final (reports, browserOpens) in [
+    (true, true),
+    (false, true),
+    (false, false),
+  ]) {
     testWidgets(
-      'Linux help keeps the local command visible with browser=$browserOpens',
+      'Linux help keeps the local command visible with reports=$reports '
+      'and browser=$browserOpens',
       (tester) async {
+        PlatformFeatures.debugLinuxDiagnosticReportsOverride = reports;
+        final state = DiagnosticLog.debugDirectoryOverride;
+        DiagnosticLog.debugDirectoryOverride = '$state/fuzevpn';
+        addTearDown(() {
+          PlatformFeatures.debugLinuxDiagnosticReportsOverride = null;
+          DiagnosticLog.debugDirectoryOverride = state;
+        });
         const channel = MethodChannel('plugins.flutter.io/url_launcher');
         final messenger = tester.binding.defaultBinaryMessenger;
         final urls = <String>[];
@@ -71,8 +83,14 @@ void main() {
         addTearDown(app.dispose);
         await tester.pumpWidget(FuzeVpnApp(controller: app));
         await tester.pumpAndSettle();
-        expect(find.textContaining('Consultez le diagnostic'), findsNothing);
-        final action = find.widgetWithText(OutlinedButton, 'Aide');
+        expect(
+          find.textContaining('Consultez le diagnostic'),
+          reports ? findsOneWidget : findsNothing,
+        );
+        final action = find.widgetWithText(
+          OutlinedButton,
+          reports ? 'Diagnostic' : 'Aide',
+        );
         await tester.ensureVisible(action);
         await tester.pumpAndSettle();
         await tester.tap(action);
@@ -81,6 +99,16 @@ void main() {
         expect(urls, isEmpty);
         const support = 'Ouvrir l’assistance Web';
         expect(find.text(support), findsOneWidget);
+        expect(
+          find.widgetWithText(FilledButton, 'Diagnostic'),
+          reports ? findsOneWidget : findsNothing,
+        );
+        expect(find.byType(Switch), reports ? findsOneWidget : findsNothing);
+        expect(
+          find.textContaining('une chronologie technique'),
+          reports ? findsOneWidget : findsNothing,
+        );
+        expect(find.textContaining('journaux techniques'), findsNothing);
         expect(find.text('fuzevpn diagnostics'), findsOneWidget);
         // The log some error messages send the user to.
         final log = DiagnosticLog.filePath!;

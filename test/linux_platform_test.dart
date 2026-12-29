@@ -30,10 +30,24 @@ void main() {
       );
     });
 
-    test('Linux has no in-app update nor diagnostic report upload', () {
+    test('Linux has no in-app update, and one switch for its reports', () {
       PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(
+        () => PlatformFeatures.debugLinuxDiagnosticReportsOverride = null,
+      );
       expect(PlatformFeatures.inAppUpdates, isFalse);
-      expect(PlatformFeatures.diagnosticReports, isFalse);
+      expect(
+        PlatformFeatures.diagnosticReports,
+        PlatformFeatures.linuxDiagnosticReports,
+      );
+      for (final reports in [false, true]) {
+        PlatformFeatures.debugLinuxDiagnosticReportsOverride = reports;
+        expect(PlatformFeatures.diagnosticReports, reports);
+      }
+      // The switch is that of Linux alone.
+      PlatformFeatures.debugLinuxOverride = false;
+      PlatformFeatures.debugLinuxDiagnosticReportsOverride = false;
+      expect(PlatformFeatures.diagnosticReports, isTrue);
     });
   });
 

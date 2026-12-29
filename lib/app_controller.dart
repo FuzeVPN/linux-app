@@ -19,6 +19,7 @@ import 'core/daemon_channel.dart';
 import 'core/diagnostic_log.dart';
 import 'core/diagnostics_bridge.dart';
 import 'core/diagnostics_controller.dart';
+import 'core/diagnostics_file_store.dart';
 import 'core/diagnostics_models.dart';
 import 'core/diagnostics_support.dart';
 import 'core/dns_filter.dart';
@@ -226,11 +227,16 @@ class AppController extends ChangeNotifier {
     );
     _api.retryTokenAfterUnauthorized = _sessions.retryToken;
     _diagnosticsBridge = diagnosticsBridge ?? DiagnosticsBridge();
+    _linuxReports = diagnostics == null && PlatformFeatures.isLinux
+        ? DiagnosticsFileStore(now: _now)
+        : null;
     this.diagnostics =
         diagnostics ??
         DiagnosticsController(
           api: _api,
+          store: _linuxReports,
           collectSnapshot: _collectDiagnosticSnapshot,
+          appVersion: BrandConfig.appVersion,
           now: _now,
         );
     this.diagnostics.addListener(_onDiagnosticsChanged);
@@ -292,6 +298,8 @@ class AppController extends ChangeNotifier {
   final WindowsUpdateController updates;
   late final DiagnosticsController diagnostics;
   late final DiagnosticsBridge _diagnosticsBridge;
+  // The queue of reports of this window, on Linux.
+  DiagnosticsFileStore? _linuxReports;
   late final void Function() _stopDiagnosticObserver;
   Map<String, Object?>? diagnosticResults;
   FrozenDiagnosticReport? preparedDiagnosticReport;
@@ -2211,6 +2219,7 @@ class AppController extends ChangeNotifier {
     _traceControllerPhase('startup', 'initialize', 'begin');
     try {
       await _initialize();
+      if (_linuxReports != null && !_disposed) unawaited(_resumeDiagnostics());
       _traceControllerPhase(
         'startup',
         'initialize',
@@ -2577,6 +2586,11 @@ class AppController extends ChangeNotifier {
     final token = await _readSavedSessionToken();
     if (currentStartupSession()) {
       _sessionValidationPending = token != null || _sessionStorageUnavailable;
+      if (_linuxReports != null && !_sessionValidationPending) {
+        // Signed out, or expired, before this window: nothing stays of that
+        // account, not even its choice.
+        _suspendDiagnostics(purge: true);
+      }
     }
     // Resolve native protection before making GUI API requests. A retained
     // lock may outlive this window, and only the native cache can resume it.
@@ -4951,7 +4965,11 @@ class AppController extends ChangeNotifier {
       operation: operation,
       stage: stage,
       httpStatus: error.observedHttpStatus,
-      nativeDomain: windowsError == null ? null : 'win32',
+      nativeDomain: windowsError == null
+          ? null
+          : PlatformFeatures.isLinux
+          ? 'errno'
+          : 'win32',
       nativeCode: windowsError,
     );
   }
@@ -9403,7 +9421,7 @@ class AppController extends ChangeNotifier {
     _traceControllerPhase('account', 'browser_auth_listener', 'completed');
     final url = attempt.authorizationUri(
       BrandConfig.portalWindowsConnect,
-      BrandConfig.windowsBrowserClientId,
+      BrandConfig.desktopClientId,
     );
     _browserAuthorizationUri = url;
     _browserAuthStage = 'browser_auth_open';
@@ -13192,6 +13210,8 @@ class AppController extends ChangeNotifier {
         // SHGetKnownFolderPath and DPAPI failures arrive as HRESULTs.
         nativeDomain: windowsError == null
             ? null
+            : PlatformFeatures.isLinux
+            ? 'errno'
             : windowsError >= 0x80000000
             ? 'hresult'
             : 'win32',
@@ -15287,7 +15307,8 @@ class AppController extends ChangeNotifier {
     _isExpiringSession = true;
     try {
       _cancelLaunchIntent();
-      _suspendDiagnostics(purge: false);
+      // `fuzevpn logout` is a sign-out like that of the window.
+      _suspendDiagnostics(purge: externallyEnded);
       _sessionEpoch++;
       _releasedDevice = null;
       final expiringEpoch = _sessionEpoch;
@@ -15786,6 +15807,8 @@ class AppController extends ChangeNotifier {
         // without blocking Retry on the superseded GET.
         unawaited(_refreshDevices(background: true));
       }
+      // Likewise, with the choice of this account to make again.
+      if (PlatformFeatures.isLinux) _bindDiagnosticSession();
       if (!_disposed) notifyListeners();
     }
   }

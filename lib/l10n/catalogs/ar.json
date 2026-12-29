@@ -906,6 +906,7 @@
   "Copier": "نسخ",
   "Envoyer": "إرسال",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "جُمع التشخيص الكامل على هذا الجهاز. يمكنك نسخه أو إرساله إلى الدعم.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "يجمع زر التشخيص الفحوصات وحالة الخدمة والجدول الزمني التقني. إذا كان الإرسال التلقائي مفعّلًا، تُرسل إلى دعم FuzeVPN؛ وإلا فلا تُرسل إلا عند الضغط على «إرسال». تُستبعد الأسرار وسجل التصفح. مدة الاحتفاظ على الخادم: 30 يومًا.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "يجمع زر التشخيص الفحوصات وحالة الخدمة والسجلات التقنية. إذا كان الإرسال التلقائي مفعّلًا، تُرسل إلى دعم FuzeVPN؛ وإلا فلا تُرسل إلا عند الضغط على «إرسال». تُستبعد الأسرار وسجل التصفح. مدة الاحتفاظ على الخادم: 30 يومًا.",
   "P2P autorisé": "P2P مسموح",
   "Tous": "الكل",

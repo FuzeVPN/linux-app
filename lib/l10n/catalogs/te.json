@@ -906,6 +906,7 @@
   "Copier": "కాపీ చేయి",
   "Envoyer": "పంపు",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "పూర్తి నిర్ధారణ ఈ పరికరంలో సేకరించబడింది. మీరు దాన్ని కాపీ చేయవచ్చు లేదా సహాయ బృందానికి పంపవచ్చు.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "నిర్ధారణ బటన్ తనిఖీలు, సేవ స్థితి మరియు సాంకేతిక కాలక్రమాన్ని సేకరిస్తుంది. స్వయంచాలక పంపడం ఆన్‌లో ఉంటే, అవి FuzeVPN సహాయ బృందానికి పంపబడతాయి; లేకపోతే, మీరు “పంపు” నొక్కినప్పుడు మాత్రమే. రహస్యాలు మరియు బ్రౌజింగ్ చరిత్ర చేర్చబడవు. సర్వర్‌లో నిల్వ: 30 రోజులు.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "నిర్ధారణ బటన్ తనిఖీలు, సేవ స్థితి మరియు సాంకేతిక లాగ్‌లను సేకరిస్తుంది. స్వయంచాలక పంపడం ఆన్‌లో ఉంటే, అవి FuzeVPN సహాయ బృందానికి పంపబడతాయి; లేకపోతే, మీరు “పంపు” నొక్కినప్పుడు మాత్రమే. రహస్యాలు మరియు బ్రౌజింగ్ చరిత్ర చేర్చబడవు. సర్వర్‌లో నిల్వ: 30 రోజులు.",
   "P2P autorisé": "P2P అనుమతించబడింది",
   "Tous": "అన్నీ",

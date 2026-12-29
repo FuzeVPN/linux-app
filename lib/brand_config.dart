@@ -25,10 +25,16 @@ abstract final class BrandConfig {
       Uri.https(_publicHost, '/${websiteLocale(languageCode)}/support');
 
   static final portalLogin = Uri.https(_portalHost, '/login');
-  // The API currently registers one public desktop client. Linux uses it
-  // until a `fuzevpn-linux` client exists server-side; PKCE, not the client
-  // identifier, proves possession.
-  static const windowsBrowserClientId = 'fuzevpn-windows';
+
+  /// The public client of the browser sign-in. PKCE, not this identifier,
+  /// proves possession.
+  ///
+  /// `fuzevpn login` signs in as the same one: change `desktopClientID` in
+  /// daemon/internal/cli/login.go with it (test/desktop_client_id_test.dart
+  /// refuses two different values). The API accepts `fuzevpn-linux` since its
+  /// migration 073, but the website still refuses it: both lines take it once
+  /// the website is updated, not before.
+  static const desktopClientId = 'fuzevpn-windows';
   static final portalWindowsConnect = Uri.https(
     _portalHost,
     '/desktop/connect',

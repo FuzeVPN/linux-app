@@ -31,9 +31,19 @@ abstract final class PlatformFeatures {
   /// the FuzeVPN repositories.
   static bool get inAppUpdates => !isLinux;
 
-  /// The diagnostic report API accepts Windows, Android and the browser
-  /// extension. Linux reports wait for a `linux` platform on the server.
-  static bool get diagnosticReports => !isLinux;
+  /// The API accepts the diagnostic reports of Linux since its migration 073.
+  /// The only switch: without it, the window binds no session, writes no
+  /// queue and leads to the Web support instead (docs/architecture.md,
+  /// « Rapports de diagnostic »). A version is published with it on only once
+  /// the privacy policy of the website names the Linux application.
+  static const linuxDiagnosticReports = true;
+
+  /// Tests cover both positions of the switch.
+  static bool? debugLinuxDiagnosticReportsOverride;
+
+  static bool get diagnosticReports =>
+      !isLinux ||
+      (debugLinuxDiagnosticReportsOverride ?? linuxDiagnosticReports);
 
   /// Interface texts name the running system.
   static String adaptWording(String text) =>

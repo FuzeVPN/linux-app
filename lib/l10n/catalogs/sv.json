@@ -906,6 +906,7 @@
   "Copier": "Kopiera",
   "Envoyer": "Skicka",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "Fullständig diagnostik insamlad på den här enheten. Du kan kopiera den eller skicka den till supporten.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Knappen Diagnostik samlar kontroller, tjänstens status och ett tekniskt händelseförlopp. Om automatisk sändning är på skickas de till FuzeVPN-supporten, annars bara när du klickar på ”Skicka”. Hemligheter och webbhistorik ingår inte. Lagring på servern: 30 dagar.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Knappen Diagnostik samlar kontroller, tjänstens status och tekniska loggar. Om automatisk sändning är på skickas de till FuzeVPN-supporten, annars bara när du klickar på ”Skicka”. Hemligheter och webbhistorik ingår inte. Lagring på servern: 30 dagar.",
   "P2P autorisé": "P2P tillåtet",
   "Tous": "Alla",

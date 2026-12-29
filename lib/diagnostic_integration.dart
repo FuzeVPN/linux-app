@@ -76,9 +76,30 @@ const _localDiagnosticCodes = {
 
 String? _localDiagnosticCode(String? code) => code == null
     ? null
-    : diagnosticCodes.contains(code) || _localDiagnosticCodes.contains(code)
+    : diagnosticReportCodes.contains(code) ||
+          _localDiagnosticCodes.contains(code)
     ? code
     : 'unknown_error';
+
+// How a connection ends without a fault of the application: another client or
+// another account decided otherwise, or there is nothing left to do. The
+// service names them since Linux reports hold its codes.
+const _linuxOrdinaryOutcomes = {
+  'autoconnect_owned_by_another_user',
+  'boot_connection_superseded',
+  'device_changed',
+  'nothing_to_resume',
+  'service_stopping',
+};
+
+// The outcomes that are no incident, whatever the command.
+const _ordinaryOutcomes = {
+  'operation_cancelled',
+  'permission_denied',
+  'runtime_owned_by_another_user',
+  'maintenance_in_progress',
+  ..._linuxOrdinaryOutcomes,
+};
 
 String _diagnosticApiCheckLabel(String? code, int? httpStatus) {
   if (httpStatus != null) return 'Accès aux services FuzeVPN';
@@ -216,7 +237,7 @@ extension AppDiagnostics on AppController {
     final value = diagnostics.lastFailure?.code;
     return value == null
         ? null
-        : diagnosticCodes.contains(value) ||
+        : diagnosticReportCodes.contains(value) ||
               const {
                 'invalid_diagnostic',
                 'diagnostic_conflict',
@@ -225,6 +246,7 @@ extension AppDiagnostics on AppController {
                 'diagnostics_unavailable',
                 'diagnostic_content_unavailable',
                 'diagnostic_session_required',
+                'diagnostic_account_changed',
                 'diagnostics_storage_failed',
                 'diagnostic_delivery_unknown',
                 'diagnostic_rate_limited',
@@ -303,7 +325,9 @@ extension AppDiagnostics on AppController {
         await runUserDiagnostic();
       } else {
         final generation = _diagnosticGeneration;
-        final support = await _collectCompleteSupport(report: 'busy');
+        final support = PlatformFeatures.isLinux
+            ? null
+            : await _collectCompleteSupport(report: 'busy');
         if (!_disposed && generation == _diagnosticGeneration) {
           _diagnosticSupport = support;
           preparedDiagnosticReport = diagnostics.prepareManualReport(
@@ -311,7 +335,7 @@ extension AppDiagnostics on AppController {
               'protocol': _diagnosticProtocol,
               'state': _diagnosticState,
               'snapshot': {'kill_switch_requested': killSwitchEnabled},
-              'windows': {'support': support},
+              if (support != null) 'windows': {'support': support},
             },
           );
         }
@@ -631,10 +655,6 @@ extension AppDiagnostics on AppController {
   }
 
   void _bindDiagnosticSession() {
-    // Linux has no report upload yet, and its runner has no handler for the
-    // Windows diagnostic store and bridge channels: binding would only
-    // record a storage failure. `fuzevpn diagnostics` reads the service's
-    // own diagnostics (system.localDiagnostics) instead.
     if (!PlatformFeatures.diagnosticReports) return;
     final account = profile?.userId;
     if (account == null || _disposed || _isSigningOut) return;
@@ -658,6 +678,10 @@ extension AppDiagnostics on AppController {
             return null;
           }
           final token = await _accessToken();
+          if (token != null && _isUnconfirmed(token)) {
+            // Perhaps the session of another account: tried again later.
+            throw const DiagnosticsFailure('diagnostic_account_changed');
+          }
           return _disposed ||
                   _isSigningOut ||
                   epoch != _sessionEpoch ||
@@ -675,25 +699,34 @@ extension AppDiagnostics on AppController {
       if (_disposed) return;
       diagnostics.updateEnvironment(
         appVersion: env.version.toString(),
-        environment: {
-          'architecture': env.arch,
-          'os_family': 'windows',
-          'os_major': env.windowsBuild >= 22000 ? 11 : 10,
-          'windows_build': env.windowsBuild,
-          'installation_mode': env.installationMode.name,
-        },
+        environment: _diagnosticEnvironment(env),
       );
     } catch (_) {
       /* The collection remains independent of startup. */
     }
   }
 
+  // The versions of the kernel, of the engines and of the distribution have
+  // no field in a Linux report.
+  static Map<String, Object?> _diagnosticEnvironment(
+    WindowsUpdateEnvironment env,
+  ) => {
+    'architecture': env.arch,
+    if (PlatformFeatures.isLinux)
+      'os_family': 'linux'
+    else ...{
+      'os_family': 'windows',
+      'os_major': env.windowsBuild >= 22000 ? 11 : 10,
+      'windows_build': env.windowsBuild,
+      'installation_mode': env.installationMode.name,
+    },
+  };
+
   void _suspendDiagnostics({required bool purge}) {
     _diagnosticGeneration++;
     preparedDiagnosticReport = null;
     diagnosticResults = null;
     _diagnosticSupport = null;
-    // Nothing was bound on Linux (see _bindDiagnosticSession).
     if (PlatformFeatures.diagnosticReports) {
       unawaited(diagnostics.suspendSession(purge: purge));
     }
@@ -701,6 +734,11 @@ extension AppDiagnostics on AppController {
 
   Future<void> _resumeDiagnostics() async {
     try {
+      if (PlatformFeatures.diagnosticReports && !diagnostics.hasSession) {
+        // Without an account, nothing else reads the queue: what is past its
+        // retention must still leave this computer.
+        await _linuxReports?.purgeExpired();
+      }
       await diagnostics.resumePending();
     } catch (_) {
       /* Best effort. */
@@ -714,11 +752,18 @@ extension AppDiagnostics on AppController {
     return saved;
   }
 
-  String get _diagnosticProtocol =>
-      (activeProtocol ?? _retainedProtectionProtocol ?? vpnProtocol) ==
-          VpnProtocol.openVpn
-      ? 'openvpn'
-      : 'wireguard';
+  /// A report has no name for AmneziaWG: calling it WireGuard would lead the
+  /// support astray. Stealth carries WireGuard.
+  String get _diagnosticProtocol {
+    if ((activeProtocol ?? _retainedProtectionProtocol ?? vpnProtocol) ==
+        VpnProtocol.openVpn) {
+      return 'openvpn';
+    }
+    final amneziaWg = activeProtocol == null
+        ? protocolPreference == VpnProtocolPreference.amneziaWg
+        : amneziaWgActive;
+    return PlatformFeatures.isLinux && amneziaWg ? 'unknown' : 'wireguard';
+  }
 
   String get _diagnosticState => switch (vpnStatus) {
     VpnStatus.preparing || VpnStatus.connecting => 'connecting',
@@ -734,13 +779,7 @@ extension AppDiagnostics on AppController {
       final environment = await const WindowsUpdateBridge()
           .getEnvironment()
           .timeout(const Duration(seconds: 3));
-      final fields = <String, Object?>{
-        'architecture': environment.arch,
-        'os_family': 'windows',
-        'os_major': environment.windowsBuild >= 22000 ? 11 : 10,
-        'windows_build': environment.windowsBuild,
-        'installation_mode': environment.installationMode.name,
-      };
+      final fields = _diagnosticEnvironment(environment);
       diagnostics.updateEnvironment(
         appVersion: environment.version.toString(),
         environment: fields,
@@ -766,7 +805,8 @@ extension AppDiagnostics on AppController {
       result.addAll(native);
       final runtime = native['runtime'];
       if (runtime is Map &&
-          const {'openvpn', 'wireguard'}.contains(runtime['protocol'])) {
+          (const {'openvpn', 'wireguard'}.contains(runtime['protocol']) ||
+              PlatformFeatures.isLinux && runtime['protocol'] == 'unknown')) {
         protocol = runtime['protocol'] as String;
       }
     } catch (error) {
@@ -800,7 +840,7 @@ extension AppDiagnostics on AppController {
         {
           'id': 'service_availability',
           'result': 'unknown',
-          'code': diagnosticCode(code),
+          'code': diagnosticReportCode(code),
         },
         {'id': 'tunnel_connection', 'result': 'unknown'},
         {'id': 'kill_switch', 'result': 'unknown'},
@@ -950,19 +990,23 @@ extension AppDiagnostics on AppController {
     try {
       final snapshot = await diagnostics.runChecks();
       if (_disposed || generation != _diagnosticGeneration) return;
-      final support = await _collectCompleteSupport(
-        report: snapshot == null ? 'failed' : 'ok',
-      );
+      // The checks and the events are the whole report on Linux.
+      final support = PlatformFeatures.isLinux
+          ? null
+          : await _collectCompleteSupport(
+              report: snapshot == null ? 'failed' : 'ok',
+            );
       if (_disposed || generation != _diagnosticGeneration) return;
       _diagnosticSupport = support;
       final completeSnapshot = <String, Object?>{
         ...?snapshot,
         if (snapshot == null) 'protocol': _diagnosticProtocol,
         if (snapshot == null) 'state': _diagnosticState,
-        'windows': {
-          ...?snapshot?['windows'] as Map<String, Object?>?,
-          'support': support,
-        },
+        if (support != null)
+          'windows': {
+            ...?snapshot?['windows'] as Map<String, Object?>?,
+            'support': support,
+          },
       };
       diagnosticResults = snapshot == null ? null : completeSnapshot;
       preparedDiagnosticReport = diagnostics.prepareManualReport(
@@ -1139,12 +1183,7 @@ extension AppDiagnostics on AppController {
         ? 'profile_create'
         : 'tunnel_start';
     final failed = event.endsWith('_failed');
-    final cancelled = const {
-      'operation_cancelled',
-      'permission_denied',
-      'runtime_owned_by_another_user',
-      'maintenance_in_progress',
-    }.contains(code);
+    final cancelled = _ordinaryOutcomes.contains(code);
     final outcome = cancelled
         ? 'cancelled'
         : renewalStep
@@ -1172,7 +1211,7 @@ extension AppDiagnostics on AppController {
         code:
             outcome == 'error' ||
                 outcome == 'cancelled' ||
-                diagnosticCodes.contains(code)
+                diagnosticReportCodes.contains(code)
             ? code
             : null,
       ),
@@ -1229,10 +1268,7 @@ extension AppDiagnostics on AppController {
     int? httpStatus,
   }) {
     if (const {
-      'operation_cancelled',
-      'permission_denied',
-      'runtime_owned_by_another_user',
-      'maintenance_in_progress',
+      ..._ordinaryOutcomes,
       'update_cancelled',
       'update_busy',
       'update_portable_manual',

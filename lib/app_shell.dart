@@ -2584,20 +2584,21 @@ class _SignInDialogState extends State<_SignInDialog> {
                       if (PlatformFeatures.diagnosticReports)
                         Row(
                           children: [
-                            Expanded(
-                              child: TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => _showUpdatesDialog(
-                                        context,
-                                        widget.controller,
-                                      ),
-                                child: Text(
-                                  context.tr('Mises à jour'),
-                                  textAlign: TextAlign.center,
+                            if (PlatformFeatures.inAppUpdates)
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => _showUpdatesDialog(
+                                          context,
+                                          widget.controller,
+                                        ),
+                                  child: Text(
+                                    context.tr('Mises à jour'),
+                                    textAlign: TextAlign.center,
+                                  ),
                                 ),
                               ),
-                            ),
                             Expanded(
                               child: TextButton(
                                 onPressed: busy

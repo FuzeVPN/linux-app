@@ -121,7 +121,13 @@ class DiagnosticLog {
     return () => _observers.remove(observer);
   }
 
+  /// Where the tests write, instead of the log of the account running them.
+  static String? debugDirectoryOverride;
+
   static String? get filePath {
+    if (debugDirectoryOverride case final directory?) {
+      return '$directory/diagnostic.log';
+    }
     if (Platform.isLinux) {
       // XDG state directory, made private to the account (appendToFile).
       final state = Platform.environment['XDG_STATE_HOME'];
@@ -161,13 +167,14 @@ class DiagnosticLog {
   }) {
     final safeArea = _sanitize(area);
     final safeEvent = _sanitize(event);
-    // Local-only references take their reportable category here, so no trace
-    // line (and no support timeline built from it) ever carries them.
+    // References a report of this platform cannot name take their reportable
+    // category here, so no trace line (and no support timeline built from it)
+    // ever carries them.
     final safeCode = code == null
         ? null
         : _sanitize(
             openVpnClientCertificateTraceCodes.contains(code)
-                ? diagnosticCode(code)
+                ? diagnosticReportCode(code)
                 : code,
           );
     for (final observer in _observers.toList(growable: false)) {
@@ -411,10 +418,10 @@ class DiagnosticLog {
     final file = File(path);
     await file.parent.create(recursive: true);
     if (private && _privateFile != path) {
-      await _restrictMode(file.parent.path, '700');
-      if (await file.exists()) await _restrictMode(path, '600');
+      await restrictMode(file.parent.path, '700');
+      if (await file.exists()) await restrictMode(path, '600');
       final previous = File('$path.previous');
-      if (await previous.exists()) await _restrictMode(previous.path, '600');
+      if (await previous.exists()) await restrictMode(previous.path, '600');
       _privateFile = path;
     }
     if (await file.exists() && await file.length() >= _maxBytes) {
@@ -424,13 +431,13 @@ class DiagnosticLog {
     }
     if (private && !await file.exists()) {
       await file.create();
-      await _restrictMode(path, '600');
+      await restrictMode(path, '600');
     }
     await file.writeAsString('$line\r\n', mode: FileMode.append, flush: true);
   }
 
   /// Removes every group and other permission of [path] (octal [mode]).
-  static Future<void> _restrictMode(String path, String mode) async {
+  static Future<void> restrictMode(String path, String mode) async {
     final stat = await FileStat.stat(path);
     if (stat.type == FileSystemEntityType.notFound) return;
     if (stat.mode & 0x3f == 0) return;
@@ -440,6 +447,6 @@ class DiagnosticLog {
     } on ProcessException {
       // Reported below like a refused change.
     }
-    throw FileSystemException('The diagnostic log cannot be made private.');
+    throw FileSystemException('The diagnostic file cannot be made private.');
   }
 }

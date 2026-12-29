@@ -906,6 +906,7 @@
   "Copier": "Көшіру",
   "Envoyer": "Жіберу",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "Толық диагностика осы құрылғыда жиналды. Оны көшіруге немесе қолдау қызметіне жіберуге болады.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Диагностика түймесі тексерулерді, қызмет күйін және техникалық оқиғалар тізбегін жинайды. Автоматты жіберу қосулы болса, олар FuzeVPN қолдау қызметіне жіберіледі; әйтпесе тек «Жіберу» түймесін басқанда ғана. Құпия деректер мен шолу тарихы қамтылмайды. Серверде 30 күн сақталады.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Диагностика түймесі тексерулерді, қызмет күйін және техникалық журналдарды жинайды. Автоматты жіберу қосулы болса, олар FuzeVPN қолдау қызметіне жіберіледі; әйтпесе тек «Жіберу» түймесін басқанда ғана. Құпия деректер мен шолу тарихы қамтылмайды. Серверде 30 күн сақталады.",
   "P2P autorisé": "P2P рұқсат етілген",
   "Tous": "Барлығы",

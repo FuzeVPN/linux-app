@@ -161,7 +161,10 @@ au démarrage, `fuzevpn status` affiche `unknown` pour l'état concerné et
 renvoie un code d'erreur. La commande `fuzevpn diagnostics`
 affiche les informations locales utiles au support. L'application tient aussi
 un journal local, `~/.local/state/fuzevpn/diagnostic.log` (dans
-`$XDG_STATE_HOME` si elle est définie) ; sa page Aide en indique le chemin.
+`$XDG_STATE_HOME` si elle est définie). Sa page Diagnostic en indique le
+chemin et permet d'envoyer un rapport de diagnostic. L'envoi automatique n'a
+lieu que si vous l'y autorisez ; un rapport ne contient ni adresse, ni
+domaine, ni chemin de fichier, ni nom d'ordinateur.
 
 ### Connexion au démarrage de l'ordinateur
 

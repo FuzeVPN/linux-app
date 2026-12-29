@@ -906,6 +906,7 @@
   "Copier": "Copy",
   "Envoyer": "Send",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "Complete diagnostic collected on this device. You can copy it or send it to support.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "The Diagnostic button collects checks, service status and a technical timeline. If automatic sending is on, they are sent to FuzeVPN support; otherwise, only when you click “Send”. Secrets and browsing history are excluded. Server retention: 30 days.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "The Diagnostic button collects checks, service status and technical logs. If automatic sending is on, they are sent to FuzeVPN support; otherwise, only when you click “Send”. Secrets and browsing history are excluded. Server retention: 30 days.",
   "P2P autorisé": "P2P allowed",
   "Tous": "All",

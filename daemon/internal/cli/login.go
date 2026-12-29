@@ -30,8 +30,14 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 )
 
-// desktopClientID is the public desktop client registered by the API. PKCE,
-// not this identifier, proves possession of the authorization.
+// desktopClientID is the public client of the browser sign-in. PKCE, not this
+// identifier, proves possession of the authorization.
+//
+// The window signs in as the same one: change desktopClientId in
+// lib/brand_config.dart with it (test/desktop_client_id_test.dart refuses two
+// different values). The API accepts "fuzevpn-linux" since its migration 073,
+// but the website still refuses it: both lines take it once the website is
+// updated, not before.
 const desktopClientID = "fuzevpn-windows"
 
 const portalConnect = "https://app.fuzevpn.com/desktop/connect"

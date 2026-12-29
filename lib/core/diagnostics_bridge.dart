@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'daemon_channel.dart';
 import 'diagnostics_support.dart';
+import 'linux_diagnostics.dart';
+import 'platform_features.dart';
 
 /// Bounded, read-only native observations. This method never starts a runtime,
 /// elevates, sends probes, reconnects or repairs the VPN.
 ///
-/// Windows only: the Linux runner registers no handler for this channel, so
-/// every call fails there with a MissingPluginException. Linux keeps the
-/// diagnostic panel and session binding off (PlatformFeatures.diagnosticReports)
-/// and its service diagnostics come from `fuzevpn diagnostics`
-/// (system.localDiagnostics).
+/// On Linux the service answers for all of them (system.localDiagnostics, as
+/// for `fuzevpn diagnostics`), and the runner registers no handler for the
+/// Windows channel.
 class DiagnosticsBridge {
   static const _channel = MethodChannel('com.fuzevpn/windows_diagnostics');
+  static const _service = DaemonChannel(
+    'system',
+    timeout: Duration(seconds: 7),
+  );
 
   /// Collects service status and the sanitized native trace directly in the
   /// GUI process, including when its privileged broker cannot be contacted.
+  ///
+  /// Windows only: a Linux report has no block for it.
   Future<Map<String, Object?>> collectLocalDiagnostics() async {
     for (var attempt = 0; attempt < 40; attempt++) {
       final value = await _channel.invokeMapMethod<Object?, Object?>(
@@ -35,6 +42,12 @@ class DiagnosticsBridge {
   /// Only snapshot/checks/windows/environment may become report fragments.
   /// `runtime` is local UI capability information and must never be uploaded.
   Future<Map<String, Object?>> collectSnapshot() async {
+    if (PlatformFeatures.isLinux) {
+      final facts = await _service.invokeMapMethod<Object?, Object?>(
+        'localDiagnostics',
+      );
+      return linuxDiagnosticSnapshot(facts ?? const {}, now: DateTime.now());
+    }
     final elapsed = Stopwatch()..start();
     for (var attempt = 0; ; attempt++) {
       final snapshot = await _readSnapshot();

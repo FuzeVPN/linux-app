@@ -906,6 +906,7 @@
   "Copier": "Sao chép",
   "Envoyer": "Gửi",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "Đã thu thập chẩn đoán đầy đủ trên thiết bị này. Bạn có thể sao chép hoặc gửi đến bộ phận hỗ trợ.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Nút Chẩn đoán thu thập các kiểm tra, trạng thái dịch vụ và dòng thời gian kỹ thuật. Nếu tính năng tự động gửi được bật, chúng sẽ được gửi đến bộ phận hỗ trợ FuzeVPN; nếu không, chỉ khi bạn nhấn “Gửi”. Thông tin bí mật và lịch sử duyệt web bị loại trừ. Lưu giữ trên máy chủ: 30 ngày.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "Nút Chẩn đoán thu thập các kiểm tra, trạng thái dịch vụ và nhật ký kỹ thuật. Nếu tính năng tự động gửi được bật, chúng sẽ được gửi đến bộ phận hỗ trợ FuzeVPN; nếu không, chỉ khi bạn nhấn “Gửi”. Thông tin bí mật và lịch sử duyệt web bị loại trừ. Lưu giữ trên máy chủ: 30 ngày.",
   "P2P autorisé": "Cho phép P2P",
   "Tous": "Tất cả",

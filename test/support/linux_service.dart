@@ -13,6 +13,7 @@ import 'package:fuzevpn_linux/core/amneziawg_models.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/automatic_network.dart';
 import 'package:fuzevpn_linux/core/diagnostics_controller.dart';
+import 'package:fuzevpn_linux/core/diagnostics_models.dart';
 import 'package:fuzevpn_linux/core/dns_filter.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
@@ -121,6 +122,35 @@ class AccountServer extends f.ProbeApi {
 
   /// The refusal of each request, by its name in [events].
   final refusals = <String, ApiException>{};
+
+  /// The diagnostic reports received, as they were sent, and the status they
+  /// are refused with.
+  final reports = <String>[];
+  ApiException? refusesReports;
+
+  @override
+  Future<DiagnosticReceipt> submitDiagnostic({
+    required String token,
+    required FrozenDiagnosticReport report,
+    DiagnosticRequestCancellation? cancellation,
+  }) async {
+    _carried('report', token);
+    reports.add(utf8.decode(report.bytes));
+    if (refusesReports case final refusal?) throw refusal;
+    return DiagnosticReceipt.fromJson(
+      {
+        'report_id':
+            'b1000000-0000-4000-8000-${'${reports.length}'.padLeft(12, '0')}',
+        'client_report_id': report.reportId,
+        'received_at': '2026-12-29T12:00:00Z',
+        'expires_at': '2027-01-28T12:00:00Z',
+        'status': 'received',
+        'duplicate': false,
+      },
+      expectedClientId: report.reportId,
+      httpStatus: 201,
+    );
+  }
 
   int stealthAvailabilityReads = 0;
 
@@ -894,6 +924,27 @@ class LinuxService {
       case 'status':
         if (arguments['generationOnly'] != true) onStatus?.call();
         return _status();
+      case 'localDiagnostics':
+        return {
+          'version': '1.0.8',
+          'kernel': '6.12.0-synthetic',
+          'os': {
+            'id': 'debian',
+            'version_id': '13',
+            'pretty_name': 'Synthetic GNU/Linux 13',
+          },
+          'firewall': {'nftables': true},
+          'openvpn': {'installed': true, 'version': '2.6.14'},
+          'firewallTablePresent': protection != null || releasePending,
+          'dnsMode': tunnel != null && reason == null ? 'resolved' : '',
+          'wireguardInterface': tunnel == 'wireguard',
+          'openvpnInterfaceKind': tunnel == 'openvpn' ? 'tun' : '',
+          'status': {
+            ..._status(),
+            'connectionLost': false,
+            'releasePending': releasePending,
+          },
+        };
       case 'automaticNetwork':
         if (arguments['step'] case final String step) {
           arguments['blocked'] == true

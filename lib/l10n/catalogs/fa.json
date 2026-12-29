@@ -906,6 +906,7 @@
   "Copier": "کپی",
   "Envoyer": "ارسال",
   "Diagnostic complet collecté sur cet appareil. Vous pouvez le copier ou l’envoyer à l’assistance.": "تشخیص کامل روی این دستگاه جمع‌آوری شد. می‌توانید آن را کپی کنید یا به پشتیبانی ارسال کنید.",
+  "Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "دکمه تشخیص، بررسی‌ها، وضعیت سرویس و خط زمانی فنی را جمع‌آوری می‌کند. اگر ارسال خودکار روشن باشد، به پشتیبانی FuzeVPN ارسال می‌شوند؛ در غیر این صورت فقط وقتی روی «ارسال» بزنید. اطلاعات محرمانه و تاریخچه مرور در آن نیستند. نگهداری در سرور: ۳۰ روز.",
   "Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.": "دکمه تشخیص، بررسی‌ها، وضعیت سرویس و گزارش‌های فنی را جمع‌آوری می‌کند. اگر ارسال خودکار روشن باشد، به پشتیبانی FuzeVPN ارسال می‌شوند؛ در غیر این صورت فقط وقتی روی «ارسال» بزنید. اطلاعات محرمانه و تاریخچه مرور در آن نیستند. نگهداری در سرور: ۳۰ روز.",
   "P2P autorisé": "P2P مجاز",
   "Tous": "همه",
