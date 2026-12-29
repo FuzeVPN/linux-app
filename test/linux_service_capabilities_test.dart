@@ -12,6 +12,8 @@ import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
 
 import 'native_protection_status_fixture.dart';
 import 'support/audit_fixtures.dart' as f;
+import 'support/linux_service.dart';
+import 'support/stealth_fixtures.dart';
 
 const _system = MethodChannel('com.fuzevpn/linux_system');
 const _legacy = {'protocol': 1};
@@ -238,4 +240,40 @@ void main() {
       expect(app.amneziaWgLocationIds, {'source'});
     },
   );
+
+  for (final failure in [null, 'not_implemented', 'storage_failure']) {
+    test('the service is handed the Stealth entries of the window, '
+        'answer=$failure', () async {
+      final c = LinuxComputer(protocol: 'stealth')..enrolled('dev_1');
+      if (failure != null) c.service.failures['updateStealthEntries'] = failure;
+      var handed = 0;
+      c.service.onCall = (method) {
+        if (method == 'updateStealthEntries') handed++;
+      };
+      final app = await c.openWindow();
+      await app.quickConnect();
+      await settle();
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(app.errorMessage, isNull);
+      // New entries once, not again with the connection that uses them.
+      expect(handed, 1);
+      if (failure == null) {
+        expect(c.service.entryRenewals.single, {
+          'accountId': app.profile!.userId,
+          'deviceId': 'dev_1',
+          'serverPublicKey': isA<String>(),
+          'endpoint': isA<String>(),
+          'stealth': stealthEntries().toDaemonArgs(),
+        });
+      }
+      await c.announce(app, ServiceTunnelEvent.restarted);
+      expect(handed, 2);
+      await c.announce(app, ServiceTunnelEvent.reconcile);
+      expect(handed, 2);
+      // The next window reads them from the store.
+      c.closeWindow(app);
+      await c.openWindow();
+      expect(handed, 3);
+    });
+  }
 }

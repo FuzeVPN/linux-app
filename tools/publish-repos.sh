@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # Adds one build per package, architecture and format to the signed APT
-# and DNF repositories, checks the GUI's exact APT dependency on the core,
+# and DNF repositories, checks the GUI's exact dependency on the core,
 # verifies every signature with the public key shipped in the packages, then
 # optionally prepares the files of a release page and uploads the
 # repository tree.
@@ -11,7 +11,8 @@
 #
 # REPO_DIR is a local copy of the published tree (download it first, e.g.
 # `rclone sync r2:fuzevpn-repo REPO_DIR`, so earlier versions are kept):
-#   REPO_DIR/apt/   APT repository: dists/stable/..., pool/...
+#   REPO_DIR/apt/   APT repository: dists/stable/..., pool/..., and
+#                   kept-packages.asc (see below)
 #   REPO_DIR/rpm/x86_64/, REPO_DIR/rpm/aarch64/   createrepo_c repositories
 #   REPO_DIR/fuzevpn-archive-keyring.asc         public key for users
 #
@@ -20,12 +21,20 @@
 # checks that the tree is the one that was signed, and stops otherwise:
 #   - APT: the signature of InRelease, the indexes against the checksums it
 #     signs, and every file of the pool against the checksums of those
-#     indexes;
+#     indexes or of kept-packages.asc;
 #   - DNF: every package is signed by the repository key and named after
-#     the name, version, release and architecture of its header.
+#     the name, version, release and architecture of its header; before new
+#     metadata is made, it is also named by the metadata found or by
+#     PACKAGES_DIR.
 # One difference is expected and only set aside: a file of the pool that no
 # index names yet and that is, byte for byte, a package of PACKAGES_DIR (an
 # upload that stopped after the packages).
+#
+# The APT indexes hold one version of each package. The pool keeps the one
+# before as well, until the next publication, for the clients whose lists
+# still name it. kept-packages.asc is the signed list of the files that no
+# index names any more and that the storage may still hold: the kept ones,
+# and those this publication removes at the end of its upload.
 # Nothing else of the tree is used: the reprepro database is built again
 # from the verified pool and the DNF metadata from the verified packages (a
 # database, a configuration or metadata found in the tree are dropped). In
@@ -117,12 +126,20 @@ fi
 project_keys=$({ gpg --batch --show-keys --with-colons "$PROJECT_KEY" 2>/dev/null || true; } | awk -F: '$1 == "pub"')
 revoked=$(awk -F: '$2 == "r" {print $5}' <<< "$project_keys")
 [[ -z "$revoked" ]] || fail "revoked key in packaging/repo/fuzevpn-archive-keyring.asc: $revoked"
-expiring=$(awk -F: -v soon="$(($(date +%s) + 60 * 86400))" '$7 != "" && $7 < soon {print $5}' <<< "$project_keys")
+expiring=$(awk -F: -v soon="$(($(date +%s) + 548 * 86400))" '$7 != "" && $7 < soon {print $5}' <<< "$project_keys")
 if [[ -n "$expiring" ]]; then
     # APT refuses a repository signed by an expired key: the copy of the
-    # packages is the one that counts, not the keyring of this user.
-    echo "warning: key $(echo $expiring) of packaging/repo/fuzevpn-archive-keyring.asc has expired or expires within 60 days:" >&2
-    echo "         extend it and ship the new public key in a version (docs/distribution.md)" >&2
+    # packages is the one that counts, not the keyring of this user. dnf 4
+    # keeps the first copy it imported, so an extension does not reach it.
+    echo "warning: key $(echo $expiring) of packaging/repo/fuzevpn-archive-keyring.asc has expired or expires within 18 months:" >&2
+    echo "         start the rotation to a new key a year before the expiry (docs/distribution.md)" >&2
+fi
+# The fingerprints above are the same before and after an extension: a
+# private key exported before it still has the earlier expiry.
+if ! output=$(gpg --batch --local-user "$GPG_KEY_ID" --clearsign --output "$WORK/trial.asc" 2>&1 <<< trial); then
+    echo "$output" >&2
+    fail "the private key of this keyring cannot sign. If it has been extended, export it again" \
+        "and replace the secret REPO_SIGNING_KEY of the publish job (docs/distribution.md)"
 fi
 
 # Every check uses the public key shipped in the packages, never the keyring
@@ -183,22 +200,27 @@ drop_job_packages() {
     done
 }
 
+# First line of kept-packages.asc: no other text this key signs has it.
+KEPT_TITLE="Packages of the FuzeVPN APT pool that the indexes no longer name"
+
 # verify_apt_tree APT LIST [downloaded]: stops unless the repository in APT
 # is the one its InRelease signs, then writes to LIST one "sha256  pool/..."
-# line for each package of the signed indexes. Only signed text is read:
-# nothing of apt/db or apt/conf. "downloaded" is for the tree as it came
-# from the storage (see verify_signature and the pool below).
+# line for each package of the signed indexes, and to $WORK/pool.kept one
+# for each file of the pool that only kept-packages.asc names. Only signed
+# text is read: nothing of apt/db or apt/conf. "downloaded" is for the tree
+# as it came from the storage (see verify_signature and the pool below).
 verify_apt_tree() {
     local apt=$1 list=$2 dists="$1/dists/stable" other arch packages status
     local downloaded=()
     if [[ "${3:-}" == downloaded ]]; then
         downloaded=(--downloaded)
     fi
+    : > "$WORK/pool.kept"
     other=$(find "$apt" ! -type f ! -type d -print -quit)
     [[ -z "$other" ]] || fail "$other is neither a file nor a directory"
     other=$(cd "$apt" && find . -mindepth 1 \
         ! -path './db' ! -path './db/*' ! -path './conf' ! -path './conf/*' \
-        ! -path './pool' ! -path './pool/*' \
+        ! -path './pool' ! -path './pool/*' ! -path './kept-packages.asc' \
         ! -path './dists' ! -path './dists/stable' ! -path './dists/stable/*' -print -quit)
     [[ -z "$other" ]] || fail "unexpected $apt/${other#./}"
     if [[ ${#downloaded[@]} -gt 0 && ! -e "$apt/dists" ]]; then
@@ -290,11 +312,24 @@ verify_apt_tree() {
         fail "unexpected package entries in the indexes of $dists"
     fi
 
-    # The pool: those packages with those checksums, and nothing else.
+    # The pool: those packages with those checksums, the ones of the list of
+    # kept packages, which may also be gone, and nothing else.
     pool_sums "$apt" > "$WORK/pool.found"
+    if [[ -e "$apt/kept-packages.asc" ]]; then
+        rm -f "$WORK/kept.signed"
+        verify_signature "${downloaded[@]}" --output "$WORK/kept.signed" "$apt/kept-packages.asc" ||
+            fail "bad signature: $apt/kept-packages.asc"
+        [[ "$(head -n 1 "$WORK/kept.signed")" == "$KEPT_TITLE" ]] &&
+            ! tail -n +2 "$WORK/kept.signed" | grep -qvE '^[0-9a-f]{64}  pool/[A-Za-z0-9._+~/-]+\.deb$' ||
+            fail "$apt/kept-packages.asc is not a list of kept packages"
+        tail -n +2 "$WORK/kept.signed" | sort -u | comm -12 - "$WORK/pool.found" |
+            comm -23 - "$list" > "$WORK/pool.kept"
+        comm -23 "$WORK/pool.found" "$WORK/pool.kept" > "$WORK/pool.rest"
+        mv "$WORK/pool.rest" "$WORK/pool.found"
+    fi
     if [[ ${#downloaded[@]} -gt 0 ]]; then
         drop_job_packages "$apt" < <(comm -13 "$list" "$WORK/pool.found")
-        pool_sums "$apt" > "$WORK/pool.found"
+        pool_sums "$apt" | comm -23 - "$WORK/pool.kept" > "$WORK/pool.found"
     fi
     if ! other=$(diff "$list" "$WORK/pool.found"); then
         echo "$other" >&2
@@ -386,13 +421,69 @@ verify_rpm_tree() {
     done
 }
 
+# indexed_rpms DIRECTORY: the file names the DNF metadata of DIRECTORY gives
+# its packages, one per line. Metadata that is not the signed one is read
+# with a warning: an upload that stopped between the two signed files leaves
+# such a pair, and it only decides which packages are refused (each of them
+# is signed, and the new metadata comes from the packages).
+indexed_rpms() {
+    local repodata="$1/repodata" primary='' sum='' files=()
+    if [[ -f "$repodata/repomd.xml" ]]; then
+        read -r sum primary < <(awk '
+            /<data type="primary">/ {inside = 1}
+            inside && /<checksum type="sha256">/ {sum = $0; gsub(/.*<checksum type="sha256">|<\/checksum>.*/, "", sum)}
+            inside && /<location href="/ {href = $0; gsub(/.*<location href="repodata\/|".*/, "", href)}
+            inside && /<\/data>/ {print sum, href; exit}
+        ' "$repodata/repomd.xml") || true
+    fi
+    if [[ -n "$primary" && "$primary" != */* && -f "$repodata/$primary" ]]; then
+        files=("$repodata/$primary")
+    else
+        files=("$repodata"/*-primary.xml.gz)
+    fi
+    [[ ${#files[@]} -gt 0 ]] || return 0
+    if [[ "${files[0]}" != "$repodata/$primary" ||
+        "$(sha256sum < "${files[0]}" | cut -d' ' -f1)" != "$sum" ]] ||
+        ! verify_signature --downloaded "$repodata/repomd.xml.asc" "$repodata/repomd.xml" 2>/dev/null; then
+        echo "warning: the metadata of $1 is not the signed one (an interrupted upload?): made again from the packages" >&2
+    fi
+    { zcat -- "${files[@]}" 2>/dev/null || true; } |
+        sed -n 's/.*<location href="\([^"]*\)".*/\1/p' | sort -u
+}
+
+# verify_rpm_index: stops when a package of the DNF tree is neither named by
+# the metadata found with it nor one of this run. An upload that stopped
+# after the packages leaves such files, and the metadata made from the
+# packages would publish that version, even abandoned since.
+verify_rpm_index() {
+    local directory arch rpm_file unknown
+    for directory in "$REPO"/rpm/*/; do
+        directory=${directory%/}
+        arch=$(basename "$directory")
+        {
+            indexed_rpms "$directory"
+            for rpm_file in "${rpms[@]}"; do basename "$rpm_file"; done
+        } | sort -u > "$WORK/rpm.known"
+        unknown=$(for rpm_file in "$directory"/*.rpm; do basename "$rpm_file"; done |
+            sort | comm -23 - "$WORK/rpm.known")
+        if [[ -n "$unknown" ]]; then
+            echo "$unknown" >&2
+            fail "these files of $directory are in no index and are not packages of this run" \
+                "(an upload interrupted, then abandoned?)"
+        fi
+    done
+}
+
 echo "==> Verification of the downloaded tree"
 : > "$WORK/apt.signed"
+: > "$WORK/apt.kept"
 if has_apt_tree; then
     verify_apt_tree "$REPO/apt" "$WORK/apt.signed" downloaded
-    echo "APT: the indexes and the $(wc -l < "$WORK/apt.signed") package(s) of the pool are the signed ones"
+    cp "$WORK/pool.kept" "$WORK/apt.kept"
+    echo "APT: the indexes and the $(cat "$WORK/apt.signed" "$WORK/apt.kept" | wc -l) package(s) of the pool are the signed ones"
 fi
 verify_rpm_tree
+[[ ${#rpms[@]} -eq 0 ]] || verify_rpm_index
 # The state reprepro left in the tree of earlier publications: never read,
 # and removed from the storage by the upload.
 rm -rf "$REPO/apt/db" "$REPO/apt/conf"
@@ -450,6 +541,74 @@ check_apt_batch() {
     fi
 }
 
+# keep_previous_debs: adds to the new pool, for each package and
+# architecture, the last version that its indexes do not name, and writes the
+# signed list of all the files the storage may still hold beside them.
+keep_previous_debs() {
+    local hash path name version arch
+    local -A versions=() paths=()
+    find "$APT_BUILD/pool" -type f -printf 'pool/%P\n' | sort > "$WORK/pool.new"
+    sort -u "$WORK/apt.signed" "$WORK/apt.kept" |
+        awk 'NR == FNR {new[$0]; next} !(substr($0, 67) in new)' "$WORK/pool.new" - > "$WORK/pool.old"
+    [[ -s "$WORK/pool.old" ]] || return 0
+    while read -r hash path; do
+        IFS=_ read -r name version arch <<< "$(basename "$path" .deb)"
+        if [[ -z "${versions[$name:$arch]:-}" ]] ||
+            dpkg --compare-versions "$version" gt "${versions[$name:$arch]}"; then
+            versions[$name:$arch]=$version
+            paths[$name:$arch]=$path
+        fi
+    done < "$WORK/pool.old"
+    for path in "${paths[@]}"; do
+        echo "$path stays in the pool until the next publication"
+        mkdir -p "$APT_BUILD/$(dirname "$path")"
+        cp -p "$REPO/apt/$path" "$APT_BUILD/$path"
+    done
+    { echo "$KEPT_TITLE"; cat "$WORK/pool.old"; } |
+        gpg --batch --yes --local-user "$GPG_KEY_ID" --clearsign --output "$APT_BUILD/kept-packages.asc"
+}
+
+# newest_rpm NAME FILE...: "version-release file" for the newest NAME.
+newest_rpm() {
+    local wanted=$1 file name evr newest='' newest_file=''
+    shift
+    for file in "$@"; do
+        read -r name evr < <(rpm "${rpm_private[@]}" --nosignature -qp \
+            --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' "$file" 2>/dev/null) || true
+        [[ "$name" == "$wanted" ]] || continue
+        [[ "$evr" =~ ^[A-Za-z0-9._+~^-]+$ ]] || fail "unexpected version of $file: $evr"
+        if [[ -z "$newest" || "$(rpm --eval "%{lua:print(rpm.vercmp('$evr', '$newest'))}")" == 1 ]]; then
+            newest=$evr
+            newest_file=$file
+        fi
+    done
+    [[ -z "$newest" ]] || echo "$newest $newest_file"
+}
+
+# The same rule as check_apt_batch, for the tree this run is about to make.
+# The DNF metadata names every version: only the newest pair matters, the one
+# an update looks for.
+check_rpm_batch() {
+    local arch=$1 rpm_file core='' gui='' requires files=("$REPO/rpm/$1"/*.rpm)
+    for rpm_file in "${rpms[@]}"; do
+        if [[ "$rpm_file" == *".$arch.rpm" && ! -e "$REPO/rpm/$arch/$(basename "$rpm_file")" ]]; then
+            files+=("$rpm_file")
+        fi
+    done
+    gui=$(newest_rpm fuzevpn "${files[@]}")
+    [[ -n "$gui" ]] || return 0
+    core=$(newest_rpm fuzevpn-core "${files[@]}")
+    core=${core%% *}
+    requires=$(rpm "${rpm_private[@]}" --nosignature -qp --requires "${gui#* }" 2>/dev/null | grep '^fuzevpn-core' || true)
+    [[ -n "$core" && "$requires" == "fuzevpn-core = $core" ]] ||
+        fail "fuzevpn ($arch) needs an exact fuzevpn-core dependency matching the DNF index (${core:-none}), found: ${requires:-none}"
+}
+
+if [[ ${#rpms[@]} -gt 0 ]]; then
+    check_rpm_batch x86_64
+    check_rpm_batch aarch64
+fi
+
 if [[ ${#debs[@]} -gt 0 ]]; then
     echo "==> APT repository"
     mkdir -p "$APT_BUILD/conf"
@@ -491,9 +650,10 @@ EOF
     check_apt_batch amd64
     check_apt_batch arm64
     reprepro -b "$APT_BUILD" export stable
-    rm -rf "$REPO/apt"
+    keep_previous_debs
+    rm -rf "$APT_BUILD/db" "$APT_BUILD/conf" "$REPO/apt"
     mkdir -p "$REPO/apt"
-    cp -R "$APT_BUILD/dists" "$APT_BUILD/pool" "$REPO/apt/"
+    cp -R --preserve=timestamps "$APT_BUILD/." "$REPO/apt/"
 fi
 
 if [[ ${#rpms[@]} -gt 0 ]]; then
@@ -539,6 +699,8 @@ if has_apt_tree; then
         grep -qx "$hash" "$WORK/apt.allowed" ||
             fail "$path is neither a package that was signed before nor one of $PACKAGES"
     done < "$WORK/apt.published"
+    unknown=$(sort -u "$WORK/apt.signed" "$WORK/apt.kept" | comm -13 - "$WORK/pool.kept")
+    [[ -z "$unknown" ]] || fail "$unknown: neither indexed nor a package that was signed before"
     echo "APT InRelease signature OK"
 fi
 verify_rpm_tree
@@ -565,7 +727,8 @@ fi
 if [[ -n "${UPLOAD:-}" ]]; then
     echo "==> Upload to $UPLOAD"
     # 1. Packages first: a client never sees an index naming a missing
-    #    package.
+    #    package. The list of the kept ones goes with them: it covers the
+    #    pool at each of the steps below.
     rclone copy "$REPO" "$UPLOAD" --exclude "**/repodata/**" --exclude "apt/dists/**"
     # 2. The indexes named by the signed files: Packages*, the Release files
     #    of each component, and the createrepo_c files (unique names).
@@ -593,8 +756,9 @@ if [[ -n "${UPLOAD:-}" ]]; then
             rclone copyto "$REPO/$file" "$UPLOAD/$file" --checksum "${index_headers[@]}"
         fi
     done
-    # 4. Only then delete what no index names any more, and what the tree
-    #    no longer holds (apt/db and apt/conf of earlier publications).
+    # 4. Only then delete what the tree no longer holds: the packages that
+    #    left the indexes one publication ago, and apt/db and apt/conf of
+    #    earlier ones.
     rclone sync "$REPO" "$UPLOAD" --checksum
 fi
 echo "Done."

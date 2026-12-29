@@ -9,7 +9,8 @@
 #     files the package installs;
 #   - packaging/check-bundle.sh on a system executable, and on copies of it
 #     that lost one hardening property;
-#   - a few invariants of the systemd unit and the nfpm definitions.
+#   - a few invariants of the systemd unit and the nfpm definitions;
+#   - where systemd is installed, the units as it loads them (units.sh).
 #
 #   bash packaging/tests/run.sh
 #
@@ -30,9 +31,17 @@ fail() {
 
 # Fake commands: each appends "name args" to $work/calls.
 mkdir -p "$work/bin"
+# Questions about the state of a unit are not logged: they are answered from
+# the lines of $work/unit-state ("is-failed --quiet fuzevpnd.service").
 for name in systemctl deb-systemd-invoke groupadd addgroup useradd adduser; do
     cat >"$work/bin/$name" <<EOF
 #!/bin/sh
+case "$name \$1" in
+    "systemctl is-failed" | "systemctl is-enabled")
+        grep -Fxq -e "\$*" "$work/unit-state" 2>/dev/null
+        exit
+        ;;
+esac
 echo "$name \$*" >>"$work/calls"
 if [ "$name" = deb-systemd-invoke ] && [ -f "$work/policy" ]; then
     echo "policy-rc.d denied this operation" >&2
@@ -184,6 +193,40 @@ root=$(new_root upgrade-rpm offline)
 run_script core-postinstall.sh "$root" 0 2
 expect_calls "rpm %post 2, no running systemd" ""
 
+# Upgrade of an enabled service that systemd gave up on: try-restart does
+# nothing on it, so the new version is started. One that is only stopped, or
+# that an administrator disabled, is left as it is.
+failed='is-failed --quiet fuzevpnd.service'
+enabled='is-enabled --quiet fuzevpnd.service'
+for deb in 0 1; do
+    if [[ "$deb" == 1 ]]; then
+        launcher=deb-systemd-invoke
+        upgrade_args=(configure 1.0.0)
+    else
+        launcher=systemctl
+        upgrade_args=(2)
+    fi
+    root=$(new_root "upgrade-state-$deb" running)
+    printf '%s\n' "$failed" "$enabled" >"$work/unit-state"
+    run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}" 2>"$work/err"
+    expect_calls "upgrade starts a failed and enabled service ($launcher)" "systemctl daemon-reload
+systemctl reset-failed fuzevpnd.service
+$launcher start fuzevpnd.service"
+    check "starting a failed service on upgrade is quiet" test ! -s "$work/err"
+    for state in "$failed" "$enabled" ""; do
+        echo "$state" >"$work/unit-state"
+        run_script core-postinstall.sh "$root" "$deb" "${upgrade_args[@]}"
+        expect_calls "upgrade only restarts the service if it runs ($launcher, true: ${state:-nothing})" "systemctl daemon-reload
+$launcher try-restart fuzevpnd.service"
+    done
+done
+rm -f "$work/unit-state"
+root=$(new_root upgrade-failed-offline offline)
+printf '%s\n' "$failed" "$enabled" >"$work/unit-state"
+run_script core-postinstall.sh "$root" 0 2
+expect_calls "rpm %post 2, no running systemd: a failed service is not started" ""
+rm -f "$work/unit-state"
+
 # D03. A first installation without systemctl must be distinguishable from
 # an administrator's later choice to leave an installed service disabled.
 for deb in 0 1; do
@@ -330,8 +373,12 @@ printf 'passwd fuzevpn-openvpn\ngroup fuzevpn-openvpn\n' >"$work/missing"
 printf 'useradd\nadduser\n' >"$work/failing"
 root=$(new_root account-failing running)
 status=0
-run_script core-postinstall.sh "$root" 1 configure 1.0.0 || status=$?
+run_script core-postinstall.sh "$root" 1 configure 1.0.0 2>"$work/err" || status=$?
 check "postinst succeeds when the account cannot be created" test "$status" = 0
+check "postinst says the account is missing and what follows" \
+    grep -Fq 'account fuzevpn-openvpn is missing: OpenVPN will run as root' "$work/err"
+check "postinst gives the command that creates the account" \
+    grep -Fq "'useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin fuzevpn-openvpn'" "$work/err"
 expect_calls "postinst restarts the service when the account cannot be created" "$account_call
 adduser --system --group --no-create-home --home /nonexistent --shell /usr/sbin/nologin fuzevpn-openvpn
 systemctl daemon-reload
@@ -367,11 +414,13 @@ check "postinst consumes .package-removed" test ! -e "$root/var/lib/fuzevpn/.pac
 # An APT entry of the administrator that still names the 1.0.0 key path
 # conflicts with fuzevpn.sources: pointed out, left unchanged.
 repo_url=https://repo.fuzevpn.com
+# render ARCHITECTURE FILE: as tools/build-packages.sh renders it.
+render() { sed "s|@REPO_URL@|$repo_url|g; s|@PKG_ARCH@|$1|g" "$2"; }
 apt_root() {
     local root
     root=$(new_root "$1" offline)
     mkdir -p "$root/etc/apt/sources.list.d"
-    sed "s|@REPO_URL@|$repo_url|g" packaging/repo/fuzevpn.sources.in >"$root/etc/apt/sources.list.d/fuzevpn.sources"
+    render amd64 packaging/repo/fuzevpn.sources.in >"$root/etc/apt/sources.list.d/fuzevpn.sources"
     echo "$root"
 }
 root=$(apt_root apt-conflict)
@@ -454,6 +503,26 @@ check "postinst says the SELinux module is missing" grep -q 'SELinux module fuze
 check "postinst shows the error of semodule" grep -q 'semodule: simulated failure' "$work/err"
 check "postinst gives the command that installs the SELinux module" grep -Fq "semodule -X 200 -i $selinux_cil" "$work/err"
 rm -f "$work/failing"
+# The same without semodule: SELinux is configured, but its tools are not
+# there (yet).
+mv "$work/bin/semodule" "$work/semodule"
+for argument in 1 2; do
+    root=$(selinux_root "selinux-no-tool-$argument" running)
+    status=0
+    run_script core-postinstall.sh "$root" 0 "$argument" 2>"$work/err" || status=$?
+    check "postinst $argument succeeds without semodule" test "$status" = 0
+    check "postinst $argument says semodule is missing" \
+        grep -q 'SELinux module fuzevpnd could not be installed (semodule is missing: install policycoreutils)' "$work/err"
+    check "postinst $argument gives the command to run once semodule is there" \
+        grep -Fq "semodule -X 200 -i $selinux_cil" "$work/err"
+done
+expect_calls "postinst goes on without semodule" "systemctl daemon-reload
+systemctl try-restart fuzevpnd.service"
+root=$(selinux_root selinux-no-tool-unconfigured running)
+rm "$root/etc/selinux/config"
+run_script core-postinstall.sh "$root" 0 2 2>"$work/err"
+check "postinst says nothing about semodule where SELinux is not configured" test ! -s "$work/err"
+mv "$work/semodule" "$work/bin/semodule"
 # Nothing without SELinux configured, nor without the module (deb).
 root=$(selinux_root selinux-unconfigured running)
 rm "$root/etc/selinux/config"
@@ -508,8 +577,8 @@ Components: main
 Signed-By: /usr/share/keyrings/fuzevpn-archive-keyring.gpg"
 old_manual=$(printf '%s
 ' "$old_packaged" | sed 1d)
-sed "s|@REPO_URL@|$repo_url|g" packaging/scripts/core-preinstall.sh >"$work/core-preinstall.sh"
-check "core-preinstall.sh: every @REPO_URL@ rendered" bash -c "! grep -q @REPO_URL@ '$work/core-preinstall.sh'"
+render arm64 packaging/scripts/core-preinstall.sh >"$work/core-preinstall.sh"
+check "core-preinstall.sh: every variable rendered" bash -c "! grep -Eq '@[A-Z_]+@' '$work/core-preinstall.sh'"
 check "nfpm-core.yaml runs the rendered preinstall"     grep -qx '  preinstall: build/pkg/core-preinstall.sh' packaging/nfpm-core.yaml
 check "build-packages.sh renders the preinstall"     grep -q 'packaging/scripts/core-preinstall.sh > build/pkg/core-preinstall.sh$' tools/build-packages.sh
 
@@ -537,8 +606,32 @@ check "preinst upgrade: no temporary file left"     test ! -e "$root/etc/apt/sou
 preinst_case manual-reinstall "$old_manual" install 1.0.0-1
 check "preinst install after removal: same normalisation" same_file "$source" "$old_packaged"
 
-# Anything else is left alone: first installation, rpm, the packaged text,
-# a real local change.
+# First installation over a source written from the instructions of 1.0.1 to
+# 1.0.7, which had no Architectures line: it becomes the packaged file. Fixed
+# text: it is history.
+recent_manual="# FuzeVPN updates. Installed by the fuzevpn-core package.
+Types: deb
+URIs: $repo_url/apt
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/fuzevpn-archive-keyring.gpg"
+new_packaged=$(render arm64 packaging/repo/fuzevpn.sources.in)
+preinst_case recent-first "$recent_manual" install
+check "preinst first installation: the 1.0.7 hand-written source becomes the packaged one" \
+    same_file "$source" "$new_packaged"
+check "preinst first installation notes no removal" test ! -e "$root/var/lib/fuzevpn/.package-removed"
+for arguments in "upgrade 1.0.7-1" "install 1.0.7-1"; do
+    # shellcheck disable=SC2086 # two words
+    preinst_case recent-known "$recent_manual" $arguments
+    check "preinst $arguments leaves the 1.0.7 conffile, which dpkg replaces" same_file "$source" "$recent_manual"
+done
+preinst_case new-first "$new_packaged" install
+check "preinst first installation leaves the packaged text" same_file "$source" "$new_packaged"
+preinst_case recent-changed "${recent_manual/stable/testing}" install
+check "preinst first installation leaves a local change unchanged" same_file "$source" "${recent_manual/stable/testing}"
+
+# Anything else is left alone: a first installation over the 1.0.0 text (its
+# key is elsewhere), rpm, the packaged text, a real local change.
 preinst_case manual-first "$old_manual" install
 check "preinst first installation leaves the source unchanged" same_file "$source" "$old_manual"
 preinst_case manual-rpm "$old_manual" 2
@@ -551,6 +644,28 @@ check "preinst leaves a local change unchanged" same_file "$source" "$changed"
 root=$(new_root preinst-absent offline)
 run_script "$work/core-preinstall.sh" "$root" 1 upgrade 1.0.0-1
 check "preinst without APT source creates none" test ! -e "$root/etc/apt/sources.list.d/fuzevpn.sources"
+
+# Reinstallation after a removal, /var/lib/fuzevpn erased by hand since: the
+# units are enabled again and the service started, as with the marker of the
+# removal still there. An upgrade never makes it look like a reinstallation.
+removed=var/lib/fuzevpn/.package-removed
+root=$(new_root preinst-reinstall running)
+run_script "$work/core-preinstall.sh" "$root" 1 install 1.0.0-1
+check "preinst install after a removal notes the removal" test -e "$root/$removed"
+check "preinst install after a removal keeps the state directory private" \
+    test "$(stat -c %a "$root/var/lib/fuzevpn")" = 700
+run_script core-postinstall.sh "$root" 1 configure 1.0.0-1
+expect_calls "reinstallation without the state directory enables and starts the service" "systemctl daemon-reload
+systemctl enable fuzevpnd-early-boot.service
+systemctl enable fuzevpnd.service
+deb-systemd-invoke start fuzevpnd.service"
+check "reinstallation consumes the note of the preinst" test ! -e "$root/$removed"
+for arguments in "upgrade 1.0.0-1" install 1 2; do
+    root=$(new_root preinst-no-removal running)
+    # shellcheck disable=SC2086 # one or two words
+    run_script "$work/core-preinstall.sh" "$root" 1 $arguments
+    check "preinst $arguments notes no removal" test ! -e "$root/$removed"
+done
 
 # --- core-preremove.sh -------------------------------------------------------
 
@@ -657,6 +772,42 @@ for argument in upgrade 1; do
     check "prerm $argument leaves no marker" test ! -e "$root/var/lib/fuzevpn/.package-removed"
 done
 
+# --- gui-postremove.sh -------------------------------------------------------
+
+# The interface removed alone leaves the service, the tunnel and the kill
+# switch: the removal says so, with the way out of each package manager. It
+# says nothing on an upgrade or a purge, nor without the service.
+for argument in remove 0 upgrade purge 1; do
+    root=$(new_root "gui-alone-$argument" running)
+    fake_daemon "$root"
+    status=0
+    run_script gui-postremove.sh "$root" 1 "$argument" >"$work/out" 2>&1 || status=$?
+    check "gui postrm $argument succeeds" test "$status" = 0
+    expect_calls "gui postrm $argument leaves the service and the protection alone" ""
+    case "$argument" in
+        remove) command='sudo apt remove fuzevpn-core' ;;
+        0) command='sudo dnf remove fuzevpn-core' ;;
+        *) command= ;;
+    esac
+    if [[ -n "$command" ]]; then
+        check "gui postrm $argument says the protection stays with fuzevpn-core" \
+            bash -c 'grep -q "If the fuzevpn-core package stays" "$1" && grep -q "kill switch" "$1"' _ "$work/out"
+        check "gui postrm $argument says how to release the network" grep -q 'fuzevpn disconnect$' "$work/out"
+        check "gui postrm $argument says how to remove the service" grep -q "$command\$" "$work/out"
+    else
+        check "gui postrm $argument says nothing" test ! -s "$work/out"
+    fi
+    root=$(new_root "gui-without-service-$argument" running)
+    run_script gui-postremove.sh "$root" 1 "$argument" >"$work/out" 2>&1
+    check "gui postrm $argument without the service says nothing" test ! -s "$work/out"
+done
+# The guides give the command that removes both packages: a graphical package
+# manager may not show what the script says.
+for doc in README.md README.fr.md docs/distribution.md packaging/README.Linux.md; do
+    check "$doc: removing both packages" \
+        bash -c 'grep -q "sudo apt remove fuzevpn fuzevpn-core" "$1" && grep -q "sudo dnf remove fuzevpn fuzevpn-core" "$1"' _ "$doc"
+done
+
 # --- core-postremove.sh ------------------------------------------------------
 
 state_root() {
@@ -716,6 +867,8 @@ status=0
 run_script core-postremove.sh "$root" 0 0 2>"$work/err" || status=$?
 check "postrm succeeds when the SELinux module cannot be removed" test "$status" = 0
 check "postrm says the SELinux module is still there" grep -q 'SELinux module fuzevpnd could not be removed (semodule exit 1)' "$work/err"
+check "postrm says all that the SELinux module left there allows" \
+    grep -Fq 'mount over /etc/shadow, /etc/gshadow and /etc/selinux, and systemd generators read their labels and the context of PID 1 and query the policy.' "$work/err"
 check "postrm gives the command that removes the SELinux module" grep -Fq 'semodule -X 200 -r fuzevpnd' "$work/err"
 expect_calls "postrm reloads systemd after a failed module removal" "semodule --list-modules=full
 semodule -X 200 -r fuzevpnd
@@ -736,33 +889,47 @@ run_script core-postremove.sh "$root" 0 0
 expect_calls "rpm %postun 0 without the module installed" "semodule --list-modules=full
 systemctl daemon-reload"
 
-# The file, its name and its rules.
+# The file, its name, its rules, and the same rules in the documentation.
 check "the SELinux module is installed by the RPM package only" \
     bash -c "grep -A3 -x '  - src: packaging/selinux/fuzevpnd.cil' packaging/nfpm-core.yaml | grep -qx '    dst: $selinux_cil' &&
         grep -A3 -x '  - src: packaging/selinux/fuzevpnd.cil' packaging/nfpm-core.yaml | grep -qx '    packager: rpm'"
 check "the scripts install and remove the module the package installs" \
     bash -c "grep -q 'root$selinux_cil' packaging/scripts/core-postinstall.sh && grep -q 'root$selinux_cil' packaging/scripts/core-postremove.sh"
-check "the SELinux module allows exactly the mounts of the read-only paths" \
+# The mounts, and what the generator reads to decide on them, in the domain
+# that only some policies give it: an optional block, or the module would not
+# load on the others (EL 9).
+check "the SELinux module allows exactly the mounts of the read-only paths and the questions of the generator" \
     test "$(grep -v '^;' packaging/selinux/fuzevpnd.cil | grep -v '^$')" = "(allow init_t shadow_t (file (mounton)))
-(allow init_t selinux_config_t (dir (mounton)))"
+(allow init_t selinux_config_t (dir (mounton)))
+(optional fuzevpnd_generator
+    (allow systemd_generic_generator_t shadow_t (file (getattr)))
+    (allow systemd_generic_generator_t selinux_config_t (dir (getattr)))
+    (allow systemd_generic_generator_t init_t (process (getattr)))
+    (allow systemd_generic_generator_t security_t (file (getattr open read write)))
+    (allow systemd_generic_generator_t security_t (security (compute_av))))"
+check "docs/architecture.md gives the rules of the SELinux module" \
+    test "$(sed -n '/^  (allow init_t/,/^  ```/{/^  ```/d;s/^  //;p}' docs/architecture.md)" = \
+    "$(grep -v '^;' packaging/selinux/fuzevpnd.cil | grep -v '^$')"
 
 # --- Repository files and manual instructions -------------------------------
 
-sed "s|@REPO_URL@|$repo_url|g" packaging/repo/fuzevpn.sources.in >"$work/fuzevpn.sources"
 sed "s|@REPO_URL@|$repo_url|g" packaging/repo/fuzevpn.repo.in >"$work/fuzevpn.repo"
-# The heredoc that writes the APT source by hand.
+# The heredoc that writes the APT source by hand, run by a shell in which
+# dpkg names each architecture in turn.
 awk '
-    /tee \/etc\/apt\/sources.list.d\/fuzevpn.sources .*<<.EOF.$/ { inside = 1; next }
-    inside && /^EOF$/ { exit }
+    /tee \/etc\/apt\/sources.list.d\/fuzevpn.sources .*<<EOF$/ { inside = 1; print "cat <<EOF"; next }
     inside { print }
-' docs/distribution.md >"$work/manual.sources"
-tests=$((tests + 1))
-if [[ ! -s "$work/manual.sources" ]]; then
-    fail "docs/distribution.md: APT source heredoc not found"
-elif ! cmp -s "$work/manual.sources" "$work/fuzevpn.sources"; then
-    fail "docs/distribution.md: the APT source differs from packaging/repo/fuzevpn.sources.in (dpkg would ask about the conffile)"
-    diff "$work/manual.sources" "$work/fuzevpn.sources" >&2 || true
-fi
+    inside && /^EOF$/ { exit }
+' docs/distribution.md >"$work/manual.sh"
+check "docs/distribution.md: APT source heredoc found" test -s "$work/manual.sh"
+for arch in amd64 arm64; do
+    render "$arch" packaging/repo/fuzevpn.sources.in >"$work/fuzevpn.sources"
+    tests=$((tests + 1))
+    if ! diff <(dpkg() { [[ "$*" == --print-architecture ]] && echo "$arch"; }; . "$work/manual.sh") "$work/fuzevpn.sources" >"$work/err"; then
+        fail "docs/distribution.md: the APT source differs from packaging/repo/fuzevpn.sources.in ($arch; dpkg would ask about the conffile)"
+        cat "$work/err" >&2
+    fi
+done
 
 signed_by=$(sed -n 's/^Signed-By: //p' "$work/fuzevpn.sources")
 check "APT key under /etc (same life cycle as the source)" test "${signed_by#/etc/}" != "$signed_by"
@@ -792,8 +959,89 @@ for doc in README.md README.fr.md; do
         cmp -s "$work/rpm-args" <(printf '%s\n' ./fuzevpn{,-core}-1.0.1-1.x86_64.rpm | sort)
 done
 
+# --- Texts for the users -----------------------------------------------------
+
+# What a removal leaves, with the commands that remove it.
+for doc in docs/distribution.md packaging/README.Linux.md; do
+    check "$doc: removing the account and the group" \
+        bash -c 'grep -Fq "sudo userdel fuzevpn-openvpn; sudo groupdel fuzevpn" "$1"' _ "$doc"
+    check "$doc: removing the files of each account" \
+        bash -c 'grep -Fq "rm -rf \"\${XDG_STATE_HOME:-\$HOME/.local/state}/fuzevpn\"" "$1" &&
+            grep -Fq "\"\${XDG_CONFIG_HOME:-\$HOME/.config}/autostart/com.fuzevpn.FuzeVPN.desktop\"" "$1"' _ "$doc"
+done
+# The installed guide names every setting the command completes.
+settings=$(sed -n 's/.*compgen -W "\(killswitch [^"]*\)".*/\1/p' packaging/completions/fuzevpn.bash)
+check "the completion lists the settings" test -n "$settings"
+for setting in $settings; do
+    check "packaging/README.Linux.md lists fuzevpn set $setting" \
+        grep -q "^    fuzevpn set $setting " packaging/README.Linux.md
+done
+# Whoever gets the binaries is told where the source is, in both packages.
+check "THIRD_PARTY_NOTICES.md gives the address of the source" \
+    grep -Fq '<https://github.com/FuzeVPN/linux-app>' THIRD_PARTY_NOTICES.md
+for package in core gui; do
+    check "nfpm-$package.yaml installs THIRD_PARTY_NOTICES.md" \
+        grep -Fqx '  - src: THIRD_PARTY_NOTICES.md' "packaging/nfpm-$package.yaml"
+done
+
+# --- Workflows ---------------------------------------------------------------
+
+# The packages are built on the oldest supported base, in a container: its
+# runners are retired before its support ends.
+check "the package job builds in the ubuntu:22.04 image" \
+    bash -c 'sed -n "/^  package:/,/^  install-test:/p" .github/workflows/linux.yml | grep -qx "    container: ubuntu:22.04"'
+# Its steps run with pipefail (shell: bash): a reader that stops before the
+# end makes the command before it fail. Comments aside.
+check "no step of the package job closes a pipe early" \
+    bash -c '! sed -n "/^  package:/,/^  install-test:/p" .github/workflows/linux.yml | grep -v "^ *#" |
+        grep -Eq "\| *(head|grep +-[a-zA-Z]*[qm])"'
+check "no job needs a runner that is retired" \
+    bash -c '! grep -Eq "(runner|runs-on): ubuntu-(20|22)\." .github/workflows/*.yml'
+check "an action is pinned to one commit in all the workflows" \
+    bash -c '[ -z "$(sed -n "s/^ *- *uses: *//p; s/^ *uses: *//p" .github/workflows/*.yml | sort -u | cut -d@ -f1 | uniq -d)" ]'
+
 # --- nfpm definitions --------------------------------------------------------
 
+# listed FILE deb|rpm: the packages a definition depends on, recommends or
+# suggests, one per line, without versions nor alternatives. The lists of the
+# rpm override replace the ones of the top level that they name.
+listed() {
+    awk -v format="$2" '
+        /^[a-z]/ { section = ($1 == "overrides:") ? "overrides" : "top"; list = $1 }
+        section == "overrides" && /^  [a-z]/ { override = $1 }
+        section == "overrides" && /^    [a-z]/ { list = $1 }
+        $1 != "-" || list !~ /^(depends|recommends|suggests):$/ { next }
+        section == "top" { if (format == "deb") print }
+        section == "overrides" { if (override == format ":") print }
+    ' "$1" | sed -E 's/^ *- //; s/ *\| */\n/g' | sed -E 's/[ (].*//'
+}
+for package in core gui; do
+    for format in deb rpm; do
+        names=$(listed "packaging/nfpm-$package.yaml" "$format")
+        check "nfpm-$package.yaml: dependencies read ($format)" test "$(wc -l <<<"$names")" -ge 5
+        for name in $names; do
+            check "docs/distribution.md names the $format dependency $name of nfpm-$package.yaml" \
+                bash -c 'sed -n "/^Dépendances déclarées/,/^Sans les paquets/p" docs/distribution.md | grep -Fq "\`$1\`"' _ "$name"
+        done
+    done
+done
+# The command has no authorities of its own.
+for format in deb rpm; do
+    check "fuzevpn-core depends on ca-certificates ($format)" \
+        grep -Fqx ca-certificates <<<"$(listed packaging/nfpm-core.yaml "$format")"
+done
+# rpm orders a transaction by the declared dependencies only: what the
+# postinstall runs comes first.
+for name in /bin/sh coreutils grep shadow-utils systemd; do
+    check "fuzevpn-core.rpm depends on $name, which its script needs" \
+        grep -Fqx "$name" <<<"$(listed packaging/nfpm-core.yaml rpm)"
+done
+# Every directory above a tree belongs to the RPM package that creates it.
+for entry in core:/usr/share/doc/fuzevpn-core gui:/usr/share/doc/fuzevpn gui:/usr/lib/fuzevpn; do
+    check "the RPM package owns ${entry#*:}" \
+        bash -c 'grep -Fx -A2 -- "  - dst: $2" "packaging/nfpm-$1.yaml" | tr -s " \n" " " | grep -Fq -- "- dst: $2 type: dir packager: rpm"' \
+        _ "${entry%%:*}" "${entry#*:}"
+done
 check "fuzevpn depends on the ayatana library it links, without alternative" \
     grep -qx '  - libayatana-appindicator3-1' packaging/nfpm-gui.yaml
 check "fuzevpn declares its glibc floor (deb)" grep -q 'libc6 (>= 2.34)' packaging/nfpm-gui.yaml
@@ -832,8 +1080,24 @@ done
 for path in shadow gshadow selinux; do
     check "unit: /etc/$path is left to the generator" bash -c '! grep -qx -- "$1" <<<"$2"' _ "-/etc/$path" "$read_only"
 done
-check "unit: no home directory, one writable path" \
-    bash -c "grep -qx 'ProtectSystem=strict' $unit && grep -qx 'ProtectHome=yes' $unit && [ \"\$(grep -c '^ReadWritePaths=' $unit)\" = 1 ]"
+check "unit: read-only file system, one writable path" \
+    bash -c "grep -qx 'ProtectSystem=strict' $unit && [ \"\$(grep -c '^ReadWritePaths=' $unit)\" = 1 ]"
+# Read-only, and never hidden (yes, tmpfs): the vault recognizes a recreated
+# account by its home directory.
+check "unit: home directories visible, read-only" test "$(grep '^ProtectHome=' "$unit")" = ProtectHome=read-only
+# The unit that installs the blocking comes before the network, and before
+# the service.
+check "early boot unit: before the network and the service" \
+    grep -qx 'Before=network-pre.target fuzevpnd.service' packaging/systemd/fuzevpnd-early-boot.service
+check "the preset is installed by the RPM package only" \
+    bash -c "grep -A3 -x '  - src: packaging/systemd/80-fuzevpn.preset' packaging/nfpm-core.yaml | grep -qx '    dst: /usr/lib/systemd/system-preset/80-fuzevpn.preset' &&
+        grep -A3 -x '  - src: packaging/systemd/80-fuzevpn.preset' packaging/nfpm-core.yaml | grep -qx '    packager: rpm'"
+if command -v systemd-analyze >/dev/null 2>&1 && [[ -e /usr/lib/systemd/system/sysinit.target ]]; then
+    check "units: loaded by systemd without an ordering cycle, enabled by the preset" \
+        bash packaging/tests/units.sh
+else
+    echo "skip: units.sh (no systemd)"
+fi
 check "unit: state and runtime directories" bash -c "grep -qx 'StateDirectory=fuzevpn' $unit && grep -qx 'RuntimeDirectory=fuzevpn' $unit"
 check "unit: modules can be loaded (no ProtectKernelModules)" bash -c "! grep -q '^ProtectKernelModules=' $unit"
 check "unit: CAP_SYS_MODULE and CAP_NET_ADMIN kept" bash -c "grep -q '^CapabilityBoundingSet=.*CAP_NET_ADMIN' $unit && grep -q '^CapabilityBoundingSet=.*CAP_SYS_MODULE' $unit"

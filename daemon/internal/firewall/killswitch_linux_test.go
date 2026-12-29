@@ -230,16 +230,11 @@ func TestEndOfOutputChainOnThisKernel(t *testing.T) {
 	apply(func(p *Policy) { p.KillSwitch, p.TunnelIPv6 = true, true })
 	check("kill switch, IPv6 in the tunnel", "udp loopback", "udp tunnel", "icmp tunnel")
 
-	// A root process selecting the same physical address and destination
-	// as the Stealth engine must not benefit from its reverse lookup, even
-	// when the API exception matches and the kill switch is off.
+	// A process sending from the physical address must not benefit from the
+	// route its strict reverse path filter needs, whatever the options.
 	// A nonblocking TCP connect can return EINPROGRESS even when the
 	// SYN was dropped. Observe it after the real output chain instead.
 	const observe = `table ip stealth_probe {
-		chain before {
-			type filter hook output priority -175; policy accept;
-			meta mark 1 ct mark set 0x6675
-		}
 		chain out {
 			type filter hook output priority 0; policy accept;
 			oifname "fz-ks-phys" meta l4proto tcp counter
@@ -274,28 +269,24 @@ func TestEndOfOutputChainOnThisKernel(t *testing.T) {
 		}
 		return before != counter()
 	}
+	// The source address the kernel gives the probes.
+	source := netip.MustParseAddr("192.0.2.1")
 	for _, phase := range []Phase{PhasePrepared, PhaseTunnel} {
 		apply(func(p *Policy) {
-			p.Phase, p.APIAddresses = phase, []netip.Addr{public4}
-			p.StealthReplies = []StealthReply{{
-				Source: netip.MustParseAddr("192.0.2.1"),
-				Entry:  netip.AddrPortFrom(public4, 443),
-			}}
+			p.Phase, p.ReturnGuard.Sources = phase, []netip.Addr{source}
 		})
-		// The probe with mark 1 simulates a connection that would
-		// receive the daemon mark from conntrack in mark_replies.
 		for _, c := range []struct {
-			port, mark int
-			want       bool
-		}{{443, 0, false}, {443, 1, false}, {443, 0x6675, true}, {444, 0, true}} {
-			if got := tcp(c.port, c.mark); got != c.want {
-				t.Errorf("%s: TCP to %s:%d with mark %#x left: %v, want %v", phase, public4, c.port, c.mark, got, c.want)
+			mark int
+			want bool
+		}{{0, false}, {0x6675, true}} {
+			if got := tcp(443, c.mark); got != c.want {
+				t.Errorf("%s: TCP to %s with mark %#x left: %v, want %v", phase, public4, c.mark, got, c.want)
 			}
 		}
 	}
 	apply(func(p *Policy) {})
 	if !tcp(443, 0) {
-		t.Error("reverse path guard remained after leaving Stealth")
+		t.Error("the guard remained after the routes it stands for")
 	}
 
 	if err := Remove(context.Background()); err != nil {

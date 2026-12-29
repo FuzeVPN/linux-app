@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 export 'subscription_models.dart';
 
@@ -28,6 +29,8 @@ class NetworkProtectionStatus {
     this.ownerAway = false,
     this.runtimeAbsent = false,
     this.releasePending = false,
+    this.resolverPending = false,
+    this.splitTunnel = 'off',
   });
 
   final bool active;
@@ -52,7 +55,19 @@ class NetworkProtectionStatus {
   /// firewall table yet and keeps retrying: the network is still blocked.
   /// False when an older service does not report it.
   final bool releasePending;
-  bool get blocksTraffic => active && killSwitch;
+
+  /// Linux: the DNS settings of the computer are not restored yet after a
+  /// tunnel, and fuzevpnd keeps retrying: names may not resolve, but nothing
+  /// is blocked. False when an older service does not report it.
+  final bool resolverPending;
+
+  /// Linux: the split tunneling in force, 'off', 'exclude' or 'include'.
+  /// 'off' when an older service does not report it.
+  final String splitTunnel;
+
+  /// With 'include' the kill switch blocks the DNS and the listed addresses:
+  /// everything else keeps using the usual connection.
+  bool get blocksTraffic => active && killSwitch && splitTunnel != 'include';
 
   factory NetworkProtectionStatus.fromMap(Map<Object?, Object?> value) {
     final active = value['active'];
@@ -62,6 +77,8 @@ class NetworkProtectionStatus {
     final ownerAway = value['ownerAway'] ?? false;
     final runtimeAbsent = value['runtimeAbsent'] ?? false;
     final releasePending = value['releasePending'] ?? false;
+    final resolverPending = value['resolverPending'] ?? false;
+    final splitTunnel = value['splitTunnel'] ?? 'off';
     if (active is! bool ||
         killSwitch is! bool ||
         phase is! String ||
@@ -69,6 +86,8 @@ class NetworkProtectionStatus {
         ownerAway is! bool ||
         runtimeAbsent is! bool ||
         releasePending is! bool ||
+        resolverPending is! bool ||
+        splitTunnel is! String ||
         !{'inactive', 'prepared', 'tunnel'}.contains(phase) ||
         active != (phase != 'inactive')) {
       throw const FormatException('État de protection réseau invalide.');
@@ -81,6 +100,8 @@ class NetworkProtectionStatus {
       ownerAway: ownerAway,
       runtimeAbsent: runtimeAbsent,
       releasePending: releasePending,
+      resolverPending: resolverPending,
+      splitTunnel: splitTunnel,
     );
   }
 }
@@ -231,7 +252,7 @@ class LocationMigration {
         ? bodyRetryAfter.toInt()
         : null;
     final seconds = retryAfterSeconds ?? bodySeconds ?? 2;
-    if (seconds < 0 || seconds > 120) {
+    if (seconds < 0) {
       throw const FormatException('Migration d’emplacement invalide.');
     }
     return LocationMigration(
@@ -240,7 +261,8 @@ class LocationMigration {
       sourceLocationId: requiredIdentifier('source_location_id'),
       targetLocationId: requiredIdentifier('target_location_id'),
       status: status,
-      retryAfterSeconds: seconds,
+      // A long delay does not make an accepted move invalid.
+      retryAfterSeconds: math.min(seconds, Duration.secondsPerDay),
     );
   }
 }
@@ -254,6 +276,7 @@ class StoredLocationMigration {
     required this.userId,
     this.selectionAtStart,
     this.retryNotBefore,
+    this.retryDelay,
   });
 
   final String migrationId;
@@ -265,7 +288,11 @@ class StoredLocationMigration {
   final String? selectionAtStart;
   final DateTime? retryNotBefore;
 
-  StoredLocationMigration withRetryNotBefore(DateTime until) =>
+  /// The wait announced when [retryNotBefore] was written. Older markers do
+  /// not carry it.
+  final Duration? retryDelay;
+
+  StoredLocationMigration withRetryNotBefore(DateTime until, Duration delay) =>
       StoredLocationMigration(
         migrationId: migrationId,
         deviceId: deviceId,
@@ -273,6 +300,7 @@ class StoredLocationMigration {
         userId: userId,
         selectionAtStart: selectionAtStart,
         retryNotBefore: until,
+        retryDelay: delay,
       );
 }
 
@@ -508,6 +536,7 @@ class DeviceConfiguration {
     required this.allowedIps,
     this.addresses = const [],
     this.ipFamilies = const [IpFamily.ipv4],
+    this.locationId,
   });
   final String deviceId;
   final String address;
@@ -517,6 +546,22 @@ class DeviceConfiguration {
   final List<String> allowedIps;
   final List<String> addresses;
   final List<IpFamily> ipFamilies;
+
+  /// The location this configuration was obtained for. The API does not
+  /// repeat it in its answer.
+  final String? locationId;
+
+  DeviceConfiguration at(String? locationId) => DeviceConfiguration(
+    deviceId: deviceId,
+    address: address,
+    dns: dns,
+    serverPublicKey: serverPublicKey,
+    endpoint: endpoint,
+    allowedIps: allowedIps,
+    addresses: addresses,
+    ipFamilies: ipFamilies,
+    locationId: locationId,
+  );
 
   List<String> get effectiveAddresses =>
       addresses.isEmpty ? List.unmodifiable([address]) : addresses;
@@ -714,6 +759,7 @@ class OpenVpnActivation {
     this.addresses = const [],
     this.allowedIps = const [],
     this.ipFamilies = const [IpFamily.ipv4],
+    this.locationId,
   });
 
   final String deviceId;
@@ -731,6 +777,29 @@ class OpenVpnActivation {
   final List<String> addresses;
   final List<String> allowedIps;
   final List<IpFamily> ipFamilies;
+
+  /// The location of the device this activation was obtained for. The API
+  /// does not repeat it in its answer.
+  final String? locationId;
+
+  OpenVpnActivation at(String? locationId) => OpenVpnActivation(
+    deviceId: deviceId,
+    protocol: protocol,
+    certificatePem: certificatePem,
+    caCertificatePem: caCertificatePem,
+    tlsCryptV2ClientKey: tlsCryptV2ClientKey,
+    endpoint: endpoint,
+    dns: dns,
+    address: address,
+    serverName: serverName,
+    remoteCertTlsServer: remoteCertTlsServer,
+    ciphers: ciphers,
+    notAfter: notAfter,
+    addresses: addresses,
+    allowedIps: allowedIps,
+    ipFamilies: ipFamilies,
+    locationId: locationId,
+  );
 
   List<String> get effectiveAddresses =>
       addresses.isEmpty ? List.unmodifiable([address]) : addresses;
@@ -1023,12 +1092,20 @@ class UserProfile {
   final String firstName;
   final bool emailVerified;
 
-  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-    userId: json['user_id'] as String? ?? '',
-    email: json['email'] as String? ?? '',
-    firstName: json['first_name'] as String? ?? '',
-    emailVerified: json['email_verified'] as bool? ?? false,
-  );
+  /// Refuses an answer without an account: it says nothing about whose
+  /// session was checked.
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final userId = json['user_id'];
+    if (userId is! String || userId.trim().isEmpty) {
+      throw const FormatException('Missing account identifier.');
+    }
+    return UserProfile(
+      userId: userId,
+      email: json['email'] as String? ?? '',
+      firstName: json['first_name'] as String? ?? '',
+      emailVerified: json['email_verified'] as bool? ?? false,
+    );
+  }
 }
 
 /// The stealth transports this version knows, in the order fuzevpnd tries

@@ -39,6 +39,15 @@ func TestAPIExceptionLimitedToTheClients(t *testing.T) {
 		t.Fatalf("API rule without addresses:\n%s", output)
 	}
 
+	// Once the tunnel exists, only while its routes leave the API outside.
+	for _, direct := range []bool{false, true} {
+		p = basePolicy()
+		p.Phase, p.Interface, p.APIDirect = PhaseTunnel, "fuzevpn-wg", direct
+		if output := chain(t, mustRender(t, p), "output"); strings.Contains(output, "tcp dport 443 accept") != direct {
+			t.Fatalf("API outside the tunnel %v:\n%s", direct, output)
+		}
+	}
+
 	// The marker of an unknown owner is never rendered as an account.
 	p = basePolicy()
 	p.APIUIDs = []uint32{^uint32(0)}

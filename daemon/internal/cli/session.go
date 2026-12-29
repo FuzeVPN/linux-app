@@ -27,17 +27,21 @@ import (
 //     sent again: a refresh token a rotation may have retired is never
 //     presented with a new request ID, which the server would treat as a
 //     replay and answer by revoking the session;
-//   - the answer replaces the token pair and drops the request in one write.
+//   - the answer replaces the token pair and drops the request in one write,
+//     and only while the record still holds that request: a sign-out or
+//     another sign-in made meanwhile is never undone by a late answer;
+//   - a request the API refused is only sent again with a token of the same
+//     account: the one this run renewed, or one GET /v1/me confirms.
 //
 // The command never converts a classic session (the interface does it when
 // it opens), but it completes a conversion the interface left pending.
 //
-// The store has no compare-and-swap. After storing its request, the command
-// reads the record again and adopts a request another client stored in the
-// meantime for the same refresh token, so two clients renewing at the same
-// moment send one request ID. Two writes interleaved within one store round
-// trip can still send two; the interface has the same limit between its own
-// instances.
+// The store has no compare-and-swap for this record. After storing its
+// request, the command reads the record again and adopts a request another
+// client stored in the meantime for the same refresh token, so two clients
+// renewing at the same moment send one request ID. A change made within one
+// store round trip, between that reading and the write that follows, is
+// still missed; the interface has the same limit.
 
 // apiBaseURL is the API the command calls (replaced by tests).
 var apiBaseURL = api.BaseURL
@@ -172,8 +176,14 @@ type sessionRenewal struct {
 	// within the margin. The clock does not renew it again in this run; the
 	// API's refusal does.
 	clockAhead string
+	// The account this run works for, once GET /v1/me has named it.
+	account string
+	// The access tokens known to belong to the session of this run: those it
+	// renewed or confirmed, each with the token it replaced.
+	own map[string]bool
 	// The failure that stopped the requests of this run: a later use in the
-	// same run does not send the stored request again.
+	// same run does not send the stored request again, unless a tunnel that
+	// blocked it was taken down since (openAccount).
 	unavailable error
 }
 
@@ -182,6 +192,70 @@ func (a *App) renewal() *sessionRenewal {
 		a.sessions = &sessionRenewal{now: time.Now, wait: sleep, random: rand.Reader}
 	}
 	return a.sessions
+}
+
+// succeeds records that the access token next replaced previous in the
+// session of this run.
+func (r *sessionRenewal) succeeds(previous, next string) {
+	if !r.own[previous] {
+		r.own = map[string]bool{previous: true}
+	}
+	r.own[next] = true
+}
+
+// errSessionReplaced stops a command whose account session was ended or
+// replaced, by the interface or another command, while it was running. It is
+// not a refusal of the API: the session now stored may be a valid one.
+var errSessionReplaced = errors.New("the account session changed while this command was running. Run the command again")
+
+// profile reads the account and binds this run to it. When this first
+// request is refused because the session changed since the command read it,
+// nothing has been done for any account yet: it is made again, once, with the
+// session now stored, as if the command had started a moment later.
+func (a *App) profile(ctx context.Context, client *api.Client) (api.Profile, error) {
+	me, err := client.Me(ctx)
+	if errors.Is(err, errSessionReplaced) && a.renewal().account == "" {
+		token, tokenErr := a.sessionToken(ctx)
+		if tokenErr != nil {
+			return api.Profile{}, tokenErr
+		}
+		client.Token = token
+		me, err = client.Me(ctx)
+	}
+	if err == nil {
+		a.renewal().account = me.UserID
+	}
+	return me, err
+}
+
+// confirmSameAccount checks that token, read from the store after the API
+// refused rejected, belongs to the account this run works for. The interface
+// may have renewed the session; another command may also have signed in to
+// another account, whose session must never carry the requests of this one.
+func (a *App) confirmSameAccount(ctx context.Context, rejected, token string) error {
+	r := a.renewal()
+	if r.own[rejected] && r.own[token] {
+		return nil
+	}
+	if r.account == "" {
+		return errSessionReplaced
+	}
+	client, err := a.apiClient(ctx, false)
+	if err != nil {
+		return err
+	}
+	client.Token = token
+	me, err := client.Me(ctx)
+	switch {
+	case api.IsUnauthorized(err):
+		return errSessionReplaced
+	case err != nil:
+		return renewalFailure(err)
+	case me.UserID != r.account:
+		return errSessionReplaced
+	}
+	r.succeeds(rejected, token)
+	return nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -366,6 +440,33 @@ rotate:
 			break
 		}
 		answer, renewed, err := r.send(ctx, client, *pending)
+		if answer == answerUnavailable {
+			// The request stays stored, to be sent again as it is.
+			failure = err
+			break
+		}
+		// The user may have signed out, or signed in again, while the request
+		// was in flight: its answer only settles a record that still holds it.
+		latest, latestOK, err := a.readRenewable(ctx)
+		if err != nil {
+			failure = err
+			break
+		}
+		previous := session.accessToken()
+		if !latestOK || latest.Pending == nil || *latest.Pending != *pending {
+			settled := latestOK && latest.Pending == nil && latest.accessToken() != previous
+			switch {
+			case settled && answer == answerRenewed && latest.accessToken() == renewed.AccessToken:
+				// Another client sent the same request and stored its answer.
+				r.succeeds(previous, renewed.AccessToken)
+			case settled && (answer == answerRefused || answer == answerUpgradeConflict):
+				// Another client stored a newer result.
+			default:
+				return "", errSessionReplaced
+			}
+			session = latest
+			continue
+		}
 		switch answer {
 		case answerRenewed:
 			session = renewableSession{Tokens: &renewed}
@@ -379,39 +480,19 @@ rotate:
 				failure = err
 				break rotate
 			}
-		case answerRefused, answerUpgradeConflict:
-			// Another client may have stored a newer result meanwhile.
-			latest, latestOK, err := a.readRenewable(ctx)
-			if err != nil {
-				failure = err
-				break rotate
-			}
-			if latestOK && latest.Pending == nil && latest.accessToken() != session.accessToken() {
-				session = latest
-				continue
-			}
-			if answer == answerRefused {
-				// Sign-in again follows from the refusal of the account call.
-				r.refused = pending.Token
-				break rotate
-			}
-			if err := a.deleteKey(ctx, "renewable_session"); err != nil {
-				failure = err
-				break rotate
-			}
-			ok = false
-		case answerUpgradeUnknown:
-			// The server does not know the contract yet: back to the classic
-			// session, whose token stays stored.
-			if err := a.deleteKey(ctx, "renewable_session"); err != nil {
-				failure = err
-				break rotate
-			}
-			ok = false
-		default:
-			// The request stays stored, to be sent again as it is.
-			failure = err
+			r.succeeds(previous, renewed.AccessToken)
+		case answerRefused:
+			// Sign-in again follows from the refusal of the account call.
+			r.refused = pending.Token
 			break rotate
+		default:
+			// Converted elsewhere, or the server does not know the contract
+			// yet: back to the classic session, whose token stays stored.
+			if err := a.deleteKey(ctx, "renewable_session"); err != nil {
+				failure = err
+				break rotate
+			}
+			ok = false
 		}
 	}
 	if ok {
@@ -433,38 +514,41 @@ func renewalFailure(err error) error {
 
 // renewAfterUnauthorized is the api.Client Renew hook: after the API refused
 // rejected, the token for a single retry when the stored session was renewed
-// meanwhile or renewing it now succeeds. A temporary renewal failure is
-// returned instead of the refusal, so that the user is not sent to sign in
-// again (which would discard a session that is still renewable).
+// meanwhile, for the same account, or renewing it now succeeds. A temporary
+// renewal failure is returned instead of the refusal, so that the user is
+// not sent to sign in again (which would discard a session that is still
+// renewable).
 func (a *App) renewAfterUnauthorized(ctx context.Context, rejected string) (string, error) {
 	if !isAPIToken(rejected) {
 		return "", nil
 	}
 	token, err := a.settleSession(ctx, rejected)
-	if errors.Is(err, errNotLoggedIn) {
+	switch {
+	case errors.Is(err, errNotLoggedIn):
+		return "", nil
+	case errors.Is(err, errSessionReplaced):
+		return "", err
+	case err != nil:
+		return "", renewalFailure(err)
+	case token == "" || token == rejected:
 		return "", nil
 	}
-	if err != nil {
-		return "", renewalFailure(err)
+	if err := a.confirmSameAccount(ctx, rejected, token); err != nil {
+		return "", err
 	}
-	if token != "" && token != rejected {
-		return token, nil
-	}
-	return "", nil
+	return token, nil
 }
 
-// endRenewableSession ends the stored renewable session on the server with
-// its refresh token, as SessionRenewal.signOut does in the interface. ended
-// is false when there is nothing to end: no renewable session, or a classic
-// one, which only exists locally.
-func (a *App) endRenewableSession(ctx context.Context) (ended bool, err error) {
-	session, ok, err := a.readRenewable(ctx)
-	if err != nil || !ok || session.Tokens == nil || !isAPIToken(session.accessToken()) {
-		return false, err
+// endRenewableSession ends a renewable session on the server with its
+// refresh token, as SessionRenewal.signOut does in the interface. There is
+// nothing to end without tokens: a classic session only exists locally.
+func (a *App) endRenewableSession(ctx context.Context, session renewableSession) error {
+	if session.Tokens == nil || !isAPIToken(session.accessToken()) {
+		return nil
 	}
 	client, err := a.apiClient(ctx, false)
 	if err != nil {
-		return true, err
+		return err
 	}
-	return true, client.Logout(ctx, session.Tokens.RefreshToken)
+	return client.Logout(ctx, session.Tokens.RefreshToken)
 }

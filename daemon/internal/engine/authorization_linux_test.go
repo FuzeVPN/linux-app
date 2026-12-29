@@ -308,7 +308,7 @@ func TestSubordinateRangeInsideTheLoginRange(t *testing.T) {
 // F-14: an inactive session that holds the protection is allowed through
 // com.fuzevpn.control-own to keep it up. That does not cover enabling the
 // connection at startup, a setting of the computer that outlives the
-// session; disabling its own stays possible.
+// session; disabling its own stays possible, whatever the account holds.
 func TestInactiveHolderCannotEnableTheBootConnection(t *testing.T) {
 	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
 	e := bootTestEngine(t)
@@ -326,6 +326,14 @@ func TestInactiveHolderCannotEnableTheBootConnection(t *testing.T) {
 	enabledFor := func() *uint32 { return e.loadSettings().AutoConnectUID }
 	alice := testCaller(1000, newFakePeer())
 
+	bootTestEnable(t, e, 1001, "bob", bootSourceFiles, true)
+	if _, err := e.Handle(context.Background(), alice, request(false)); err != errAutoConnectOwned || !e.autoConnectEnabledFor(1001) {
+		t.Fatalf("setting of another account: %v, want autoconnect_owned_by_another_user", err)
+	}
+	bootTestEnable(t, e, 1000, "alice", bootSourceFiles, true)
+	if _, err := e.Handle(context.Background(), alice, request(false)); err != nil || enabledFor() != nil {
+		t.Fatalf("inactive session that holds nothing refused to disable its own boot connection: %v", err)
+	}
 	if _, err := e.Handle(context.Background(), alice, request(true)); err != errPermissionDenied {
 		t.Fatalf("inactive session that holds nothing: %v, want permission_denied", err)
 	}

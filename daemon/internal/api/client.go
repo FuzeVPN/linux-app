@@ -16,6 +16,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -38,12 +39,16 @@ type Error struct {
 	HasRetryAfter bool // An explicit zero permits an immediate retry.
 	Incomplete    bool // The HTTP status arrived but the body did not finish.
 	operation     string
-	attempts      int // Requests sent, when a transient failure was repeated.
+	attempts      int   // Requests sent, when a transient failure was repeated.
+	cause         error // The transport failure that cut a successful answer.
 }
 
 func (e *Error) Error() string {
 	message := fmt.Sprintf("HTTP %d", e.Status)
-	if e.Code != "" {
+	switch {
+	case e.cause != nil:
+		message = "answer cut (" + message + "): " + e.cause.Error()
+	case e.Code != "":
 		message = e.Code + " (" + message + ")"
 	}
 	if e.operation != "" {
@@ -54,6 +59,13 @@ func (e *Error) Error() string {
 	}
 	return message
 }
+
+func (e *Error) Unwrap() error { return e.cause }
+
+// Interrupted reports a successful status whose body was cut by the
+// network. It is a transport failure, but not one before any answer: the
+// API may have carried the request out.
+func (e *Error) Interrupted() bool { return e.cause != nil }
 
 // Several profile requests can fail between the CLI's "Connecting to"
 // and the first call to the tunnel. Never print the path (device ID),
@@ -78,6 +90,9 @@ func connectionOperation(method, path string) string {
 		case strings.HasSuffix(path, "/profiles/openvpn/renew"):
 			return "renewing the OpenVPN profile"
 		}
+	}
+	if method == http.MethodGet && strings.HasPrefix(path, "/v1/devices/") && strings.Contains(path, "/location-migrations/") {
+		return "following the location change"
 	}
 	return ""
 }
@@ -355,17 +370,19 @@ func (c *Client) dialFirstTLS(ctx context.Context, dialer *net.Dialer, network, 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type attempt struct {
-		conn net.Conn
-		err  error
+		conn      net.Conn
+		err       error
+		preferred bool // The first of targets.
 	}
 	// Room for every attempt: none blocks after the result is known.
 	results := make(chan attempt, len(targets))
-	start := func(target string) {
+	start := func(index int) {
 		go func() {
-			address := net.JoinHostPort(target, port)
+			preferred := index == 0
+			address := net.JoinHostPort(targets[index], port)
 			raw, err := dialer.DialContext(ctx, network, address)
 			if err != nil {
-				results <- attempt{err: err}
+				results <- attempt{err: err, preferred: preferred}
 				return
 			}
 			conn := tls.Client(raw, config)
@@ -378,13 +395,13 @@ func (c *Client) dialFirstTLS(ctx context.Context, dialer *net.Dialer, network, 
 				if timedOut {
 					err = handshakeTimeoutError{address: address}
 				}
-				results <- attempt{err: err}
+				results <- attempt{err: err, preferred: preferred}
 				return
 			}
 			results <- attempt{conn: conn}
 		}()
 	}
-	start(targets[0])
+	start(0)
 	next, running := 1, 1
 	stagger := time.NewTimer(handshakeStagger)
 	defer stagger.Stop()
@@ -410,24 +427,24 @@ func (c *Client) dialFirstTLS(ctx context.Context, dialer *net.Dialer, network, 
 				}
 				return result.conn, nil
 			}
-			if firstErr == nil {
+			if result.preferred {
 				firstErr = result.err
 			}
 			if next < len(targets) {
-				start(targets[next])
+				start(next)
 				next++
 				running++
 				stagger.Reset(handshakeStagger)
 			}
 		case <-beside:
-			start(targets[next])
+			start(next)
 			next++
 			running++
 			stagger.Reset(handshakeStagger)
 		}
 	}
-	// The failure of the preferred address, as before; the attempts all
-	// ended, on their own delay or with ctx.
+	// The failure of the preferred address, whichever failed first; the
+	// attempts all ended, on their own delay or with ctx.
 	return nil, firstErr
 }
 
@@ -499,10 +516,15 @@ var genericServerCodes = []string{"", "server_error", "internal_error"}
 // transientWait reports whether err is a failure that a new attempt of the
 // same request can clear, and how long to wait first at least: a 5xx without
 // a definite code, a 429 or 5xx whose Retry-After is short, or a connection
-// that failed, was reset or closed before the answer.
+// that failed, was reset or closed before the end of the answer.
 func transientWait(err error) (time.Duration, bool) {
 	var apiErr *Error
 	if errors.As(err, &apiErr) {
+		if apiErr.Interrupted() {
+			// Only the transport cuts a body, whatever the type of its error
+			// (HTTP/2 has its own); a delay that ran out stays final.
+			return 0, !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+		}
 		if apiErr.HasRetryAfter && apiErr.RetryAfter > maxTransientRetryAfter {
 			return 0, false
 		}
@@ -519,8 +541,9 @@ func transientWait(err error) (time.Duration, bool) {
 }
 
 // transientTransport reports a request that failed before any answer for a
-// network reason: the connection was refused, reset, timed out during the
-// TLS handshake or closed early. A refusal of the service (its resolver), a
+// network reason: the system resolver failed for now, or the connection was
+// refused, reset, timed out during the TLS handshake or closed early. A name
+// the resolver does not know, a refusal of the service (its resolver), a
 // certificate refusal, a host other than the API and a cancellation are not
 // transient.
 func transientTransport(err error) bool {
@@ -530,6 +553,10 @@ func transientTransport(err error) bool {
 	var urlErr *url.Error
 	if !errors.As(err, &urlErr) {
 		return false
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return !dnsErr.IsNotFound && (dnsErr.IsTemporary || dnsErr.IsTimeout)
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
@@ -553,18 +580,57 @@ func (e *retriedTransport) Error() string {
 }
 func (e *retriedTransport) Unwrap() error { return e.err }
 
+// unsettledWrite is the failure of a write the API may have carried out: one
+// of its requests reached the API without a complete answer, or with one that
+// only says the server failed. Its text is that of the failure returned.
+type unsettledWrite struct{ error }
+
+func (e *unsettledWrite) Unwrap() error { return e.error }
+
+// Unsettled reports whether err leaves a doubt on what the API did with a
+// write. Even a definite refusal does, when it answers the repetition of a
+// request whose own answer was lost.
+func Unsettled(err error) bool {
+	var write *unsettledWrite
+	return errors.As(err, &write)
+}
+
+// refusal reports a complete answer that tells the request was not carried
+// out.
+func refusal(err error) bool {
+	var answer *Error
+	return errors.As(err, &answer) && !answer.Incomplete && answer.Status >= 300 &&
+		(answer.Status < 500 || !slices.Contains(genericServerCodes, answer.Code))
+}
+
 // A 401 can trigger one replay with the renewed token. It neither consumes
 // nor replenishes the transient retries, which share one absolute deadline.
-func (c *Client) renewing(ctx context.Context, method, path string, body any, out any, delays []time.Duration) (int, http.Header, error) {
+func (c *Client) renewing(ctx context.Context, method, path string, body any, out any, delays []time.Duration) (_ int, _ http.Header, failure error) {
+	// A request that never got a connection was not sent.
+	var sent, unsettled bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent = true }}
+	defer func() {
+		if failure != nil && unsettled {
+			failure = &unsettledWrite{failure}
+		}
+	}()
 	deadline := time.Now().Add(transientBudget)
 	requestCtx := ctx
 	var retryCtx context.Context
 	renewed := false
+	// The last refusal of the API that a new attempt could clear.
+	var refused struct {
+		status int
+		header http.Header
+		err    error
+	}
 	for attempt := 1; ; attempt++ {
-		status, header, err := c.do(requestCtx, method, path, c.Token, body, out)
+		sent = false
+		status, header, err := c.do(httptrace.WithClientTrace(requestCtx, trace), method, path, c.Token, body, out)
 		if err == nil {
 			return status, header, nil
 		}
+		unsettled = unsettled || method != http.MethodGet && sent && !refusal(err)
 		if !renewed && c.Token != "" && c.Renew != nil && IsUnauthorized(err) {
 			token, renewErr := c.Renew(ctx, c.Token)
 			if renewErr != nil {
@@ -572,15 +638,25 @@ func (c *Client) renewing(ctx context.Context, method, path string, body any, ou
 			}
 			if token != "" && token != c.Token {
 				c.Token, renewed = token, true
-				requestCtx = ctx
+				requestCtx, refused.err = ctx, nil
 				continue
 			}
 		}
-		if len(delays) == 0 || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return status, header, withAttempts(err, attempt)
 		}
 		minimum, transient := transientWait(err)
-		if !transient {
+		var apiErr *Error
+		answered := errors.As(err, &apiErr) && !apiErr.Interrupted()
+		if answered {
+			refused.status, refused.header, refused.err = status, header, err
+		} else if refused.err != nil && (transient || errors.Is(err, context.DeadlineExceeded)) {
+			// An attempt left without an answer does not undo the refusal the
+			// API gave before it: the network reaches the API, which is the
+			// one failing.
+			status, header, err = refused.status, refused.header, refused.err
+		}
+		if !transient || len(delays) == 0 {
 			return status, header, withAttempts(err, attempt)
 		}
 		wait := max(delays[0], minimum)
@@ -593,7 +669,7 @@ func (c *Client) renewing(ctx context.Context, method, path string, body any, ou
 		if end, _ := retryCtx.Deadline(); time.Until(end) <= wait {
 			return status, header, withAttempts(err, attempt)
 		}
-		if status == 0 {
+		if !answered {
 			// The next attempt dials again, with the addresses the service
 			// allows at that time.
 			c.http.CloseIdleConnections()
@@ -672,21 +748,26 @@ func (c *Client) do(ctx context.Context, method, path, token string, body any, o
 	defer resp.Body.Close()
 	const maxBody = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	incomplete := err != nil || len(data) > maxBody
+	tooLong := len(data) > maxBody
 	// A short body does not undo a refusal or the server's retry delay.
 	// A complete JSON envelope can still describe a pending operation.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		refusal := errorFromResponse(resp.StatusCode, resp.Header, data)
-		refusal.Incomplete = incomplete
+		refusal.Incomplete = err != nil || tooLong
 		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
 			refusal.operation = connectionOperation(method, path)
 		}
 		return resp.StatusCode, resp.Header, refusal
 	}
-	if incomplete {
+	if err != nil {
 		if ctx.Err() != nil {
-			return resp.StatusCode, resp.Header, ctx.Err()
+			err = ctx.Err()
 		}
+		cut := invalidResponse(resp.StatusCode)
+		cut.Incomplete, cut.operation, cut.cause = true, connectionOperation(method, path), err
+		return resp.StatusCode, resp.Header, cut
+	}
+	if tooLong {
 		return resp.StatusCode, resp.Header, invalidResponse(resp.StatusCode)
 	}
 	if out != nil {
@@ -942,10 +1023,6 @@ func (c *Client) RotateSession(ctx context.Context, upgrade bool, token, request
 	}
 	status, _, err := c.do(ctx, http.MethodPost, path, token, map[string]string{"request_id": requestID}, &body)
 	if err != nil {
-		var apiErr *Error
-		if !errors.As(err, &apiErr) && status >= 200 && status < 300 {
-			return SessionTokens{}, invalidResponse(status)
-		}
 		return SessionTokens{}, err
 	}
 	tokens, ok := ParseSessionTokens(body.AccessToken, body.ExpiresAt, body.RefreshToken, body.RefreshExpiresAt)
@@ -1117,6 +1194,20 @@ func (c *Client) RevokeOpenVPNProfile(ctx context.Context, deviceID string) erro
 		return ErrInvalidDeviceID
 	}
 	status, _, err := c.doWithRenewal(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/openvpn", nil, nil)
+	if err == nil && status != http.StatusNoContent {
+		return invalidResponse(status)
+	}
+	return err
+}
+
+// RevokeAmneziaWGProfile releases the AmneziaWG profile of a device, and the
+// device with it when it has no other profile. A profile already released is
+// not an error.
+func (c *Client) RevokeAmneziaWGProfile(ctx context.Context, deviceID string) error {
+	if !ValidDeviceID(deviceID) {
+		return ErrInvalidDeviceID
+	}
+	status, _, err := c.doRepeatable(ctx, http.MethodDelete, "/v1/devices/"+escape(deviceID)+"/profiles/amneziawg", nil, nil)
 	if err == nil && status != http.StatusNoContent {
 		return invalidResponse(status)
 	}

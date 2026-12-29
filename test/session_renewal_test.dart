@@ -148,13 +148,16 @@ void main() {
 
   late Map<String, String> disk;
   late DateTime now;
+  // How far the clock of the computer is from the time.
+  late Duration clockError;
   late List<Duration> waits;
   late _Api api;
 
   SessionRenewal renewal({ApiClient? using}) => SessionRenewal(
     api: using ?? api,
     store: SecureStore(),
-    now: () => now,
+    now: () => now.add(clockError),
+    elapsed: () => now.difference(DateTime.utc(2026)),
     wait: (delay) async {
       waits.add(delay);
       now = now.add(delay);
@@ -175,6 +178,7 @@ void main() {
   setUp(() {
     disk = {};
     now = DateTime.utc(2026, 11, 17, 12);
+    clockError = Duration.zero;
     waits = [];
     api = _Api()..disk = disk;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -222,6 +226,30 @@ void main() {
       await store.saveRenewableSession(session);
       await store.clearToken();
       expect(disk, isEmpty);
+    });
+
+    test('a sign-in that cannot be stored keeps the former session', () async {
+      final store = SecureStore();
+      await store.saveRenewableSession(
+        RenewableSession(tokens: _pair(_access1, _refresh1, now)),
+      );
+      final record = disk[_record];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        final key = call.arguments['key'] as String;
+        if (call.method == 'write') {
+          throw PlatformException(code: 'storage_error');
+        }
+        if (call.method == 'delete') disk.remove(key);
+        return call.method == 'read' ? disk[key] : null;
+      });
+      await expectLater(
+        store.saveToken(_token('n')),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(disk[_record], record);
+      expect(await store.token(), _access1);
     });
 
     test('an unreadable record never repeats its content', () async {
@@ -274,6 +302,15 @@ void main() {
       expect(waits, isEmpty);
     });
 
+    test('an unreadable 404 is a lost answer, not an older server', () async {
+      disk['access_token'] = _classic;
+      final lost = ApiException.fromResponse(statusCode: 404, body: null);
+      api.answers.addAll([lost, lost, lost]);
+      expect(await renewal().current(_classic, upgrade: true), _classic);
+      expect(api.sent, hasLength(3));
+      expect(stored()!.pending!.requestId, api.sent.first.requestId);
+    });
+
     test(
       'a lost answer is retried identically, also after a restart',
       () async {
@@ -303,6 +340,49 @@ void main() {
         expect(stored()!.pending, isNull);
       },
     );
+
+    test(
+      'a clock set back does not lengthen the wait after a failure',
+      () async {
+        storeRenewable(_pair(_access1, _refresh1, now));
+        clockError = const Duration(hours: 2);
+        api.answers.addAll([
+          for (var attempt = 0; attempt < 3; attempt++)
+            const SocketException('unreachable'),
+        ]);
+        final sessions = renewal();
+        expect(await sessions.accessToken(), _access1);
+        expect(api.sent, hasLength(3));
+
+        clockError = Duration.zero;
+        now = now.add(const Duration(seconds: 9));
+        expect(await sessions.accessToken(), _access1);
+        expect(api.sent, hasLength(3));
+        now = now.add(const Duration(seconds: 2));
+        api.answers.add(
+          _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+        );
+        expect(await sessions.retryToken(_access1), _access2);
+        expect(api.sent, hasLength(4));
+        expect(api.sent.last.requestId, api.sent.first.requestId);
+      },
+    );
+
+    test('a long Retry-After is respected', () async {
+      storeRenewable(_pair(_access1, _refresh1, now));
+      api.answers.add(_answer(429, 'rate_limited', retryAfter: 600));
+      final sessions = renewal();
+      expect(await sessions.accessToken(), _access1);
+      now = now.add(const Duration(seconds: 599));
+      expect(await sessions.accessToken(), _access1);
+      expect(api.sent, hasLength(1));
+      now = now.add(const Duration(seconds: 2));
+      api.answers.add(
+        _pair(_access2, _refresh2, now.add(const Duration(hours: 1))),
+      );
+      expect(await sessions.accessToken(), _access2);
+      expect(api.sent, hasLength(2));
+    });
 
     test(
       '409 session_upgrade_conflict rereads storage, then stays classic',

@@ -289,7 +289,7 @@ func TestNetworkWatchFollowsTheRoutesOfABridge(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		e.watchNetlink(ctx)
+		e.watchNetlink(ctx, new(networkState))
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -422,7 +422,7 @@ func TestFailedOpenVPNConnectionLeavesNoServerException(t *testing.T) {
 			// Kernel modules are not per network namespace: none is loaded
 			// on the computer running the tests.
 			ovpnLoadModule = func(context.Context) string { return "" }
-			ovpnStart = func(context.Context, string, string, string) (*ovpn.Process, error) {
+			ovpnStart = func(context.Context, string, string, string) (openVPNProcess, error) {
 				mu.Lock()
 				started = true
 				opened = strings.Contains(nftChain(nftTable(t), "output"), server)

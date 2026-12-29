@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_theme.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/l10n/date_time_format.dart';
 import 'package:fuzevpn_linux/l10n/framework_editing_labels.dart';
@@ -145,6 +146,14 @@ void main() {
                     'rw',
                   }.contains(language.storageValue)) {
                 expect(material.copyButtonLabel, editing[1]);
+                // What a screen reader says when these open.
+                const english = DefaultMaterialLocalizations();
+                expect(
+                  material.alertDialogLabel,
+                  isNot(english.alertDialogLabel),
+                );
+                expect(material.popupMenuLabel, isNot(english.popupMenuLabel));
+                expect(material.drawerLabel, isNot(english.drawerLabel));
                 expect(cupertino.copyButtonLabel, editing[1]);
                 expect(
                   material.cancelButtonLabel,
@@ -165,6 +174,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(built, isTrue, reason: language.storageValue);
       expect(tester.takeException(), isNull, reason: language.storageValue);
+    }
+  });
+
+  test('temporary messages use the fonts of the interface language', () {
+    for (final linux in [true, false]) {
+      PlatformFeatures.debugLinuxOverride = linux;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+      for (final locale in const [
+        Locale('ja'),
+        Locale('ko'),
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        Locale('ar'),
+        Locale('fr'),
+      ]) {
+        for (final theme in [
+          AppTheme.light(locale: locale),
+          AppTheme.dark(locale: locale),
+        ]) {
+          expect(
+            theme.snackBarTheme.contentTextStyle!.fontFamilyFallback,
+            allOf(isNotEmpty, theme.textTheme.bodyMedium!.fontFamilyFallback),
+            reason: '$locale',
+          );
+        }
+      }
     }
   });
 }

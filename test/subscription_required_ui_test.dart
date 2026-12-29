@@ -118,6 +118,16 @@ void main() {
             ),
             findsNothing,
           );
+          // The browser is cut off too: the order to follow is given above
+          // the button that opens it.
+          expect(
+            find.text(
+              strings.text(
+                'Internet est bloqué par les protections du VPN. Déconnectez le VPN avant d’ouvrir le site Web, puis reconnectez-le.',
+              ),
+            ),
+            status == VpnStatus.blocked ? findsOneWidget : findsNothing,
+          );
           expect(app.subscriptionRefreshes, 1);
           expect(app.connectionToggles, 0);
           expect(app.profile, same(profile));

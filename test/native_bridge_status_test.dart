@@ -53,6 +53,28 @@ void main() {
     },
   );
 
+  test('the kill switch of an inclusion is not a full block', () async {
+    for (final (mode, blocks) in [
+      (null, true),
+      ('off', true),
+      ('exclude', true),
+      ('include', false),
+    ]) {
+      messenger.setMockMethodCallHandler(
+        wireGuardChannel,
+        (_) async => {
+          'active': true,
+          'killSwitch': true,
+          'phase': 'prepared',
+          'splitTunnel': ?mode,
+        },
+      );
+      final state = await WireGuardBridge().networkProtectionStatus();
+      expect(state.killSwitch, isTrue);
+      expect(state.blocksTraffic, blocks, reason: '$mode');
+    }
+  });
+
   test(
     'malformed or absent native state cannot become a full-block claim',
     () async {

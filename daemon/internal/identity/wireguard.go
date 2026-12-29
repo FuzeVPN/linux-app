@@ -70,8 +70,13 @@ func (s WireGuardStore) record() string {
 // Load returns the stored identity. A damaged record is reported as an error
 // distinct from vault.ErrNotFound.
 func (s WireGuardStore) Load(uid uint32) (WireGuardIdentity, error) {
+	return s.LoadFrom(s.Vault, uid)
+}
+
+// LoadFrom is Load through records, a view of the same vault.
+func (s WireGuardStore) LoadFrom(records vault.Reader, uid uint32) (WireGuardIdentity, error) {
 	var id WireGuardIdentity
-	if err := s.Vault.ReadJSON(uid, s.record(), &id); err != nil {
+	if err := records.ReadJSON(uid, s.record(), &id); err != nil {
 		return WireGuardIdentity{}, err
 	}
 	if !ValidAccountID(id.AccountID) {

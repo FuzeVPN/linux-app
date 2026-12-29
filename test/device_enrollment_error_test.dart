@@ -650,6 +650,36 @@ void main() {
     expect(openVpn.importCalls, 1);
   });
 
+  test('Windows : un emplacement refusé après un échec garde son état et '
+      'son message', () async {
+    final wireguard = FakeWireGuardBridge()
+      ..connectFailure = PlatformException(code: 'tunnel_failure');
+    final controller = controllerFor(
+      FakeApiClient()..registerResults = [fakeConfiguration],
+      FakeSecureStore(),
+      wireguard,
+    );
+    addTearDown(controller.dispose);
+    await controller.toggleConnection();
+    expect(controller.vpnStatus, VpnStatus.blocked);
+
+    controller.selectedLocation = const Location(
+      id: 'openvpn-only',
+      city: 'Berlin',
+      countryCode: 'DE',
+      displayName: 'Berlin 1',
+      supportedProtocols: {VpnProtocol.openVpn},
+    );
+    await controller.retryConnection();
+
+    expect(controller.vpnStatus, VpnStatus.error);
+    expect(
+      controller.errorMessage,
+      'Ce protocole n’est pas disponible sur cet emplacement.',
+    );
+    expect(wireguard.connectCalls, 1);
+  });
+
   test('recrée sans planter après le retrait de l’appareil courant', () async {
     final api = FakeApiClient()..registerResults = [fakeConfiguration];
     final wireguard = FakeWireGuardBridge();

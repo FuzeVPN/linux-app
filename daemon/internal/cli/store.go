@@ -4,12 +4,11 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 )
 
 // The command line tool and the graphical interface share the per-account
@@ -43,7 +42,8 @@ func (a *App) compareAndSet(ctx context.Context, key string, expected, value *st
 		args["stopGeneration"] = a.enrollment.generation
 	}
 	err := a.daemon.Call(ctx, "store", "compareAndSet", args, &saved)
-	if hasServiceCode(err, "not_implemented") {
+	// Older services know the conditional write, but not for this record.
+	if hasServiceCode(err, "not_implemented") || key == prefs.SecurityKey && hasServiceCode(err, "invalid_argument") {
 		return false, fmt.Errorf("update and restart the FuzeVPN service before changing this setting")
 	}
 	if err != nil {
@@ -62,7 +62,8 @@ func (a *App) deleteKey(ctx context.Context, key string) error {
 // sessionToken returns the stored access token: the renewable session of the
 // interface when present, renewed first when it is due or a request is
 // pending (see session.go), otherwise the classic session. A temporary
-// renewal failure keeps the token in use.
+// renewal failure keeps the token in use; a session that was ended or
+// replaced during the renewal does not.
 func (a *App) sessionToken(ctx context.Context) (string, error) {
 	session, ok, err := a.readRenewable(ctx)
 	if err != nil {
@@ -73,204 +74,123 @@ func (a *App) sessionToken(ctx context.Context) (string, error) {
 	}
 	token := session.accessToken()
 	if isAPIToken(token) {
-		if current, _ := a.settleSession(ctx, ""); current != "" {
+		current, err := a.settleSession(ctx, "")
+		switch {
+		case errors.Is(err, errSessionReplaced), errors.Is(err, errNotLoggedIn):
+			return "", err
+		case current != "":
 			token = current
 		}
 	}
 	return token, nil
 }
 
-// security mirrors SecuritySettings of the interface ("v3|ks|dns|webrtc|ar").
-type security struct {
-	KillSwitch       bool
-	DNSProtection    bool
-	WebRTCProtection bool
-	AutoReconnect    bool
+// requireSession fails when no session is stored. It sends nothing.
+func (a *App) requireSession(ctx context.Context) error {
+	if _, ok, err := a.readRenewable(ctx); ok || err != nil {
+		return err
+	}
+	_, err := a.classicToken(ctx)
+	return err
 }
 
-var secureDefaults = security{true, true, true, true}
-
-func parseSecurity(value string) (security, bool) {
-	parts := strings.Split(value, "|")
-	flag := func(s string) (bool, bool) {
-		switch s {
-		case "1":
-			return true, true
-		case "0":
-			return false, true
-		}
-		return false, false
+// readSecurity returns the saved security settings with the text they were
+// read from (nil when there is none). Of an unreadable record nothing is
+// used: every protection counts as on, and readable is false.
+func (a *App) readSecurity(ctx context.Context) (sec prefs.Security, raw *string, readable bool, err error) {
+	text, ok, err := a.readKey(ctx, prefs.SecurityKey)
+	if err != nil || !ok {
+		return prefs.SecureDefaults, nil, err == nil, err
 	}
-	read := func(indexes ...int) ([]bool, bool) {
-		var values []bool
-		for _, i := range indexes {
-			v, ok := flag(parts[i])
-			if !ok {
-				return nil, false
-			}
-			values = append(values, v)
-		}
-		return values, true
+	sec, readable = prefs.ParseSecurity(text)
+	if !readable {
+		sec = prefs.SecureDefaults
 	}
-	switch {
-	case len(parts) == 5 && parts[0] == "v3":
-		v, ok := read(1, 2, 3, 4)
-		if !ok {
-			return security{}, false
-		}
-		return security{v[0], v[1], v[2], v[3]}, true
-	case len(parts) == 6 && parts[0] == "v2":
-		v, ok := read(1, 2, 4, 5)
-		if !ok {
-			return security{}, false
-		}
-		return security{v[0], v[1], v[2], v[3]}, true
-	case len(parts) == 5 && parts[0] == "v1":
-		v, ok := read(1, 2, 4)
-		if !ok {
-			return security{}, false
-		}
-		return security{v[0], v[1], true, v[2]}, true
-	}
-	return security{}, false
+	return sec, &text, readable, nil
 }
 
-func (s security) encode() string {
-	b := func(v bool) string {
-		if v {
-			return "1"
+// security is readSecurity for a command that shows or applies the settings:
+// it says when they are not the ones the user saved.
+func (a *App) security(ctx context.Context) (prefs.Security, error) {
+	sec, _, readable, err := a.readSecurity(ctx)
+	if err == nil && !readable {
+		fmt.Fprintln(a.Err, "The saved security settings are unreadable. All protections stay on until you change one of them.")
+	}
+	return sec, err
+}
+
+var errSecurityConflict = errors.New("security settings changed concurrently. Check fuzevpn settings and try again")
+
+// updateSecurity changes only what edit changes, in the record as it is at
+// that moment: a change another client makes meanwhile is kept. The first
+// change of an unreadable record replaces it.
+func (a *App) updateSecurity(ctx context.Context, edit func(*prefs.Security)) error {
+	for range 4 {
+		sec, expected, _, err := a.readSecurity(ctx)
+		if err != nil {
+			return err
 		}
-		return "0"
+		edit(&sec)
+		encoded := sec.Encode()
+		if saved, err := a.compareAndSet(ctx, prefs.SecurityKey, expected, &encoded); saved || err != nil {
+			return err
+		}
 	}
-	return fmt.Sprintf("v3|%s|%s|%s|%s", b(s.KillSwitch), b(s.DNSProtection), b(s.WebRTCProtection), b(s.AutoReconnect))
+	return errSecurityConflict
 }
 
-func (a *App) security(ctx context.Context) (security, error) {
-	raw, ok, err := a.readKey(ctx, "security_settings")
-	if err != nil {
-		return security{}, err
-	}
-	if !ok {
-		return secureDefaults, nil
-	}
-	s, valid := parseSecurity(raw)
-	if !valid {
-		// Never weaken an unreadable record.
-		return secureDefaults, nil
-	}
-	return s, nil
-}
-
-// splitTunnel mirrors SplitTunnelSettings of the interface.
-type splitTunnel struct {
-	Version int      `json:"v"`
-	Enabled bool     `json:"enabled"`
-	Mode    string   `json:"mode"`
-	Exclude []string `json:"exclude"`
-	Include []string `json:"include"`
-	LAN     bool     `json:"lan"`
-}
-
-const splitKey = "split_tunnel_settings"
-
-func defaultSplit() splitTunnel {
-	return splitTunnel{Version: 1, Mode: "exclude", Exclude: []string{}, Include: []string{}}
-}
-
-func (a *App) splitTunnel(ctx context.Context) (splitTunnel, error) {
+func (a *App) splitTunnel(ctx context.Context) (prefs.Split, error) {
 	split, _, err := a.readSplit(ctx)
 	return split, err
 }
 
 // Only an absent key means the defaults. An older client must not replace a
 // newer or unreadable record when the user changes just one setting.
-func (a *App) readSplit(ctx context.Context) (splitTunnel, *string, error) {
-	raw, ok, err := a.readKey(ctx, splitKey)
+func (a *App) readSplit(ctx context.Context) (prefs.Split, *string, error) {
+	raw, ok, err := a.readKey(ctx, prefs.SplitKey)
 	if err != nil || !ok {
-		return defaultSplit(), nil, err
+		return prefs.DefaultSplit(), nil, err
 	}
-	var saved struct {
-		Version int      `json:"v"`
-		Enabled *bool    `json:"enabled"`
-		Mode    string   `json:"mode"`
-		Exclude []string `json:"exclude"`
-		Include []string `json:"include"`
-		LAN     *bool    `json:"lan"`
+	split, readable := prefs.ParseSplit(raw)
+	if !readable {
+		return prefs.Split{}, nil, errors.New("unreadable split-tunnel settings. Update FuzeVPN or explicitly clear both lists with fuzevpn split reset --confirm")
 	}
-	invalid := errors.New("unreadable split-tunnel settings. Update FuzeVPN or explicitly clear both lists with fuzevpn split reset --confirm")
-	decoder := json.NewDecoder(strings.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if !json.Valid([]byte(raw)) || decoder.Decode(&saved) != nil || saved.Version != 1 ||
-		saved.Enabled == nil || saved.LAN == nil || (saved.Mode != "exclude" && saved.Mode != "include") {
-		return splitTunnel{}, nil, invalid
-	}
-	for _, list := range [][]string{saved.Exclude, saved.Include} {
-		if list == nil || len(list) > 16 {
-			return splitTunnel{}, nil, invalid
-		}
-		seen := make(map[string]bool)
-		for i, entry := range list {
-			prefix, err := parseSplitRange(entry)
-			if err != nil || seen[prefix] {
-				return splitTunnel{}, nil, invalid
-			}
-			seen[prefix] = true
-			list[i] = prefix
-		}
-	}
-	return splitTunnel{
-		Version: saved.Version, Enabled: *saved.Enabled, Mode: saved.Mode,
-		Exclude: saved.Exclude, Include: saved.Include, LAN: *saved.LAN,
-	}, &raw, nil
+	return split, &raw, nil
 }
 
 var errSplitConflict = errors.New("split-tunnel settings changed concurrently. Check fuzevpn settings and try again")
 
-func (a *App) saveSplit(ctx context.Context, expected *string, split splitTunnel) (bool, error) {
-	encoded, err := jsonMarshal(split)
+func (a *App) saveSplit(ctx context.Context, expected *string, split prefs.Split) (bool, error) {
+	encoded, err := split.Encode()
 	if err != nil {
 		return false, err
 	}
-	return a.compareAndSet(ctx, splitKey, expected, &encoded)
+	return a.compareAndSet(ctx, prefs.SplitKey, expected, &encoded)
 }
 
 // On contention, replay the user's edit against the newly saved record.
 // Bound retries so a busy writer cannot keep the command running forever.
-func (a *App) updateSplit(ctx context.Context, edit func(*splitTunnel) error) (splitTunnel, error) {
+// changed reports whether the edit changes what a tunnel does.
+func (a *App) updateSplit(ctx context.Context, edit func(*prefs.Split) error) (split prefs.Split, changed bool, err error) {
 	for range 4 {
 		split, expected, err := a.readSplit(ctx)
 		if err != nil {
-			return splitTunnel{}, err
+			return prefs.Split{}, false, err
 		}
+		before := fmt.Sprint(split.Effective())
 		if err := edit(&split); err != nil {
-			return splitTunnel{}, err
+			return prefs.Split{}, false, err
 		}
 		if saved, err := a.saveSplit(ctx, expected, split); saved || err != nil {
-			return split, err
+			return split, fmt.Sprint(split.Effective()) != before, err
 		}
 	}
-	return splitTunnel{}, errSplitConflict
-}
-
-func (s splitTunnel) effectiveMode() string {
-	if !s.Enabled {
-		return "off"
-	}
-	if s.Mode == "include" {
-		if len(s.Include) > 0 {
-			return "include"
-		}
-		return "off"
-	}
-	if len(s.Exclude) > 0 || s.LAN {
-		return "exclude"
-	}
-	return "off"
+	return prefs.Split{}, false, errSplitConflict
 }
 
 // protectionArgs are the options sent with prepare and connect calls, in the
 // same form as the interface's channel arguments.
-func protectionArgs(sec security, split splitTunnel) map[string]any {
+func protectionArgs(sec prefs.Security, split prefs.Split) map[string]any {
 	args := map[string]any{
 		"killSwitch":       sec.KillSwitch,
 		"dnsProtection":    sec.DNSProtection,
@@ -279,15 +199,10 @@ func protectionArgs(sec security, split splitTunnel) map[string]any {
 		// tunnel back by itself once it is lost.
 		"autoReconnect": sec.AutoReconnect,
 	}
-	switch mode := split.effectiveMode(); mode {
-	case "exclude":
+	if mode, ranges, lan := split.Effective(); mode != "off" {
 		args["splitTunnelMode"] = mode
-		args["splitTunnelRoutes"] = split.Exclude
-		args["splitTunnelLan"] = split.LAN
-	case "include":
-		args["splitTunnelMode"] = mode
-		args["splitTunnelRoutes"] = split.Include
-		args["splitTunnelLan"] = false
+		args["splitTunnelRoutes"] = ranges
+		args["splitTunnelLan"] = lan
 	}
 	return args
 }

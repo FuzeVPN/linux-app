@@ -148,6 +148,26 @@ void main() {
       },
     );
   }
+  for (final status in [401, 403]) {
+    test('an unreadable $status is sent again later', () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      await fixture.bind('a');
+      fixture.api.failure = ApiException.fromResponse(
+        statusCode: status,
+        body: null,
+      );
+      final report = fixture.controller.prepareManualReport()!;
+      await fixture.controller.sendPreparedReport(report);
+      expect(fixture.controller.isPausedForAuthentication, false);
+      expect(fixture.controller.pendingReports.single.terminalCode, isNull);
+      fixture.now = fixture.now.add(const Duration(seconds: 61));
+      fixture.api.failure = null;
+      await fixture.controller.resumePending();
+      expect(fixture.api.calls.length, 2);
+      expect(fixture.controller.pendingReports, isEmpty);
+    });
+  }
   test(
     'cancelling while reading token prevents HTTP and removes queued report',
     () async {

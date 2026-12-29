@@ -8,17 +8,16 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/netip"
-	"os"
-	"strings"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
+	"github.com/FuzeVPN/linux-app/daemon/internal/identity"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/stealth"
+	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
 
 // The Stealth transport of WireGuard.
@@ -68,7 +67,6 @@ var (
 	// stealthNow is the clock validUntil is compared with.
 	stealthNow         = time.Now
 	stealthRouteSource = stealth.RouteSource
-	stealthStrictRPF   = strictReversePath
 )
 
 // Limits of the stealth arguments (wireguard.connectStealth).
@@ -107,7 +105,6 @@ type stealthPlan struct {
 	// attempts are the (entry, transport) pairs in the order they are
 	// tried.
 	attempts       []stealth.Attempt
-	replies        []firewall.StealthReply
 	keepalive      time.Duration
 	maxConnections int
 	validUntil     time.Time
@@ -224,28 +221,14 @@ func (a stealthEntryArgs) attempts() ([]stealth.Attempt, bool) {
 // likely offline, the attempts fail at once, and the failure tells it. The
 // caller looks the routes up once no tunnel of the service is up.
 func (p stealthPlan) usable(mark uint32) stealthPlan {
-	p.replies = nil
 	routable := make(map[netip.AddrPort]bool)
-	strict := make(map[netip.Addr]bool)
 	var kept, skipped []stealth.Attempt
 	for _, attempt := range p.attempts {
 		to := netip.AddrPortFrom(attempt.Entry.Address, attempt.Entry.Port)
 		ok, seen := routable[to]
 		if !seen {
-			source, found := stealthRouteSource(to, mark)
-			ok = found
+			_, ok = stealthRouteSource(to, mark)
 			routable[to] = ok
-			// A strict IPv4 reverse path lookup normally ignores SO_MARK.
-			// Only the reverse tuple of this entry needs the physical route.
-			reply := firewall.StealthReply{Source: source, Entry: to}
-			if ok && reply.Valid() {
-				if _, checked := strict[source]; !checked {
-					strict[source] = stealthStrictRPF(source)
-				}
-				if strict[source] {
-					p.replies = append(p.replies, reply)
-				}
-			}
 		}
 		if ok {
 			kept = append(kept, attempt)
@@ -264,39 +247,15 @@ func (p stealthPlan) usable(mark uint32) stealthPlan {
 	return p
 }
 
-// Linux uses the larger of the global and interface rp_filter values.
-// Read the interface that owns the actual source, not a distribution default.
-// Do not change the host's reverse path or mark validation settings.
-func strictReversePath(source netip.Addr) bool {
-	read := func(name string) string {
-		b, _ := os.ReadFile("/proc/sys/net/ipv4/conf/" + name + "/rp_filter")
-		return strings.TrimSpace(string(b))
-	}
-	all := read("all")
-	if all != "0" && all != "1" {
-		return false
-	}
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return false
-	}
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			p, err := netip.ParsePrefix(addr.String())
-			if err == nil && p.Addr().Unmap() == source {
-				value := read(iface.Name)
-				return value == "1" || value == "0" && all == "1"
-			}
+// entries returns the addresses the attempts connect to.
+func (p stealthPlan) entries() []netip.AddrPort {
+	var entries []netip.AddrPort
+	for _, attempt := range p.attempts {
+		if to := netip.AddrPortFrom(attempt.Entry.Address, attempt.Entry.Port); !slices.Contains(entries, to) {
+			entries = append(entries, to)
 		}
 	}
-	return false
+	return entries
 }
 
 // stealthAttemptAttrs names an attempt in the log: its entry, transport and
@@ -329,9 +288,106 @@ func (p stealthPlan) expired(now time.Time) bool {
 	return !now.Before(p.validUntil)
 }
 
+// renewEntries returns args with the entries of renewed when both are Stealth
+// connections of the same account, device, server and endpoint and those of
+// renewed expire later. args is not modified: other copies share its entries.
+func renewEntries(account string, args wgConnectArgs, renewedAccount string, renewed wgConnectArgs) (wgConnectArgs, bool) {
+	if args.Stealth == nil || renewed.Stealth == nil || account != renewedAccount || args.DeviceID != renewed.DeviceID ||
+		args.ServerPublicKey != renewed.ServerPublicKey || args.Endpoint != renewed.Endpoint {
+		return args, false
+	}
+	old, ok := args.Stealth.plan()
+	latest, valid := renewed.Stealth.plan()
+	if !ok || !valid || !old.validUntil.Before(latest.validUntil) {
+		return args, false
+	}
+	args.Stealth = renewed.Stealth
+	return args, true
+}
+
+// savedEntries returns args, which a replayed connection read before it had
+// the engine lock, with the entries of wireguard-last.json when a renewal
+// (updateStealthEntries) took the lock first: recording args as they are
+// would put the older entries back. The engine lock is held; nothing is
+// waited for.
+func (e *Engine) savedEntries(uid uint32, account string, args wgConnectArgs) wgConnectArgs {
+	var last lastWireGuard
+	if args.Stealth == nil || e.vault.Known().ReadJSON(uid, lastWireGuardRecord, &last) != nil {
+		return args
+	}
+	args, _ = renewEntries(account, args, last.AccountID, last.Args)
+	return args
+}
+
+// updateStealthEntries is wireguard.updateStealthEntries: the window renewed
+// the entries of a Stealth connection of caller. They replace the older ones
+// wherever the service keeps them to connect without a client: the last
+// configuration, the reconnection cache and the run in progress. Nothing else
+// changes: the tunnel in place and an attempt in progress go on with the
+// entries they started with, and the next attempt uses the new ones. The
+// answer tells whether anything was renewed.
+func (e *Engine) updateStealthEntries(ctx context.Context, caller ipc.Caller, raw json.RawMessage) (any, *ipc.Error) {
+	var args struct {
+		AccountID string `json:"accountId"`
+		wgConnectArgs
+	}
+	if !decode(raw, &args) || !identity.ValidAccountID(args.AccountID) || args.DeviceID == "" || args.ServerPublicKey == "" || args.Endpoint == "" {
+		return nil, errInvalidConfig
+	}
+	if plan, ok := args.Stealth.plan(); !ok || plan.expired(stealthNow()) {
+		return nil, errInvalidConfig
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkContinuation(ctx); err != nil {
+		return nil, err
+	}
+	renewed := false
+	e.state.Lock()
+	if cache := e.wgReconnect; cache != nil && cache.uid == caller.UID {
+		if entries, ok := renewEntries(cache.account, cache.args, args.AccountID, args.wgConnectArgs); ok {
+			latest := *cache
+			latest.args = entries
+			e.wgReconnect, renewed = &latest, true
+		}
+	}
+	e.state.Unlock()
+	e.bootMu.Lock()
+	run := e.boot
+	e.bootMu.Unlock()
+	if run != nil && run.uid == caller.UID && run.renew(args.AccountID, args.wgConnectArgs) {
+		e.keepResumeRecord(run)
+		renewed = true
+	}
+	// The time of the last connection stays: a reconnection knows the record
+	// by it, and the clock is checked against it.
+	var last lastWireGuard
+	switch err := e.vault.ReadJSON(caller.UID, lastWireGuardRecord, &last); {
+	case errors.Is(err, vault.ErrNotFound):
+	case err != nil:
+		slog.Warn("Stealth entries of the last configuration not renewed", "error", err)
+		return nil, errStorage
+	default:
+		entries, ok := renewEntries(last.AccountID, last.Args, args.AccountID, args.wgConnectArgs)
+		if !ok {
+			break
+		}
+		last.Args = entries
+		if err := e.writeLastWireGuard(caller.UID, last); err != nil {
+			slog.Warn("Stealth entries of the last configuration not renewed", "error", err)
+			return nil, errStorage
+		}
+		renewed = true
+	}
+	return renewed, nil
+}
+
 // stealthEngine is a running engine of package stealth.
 type stealthEngine interface {
 	Close() error
+	// DropStale closes the connections the address of this computer has
+	// changed under, and returns their number.
+	DropStale() int
 }
 
 // startStealth starts the engine of one attempt. A variable for the tests,
@@ -378,6 +434,9 @@ type stealthTunnel struct {
 	// reservation holds listen from before the first engine until the
 	// tunnel stops (stealthListen); nil in tests.
 	reservation io.Closer
+	// entries are the addresses the attempts connect to
+	// (firewall.Policy.StealthEntries).
+	entries []netip.AddrPort
 	// engine runs the attempt below; nil between two attempts.
 	engine    stealthEngine
 	entryID   string

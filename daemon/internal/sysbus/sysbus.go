@@ -16,6 +16,8 @@ package sysbus
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -25,6 +27,10 @@ import (
 // openTimeout bounds one attempt to open the connection.
 var openTimeout = 5 * time.Second
 
+// ErrNoBus reports a computer without a system bus, such as a server installed
+// without D-Bus: nothing that is reached through it runs there.
+var ErrNoBus = errors.New("no system bus")
+
 // errOpenTimeout is the result of an attempt that ran out of time.
 var errOpenTimeout = errors.New("system bus: no connection in time")
 
@@ -33,8 +39,33 @@ var (
 	current *dbus.Conn
 	opening *attempt
 	// connect reaches the system bus, without authenticating.
-	connect = func() (*dbus.Conn, error) { return dbus.SystemBusPrivate() }
+	connect = dial
+	// sockets are where the bus listens when DBUS_SYSTEM_BUS_ADDRESS does
+	// not say.
+	sockets = []string{"/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket"}
 )
+
+// dial looks for the socket of the bus itself: the error of godbus does not
+// tell a computer that has none from a bus that fails.
+func dial() (*dbus.Conn, error) {
+	address := os.Getenv("DBUS_SYSTEM_BUS_ADDRESS")
+	for _, path := range sockets {
+		if address != "" {
+			break
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			address = "unix:path=" + path
+		}
+	}
+	if address == "" {
+		return nil, ErrNoBus
+	}
+	conn, err := dbus.Dial(address)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %w", ErrNoBus, err)
+	}
+	return conn, err
+}
 
 // attempt is one opening of the connection, which every caller that arrives
 // meanwhile waits for.

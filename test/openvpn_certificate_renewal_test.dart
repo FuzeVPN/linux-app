@@ -229,6 +229,7 @@ class _RenewalOpenVpn extends enrollment.FakeOpenVpnBridge {
 class _MarkerStore extends enrollment.FakeSecureStore {
   String? renewalDevice;
   String? renewalCsrSha256;
+  String? storedByServer;
   final renewalWrites = <String?>[];
 
   @override
@@ -249,9 +250,18 @@ class _MarkerStore extends enrollment.FakeSecureStore {
   }
 
   @override
+  Future<bool> openVpnRenewalStoredByServer() async =>
+      storedByServer != null && storedByServer == renewalCsrSha256;
+
+  @override
+  Future<void> markOpenVpnRenewalStoredByServer(String csrSha256) async =>
+      storedByServer = csrSha256;
+
+  @override
   Future<void> clearOpenVpnRenewalDeviceId() async {
     renewalDevice = null;
     renewalCsrSha256 = null;
+    storedByServer = null;
     renewalWrites.add(null);
   }
 }
@@ -868,6 +878,120 @@ void main() {
     });
   });
 
+  group('après une relance de la fenêtre', () {
+    /// The window of [former] again, with the keys and the marker it left.
+    Future<_Harness> relaunch(_Harness former, DateTime storedNotAfter) async {
+      final h = _Harness(
+        storedNotAfter: storedNotAfter,
+        killSwitch: former.killSwitch,
+        store: former.store,
+      );
+      addTearDown(h.controller.dispose);
+      h.openVpn.pendingCsr = former.openVpn.pendingCsr;
+      await h.controller.loadOpenVpnRenewalMarkerNow();
+      return h;
+    }
+
+    final current = _now.add(const Duration(days: 6));
+    const limited = ApiException(
+      statusCode: 429,
+      errorCode: 'rate_limited',
+      observedHttpStatus: 429,
+      retryAfterSeconds: 1800,
+    );
+    for (final killSwitch in [true, false]) {
+      for (final failure in [_signerUnavailable, _lostAnswer, limited]) {
+        test('un renouvellement seulement dû qui échoue encore '
+            '(${failure.errorCode}) laisse servir le certificat valide '
+            '(${_mode(killSwitch)})', () async {
+          final before = _Harness(
+            storedNotAfter: current,
+            killSwitch: killSwitch,
+          );
+          addTearDown(before.controller.dispose);
+          before.api.renewFailures = [failure];
+          await before.controller.toggleConnection();
+          before.expectConnectedWith(current);
+
+          final h = await relaunch(before, current);
+          h.api.renewFailures = [failure];
+          await h.controller.toggleConnection();
+          h.expectConnectedWith(current);
+          expect(h.api.renewedCsrs, ['pending-csr-1']);
+          expect(h.api.createOpenVpnCalls, 1);
+          expect(h.api.countedCreates, 0);
+          expect(h.store.renewalCsrSha256, _sha256('pending-csr-1'));
+        });
+      }
+    }
+
+    for (final status in [400, 404, 409]) {
+      test('un refus HTTP $status illisible ne fait rien oublier', () async {
+        final h = _Harness(storedNotAfter: current);
+        addTearDown(h.controller.dispose);
+        h.api.renewFailures = [
+          ApiException.fromResponse(statusCode: status, body: null),
+        ];
+        await h.controller.toggleConnection();
+        h.expectConnectedWith(current);
+        expect(h.store.renewalCsrSha256, _sha256('pending-csr-1'));
+      });
+    }
+
+    test('un renouvellement que le serveur a dit avoir enregistré interdit '
+        'l’ancien certificat', () async {
+      final before = _Harness(storedNotAfter: current);
+      addTearDown(before.controller.dispose);
+      before.api.renewFailures = [
+        const ApiException(
+          statusCode: 409,
+          errorCode: 'openvpn_operation_pending',
+          observedHttpStatus: 409,
+          retryAfterSeconds: 0,
+        ),
+        _signerUnavailable,
+      ];
+      await before.controller.toggleConnection();
+      before.expectFailedAttempt();
+
+      // The double would still replay it: nothing may even ask.
+      final h = await relaunch(before, current);
+      h.api.renewFailures = [_signerUnavailable];
+      await h.controller.toggleConnection();
+      h.expectFailedAttempt();
+      expect(h.api.createOpenVpnCalls, 0);
+      expect(h.openVpn.importedNotAfter, isEmpty);
+
+      await h.controller.retryConnection();
+      h.expectConnectedWith(h.api.renewedNotAfter);
+      expect(h.store.storedByServer, isNull);
+    });
+
+    test('un renouvellement enregistré dont la réponse s’est perdue ne rend '
+        'pas l’ancien certificat', () async {
+      final before = _Harness(storedNotAfter: current);
+      addTearDown(before.controller.dispose);
+      before.api.renewFailures = [_signerUnavailable];
+      await before.controller.toggleConnection();
+
+      final h = await relaunch(before, current);
+      h.api
+        ..storedCsr = 'pending-csr-1'
+        ..storedNotAfter = _now
+        ..renewFailures = [_signerUnavailable];
+      await h.controller.toggleConnection();
+      h.expectFailedAttempt();
+      expect(h.api.createOpenVpnCalls, 1);
+      expect(h.openVpn.importedNotAfter, isEmpty);
+
+      // Refused once: it is not asked again.
+      h.api.renewFailures = [_signerUnavailable];
+      await h.controller.retryConnection();
+      h.expectFailedAttempt();
+      expect(h.api.createOpenVpnCalls, 1);
+    });
+  });
+
   group('échecs', () {
     for (final killSwitch in [true, false]) {
       test('une panne du serveur pendant un renouvellement seulement dû '
@@ -911,6 +1035,24 @@ void main() {
         h.expectConnectedWith(h.api.renewedNotAfter);
         expect(h.store.renewalDevice, isNull);
       });
+
+      for (final status in [404, 409]) {
+        test('un refus $status illisible d’un renouvellement seulement dû '
+            'connecte avec le certificat encore valide '
+            '(${_mode(killSwitch)})', () async {
+          final current = _now.add(const Duration(days: 6));
+          final h = _Harness(storedNotAfter: current, killSwitch: killSwitch);
+          addTearDown(h.controller.dispose);
+          // What the client makes of a refusal whose body did not arrive.
+          h.api.renewFailures = [
+            ApiException.fromResponse(statusCode: status, body: null),
+          ];
+          await h.controller.toggleConnection();
+          h.expectConnectedWith(current);
+          expect(h.openVpn.pendingCsr, 'pending-csr-1');
+          expect(h.store.renewalCsrSha256, _sha256('pending-csr-1'));
+        });
+      }
 
       test('une panne du serveur pendant le renouvellement d’un certificat '
           'expiré finit en échec et garde l’identité et le CSR en attente '
@@ -1165,10 +1307,12 @@ void main() {
   });
 
   group('refus du certificat par le serveur OpenVPN', () {
-    for (final code in [
-      'openvpn_certificate_expired',
-      'openvpn_client_certificate_rejected',
-    ]) {
+    for (final MapEntry(key: code, value: trigger) in {
+      'openvpn_certificate_expired': 'openvpn_certificate_expired',
+      'openvpn_client_certificate_rejected': 'certificate_invalid',
+      // The service only knows that the server stopped answering there.
+      'openvpn_client_certificate_unconfirmed': 'automatic',
+    }.entries) {
       for (final killSwitch in [true, false]) {
         test('$code fait renouveler le certificat à la tentative suivante '
             '(${_mode(killSwitch)})', () async {
@@ -1197,15 +1341,39 @@ void main() {
           h.expectConnectedWith(h.api.renewedNotAfter);
           expect(
             renewalTrace(marker, 'started').single,
-            contains(
-              code == 'openvpn_certificate_expired'
-                  ? 'code=openvpn_certificate_expired '
-                  : 'code=certificate_invalid ',
-            ),
+            contains('code=$trigger '),
           );
         });
       }
     }
+
+    test('un certificat non confirmé reste utilisable quand l’API ne peut pas '
+        'le renouveler', () async {
+      final h = _Harness(
+        storedNotAfter: _now.add(const Duration(days: 60)),
+        killSwitch: true,
+      );
+      addTearDown(h.controller.dispose);
+      var cut = true;
+      h.openVpn.importFailureCode = (_) =>
+          cut ? 'openvpn_client_certificate_unconfirmed' : null;
+
+      await h.controller.toggleConnection();
+      h.expectFailedAttempt();
+
+      // The network was cut at that instant, not the certificate refused.
+      cut = false;
+      h.api.renewFailures = [
+        const ApiException(
+          statusCode: 503,
+          errorCode: 'openvpn_signer_unavailable',
+          observedHttpStatus: 503,
+        ),
+      ];
+      await h.controller.retryConnection();
+
+      h.expectConnectedWith(_now.add(const Duration(days: 60)));
+    });
   });
 
   group('profil révoqué', () {

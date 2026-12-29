@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/browser_auth.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
@@ -20,14 +21,53 @@ class _Auth extends BrowserAuth {
   _Auth({super.timeout});
   final started = Completer<BrowserAuthAttempt>();
   BrowserAuthAttempt? attempt;
-  int attempts = 0;
   @override
   Future<BrowserAuthAttempt> start() async {
-    attempt = await BrowserAuth(
-      timeout: ++attempts == 1 ? timeout : const Duration(minutes: 10),
-    ).start();
+    attempt = await super.start();
     if (!started.isCompleted) started.complete(attempt);
     return attempt!;
+  }
+}
+
+/// Holds the timers of the ten-minute deadline of a sign-in started in
+/// [zone]. The test lets it pass at the step it checks: a short real delay
+/// would expire before that step on a busy machine.
+class _Deadline {
+  final _timers = <_HeldTimer>[];
+  late final Zone zone = Zone.current.fork(
+    specification: ZoneSpecification(
+      createTimer: (self, parent, zone, duration, callback) {
+        if (duration < const Duration(minutes: 9)) {
+          return parent.createTimer(zone, duration, callback);
+        }
+        final timer = _HeldTimer(callback);
+        _timers.add(timer);
+        return timer;
+      },
+    ),
+  );
+
+  void pass() {
+    expect(_timers, isNotEmpty);
+    for (final timer in [..._timers]) {
+      timer.fire();
+    }
+  }
+}
+
+class _HeldTimer implements Timer {
+  _HeldTimer(this._callback);
+  final void Function() _callback;
+  @override
+  bool isActive = true;
+  @override
+  int get tick => isActive ? 0 : 1;
+  @override
+  void cancel() => isActive = false;
+  void fire() {
+    if (!isActive) return;
+    isActive = false;
+    _callback();
   }
 }
 
@@ -214,7 +254,7 @@ void main() {
       expect(fixture.openedUrl?.path, '/desktop/connect');
       expect(
         fixture.openedUrl?.queryParameters['client_id'],
-        'fuzevpn-windows',
+        BrandConfig.desktopClientId,
       );
       await _authorize(attempt);
       expect(await operation, isTrue);
@@ -343,8 +383,8 @@ void main() {
       () async {
         final oldReopen = Completer<bool>();
         var launches = 0;
+        final deadline = _Deadline();
         final fixture = _Fixture(
-          timeout: const Duration(milliseconds: 300),
           launcher: (_) async => switch (++launches) {
             2 => oldReopen.future,
             4 => false,
@@ -352,10 +392,14 @@ void main() {
           },
         );
         addTearDown(fixture.controller.dispose);
-        final first = fixture.controller.signInWithBrowser();
+        final first = deadline.zone.run(fixture.controller.signInWithBrowser);
         final firstAttempt = await fixture.waiting();
         final reopening = fixture.controller.reopenBrowserSignIn();
-        if (denied) await _authorize(firstAttempt, denied: true);
+        if (denied) {
+          await _authorize(firstAttempt, denied: true);
+        } else {
+          deadline.pass();
+        }
         expect(await first, isFalse);
 
         final second = fixture.controller.signInWithBrowser();
@@ -376,13 +420,15 @@ void main() {
   }
 
   test('authorization deadline also covers the token exchange', () async {
-    final fixture = _Fixture(timeout: const Duration(milliseconds: 300));
+    final deadline = _Deadline();
+    final fixture = _Fixture();
     addTearDown(fixture.controller.dispose);
     fixture.api.exchangeGate = Completer<AuthSession>();
-    final operation = fixture.controller.signInWithBrowser();
+    final operation = deadline.zone.run(fixture.controller.signInWithBrowser);
     final attempt = await fixture.waiting();
     await _authorize(attempt);
     await fixture.api.exchangeStarted.future;
+    deadline.pass();
     expect(await operation, isFalse);
     expect(fixture.controller.browserSignInErrorMessage, contains('a expiré'));
     fixture.api.exchangeGate!.complete(
@@ -397,14 +443,16 @@ void main() {
   test(
     'accepted token finishes secure storage past the flow deadline',
     () async {
-      final fixture = _Fixture(timeout: const Duration(milliseconds: 300));
+      final deadline = _Deadline();
+      final fixture = _Fixture();
       addTearDown(fixture.controller.dispose);
       fixture.store.writeGate = Completer<void>();
-      final operation = fixture.controller.signInWithBrowser();
+      final operation = deadline.zone.run(fixture.controller.signInWithBrowser);
       final attempt = await fixture.waiting();
       await _authorize(attempt);
       await fixture.store.writeStarted.future;
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      deadline.pass();
+      await Future<void>.delayed(Duration.zero);
       expect(fixture.controller.browserSignInBusy, isTrue);
       fixture.store.writeGate!.complete();
       expect(await operation, isTrue);

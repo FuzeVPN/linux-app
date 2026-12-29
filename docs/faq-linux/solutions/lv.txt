@@ -1,0 +1,123 @@
+Atkārtoti izveidojiet savienojumu ar Wi-Fi vai no jauna pievienojiet tīkla kabeli. Pārbaudiet, vai varat atvērt kādu vietni, un noklikšķiniet uz @1.
+Atjaunojiet interneta savienojumu. Ja saraksts joprojām ir tukšs, noklikšķiniet uz @2.
+Atkārtoti izveidojiet savienojumu ar internetu un noklikšķiniet uz @3.
+Aizveriet lietotnes, kurās strādājat ar sensitīviem datiem. Ja piekrītat pārlūkot tīmekli bez VPN, noklikšķiniet uz @4, atveriet pārlūku un apstipriniet pieslēgšanos tīkla lapā. Pirms darba atsākšanas atjaunojiet VPN savienojumu.
+Sadaļā @5 izvēlieties @41, ja šī opcija ir pieejama. Ja pakalpojums joprojām nav pieejams, izmēģiniet citu uzticamu tīklu.
+Linux iestatījumos pārbaudiet datumu, laiku un laika joslu. Ieslēdziet automātisko sinhronizāciju vai manuāli izlabojiet laiku un vēlreiz mēģiniet izveidot savienojumu.
+Lai saglabātu aizsardzību, atveriet Linux datuma un laika iestatījumus, izslēdziet automātisko iestatīšanu, manuāli izlabojiet laiku un vēlreiz mēģiniet izveidot savienojumu. Kad savienojums ir izveidots, atkal ieslēdziet automātisko iestatīšanu. Ja piekrītat kādu brīdi pārlūkot tīmekli bez VPN, tā vietā noklikšķiniet uz @4, pārbaudiet, vai automātiskā iestatīšana ir ieslēgta, uzgaidiet, līdz laiks ir sinhronizēts, un pēc tam atjaunojiet savienojumu.
+Pārlūkā atveriet kādu vietni. Ja internets darbojas, izmēģiniet citu uzticamu tīklu un vēlreiz mēģiniet izveidot savienojumu ar FuzeVPN.
+Uzgaidiet dažas minūtes un vēlreiz mēģiniet izveidot savienojumu. Ja ziņojums nepazūd, atveriet @6.
+Lietotnē FuzeVPN noklikšķiniet uz @7 un pirms turpināšanas pabeidziet pierakstīšanos kontā.
+Apturiet darbības, kurām nepieciešama aizsardzība. Noklikšķiniet uz @4, pierakstieties vajadzīgajā kontā un atkal ieslēdziet VPN.
+Pārbaudiet e-pasta adresi, tastatūras izkārtojumu un lielos burtus. Ja nepieciešams, atiestatiet paroli FuzeVPN vietnē.
+Uzgaidiet dažas minūtes un noklikšķiniet uz @1. Ja joprojām neizdodas pabeigt pierakstīšanos, restartējiet FuzeVPN.
+Uzgaidiet, līdz beidzas norādītais gaidīšanas laiks, un tad mēģiniet vēl tikai vienu reizi.
+Atveriet jaunāko e-pasta vēstuli no FuzeVPN un noklikšķiniet uz apstiprinājuma saites. Pārbaudiet mēstuļu mapi vai noklikšķiniet uz @8, pēc tam pierakstieties vēlreiz.
+Pārbaudiet iesūtni un mēstuļu mapi. Ja norādīts gaidīšanas laiks, pirms klikšķināšanas uz @8 uzgaidiet, līdz tas beidzas.
+Lietotnē FuzeVPN vēlreiz pierakstieties tajā pašā kontā un turpiniet darbību.
+Noklikšķiniet uz @1, lai pārbaudītu saglabāto sesiju. Ja nepieciešams, atkārtoti atveriet FuzeVPN savā ierastajā Linux sesijā.
+Vēlreiz noklikšķiniet uz @9. Pirms nododat datoru citai personai, pārliecinieties, ka ir redzams pierakstīšanās ekrāns.
+Sistēmā Linux iestatiet noklusējuma pārlūku, pārbaudiet, vai tas atveras, un noklikšķiniet uz @10.
+Atgriezieties lietotnē FuzeVPN un izvēlieties pierakstīšanos ar e-pasta adresi un paroli.
+Aizveriet iepriekšējās pierakstīšanās cilnes. Lietotnē FuzeVPN noklikšķiniet uz @10 un pabeidziet pieprasījumu jaunajā cilnē.
+Pārbaudiet, kurā kontā esat pierakstījies pārlūkā. Vēlreiz sāciet pierakstīšanos lietotnē FuzeVPN un apstipriniet tikai savu pieprasījumu.
+Atveriet @11 un pārbaudiet ar jūsu e-pasta adresi saistīto abonementu. Ja nepieciešams to pagarināt, noklikšķiniet uz @12.
+Atveriet @12 un pārbaudiet maksājumu. Ja rēķinu jau apmaksājāt, pirms atkārtotas maksāšanas sazinieties ar atbalsta dienestu.
+Pārbaudiet interneta savienojumu un atkārtoti ielādējiet @11. Ja statuss joprojām nav pieejams, pārbaudiet abonementu vietnē.
+Izvēlieties atrašanās vietu un noklikšķiniet uz @13. Pēc tam pārbaudiet sarakstu sadaļā @14.
+Sadaļā @14 atlasiet ierīci, kuru vairs neizmantojat, un noklikšķiniet uz @15. Pirms apstiprināšanas pārbaudiet nosaukumu un pēc tam atkārtoti pievienojiet jauno ierīci.
+Atveriet @14 un noklikšķiniet uz @3. Ja ziņojums nepazūd, pārbaudiet, vai esat pierakstījies pareizajā kontā.
+Pārbaudiet interneta savienojumu, atsvaidziniet sarakstu un vēlreiz mēģiniet noņemt ierīci tikai tad, ja tā joprojām ir sarakstā.
+Attiecīgajā ierīcē vēlreiz atveriet FuzeVPN un pārliecinieties, ka VPN ir atvienots. Ja tīrīšana joprojām nav pabeigta, sazinieties ar atbalsta dienestu.
+Vēlreiz pierakstieties sākotnējā kontā. Lai izmantotu citu kontu, izvēlieties @16, ja šī opcija ir pieejama. Šī darbība aizstās vietējo VPN identitāti.
+Pārbaudiet, kurā kontā esat pierakstījies, un šim datoram noklikšķiniet uz @16. Atjaunojiet VPN savienojumu.
+Kad VPN ir atvienots, atveriet @5, izvēlieties “WireGuard” un vēlreiz sāciet atjaunošanu.
+Savā ierastajā Linux sesijā vēlreiz atveriet FuzeVPN un mēģiniet vēlreiz. Ja reģistrācija atkal neizdodas, pirms ierīces noņemšanas sazinieties ar atbalsta dienestu.
+Apturiet darbības, kurām nepieciešama aizsardzība. Atlasiet citu atrašanās vietu, noklikšķiniet uz @13 un pirms turpināšanas uzgaidiet, līdz tiek parādīts statuss @17.
+Lai saglabātu aizsardzību, atstājiet ieslēgtu kill switch un vēlreiz mēģiniet izveidot savienojumu. Lai piekļūtu internetam bez VPN, noklikšķiniet uz @4 tikai tad, ja piekrītat atslēgt aizsardzību.
+Atstājiet FuzeVPN atvērtu, līdz darbība ir pabeigta. Ja pārtrauksiet darbību, noklikšķinot uz @4, tiks atslēgti arī VPN aizsardzības līdzekļi.
+Nekavējoties apturiet darbības, kurām nepieciešama aizsardzība. Atjaunojiet VPN savienojumu un pirms turpināšanas uzgaidiet, līdz tiek parādīts statuss @17. Lai nākamajā pārtraukumā tiktu bloķēta visa datplūsma, ieslēdziet kill switch un dalītajam tunelim neizvēlieties iestatījumu @51. Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Apturiet darbības, kurām nepieciešama aizsardzība, noklikšķiniet uz @4 un sagaidiet apstiprinājumu. Atjaunojiet VPN savienojumu un pārbaudiet, vai redzams statuss @17.
+Pagaidām neatsāciet darbības, kurām nepieciešama aizsardzība. Vēlreiz pārbaudiet VPN statusu. Ja statuss joprojām nav zināms, sazinieties ar atbalsta dienestu.
+Ja vēlaties apturēt VPN, noklikšķiniet uz @4. Pirms iziešanas no FuzeVPN sagaidiet apstiprinājumu.
+Sāciet aktīvu vietējo sesiju šajā datorā. Ja nepieciešams, lūdziet administratoram pievienot jūs grupai fuzevpn, pēc tam izrakstieties no Linux un pierakstieties vēlreiz.
+Lūdziet lietotājam, kas ir pierakstījies, atvienot VPN savā sesijā. Ja nepieciešams, administrators pēc pārējo lietotāju brīdināšanas var izpildīt komandu @19. VPN tiks atvienots visā datorā.
+Brīdiniet pārējos lietotājus un noklikšķiniet uz @4, lai atbrīvotu datora VPN savienojumu. Atkal izveidojiet savienojumu, izmantojot savu kontu.
+Terminālī izpildiet @48 un vēlreiz atveriet FuzeVPN. Ja tīkls joprojām ir bloķēts un piekrītat atslēgt aizsardzību visā datorā, apturiet servisu ar komandu @21, izpildiet @22 un atkal palaidiet servisu ar komandu @20. Atjaunojiet VPN savienojumu.
+Sagaidiet nākamo automātisko mēģinājumu. Ja tīkls joprojām ir bloķēts, brīdiniet pārējos lietotājus un apturiet darbības, kurām nepieciešama aizsardzība. Lai atslēgtu aizsardzību visā datorā, secīgi izpildiet @21, @22 un @20. Pēc tam atjaunojiet VPN savienojumu.
+Aizveriet un vēlreiz atveriet FuzeVPN. Ja serviss joprojām nav pieejams, lūdziet administratoram izpildīt @20.
+Brīdi uzgaidiet un pirms komandas atkārtotas izpildes pārbaudiet VPN statusu lietotnē.
+Izmantojot savas distribūcijas pakotņu pārvaldnieku, atjauniniet FuzeVPN lietotni un servisu, pēc tam vēlreiz atveriet lietotni.
+Vēlreiz atveriet FuzeVPN savā ierastajā Linux sesijā. Ja krātuve joprojām nav pieejama, pirms datu dzēšanas sazinieties ar atbalsta dienestu.
+Uzgaidiet, līdz tiek pabeigta palaišana vai pašreizējā darbība. Ja iespējams, no sistēmas teknes vēlreiz atveriet FuzeVPN logu un mēģiniet vēlreiz.
+Noklikšķiniet uz @23, atlasiet @24 un meklējiet valsti vai pilsētu.
+Pārbaudiet interneta savienojumu un noklikšķiniet uz @2. Ja saraksts joprojām ir tukšs, izmēģiniet protokola opciju @25.
+Atveriet @26, atlasiet pilsētu vai serveri un noklikšķiniet uz @13.
+Sadaļā @26 atsvaidziniet sarakstu un izvēlieties citu serveri tajā pašā vai tuvējā pilsētā.
+Atsvaidziniet atrašanās vietu sarakstu un pārbaudiet galvenajā ekrānā norādīto serveri. Ja nepieciešama konkrēta valsts, pirms turpināšanas sagaidiet tās apstiprinājumu.
+Izvēlieties citu atrašanās vietu, kas atbalsta jūsu protokolu. Lai saglabātu to pašu pilsētu, atvienojiet VPN un sadaļā @5 atlasiet @25. Ja jau ir atlasīts @25, izvēlieties “OpenVPN”.
+Atjauniniet atrašanās vietas. Ja ziņojums nepazūd, atvienojiet VPN un sadaļā @5 atlasiet @25. Ja jau ir atlasīts @25, izvēlieties “OpenVPN”.
+Izvēlieties citu atrašanās vietu. Opcija @25 nekad neizmēģina OpenVPN: lai saglabātu šo pilsētu, atvienojiet VPN, sadaļā @5 izvēlieties “OpenVPN” un pēc tam atjaunojiet savienojumu.
+Izvēlieties citu atrašanās vietu, kas atbalsta jūsu protokolu. Lai saglabātu to pašu pilsētu, atvienojiet VPN un sadaļā @5 atlasiet @25.
+Atstājiet lietotni atvērtu, pārbaudiet interneta savienojumu un noklikšķiniet uz @27. Sagaidiet jaunās atrašanās vietas apstiprinājumu.
+Uzgaidiet, līdz tiek pabeigta pašreizējā maiņa. Pirms citas vietas izvēles noklikšķiniet uz @27.
+Atstājiet FuzeVPN atvērtu, līdz maiņa ir pabeigta, un pirms lietotnes aizvēršanas pārbaudiet parādīto atrašanās vietu.
+Noklikšķiniet uz @2, vēlreiz atlasiet atrašanās vietu un mēģiniet vēlreiz. Ja nepieciešams, izvēlieties citu serveri.
+Atsvaidziniet informāciju par norisi. Ja maiņa joprojām ir iestrēgusi, sazinieties ar atbalsta dienestu un norādiet pieprasīto pilsētu un mēģinājuma laiku.
+Uzgaidiet, līdz VPN ir atvienots, atveriet @5 un izvēlieties protokolu. Ja šaubāties, atlasiet @25 un pēc tam atjaunojiet VPN savienojumu.
+Izmēģiniet citu atrašanās vietu. Ja problēma saglabājas, atvienojiet VPN, sadaļā @5 manuāli izvēlieties “OpenVPN” un atjaunojiet savienojumu.
+Izmēģiniet citu atrašanās vietu. Ja problēma saglabājas, atvienojiet VPN, sadaļā @5 atlasiet @25 un atjaunojiet savienojumu: šī opcija izmēģina arī režīmu @41, ja tas ir pieejams. Ja jau ir atlasīts @25, izmēģiniet citu uzticamu tīklu.
+Atstājiet ieslēgtu kill switch. Pārbaudiet Wi-Fi savienojumu vai tīkla kabeli un vēlreiz mēģiniet izveidot VPN savienojumu.
+Pārbaudiet interneta savienojumu. Atsvaidziniet atrašanās vietu sarakstu un izmēģiniet citu WireGuard serveri.
+Izvēlieties citu serveri un vēlreiz mēģiniet izveidot WireGuard savienojumu. Ja savienojumu joprojām neizdodas izveidot, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Apturiet darbības, kurām nepieciešama aizsardzība. Vēlreiz atveriet FuzeVPN un mēģiniet izveidot savienojumu. Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+VPN protokola iestatījumos atlasiet @25 un atjaunojiet savienojumu. Vēlamo protokolu vēlreiz izmēģiniet vēlāk.
+Izmantojot savas distribūcijas pakotņu pārvaldnieku, atjauniniet FuzeVPN, pēc tam vēlreiz atveriet lietotni un atlasiet vēlamo protokolu.
+Pievienojiet šo datoru citam uzticamam tīklam un atkārtoti palaidiet režīmu @41, lai atjaunotu piekļuves datus.
+Dažas minūtes nemēģiniet izveidot savienojumu, pēc tam mēģiniet vēl vienu reizi.
+Izmēģiniet citu atrašanās vietu un pēc tam manuāli atlasiet “OpenVPN”. Ja savienojumu joprojām neizdodas izveidot, izmēģiniet citu uzticamu tīklu. Ja neder neviens tīkls, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Instalējiet pakotnes openvpn versiju 2.5 vai jaunāku. Sistēmā Debian vai Ubuntu izmantojiet @29. Sistēmā Fedora izmantojiet @30. Pēc tam vēlreiz mēģiniet izveidot savienojumu.
+Pārbaudiet, vai pakotne openvpn ir instalēta un atjaunināta. Atkārtoti atveriet FuzeVPN un mēģiniet vēlreiz. Ja nepieciešams, izvēlieties @25.
+Pierakstieties kontā, kuram pieder šī ierīce, un noklikšķiniet uz @31.
+Pārbaudiet aktīvo kontu un noklikšķiniet uz @31, ja šī opcija ir pieejama. Ja problēma saglabājas, sazinieties ar atbalsta dienestu.
+Ja vēlaties saglabāt bloķēšanu, atstājiet ieslēgtu kill switch. Vēlreiz mēģiniet izveidot OpenVPN savienojumu. Ja atjaunošana atkal neizdodas, sazinieties ar atbalsta dienestu.
+Vēlreiz mēģiniet izveidot savienojumu ar esošo profilu. Ja FuzeVPN piedāvā opciju @31, izmantojiet to.
+Brīdi uzgaidiet un vēlreiz mēģiniet izveidot OpenVPN savienojumu, neveidojot jaunu ierīci.
+Mēģiniet vēlāk vai VPN protokola iestatījumos izvēlieties @25.
+Vēl vienu reizi mēģiniet izveidot OpenVPN savienojumu. Ja sertifikāts joprojām nav apstiprināts, sazinieties ar atbalsta dienestu.
+Pārbaudiet Linux sistēmas datumu un laiku. Mēģiniet vēlreiz uzticamā tīklā. Ja brīdinājums nepazūd, nemēģiniet izveidot savienojumu piespiedu kārtā un sazinieties ar atbalsta dienestu.
+Izvēlieties citu OpenVPN serveri. Ja atkal tiek pārsniegts gaidīšanas laiks, izmēģiniet citu uzticamu tīklu.
+Atjauniniet OpenVPN un FuzeVPN un mēģiniet vēlreiz. Pagaidām sadaļā @5 varat atlasīt “WireGuard”.
+Vēlreiz atveriet @5, atkārtoti mainiet izvēli un pēc lietotnes atkārtotas atvēršanas pārbaudiet, vai izvēle ir saglabāta.
+Atsvaidziniet atrašanās vietu sarakstu, vēlreiz atlasiet serveri un pēc lietotnes atkārtotas atvēršanas pārbaudiet izlasi vai savu izvēli.
+Apturiet darbības, kurām nepieciešama aizsardzība, noklikšķiniet uz @4, mainiet vajadzīgos iestatījumus un atjaunojiet VPN savienojumu.
+Kad VPN ir atvienots, atveriet @5 un pēc tam @32. Pārbaudiet katru aizsardzības iestatījumu un mainiet tos, kas jums neder: katra izmaiņa tiek saglabāta uzreiz. Ja visi ir piemēroti, mainiet vienu un pēc tam atgrieziet to iepriekšējā stāvoklī, lai iestatījumi tiktu saglabāti vēlreiz. Pēc tam atjaunojiet VPN savienojumu.
+Mēģiniet vēlreiz. Ja ziņojums atkal parādās, vēlreiz atveriet FuzeVPN un noņemiet diapazonus, kas vairs nav vajadzīgi: sarakstā var būt ne vairāk kā 16 diapazoni. Pārbaudiet arī, vai disks nav pilns.
+Izmantojot savas distribūcijas pakotņu pārvaldnieku, atjauniniet FuzeVPN, pēc tam vēlreiz atveriet lietotni. Ja ziņojums nepazūd un piekrītat dzēst abus adrešu sarakstus, terminālī izpildiet @43, vēlreiz atveriet FuzeVPN un sadaļā @33 no jauna ievadiet savas adreses.
+Ievadiet adresi, piemēram, @34, vai diapazonu, piemēram, @35, bez domēna nosaukuma un porta.
+Norādiet vajadzīgās ierīces vai tīkla faktisko adresi. Neizmantojiet atgriezeniskās cilpas adresi, piemēram, @36.
+Pārbaudiet esošo sarakstu. Ja adrese vai diapazons tajā jau ir, atstājiet tikai vienu ierakstu.
+Pirms cita diapazona pievienošanas noņemiet nevajadzīgo diapazonu. Pārbaudiet, vai atlasītais režīms joprojām atbilst jūsu vajadzībām.
+Pievienojiet vajadzīgo adresi vai diapazonu un pirms savienojuma atjaunošanas pārbaudiet dalītās tunelēšanas režīmu.
+Pārbaudiet savienojumu, vēlreiz atveriet @5 un pārbaudiet opcijas @37 statusu. Ja iestatījums joprojām nav pieejams, mēģiniet vēlāk.
+Izlasiet zem šī virsraksta redzamo ziņojumu un sameklējiet to šajā palīdzības lapā. Ja tā šeit nav, terminālī izpildiet @42, atveriet @6, pēc tam @40 un nosūtiet rezultātu.
+Brīdi uzgaidiet, pēc tam aizveriet un vēlreiz atveriet FuzeVPN. Ja nekas nemainās, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Pārbaudiet interneta savienojumu un mēģiniet vēlreiz. Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Pārbaudiet Wi-Fi savienojumu vai tīkla kabeli un mēģiniet vēlreiz. Ja nepieciešams, izmēģiniet citu uzticamu tīklu.
+Uzgaidiet vienu minūti: ziņojums pazūd, kad iestatījumi ir atjaunoti. Ja tas nepazūd, terminālī izpildiet @44. Ja vietnes joprojām neatveras, atvienojiet un atkal pievienojiet Wi-Fi vai tīkla kabeli.
+Terminālī izpildiet @45. Ja redzams burts @46, atbloķējiet failu ar komandu @47 un pēc tam atjaunojiet VPN savienojumu. Pārbaudiet arī, vai disks nav pilns. Ar citu serveri vai citu protokolu rastos tā pati kļūda.
+Noklikšķiniet uz @49: FuzeVPN pievienos šo datoru jūsu kontam un izveidos savienojumu. Ja tas jau bija kontā un to nenoņēmāt jūs, pārbaudiet sarakstu sadaļā @14 un pēc tam atiestatiet paroli FuzeVPN vietnē.
+Sadaļā @14 atrodiet šo datoru, noklikšķiniet uz @50 un apstipriniet. Pēc tam noklikšķiniet uz @13: FuzeVPN izveidos jaunas atslēgas.
+Sadaļā @14 apskatiet šī datora atrašanās vietu. Lai to saglabātu, vēlreiz izvēlieties to sadaļā @26 un atjaunojiet savienojumu. Lai to mainītu, atjauniniet FuzeVPN un mēģiniet vēlreiz. Ja ziņojums atkal parādās, noklikšķiniet uz @50 un apstipriniet. Pēc tam izvēlieties jauno atrašanās vietu un noklikšķiniet uz @13.
+Uzgaidiet, līdz ir pabeigta otra savienojuma izveide, kas sākta terminālī vai citā sesijā. Pēc tam lietotnē FuzeVPN vēlreiz mēģiniet izveidot savienojumu.
+Uzgaidiet vienu minūti: savienojums var atjaunoties pats. Ja tas nenotiek, pārbaudiet Wi-Fi savienojumu vai tīkla kabeli un noklikšķiniet uz @1. Ja problēma saglabājas, izvēlieties citu atrašanās vietu un mēģiniet vēlreiz.
+Atvienojiet citus VPN: lietotnes, VPN savienojumus Linux tīkla iestatījumos un pakalpojumus, kas tiek palaisti kopā ar datoru. Pēc tam FuzeVPN dažu sekunžu laikā atjaunos savienojumu. Ja nevarat atrast šo programmu, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Lai saglabātu aizsardzību, atveriet vietni citā ierīcē, piemēram, tālrunī. Pretējā gadījumā apturiet darbības, kurām nepieciešama aizsardzība, noklikšķiniet uz @4, atveriet vietni un pēc tam atjaunojiet VPN savienojumu.
+Atjauniniet FuzeVPN, izmantojot savas distribūcijas pakotņu pārvaldnieku, un restartējiet datoru. Pēc tam mainiet iestatījumu.
+Pašreizējais savienojums saglabā iepriekšējos iestatījumus. Lai izmaiņas piemērotu tūlīt, apturiet darbības, kurām nepieciešama aizsardzība, noklikšķiniet uz @4 un pēc tam atjaunojiet VPN savienojumu.
+Kad VPN ir atvienots, atveriet @5 un pēc tam @32. Sadaļā @33 noņemiet diapazonu, kurā ietilpst VPN adrese (parasti tas ir plašākais), vai aizstājiet to tikai ar vajadzīgajām adresēm. Pēc tam atjaunojiet VPN savienojumu.
+Izveidojiet savienojumu ar citu Wi-Fi tīklu vai mobilo tīklāju un mēģiniet vēlreiz. Ja ziņojums atkal parādās, apturiet konteinerus un virtuālās mašīnas: iespējams, to tīkls izmanto to pašu adresi.
+Ja jums ir vajadzīga šī aizsardzība, atvienojiet VPN. Sadaļā @33 izvēlieties @52 vai izslēdziet dalīto tuneli un pēc tam atjaunojiet VPN savienojumu.
+Noklikšķiniet uz @24, lai izvēlētos citu serveri. Ja jums ir vajadzīgs P2P, vēlāk atjauniniet atrašanās vietas.
+Atveriet pārlūku un apstipriniet pieslēgšanos tīkla lapā. Ja lapa neparādās, atvienojiet un atkal pievienojiet Wi-Fi vai tīkla kabeli. Pēc tam mēģiniet vēlreiz lietotnē FuzeVPN.
+Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.

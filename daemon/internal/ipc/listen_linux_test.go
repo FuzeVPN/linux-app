@@ -234,3 +234,95 @@ func TestServerRefusesOtherVersionAndOversizedRequest(t *testing.T) {
 		t.Fatalf("service unusable after the refusals: %v", err)
 	}
 }
+
+// lateTimer is a context whose own timer has not fired yet when its deadline
+// passes, as a real one for an instant.
+type lateTimer struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c lateTimer) Deadline() (time.Time, bool) { return c.deadline, true }
+
+// A service that does not answer before the deadline is reported as such,
+// never as an unreadable answer, even when the deadline of the connection
+// ends the read before the timer of the context has fired.
+func TestSilentServiceIsATimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "silent.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, conn)
+		}
+	}()
+	defer func() {
+		listener.Close()
+		<-accepted
+		for _, conn := range held {
+			conn.Close()
+		}
+	}()
+	expectTimeout := func(name string, ctx context.Context) {
+		t.Helper()
+		err := Client{Path: path}.Call(ctx, "system", "hello", nil, nil)
+		var ipcErr *Error
+		if !errors.As(err, &ipcErr) || ipcErr.Code != "broker_response_timeout" {
+			t.Errorf("%s: got %v, want broker_response_timeout", name, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	expectTimeout("either first", ctx)
+	expectTimeout("connection first", lateTimer{context.Background(), time.Now().Add(50 * time.Millisecond)})
+	// A caller that gives up gets its own cancellation.
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if err := (Client{Path: path}).Call(ctx, "system", "hello", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled call: %v", err)
+	}
+}
+
+// A connection that sends nothing does not hold the stop of the service: any
+// local account can open one. It learns that the service is stopping.
+func TestStopDoesNotWaitForASilentConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daemon.sock")
+	s, err := Listen(path, listenTestHandler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := listenTestServe(t, s)
+	conn, err := net.DialTimeout("unix", path, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// Accepted before the next one, which has been answered.
+	if err := listenTestCall(t, path, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	stop()
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("the stop waited %v for a silent connection", elapsed)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, err := readLine(bufio.NewReader(conn), MaxMessageBytes)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	var resp Response
+	if err := json.Unmarshal(line, &resp); err != nil || resp.Error == nil || resp.Error.Code != "broker_unavailable" {
+		t.Fatalf("answer %s (%v), want broker_unavailable", line, err)
+	}
+}

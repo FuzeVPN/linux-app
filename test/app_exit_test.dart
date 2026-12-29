@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/app_exit.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/l10n/framework_localizations.dart';
@@ -59,6 +60,9 @@ class _Controller extends AppController {
   bool retains = false;
   bool requiresDisconnect = false;
   bool unknown = false;
+  // The VPN of another account, which may have no session left.
+  bool elsewhere = false;
+  bool ownerAway = false;
   int stopRequests = 0;
   Completer<void>? _stop;
 
@@ -67,9 +71,15 @@ class _Controller extends AppController {
   @override
   bool get canCancelConnection => cancellable && !stopping;
   @override
+  bool get runtimeOwnedByAnotherUser => elsewhere;
+  @override
+  bool get runtimeOwnerAway => ownerAway;
+  @override
   bool get canDisconnectVpn =>
       canCancelConnection ||
-      (!isConnectionBusy && (requiresDisconnect || unknown));
+      (!isConnectionBusy &&
+          (!elsewhere || ownerAway) &&
+          (requiresDisconnect || unknown));
   @override
   bool get isStoppingVpn => stopping;
   @override
@@ -253,6 +263,92 @@ void main() {
     expect(controller.stopRequests, 0);
     await _close(tester, controller);
   });
+
+  for (final (state, prepare, text) in <(String, void Function(_Controller), String)>[
+    ('off', (_) {}, 'FuzeVPN va se fermer.'),
+    (
+      'connected',
+      (controller) => controller
+        ..requiresDisconnect = true
+        ..vpnStatus = VpnStatus.connected,
+      'FuzeVPN va se fermer. Le VPN reste actif. Pour l’arrêter, déconnectez-le d’abord.',
+    ),
+    (
+      'connected for an account without a session',
+      (controller) => controller
+        ..elsewhere = true
+        ..ownerAway = true
+        ..requiresDisconnect = true
+        ..vpnStatus = VpnStatus.connected,
+      'FuzeVPN va se fermer. Le VPN reste actif. Pour l’arrêter, déconnectez-le d’abord.',
+    ),
+    // Disconnect is refused here: the text does not ask for it.
+    (
+      'connected for another account',
+      (controller) => controller
+        ..elsewhere = true
+        ..requiresDisconnect = true
+        ..vpnStatus = VpnStatus.connected,
+      'FuzeVPN va se fermer.',
+    ),
+    (
+      'blocked for another account',
+      (controller) => controller
+        ..elsewhere = true
+        ..block(),
+      'FuzeVPN va se fermer.',
+    ),
+    // Nothing was asked of the service yet. `disconnecting`: the current
+    // tunnel is about to be replaced.
+    for (final status in [VpnStatus.preparing, VpnStatus.disconnecting])
+      (
+        status.name,
+        (controller) => controller
+          ..runOperation(protectionArmed: false)
+          ..vpnStatus = status,
+        'FuzeVPN va se fermer. Une connexion en préparation s’arrête. Si le VPN est déjà actif, il le reste.',
+      ),
+    for (final (state, prepare) in <(String, void Function(_Controller))>[
+      (
+        'connecting',
+        (c) => c
+          ..runOperation(protectionArmed: false)
+          ..vpnStatus = VpnStatus.connecting,
+      ),
+      (
+        'unknown',
+        (c) => c
+          ..unknown = true
+          ..vpnStatus = VpnStatus.connected,
+      ),
+      (
+        'not confirmed stopped',
+        (c) => c
+          ..requiresDisconnect = true
+          ..vpnStatus = VpnStatus.error,
+      ),
+    ])
+      (
+        state,
+        prepare,
+        'FuzeVPN va se fermer. Si le VPN est actif ou se connecte, il continue. Pour l’arrêter, déconnectez-le d’abord.',
+      ),
+  ]) {
+    testWidgets('Linux: exit says what becomes of the VPN, $state', (
+      tester,
+    ) async {
+      PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+      final controller = _Controller();
+      prepare(controller);
+      await tester.pumpWidget(_host(controller, locale: const Locale('fr')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open exit confirmation'));
+      await _advance(tester);
+      expect(find.text(text), findsOneWidget);
+      await _close(tester, controller);
+    });
+  }
 
   for (final protectionArmed in [false, true]) {
     testWidgets('installed: a running operation never disables exit, which '

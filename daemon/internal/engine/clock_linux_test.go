@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
 	"github.com/FuzeVPN/linux-app/daemon/internal/identity"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 )
 
@@ -190,7 +194,7 @@ func TestOpenVPNFailureReportsCertificateDates(t *testing.T) {
 func TestOpenVPNFailureReportsCaptivePortal(t *testing.T) {
 	e := clockTestEngine(t)
 	ctx := context.Background()
-	held := []string{"openvpn_no_server_response", "openvpn_connection_timeout", "openvpn_tls_handshake_failed"}
+	held := []string{"openvpn_no_server_response", "openvpn_connection_timeout", "openvpn_client_certificate_unconfirmed", "openvpn_tls_handshake_failed"}
 	e.prot = &protection{Owner: clockTestUID, Protocol: OpenVPN, Options: Options{KillSwitch: true}, Phase: firewall.PhasePrepared}
 
 	calls := 0
@@ -222,13 +226,43 @@ func TestOpenVPNFailureReportsCaptivePortal(t *testing.T) {
 	// Nothing blocks the network: nothing to probe.
 	calls = 0
 	stubPortal(t, true, &calls)
-	e.prot.Options = Options{WebRTCProtection: true}
+	e.prot.Options = Options{}
 	if got := e.openVPNFailure(ctx, "openvpn_connection_timeout", nil); got.Code != "openvpn_connection_timeout" || calls != 0 {
 		t.Errorf("without a blocking protection: %s after %d probes", got.Code, calls)
 	}
 	e.prot = nil
 	if got := e.openVPNFailure(ctx, "openvpn_connection_timeout", nil); got.Code != "openvpn_connection_timeout" || calls != 0 {
 		t.Errorf("without a protection: %s after %d probes", got.Code, calls)
+	}
+}
+
+// A server that fell silent once it had the certificate of this device may
+// refuse it; while this computer is offline, the network explains it. A
+// sign-in page still comes first.
+func TestOpenVPNFailureReportsOffline(t *testing.T) {
+	const unconfirmed = "openvpn_client_certificate_unconfirmed"
+	e := clockTestEngine(t)
+	e.prot = &protection{Owner: clockTestUID, Protocol: OpenVPN, Options: Options{KillSwitch: true}, Phase: firewall.PhasePrepared}
+	ctx := context.Background()
+	calls := 0
+	stubPortal(t, false, &calls)
+	for _, state := range []netconf.Connectivity{netconf.ConnectivityOnline, netconf.ConnectivityUnknown, netconf.ConnectivityNoAnswer} {
+		stubConnectivity(t, state, nil)
+		if got := e.openVPNFailure(ctx, unconfirmed, nil); got.Code != unconfirmed {
+			t.Errorf("%s: %s, want %s", state, got.Code, unconfirmed)
+		}
+	}
+	stubConnectivity(t, netconf.ConnectivityOffline, nil)
+	if got := e.openVPNFailure(ctx, unconfirmed, nil); got != errNetworkUnavailable {
+		t.Errorf("offline: %s, want %s", got.Code, errNetworkUnavailable.Code)
+	}
+	// A refusal the server announced went through the network.
+	if got := e.openVPNFailure(ctx, "openvpn_client_certificate_rejected", nil); got.Code != "openvpn_client_certificate_rejected" {
+		t.Errorf("refused certificate: %s", got.Code)
+	}
+	stubPortal(t, true, &calls)
+	if got := e.openVPNFailure(ctx, unconfirmed, nil); got != errCaptivePortal {
+		t.Errorf("behind a portal: %s, want %s", got.Code, errCaptivePortal.Code)
 	}
 }
 
@@ -277,9 +311,14 @@ func TestBootKeepsRetryingWhenTheClockIsSuspect(t *testing.T) {
 	}
 }
 
-// fakeProc writes a /proc tree whose processes have the given names, and
-// makes timeDaemonRunning read it until the end of the test.
-func fakeProc(t *testing.T, comms ...string) {
+type fakeProcess struct {
+	comm            string
+	real, effective uint32
+}
+
+// fakeProc writes a /proc tree with the given processes, and makes
+// timeDaemonRunning read it until the end of the test.
+func fakeProc(t *testing.T, processes ...fakeProcess) {
 	t.Helper()
 	root := t.TempDir()
 	// Entries that are not processes are skipped.
@@ -289,41 +328,51 @@ func fakeProc(t *testing.T, comms ...string) {
 	if err := os.MkdirAll(filepath.Join(root, "sys"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for i, comm := range comms {
+	for i, process := range processes {
 		dir := filepath.Join(root, strconv.Itoa(100+i))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "comm"), []byte(comm+"\n"), 0o644); err != nil {
-			t.Fatal(err)
+		status := fmt.Sprintf("Name:\t%s\nUmask:\t0022\nUid:\t%d\t%d\t%[3]d\t%[3]d\nGid:\t0\t0\t0\t0\n", process.comm, process.real, process.effective)
+		for name, content := range map[string]string{"comm": process.comm + "\n", "status": status} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	// A process that exits while the directory is read has no comm.
 	if err := os.MkdirAll(filepath.Join(root, "999"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	saved := procRoot
+	savedRoot, savedDefs := procRoot, accessLoginDefsFile
 	procRoot = root
-	t.Cleanup(func() { procRoot = saved })
+	accessLoginDefsFile = filepath.Join(root, "login.defs") // absent: UID_MIN is 1000
+	t.Cleanup(func() { procRoot, accessLoginDefsFile = savedRoot, savedDefs })
 }
 
 // STA_UNSYNC stays set forever without a time daemon: it counts only while
 // one runs, so a handshake that times out on such a system is not blamed on
-// the clock and the clients may still try the other protocol.
+// the clock and the clients may still try the other protocol. A program of
+// an ordinary account that takes the name of a time daemon does not count,
+// nor does a setuid program that such an account starts under that name.
 func TestTimeDaemonRunning(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		comms []string
-		want  bool
+		name      string
+		processes []fakeProcess
+		want      bool
 	}{
-		{"no time daemon", []string{"systemd", "sshd", "fuzevpnd", "systemd-timedat"}, false},
-		{"systemd-timesyncd (comm truncated to 15 characters)", []string{"systemd", "systemd-timesyn"}, true},
-		{"chrony", []string{"bash", "chronyd"}, true},
-		{"ntpd", []string{"ntpd"}, true},
+		{"no time daemon", []fakeProcess{{"systemd", 0, 0}, {"sshd", 0, 0}, {"fuzevpnd", 0, 0}, {"systemd-timedat", 0, 0}}, false},
+		{"systemd-timesyncd (comm truncated to 15 characters)", []fakeProcess{{"systemd", 0, 0}, {"systemd-timesyn", 996, 996}}, true},
+		{"chrony", []fakeProcess{{"bash", 1000, 1000}, {"chronyd", 105, 105}}, true},
+		{"ntpd as root", []fakeProcess{{"ntpd", 0, 0}}, true},
+		{"ntpd-rs", []fakeProcess{{"ntp-daemon", 995, 995}}, true},
+		{"names taken by ordinary accounts", []fakeProcess{{"chronyd", 1000, 1000}, {"ntpd", 1001, 1001}, {"systemd-timesyn", 100000, 100000}, {"ntp-daemon", 65534, 65534}}, false},
+		{"setuid program started by an ordinary account", []fakeProcess{{"chronyd", 1000, 0}}, false},
+		{"a time daemon beside a program with its name", []fakeProcess{{"chronyd", 1000, 1000}, {"chronyd", 105, 105}}, true},
 		{"no process", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			fakeProc(t, c.comms...)
+			fakeProc(t, c.processes...)
 			if got := timeDaemonRunning(); got != c.want {
 				t.Fatalf("timeDaemonRunning() = %v, want %v", got, c.want)
 			}
@@ -334,5 +383,24 @@ func TestTimeDaemonRunning(t *testing.T) {
 	defer func() { procRoot = saved }()
 	if timeDaemonRunning() {
 		t.Fatal("an unreadable /proc (hidepid) shows a time daemon")
+	}
+}
+
+// The account of a process is told whatever the process does: its status
+// stays readable, with its uids, when it is not dumpable.
+func TestProcessOwner(t *testing.T) {
+	dumpable, err := unix.PrctlRetInt(unix.PR_GET_DUMPABLE, 0, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Prctl(unix.PR_SET_DUMPABLE, uintptr(dumpable), 0, 0, 0) }()
+	if uid, ok := processOwner("/proc/self"); !ok || uid != uint32(os.Geteuid()) {
+		t.Fatalf("owner of this process = %d (%v), want %d", uid, ok, os.Geteuid())
+	}
+	if _, ok := processOwner(filepath.Join(t.TempDir(), "gone")); ok {
+		t.Fatal("a process that is gone has an owner")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 )
 
 func TestDeviceRemovalRechecksBindingAfterLookup(t *testing.T) {
@@ -175,9 +176,9 @@ func TestUnreadableSplitRequiresExplicitReset(t *testing.T) {
 		strings.Replace(original, `"include"`, `"automatic"`, 1),
 	} {
 		d, app := startFakeDaemon(t)
-		d.set(splitKey, bad)
+		d.set(prefs.SplitKey, bad)
 		for _, command := range []string{"set lan on", "set split-mode exclude", "split add 10.2.0.0/16", "split reset"} {
-			if app.Run(strings.Fields(command)) == 0 || d.get(splitKey) != bad || d.called("store.compareAndSet") {
+			if app.Run(strings.Fields(command)) == 0 || d.get(prefs.SplitKey) != bad || d.called("store.compareAndSet") {
 				t.Fatalf("%s changed or accepted %q", command, bad)
 			}
 		}
@@ -275,6 +276,11 @@ func TestDisconnectChecksFinalStateWithoutStoppingAgain(t *testing.T) {
 			if stops.Load() != 1 || d.called("openvpn.disconnect") || !d.called("system.status") ||
 				(rc == 0) != (state == "clean") || strings.Contains(out(app), "connection is restored") != (state == "clean") {
 				t.Fatalf("exit %d, stops %d, output %q, error %q", rc, stops.Load(), out(app), errOut(app))
+			}
+			for _, want := range []string{"the network stays blocked", "sudo systemctl stop fuzevpnd, then sudo fuzevpnd --recover-network"} {
+				if strings.Contains(errOut(app), want) != (state == "pending") {
+					t.Errorf("%q: %q", want, errOut(app))
+				}
 			}
 		})
 	}

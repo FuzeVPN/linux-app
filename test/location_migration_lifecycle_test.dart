@@ -111,14 +111,15 @@ class LocalStore extends ProbeStore {
   Future<void> saveSelectedLocation(String value) async => saved = value;
 
   @override
-  Future<bool> compareAndSetSelectedLocation(String? expected, String value) {
+  Future<bool> compareAndSetSelectedLocation(String? expected, String? value) {
     if (olderService) throw PlatformException(code: 'not_implemented');
     if (changeSelectionDuringWrite) saved = paris.id;
     return super.compareAndSetSelectedLocation(expected, value);
   }
 
+  String? binding = 'device-1';
   @override
-  Future<String?> currentDeviceId() async => 'device-1';
+  Future<String?> currentDeviceId() async => binding;
   @override
   Future<String?> vpnProtocol() async => protocol;
   @override
@@ -281,7 +282,9 @@ void main() {
           LocationChangePreparation.confirmationRequired,
         );
         await c.app.confirmPreparedLocationChange();
-        expect(c.store.savedMove?.selectionAtStart, frankfurt1.id);
+        // The confirmed city is the choice from the start of the change.
+        expect(c.store.saved, frankfurt2.id);
+        expect(c.store.savedMove?.selectionAtStart, frankfurt2.id);
         c.app.dispose();
         if (laterSelection) c.store.saved = paris.id;
         c.api.device = device(frankfurt2);
@@ -299,15 +302,23 @@ void main() {
     testWidgets('M1 a remote move cannot replace a CLI choice: $change', (
       tester,
     ) async {
+      // A move started from a choice that is still saved until it ends, as
+      // the window left it before it wrote the new city first.
       final c = _Fixture();
-      c.ovpn
-        ..connected = true
-        ..protectionActive = true;
+      c.store.savedMove = StoredLocationMigration(
+        migrationId: marker.migrationId,
+        deviceId: marker.deviceId,
+        targetLocationId: marker.targetLocationId,
+        userId: marker.userId,
+        selectionAtStart: frankfurt1.id,
+      );
+      c.api.pollResults = [
+        move(LocationMigrationStatus.draining),
+        move(LocationMigrationStatus.ready),
+      ];
       await c.boot();
       try {
-        await c.app.prepareLocationChange(frankfurt2);
-        await c.app.confirmPreparedLocationChange();
-        expect(c.app.migrationReconnectPending, isTrue);
+        expect(c.app.isLocationMigrationActive, isTrue);
         if (change == 'before write') c.store.saved = paris.id;
         c.store.changeSelectionDuringWrite = change == 'during write';
         c.store.olderService = change == 'older service';
@@ -592,6 +603,32 @@ void main() {
       }
     });
   }
+  for (final status in [401, 404, 409]) {
+    testWidgets('M5 an unreadable $status does not end the move', (
+      tester,
+    ) async {
+      final c = _Fixture();
+      c.store.savedMove = marker;
+      c.api.migrationPollFailure = ApiException.fromResponse(
+        statusCode: status,
+        body: null,
+      );
+      await c.boot();
+      try {
+        expect(c.api.pollCalls, 1);
+        c.api
+          ..migrationPollFailure = null
+          ..device = device(frankfurt2);
+        await tester.pump(const Duration(seconds: 2));
+        expect(c.api.pollCalls, 2);
+        expect(c.app.realDeviceLocation?.id, frankfurt2.id);
+        expect(c.store.savedMove, isNull);
+      } finally {
+        c.app.dispose();
+      }
+    });
+  }
+
   for (final relaunch in [false, true]) {
     testWidgets('M6 retry after 300 s, relaunch=$relaunch', (tester) async {
       final c = _Fixture();
@@ -673,28 +710,37 @@ void main() {
       },
     );
   }
-  testWidgets('M8 unverified device prevents migration with a visible error', (
-    tester,
-  ) async {
-    final c = _Fixture();
-    c.ovpn
-      ..connected = true
-      ..protectionActive = true;
-    await c.boot();
-    try {
-      c.app.currentDeviceId = null;
-      expect(
-        await c.app.prepareLocationChange(paris),
-        LocationChangePreparation.confirmationRequired,
-      );
-      await c.app.confirmPreparedLocationChange();
-      expect(c.app.activeProtocol, VpnProtocol.openVpn);
-      expect(c.api.startCalls, 0);
-      expect(c.app.locationMigrationNotice, isNotNull);
-    } finally {
-      c.app.dispose();
-    }
-  });
+  for (final bound in [false, true]) {
+    testWidgets('M8 a move needs the device of this computer, bound=$bound', (
+      tester,
+    ) async {
+      final c = _Fixture();
+      c.ovpn
+        ..connected = true
+        ..protectionActive = true;
+      await c.boot();
+      try {
+        c.app.currentDeviceId = null;
+        if (!bound) c.store.binding = null;
+        expect(
+          await c.app.prepareLocationChange(paris),
+          LocationChangePreparation.confirmationRequired,
+        );
+        await c.app.confirmPreparedLocationChange();
+        if (bound) {
+          // The shared binding names it: the confirmed change goes on.
+          expect(c.app.currentDeviceId, 'device-1');
+          expect(c.api.startCalls, 1);
+        } else {
+          expect(c.app.activeProtocol, VpnProtocol.openVpn);
+          expect(c.api.startCalls, 0);
+          expect(c.app.locationMigrationNotice, isNotNull);
+        }
+      } finally {
+        c.app.dispose();
+      }
+    });
+  }
   testWidgets('M8 storage read fails between opening and submitting dialog', (
     tester,
   ) async {

@@ -7,8 +7,8 @@
 //
 //	prio+0  fwmark <mark>           lookup main   (tunnel transport)
 //	prio+1  to <server endpoint> udp dport <port> lookup main
-//	        or from <physical IPv4> to <Stealth entry> tcp dport <port>
-//	        uidrange 0-0 lookup main (strict reverse path check)
+//	        and from <physical IPv4> uidrange 0-0 lookup main
+//	                                              (strict reverse path check)
 //	prio+2  to <VPN DNS servers>    lookup <table>
 //	        and <tunnel networks>   (announced with the tunnel addresses)
 //	prio+3  to link-local/multicast lookup main   (IPv6 neighbour discovery)
@@ -16,14 +16,17 @@
 //	                                              subnets of local container
 //	                                              and VM bridges)
 //	prio+5  to <excluded ranges>    lookup main   (split tunnel, exclusion)
+//	prio+8  iif <tunnel>            lookup main, except its default route
+//	        and from <excluded range> to <shared network>
+//	                                              (clients of a shared connection)
 //	prio+9  all                     lookup <table>
 //
 // The table holds the default routes through the tunnel (or only the included
-// ranges), the routes of the DNS servers and tunnel networks, and an
-// unreachable IPv6 default when the tunnel is IPv4-only. A VPN DNS server of a
-// family the tunnel does not carry gets an unreachable host route, so rule
-// prio+2 never lets it fall through. Anything else absent from the table falls
-// through to the main table. The tunnel addresses are host addresses without
+// ranges) and the routes of the DNS servers and tunnel networks. It holds the
+// same IPv6 routes when the tunnel is IPv4-only: IPv6 then ends at the tunnel
+// interface, where the firewall refuses it (see refuseIPv6). Anything else
+// absent from the table falls through to the main table. The tunnel addresses
+// are host addresses without
 // a prefix route in main, so the network they announce is routed here
 // instead, ahead of the local networks and exclusions that would otherwise
 // send it outside the tunnel.
@@ -34,7 +37,7 @@
 //
 // Other network managers may delete these objects while the tunnel is up:
 // systemd-networkd removes foreign policy rules and the foreign routes not
-// bound to a link (the unreachable default) when it starts or reloads
+// bound to a link (an unreachable default) when it starts or reloads
 // (ManageForeignRoutingPolicyRules=yes, ManageForeignRoutes=yes). Verify and
 // Repair, run by the daemon watchdog, detect and put back what is missing.
 //
@@ -61,7 +64,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -95,10 +97,36 @@ type RouteSpec struct {
 	// 10.10.0.2/24) and stay inside the tunnel. A network that overlaps
 	// LocalPrefixes is left out, so a bridge appearing later keeps its rule.
 	Networks []netip.Prefix
-	// StealthReplies are the physical source and entry of each marked
-	// IPv4 TCP transport, for strict reverse path filtering.
-	StealthReplies []firewall.StealthReply
+	// ReturnSources are the physical IPv4 addresses behind a strict reverse
+	// path filter (PhysicalPath). Their rules open a way out of the tunnel
+	// that the firewall must close: see ReturnGuard.
+	ReturnSources []netip.Addr
+	// SharedNetworks are the subnets of the connections this computer shares
+	// without a bridge (PhysicalPath), whose clients also use the excluded
+	// ranges.
+	SharedNetworks []netip.Prefix
+	// ipv6Off tells that IPv6 is disabled on the tunnel interface: it can
+	// then hold neither an IPv6 address nor an IPv6 route.
+	ipv6Off bool
 }
+
+// ReturnGuard is what the firewall must refuse while the rules of
+// spec.ReturnSources exist: from those addresses, whatever spec sends into the
+// tunnel.
+func (spec RouteSpec) ReturnGuard() firewall.ReturnGuard {
+	guard := firewall.ReturnGuard{Sources: spec.ReturnSources}
+	if spec.Split == firewall.SplitInclude && len(spec.ReturnSources) > 0 {
+		guard.Destinations = append(slices.Clone(spec.Ranges), spec.Networks...)
+		for _, dns := range spec.DNS {
+			guard.Destinations = append(guard.Destinations, hostPrefix(dns))
+		}
+	}
+	return guard
+}
+
+// refusedIPv6Source is the source address of the IPv6 traffic a tunnel that
+// carries only IPv4 refuses. See refuseIPv6.
+var refusedIPv6Source = netip.MustParseAddr("fe80::6675")
 
 var families = []int{unix.AF_INET, unix.AF_INET6}
 
@@ -224,6 +252,7 @@ func (r Routing) Apply(spec RouteSpec) error {
 	if err != nil {
 		return fmt.Errorf("tunnel interface: %w", err)
 	}
+	spec.ipv6Off = IPv6Disabled(spec.Interface)
 	routes, rules := r.desired(spec, link.Attrs().Index, IPv6StackPresent())
 	presentRoutes, presentRules, err := r.present()
 	if err != nil {
@@ -268,11 +297,16 @@ func (r Routing) Apply(spec RouteSpec) error {
 
 // Verify reports the routes and policy rules Apply installs for spec that are
 // missing, described for the log. An empty list means the routing of the
-// tunnel is complete.
+// tunnel is complete. Complete is not enough when another program placed a
+// rule before those of FuzeVPN: the error then names it (see detour). An error
+// that is ErrUnread says nothing of the routing.
 func (r Routing) Verify(spec RouteSpec) ([]string, error) {
 	routes, rules, err := r.missing(spec)
 	if err != nil {
 		return nil, err
+	}
+	if len(routes) == 0 && len(rules) == 0 {
+		return nil, r.detour(spec)
 	}
 	return describe(routes, rules), nil
 }
@@ -297,6 +331,18 @@ func (r Routing) Repair(spec RouteSpec) ([]string, error) {
 // and Repair all work from this list. Without an IPv6 stack (ipv6 false) the
 // IPv6 objects are left out: the kernel has neither IPv6 routes nor rules,
 // and no IPv6 traffic to steer.
+//
+// IPv6 a tunnel does not carry is led to the tunnel interface all the same,
+// with a link-local source address (refuseIPv6), and the firewall refuses it
+// there. An unreachable route instead would also cut the answers of this
+// computer to the IPv6 connections it receives: the kernel looks their route
+// up before the firewall can mark them, and gives up. The source address is
+// what keeps the programs on IPv4: getaddrinfo sorts the addresses of a name
+// by the source each would use, and puts a global destination reached from a
+// link-local source after the IPv4 ones. Without that address the kernel would
+// pick the global IPv6 address of the physical interface, IPv6 would come
+// first, and a program that tries only the first address would fail. The
+// unreachable route remains for an interface that cannot hold IPv6.
 func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.Route, []*netlink.Rule) {
 	var routes []*netlink.Route
 	addRoute := func(p netip.Prefix) {
@@ -307,8 +353,13 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 		}
 		routes = append(routes, route)
 	}
-	unreachable := func(p netip.Prefix) {
-		routes = append(routes, &netlink.Route{Dst: prefixToIPNet(p), Table: r.Table, Type: unix.RTN_UNREACHABLE, Family: familyOf(p)})
+	refuseIPv6 := func(p netip.Prefix) {
+		if spec.ipv6Off {
+			routes = append(routes, &netlink.Route{Dst: prefixToIPNet(p), Table: r.Table, Type: unix.RTN_UNREACHABLE, Family: familyOf(p)})
+			return
+		}
+		addRoute(p)
+		routes[len(routes)-1].Src = refusedIPv6Source.AsSlice()
 	}
 	tunnelCarries := func(p netip.Prefix) bool {
 		return familyOf(p) == unix.AF_INET || spec.TunnelIPv6
@@ -320,7 +371,7 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 			if tunnelCarries(p) {
 				addRoute(p)
 			} else {
-				unreachable(p)
+				refuseIPv6(p)
 			}
 		}
 	} else {
@@ -328,7 +379,7 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 		if spec.TunnelIPv6 {
 			addRoute(defaultPrefix(unix.AF_INET6))
 		} else {
-			unreachable(defaultPrefix(unix.AF_INET6))
+			refuseIPv6(defaultPrefix(unix.AF_INET6))
 		}
 	}
 	for _, dns := range spec.DNS {
@@ -338,7 +389,7 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 			// An IPv6 server of an IPv4-only tunnel: rule prio+2 sends it
 			// to the table, where in inclusion mode nothing else covers it.
 			// It must fail there rather than leave through the main table.
-			unreachable(p)
+			refuseIPv6(p)
 		}
 	}
 	var networks []netip.Prefix
@@ -389,10 +440,8 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 		rule.Table = unix.RT_TABLE_MAIN
 		rules = append(rules, rule)
 	}
-	for _, reply := range spec.StealthReplies {
-		if rule := r.stealthReplyRule(reply); rule != nil {
-			rules = append(rules, rule)
-		}
+	for _, source := range spec.ReturnSources {
+		rules = append(rules, r.returnRule(source))
 	}
 	for _, dns := range spec.DNS {
 		rule := netlink.NewRule()
@@ -426,6 +475,21 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 			toMain(r.PriorityBase+5, p)
 		}
 	}
+	if spec.Split == firewall.SplitExclude && !spec.AllowLAN {
+		for _, p := range firewall.NormalizePrefixes(spec.Ranges) {
+			for _, network := range firewall.NormalizePrefixes(spec.SharedNetworks) {
+				if familyOf(p) == familyOf(network) {
+					rules = append(rules, r.sharedAnswerRule(p, network))
+				}
+			}
+		}
+	}
+	if spec.Interface != "" {
+		rules = append(rules, r.sharedRule(unix.AF_INET, spec.Interface))
+		if spec.TunnelIPv6 {
+			rules = append(rules, r.sharedRule(unix.AF_INET6, spec.Interface))
+		}
+	}
 	for _, family := range families {
 		rule := netlink.NewRule()
 		rule.Family = family
@@ -440,32 +504,84 @@ func (r Routing) desired(spec RouteSpec, linkIndex int, ipv6 bool) ([]*netlink.R
 	return routes, rules
 }
 
-// Strict IPv4 reverse path filtering looks up a reply's reversed tuple
-// with UID 0, without the socket mark of the outbound connection. Match
-// only that source address, entry and TCP port. The firewall blocks
-// unmarked output for this physical tuple even with the kill switch off.
-func (r Routing) stealthReplyRule(reply firewall.StealthReply) *netlink.Rule {
-	if !reply.Valid() {
-		return nil
-	}
+// returnRule keeps the physical IPv4 address source reachable behind a strict
+// reverse path filter. For every packet or ARP request received, the kernel
+// looks up the route back from that address, with UID 0 and without any mark,
+// and drops what would not return by the interface it came from. All of it
+// would return by the tunnel: the requests of the gateway for the address of
+// this computer, the replies of the VPN server, the connections this computer
+// receives, the clients of a connection it shares.
+//
+// The programs of root that bind this address follow the rule too: the
+// firewall refuses them (RouteSpec.ReturnGuard).
+func (r Routing) returnRule(source netip.Addr) *netlink.Rule {
 	rule := netlink.NewRule()
 	rule.Family = unix.AF_INET
 	rule.Priority = r.PriorityBase + 1
-	rule.Src = prefixToIPNet(hostPrefix(reply.Source))
-	rule.Dst = prefixToIPNet(hostPrefix(reply.Entry.Addr()))
-	rule.IPProto = unix.IPPROTO_TCP
-	rule.Dport = netlink.NewRulePortRange(reply.Entry.Port(), reply.Entry.Port())
+	rule.Src = prefixToIPNet(hostPrefix(source))
 	rule.UIDRange = netlink.NewRuleUIDRange(0, 0)
 	rule.Table = unix.RT_TABLE_MAIN
 	return rule
 }
 
-// install adds routes then rules, in order, and stops at the first failure. A
+// sharedRule sends what arrives by the tunnel for a client of a connection
+// this computer shares to that client, whose network is in the main table: the
+// catch-all rule would send it back into the tunnel. The default route of main
+// is left out. This computer receives its own traffic before any rule.
+func (r Routing) sharedRule(family int, tunnel string) *netlink.Rule {
+	rule := netlink.NewRule()
+	rule.Family = family
+	rule.Priority = r.PriorityBase + 8
+	rule.IifName = tunnel
+	rule.Table = unix.RT_TABLE_MAIN
+	rule.SuppressPrefixlen = 0
+	return rule
+}
+
+// sharedAnswerRule is sharedRule for what comes back from excluded, a range
+// that stays outside the tunnel, to network, the clients of a connection this
+// computer shares: it arrives by the physical network. The strict reverse path
+// filter makes the same lookup for their requests. Never from excluded alone:
+// when this computer holds an address of excluded, what a program sends from it
+// to the Internet must not follow the routes of main.
+func (r Routing) sharedAnswerRule(excluded, network netip.Prefix) *netlink.Rule {
+	rule := netlink.NewRule()
+	rule.Family = familyOf(excluded)
+	rule.Priority = r.PriorityBase + 8
+	rule.Src = prefixToIPNet(excluded)
+	rule.Dst = prefixToIPNet(network)
+	rule.Table = unix.RT_TABLE_MAIN
+	rule.SuppressPrefixlen = 0
+	return rule
+}
+
+// install adds the routes then the rules of each family, in order, and stops
+// at the first failure of that family: IPv6 refused by the kernel (disabled
+// while the tunnel is up) never keeps the IPv4 objects from coming back. A
 // route replaces any route of the same destination in the FuzeVPN table; a
 // rule already present is kept. The rules it adds are recorded as added by
 // this process.
 func (r Routing) install(routes []*netlink.Route, rules []*netlink.Rule) error {
+	var errs []error
+	for _, family := range families {
+		errs = append(errs, r.installFamily(
+			slices.DeleteFunc(slices.Clone(routes), func(route *netlink.Route) bool {
+				return familyOf(ipNetPrefix(route.Dst, route.Family)) != family
+			}),
+			slices.DeleteFunc(slices.Clone(rules), func(rule *netlink.Rule) bool { return rule.Family != family })))
+	}
+	return errors.Join(errs...)
+}
+
+func (r Routing) installFamily(routes []*netlink.Route, rules []*netlink.Rule) error {
 	for _, route := range routes {
+		if route.Src != nil {
+			// The kernel accepts a source address the interface holds only,
+			// and takes it off the route when the address goes.
+			if err := addRefusedIPv6Source(route.LinkIndex); err != nil {
+				return fmt.Errorf("route %s: %w", describeRoute(route), err)
+			}
+		}
 		if err := netlink.RouteReplace(route); err != nil {
 			return fmt.Errorf("route %s: %w", describeRoute(route), err)
 		}
@@ -490,12 +606,12 @@ func (r Routing) present() ([]netlink.Route, []netlink.Rule, error) {
 	for _, family := range activeFamilies() {
 		table, err := r.listRoutes(family)
 		if err != nil {
-			return nil, nil, fmt.Errorf("route list: %w", err)
+			return nil, nil, fmt.Errorf("route list: %w: %w", ErrUnread, err)
 		}
 		routes = append(routes, table...)
 		list, err := listRules(family)
 		if err != nil {
-			return nil, nil, fmt.Errorf("rule list: %w", err)
+			return nil, nil, fmt.Errorf("rule list: %w: %w", ErrUnread, err)
 		}
 		rules = append(rules, list...)
 	}
@@ -503,7 +619,7 @@ func (r Routing) present() ([]netlink.Route, []netlink.Rule, error) {
 }
 
 func (r Routing) listRoutes(family int) ([]netlink.Route, error) {
-	routes, err := dump(func() ([]netlink.Route, error) {
+	routes, err := Dump(func() ([]netlink.Route, error) {
 		return netlink.RouteListFiltered(family, &netlink.Route{Table: r.Table}, netlink.RT_FILTER_TABLE)
 	})
 	if err != nil && absentFamily(err) {
@@ -513,7 +629,7 @@ func (r Routing) listRoutes(family int) ([]netlink.Route, error) {
 }
 
 func listRules(family int) ([]netlink.Rule, error) {
-	rules, err := dump(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
+	rules, err := Dump(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
 	if err != nil && absentFamily(err) {
 		return nil, nil
 	}
@@ -523,10 +639,11 @@ func listRules(family int) ([]netlink.Rule, error) {
 // missing returns the routes and rules of spec absent from the kernel, in
 // installation order.
 func (r Routing) missing(spec RouteSpec) ([]*netlink.Route, []*netlink.Rule, error) {
-	link, err := netlink.LinkByName(spec.Interface)
+	link, err := findLink(spec.Interface)
 	if err != nil {
 		return nil, nil, fmt.Errorf("tunnel interface: %w", err)
 	}
+	spec.ipv6Off = IPv6Disabled(spec.Interface)
 	routes, rules := r.desired(spec, link.Attrs().Index, IPv6StackPresent())
 	presentRoutes, presentRules, err := r.present()
 	if err != nil {
@@ -568,7 +685,16 @@ func missingFrom(routes []*netlink.Route, rules []*netlink.Rule, presentRoutes [
 // concurrent change, whose list may be incomplete.
 const dumpAttempts = 3
 
-func dump[T any](list func() ([]T, error)) ([]T, error) {
+// Readings of the kernel, replaced by the tests.
+var (
+	listLinks = netlink.LinkList
+	listAddrs = netlink.AddrList
+)
+
+// Dump runs a netlink dump, again when a concurrent change interrupted it. A
+// list that is still incomplete is an error, never a short list: an absent
+// interface or address would pass for a network that is gone.
+func Dump[T any](list func() ([]T, error)) ([]T, error) {
 	var err error
 	for range dumpAttempts {
 		var items []T
@@ -608,6 +734,7 @@ type routeKey struct {
 	link  int
 	scope netlink.Scope
 	gw    netip.Addr
+	src   netip.Addr
 }
 
 func keyOfRoute(route *netlink.Route) routeKey {
@@ -626,6 +753,9 @@ func keyOfRoute(route *netlink.Route) routeKey {
 	}
 	if gw, ok := netip.AddrFromSlice(route.Gw); ok {
 		key.gw = gw.Unmap()
+	}
+	if src, ok := netip.AddrFromSlice(route.Src); ok {
+		key.src = src.Unmap()
 	}
 	return key
 }
@@ -706,10 +836,6 @@ func describeRoute(route *netlink.Route) string {
 
 func describeRule(rule *netlink.Rule) string {
 	key := keyOfRule(rule)
-	if key.ipProto == unix.IPPROTO_TCP {
-		// The journal must never contain a Stealth entry address or port.
-		return fmt.Sprintf("TCP rule at priority %d lookup %d", key.priority, key.table)
-	}
 	var b strings.Builder
 	if key.family == unix.AF_INET6 {
 		b.WriteString("ipv6 ")
@@ -720,6 +846,13 @@ func describeRule(rule *netlink.Rule) string {
 		fmt.Fprintf(&b, "%d: to all", key.priority)
 	} else {
 		fmt.Fprintf(&b, "%d: to %s", key.priority, key.dst)
+	}
+	if key.src.Bits() > 0 {
+		// Never the address itself: it may be the public one of this computer.
+		b.WriteString(" from one address or range")
+	}
+	if key.iif != "" {
+		fmt.Fprintf(&b, " iif %s", key.iif)
 	}
 	if key.mark != 0 {
 		fmt.Fprintf(&b, " fwmark %#x/%#x", key.mark, key.mask)
@@ -771,11 +904,13 @@ func (r Routing) Remove() error {
 // owned returns the FuzeVPN rules among present: at a FuzeVPN priority and
 // with the full selector of a rule every tunnel has, towards the FuzeVPN
 // table, or added by this process and not deleted since. A rule to the main
-// table that only a spec explains (endpoint, local networks, excluded ranges)
-// and that this process did not add is FuzeVPN's only when nothing was added
+// table that only a spec explains (endpoint, local networks, excluded ranges,
+// answers to a shared connection) and that this process did not add is
+// FuzeVPN's only when nothing was added
 // yet and a rule every tunnel has is still in place: a previous run stopped
 // without removing its routing, and its specs are unknown. Otherwise such a
-// rule belongs to another program and stays.
+// rule belongs to another program and stays. The rule of what a tunnel brings
+// to a shared connection names that tunnel: it is FuzeVPN's in any case.
 func (r Routing) owned(present []netlink.Rule) []netlink.Rule {
 	fixed := r.fixedRules()
 	mine := r.addedRules()
@@ -794,7 +929,8 @@ func (r Routing) owned(present []netlink.Rule) []netlink.Rule {
 			continue
 		}
 		key := keyOfRule(&rule)
-		if fixed[key] || rule.Table == r.Table || mine[key] || (leftover && r.specShaped(key)) {
+		if fixed[key] || rule.Table == r.Table || mine[key] || (leftover && r.specShaped(key)) ||
+			(strings.HasPrefix(key.iif, "fuzevpn-") && key == keyOfRule(r.sharedRule(key.family, key.iif))) {
 			rules = append(rules, rule)
 		}
 	}
@@ -818,28 +954,23 @@ func (r Routing) fixedRules() map[ruleKey]bool {
 
 // specShaped reports whether key has exactly the selectors of a rule desired
 // builds from a spec towards the main table: one destination at prio+4 or
-// prio+5, and at prio+1 the UDP endpoint or a Stealth return rule.
+// prio+5, at prio+1 the UDP endpoint or a physical address (returnRule), and at
+// prio+8 a range and a network (sharedAnswerRule).
 func (r Routing) specShaped(key ruleKey) bool {
 	template := netlink.NewRule()
 	template.Family, template.Priority, template.Table = key.family, key.priority, unix.RT_TABLE_MAIN
 	switch key.priority {
 	case r.PriorityBase + 1:
-		if key.ipProto == unix.IPPROTO_TCP {
-			port, err := strconv.ParseUint(key.dport, 10, 16)
-			if err != nil {
-				return false
-			}
-			rule := r.stealthReplyRule(firewall.StealthReply{
-				Source: key.src.Addr(),
-				Entry:  netip.AddrPortFrom(key.dst.Addr(), uint16(port)),
-			})
-			return rule != nil && key == keyOfRule(rule)
+		if key.src.Bits() > 0 {
+			return key.src.IsSingleIP() && key == keyOfRule(r.returnRule(key.src.Addr()))
 		}
 		if key.dport == "" || strings.Contains(key.dport, "-") {
 			return false
 		}
 		template.IPProto = unix.IPPROTO_UDP
 	case r.PriorityBase + 4, r.PriorityBase + 5:
+	case r.PriorityBase + 8:
+		return key.src.Bits() > 0 && key.dst.Bits() > 0 && key == keyOfRule(r.sharedAnswerRule(key.src, key.dst))
 	default:
 		return false
 	}
@@ -1175,7 +1306,9 @@ func leadsOutside(dst *net.IPNet, gateway bool) bool {
 // uplinkInterfaces returns the indexes of the interfaces that carry a route
 // out of this computer (leadsOutside), in any routing table.
 func uplinkInterfaces() (map[int]bool, error) {
-	routes, err := netlink.RouteListFiltered(netlink.FAMILY_ALL, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	routes, err := Dump(func() ([]netlink.Route, error) {
+		return netlink.RouteListFiltered(netlink.FAMILY_ALL, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -1199,19 +1332,21 @@ func uplinkInterfaces() (map[int]bool, error) {
 	return uplink, nil
 }
 
-// LocalBridges lists the bridges that only connect local containers or
-// virtual machines (docker0, br-<id>, virbr0, lxdbr0...): no physical port
-// is enslaved to them, and no route leaves this computer through them
-// (leadsOutside). A bridge carrying the uplink of this computer is not
-// local and is never returned.
-func LocalBridges() ([]Bridge, error) {
-	links, err := netlink.LinkList()
+// Bridges lists the bridges of this computer. local are those that only
+// connect local containers or virtual machines (docker0, br-<id>, virbr0,
+// lxdbr0...): no physical port is enslaved to them, and no route leaves this
+// computer through them (leadsOutside). uplinks are the others, among them
+// the bridge that attaches virtual machines to the physical network; one
+// whose name the protection cannot write (firewall.SafeBridgeName) is left
+// out.
+func Bridges() (local []Bridge, uplinks []firewall.UplinkBridge, err error) {
+	links, err := Dump(listLinks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	uplink, err := uplinkInterfaces()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	physicalPort := map[int]bool{}
 	for _, link := range links {
@@ -1226,16 +1361,21 @@ func LocalBridges() ([]Bridge, error) {
 			physicalPort[attrs.MasterIndex] = true
 		}
 	}
-	var bridges []Bridge
 	for _, link := range links {
 		attrs := link.Attrs()
-		if link.Type() != "bridge" || physicalPort[attrs.Index] || uplink[attrs.Index] || len(attrs.Name) > 15 {
+		if link.Type() != "bridge" || len(attrs.Name) > 15 {
+			continue
+		}
+		if physicalPort[attrs.Index] || uplink[attrs.Index] {
+			if firewall.SafeBridgeName(attrs.Name) && len(attrs.HardwareAddr) == 6 {
+				uplinks = append(uplinks, firewall.UplinkBridge{Name: attrs.Name, MAC: attrs.HardwareAddr.String()})
+			}
 			continue
 		}
 		bridge := Bridge{Name: attrs.Name}
-		addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
+		addrs, err := Dump(func() ([]netlink.Addr, error) { return listAddrs(link, unix.AF_UNSPEC) })
 		if err != nil {
-			continue
+			return nil, nil, err
 		}
 		for _, addr := range addrs {
 			if addr.IPNet == nil {
@@ -1251,7 +1391,7 @@ func LocalBridges() ([]Bridge, error) {
 				bridge.Prefixes = append(bridge.Prefixes, prefix)
 			}
 		}
-		bridges = append(bridges, bridge)
+		local = append(local, bridge)
 	}
-	return bridges, nil
+	return local, uplinks, nil
 }

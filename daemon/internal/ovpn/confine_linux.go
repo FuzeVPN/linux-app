@@ -30,10 +30,10 @@ import (
 // answered, no part of OpenVPN ever runs as root, and nothing depends on the
 // version of OpenVPN.
 //
-// Nothing of one session outlives it: every process of the account is killed
-// before OpenVPN starts and once it has ended (sweep), so that a process
-// left behind by an OpenVPN a server had taken over never meets the profile
-// or the management socket of a later session.
+// Nothing of one session outlives it: every process of the account that the
+// service started is killed before OpenVPN starts and once it has ended
+// (sweep), so that a process left behind by an OpenVPN a server had taken over
+// never meets the profile or the management socket of a later session.
 const AccountName = "fuzevpn-openvpn"
 
 // Account is the uid and gid a confined OpenVPN runs as.
@@ -64,6 +64,7 @@ var confinementCapabilities = []struct {
 
 var (
 	accountPasswdFile = "/etc/passwd"
+	procDir           = "/proc"
 	// tunDevicePath is the device of the classic TUN data path.
 	tunDevicePath = "/dev/net/tun"
 	// confinement returns the account OpenVPN is started under, or nil and
@@ -81,7 +82,7 @@ var (
 // lookupAccount returns the uid and gid of name in the passwd file at path.
 // A system account created by a package is always listed there, and the
 // service is built without cgo. root is never an answer, nor is a uid that
-// another account of the file shares: every process of that uid is killed
+// another account of the file shares: the processes of that uid are killed
 // around each session (sweep).
 func lookupAccount(path, name string) (*Account, error) {
 	data, err := os.ReadFile(path)
@@ -224,7 +225,7 @@ func statusRunsAs(status string, uid uint32) bool {
 // process that has ended and only waits for its parent runs nothing. One
 // whose first thread has ended while others live on is still running.
 func runsAs(pid int, uid uint32) bool {
-	dir := "/proc/" + strconv.Itoa(pid)
+	dir := procDir + "/" + strconv.Itoa(pid)
 	status, err := os.ReadFile(dir + "/status")
 	if err != nil || !statusRunsAs(string(status), uid) {
 		return false
@@ -236,9 +237,57 @@ func runsAs(pid int, uid uint32) bool {
 	return err == nil && len(threads) > 1
 }
 
-// accountProcesses returns the processes that run as uid.
+// cgroupPath returns the control group that systemd tracks a process by, from
+// the content of its /proc cgroup file: that of the systemd hierarchy where
+// there is one (cgroup v1), or the unified one. It is empty when neither is
+// there.
+func cgroupPath(content string) string {
+	unified := ""
+	for _, line := range strings.Split(content, "\n") {
+		// Hierarchy, controllers and path; the path may hold a colon.
+		fields := strings.SplitN(line, ":", 3)
+		switch {
+		case len(fields) != 3:
+		case fields[1] == "name=systemd":
+			return fields[2]
+		case fields[1] == "":
+			unified = fields[2]
+		}
+	}
+	return unified
+}
+
+// startedByService reports whether the process pid is in the control group of
+// the service, or in one below it, where everything the service starts is and
+// stays: leaving it needs rights that OpenVPN does not have. The uid alone is
+// not enough: a container may run a program of its own under the same number.
+//
+// Where control groups cannot be read, the uid decides alone.
+func startedByService(pid int) bool {
+	own, err := os.ReadFile(procDir + "/self/cgroup")
+	if err != nil {
+		return true
+	}
+	other, err := os.ReadFile(procDir + "/" + strconv.Itoa(pid) + "/cgroup")
+	if err != nil {
+		return true
+	}
+	service, path := cgroupPath(string(own)), cgroupPath(string(other))
+	// "/..": outside the control group namespace of the service.
+	return service == "" || path == "" || path == service ||
+		strings.HasPrefix(path, strings.TrimSuffix(service, "/")+"/") && !strings.HasPrefix(path, "/..")
+}
+
+// ofSession reports whether pid is a process of the account uid that the
+// service started, and still runs.
+func ofSession(pid int, uid uint32) bool {
+	return runsAs(pid, uid) && startedByService(pid)
+}
+
+// accountProcesses returns the processes of the account uid that the service
+// started.
 func accountProcesses(uid uint32) ([]int, error) {
-	entries, err := os.ReadDir("/proc")
+	entries, err := os.ReadDir(procDir)
 	if err != nil {
 		return nil, err
 	}
@@ -248,17 +297,19 @@ func accountProcesses(uid uint32) ([]int, error) {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		if runsAs(pid, uid) {
+		if ofSession(pid, uid) {
 			pids = append(pids, pid)
 		}
 	}
 	return pids, nil
 }
 
-// sweep kills every process of the account and returns once none is left.
+// sweep kills every process of the account that the service started and returns
+// once none is left.
 // A process that was sent SIGKILL can no longer create another one, so each
 // pass only meets what was created before the previous one ended. A process
-// is signalled through a descriptor opened before its uid is read again:
+// is signalled through a descriptor opened before its uid and its control group
+// are read again:
 // the number of a process that has ended, given to a process of another
 // account in between, is never signalled.
 func (a *Account) sweep() error {
@@ -282,13 +333,13 @@ func (a *Account) sweep() error {
 			fd, err := unix.PidfdOpen(pid, 0)
 			if err != nil {
 				// No descriptor (kernel before 5.3, system call filtered):
-				// by number, right after the uid was read.
-				if !errors.Is(err, unix.ESRCH) && runsAs(pid, a.UID) {
+				// by number, right after they were read.
+				if !errors.Is(err, unix.ESRCH) && ofSession(pid, a.UID) {
 					_ = unix.Kill(pid, unix.SIGKILL)
 				}
 				continue
 			}
-			if runsAs(pid, a.UID) {
+			if ofSession(pid, a.UID) {
 				_ = unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0)
 			}
 			ended = append(ended, unix.PollFd{Fd: int32(fd), Events: unix.POLLIN})

@@ -406,17 +406,23 @@ void main() {
     expect(h.app.activeProtocol, VpnProtocol.openVpn);
   });
 
-  test('une sonde réussie sans moteur indique le paquet manquant', () async {
-    final h = _Harness();
-    addTearDown(h.app.dispose);
-    h.store.preference = 'openvpn';
-    h.ovpn.installed = false;
-    await h.app.initialize();
-    await h.app.quickConnect();
-    expect(h.ovpn.checks, 1);
-    expect(h.app.errorMessage, contains('n’est pas installé'));
-    expect(h.ovpn.importCalls, 0);
-  });
+  test(
+    'OpenVPN installé après un refus : l’essai suivant se connecte',
+    () async {
+      final h = _Harness();
+      addTearDown(h.app.dispose);
+      h.store.preference = 'openvpn';
+      h.ovpn.installed = false;
+      await h.app.initialize();
+      await h.app.quickConnect();
+      expect(h.app.errorMessage, contains('n’est pas installé'));
+      expect(h.ovpn.importCalls, 0);
+      h.ovpn.installed = true;
+      await h.app.quickConnect();
+      expect(h.app.errorMessage, isNull);
+      expect(h.app.activeProtocol, VpnProtocol.openVpn);
+    },
+  );
 
   test('aucun repli direct avant inscription sur la destination', () async {
     final h = _Harness();

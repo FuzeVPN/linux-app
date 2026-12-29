@@ -413,12 +413,13 @@ class BrowserAuthAttempt {
   /// The uid owning the socket connected from 127.0.0.1:[peerPort] to
   /// 127.0.0.1:[serverPort] in a /proc/net/tcp or tcp6 table, or null when
   /// none is listed. Addresses are hexadecimal words in host byte order
-  /// (IPv4-mapped in tcp6); a closed, orphaned socket is listed as uid 0.
+  /// (IPv4-mapped in tcp6). Only an established socket names its owner: one
+  /// its program has closed is listed as uid 0, root's.
   static int? loopbackSocketOwner(String table, int peerPort, int serverPort) {
     final lines = const LineSplitter().convert(table);
     for (final line in lines.skip(1)) {
       final fields = line.trim().split(RegExp(r'\s+'));
-      if (fields.length < 8) continue;
+      if (fields.length < 8 || fields[3] != _tcpEstablished) continue;
       if (_loopbackEndpointPort(fields[1]) != peerPort ||
           _loopbackEndpointPort(fields[2]) != serverPort) {
         continue;
@@ -428,6 +429,7 @@ class BrowserAuthAttempt {
     return null;
   }
 
+  static const _tcpEstablished = '01';
   static const _loopbackWords = {'0100007F', '7F000001'};
   // ::ffff:0:0/96 printed as three little- or big-endian words.
   static const _mappedPrefixes = {

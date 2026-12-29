@@ -330,7 +330,11 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: network,
-        contentTextStyle: const TextStyle(color: ivory, fontFamily: 'Archivo'),
+        contentTextStyle: TextStyle(
+          color: ivory,
+          fontFamily: 'Archivo',
+          fontFamilyFallback: _fontFallback(locale),
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       tooltipTheme: TooltipThemeData(

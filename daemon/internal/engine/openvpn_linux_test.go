@@ -313,7 +313,7 @@ func TestOpenVPNActivationRefusesAnAddressOfALocalNetwork(t *testing.T) {
 	savedSupported, savedStart, savedApply := ovpnSupported, ovpnStart, applyTable
 	t.Cleanup(func() { ovpnSupported, ovpnStart, applyTable = savedSupported, savedStart, savedApply })
 	ovpnSupported = func() bool { return true }
-	ovpnStart = func(context.Context, string, string, string) (*ovpn.Process, error) {
+	ovpnStart = func(context.Context, string, string, string) (openVPNProcess, error) {
 		t.Error("OpenVPN started")
 		return nil, errors.New("not started in this test")
 	}
@@ -323,15 +323,16 @@ func TestOpenVPNActivationRefusesAnAddressOfALocalNetwork(t *testing.T) {
 		return nil
 	}
 	// The protection in place, which a refused activation leaves alone.
-	armed := &protection{Owner: caller.UID, Protocol: WireGuard, Options: Options{KillSwitch: true}, Phase: firewall.PhasePrepared}
+	excluded := Options{KillSwitch: true, SplitMode: firewall.SplitExclude, SplitRanges: []string{"10.8.0.0/24"}}
+	armed := &protection{Owner: caller.UID, Protocol: WireGuard, Options: excluded, Phase: firewall.PhasePrepared}
 	e.state.Lock()
 	e.prot = armed
 	e.state.Unlock()
-	refused := func(name, address string, opts Options) {
+	refused := func(name, address string, opts Options, reason string) {
 		t.Helper()
 		ipcErr := e.connectOpenVPNWith(context.Background(), caller, openVPNConflictTestArgs(address, "10.8.0.1"), opts, nil)
-		if ipcErr == nil || ipcErr.Code != "openvpn_profile_rejected" {
-			t.Fatalf("%s: activation with the address %s: %+v, want openvpn_profile_rejected", name, address, ipcErr)
+		if ipcErr == nil || ipcErr.Code != "openvpn_profile_rejected" || ipcErr.Details["reason"] != reason {
+			t.Fatalf("%s: activation with the address %s: %+v, want openvpn_profile_rejected because of %s", name, address, ipcErr, reason)
 		}
 		e.state.RLock()
 		defer e.state.RUnlock()
@@ -340,8 +341,7 @@ func TestOpenVPNActivationRefusesAnAddressOfALocalNetwork(t *testing.T) {
 		}
 	}
 
-	excluded := Options{KillSwitch: true, SplitMode: firewall.SplitExclude, SplitRanges: []string{"10.8.0.0/24"}}
-	refused("excluded range", "10.8.0.2/24", excluded)
+	refused("excluded range", "10.8.0.2/24", excluded, "excluded_range")
 
 	if os.Geteuid() == 0 {
 		localBridgeTestAdd(t, "fz-test-lan", "192.168.77.1/24")
@@ -357,13 +357,35 @@ func TestOpenVPNActivationRefusesAnAddressOfALocalNetwork(t *testing.T) {
 		t.Fatal("this computer has no IPv4 network to test with")
 	}
 	// The first host of the network: where its gateway usually is.
-	refused("local network", netip.PrefixFrom(local.Addr().Next(), local.Bits()).String(), Options{KillSwitch: true})
+	refused("local network", netip.PrefixFrom(local.Addr().Next(), local.Bits()).String(), Options{KillSwitch: true}, "network_conflict")
 
 	// An address in no network of this computer passes this check: the
 	// activation goes on to the identity, which this account does not have.
 	ipcErr := e.connectOpenVPNWith(context.Background(), caller, openVPNConflictTestArgs("100.127.255.2/24", "10.8.0.1"), Options{KillSwitch: true}, nil)
 	if ipcErr == nil || ipcErr.Code != "openvpn_local_identity_failed" {
 		t.Fatalf("activation outside every local network: %+v, want openvpn_local_identity_failed", ipcErr)
+	}
+}
+
+// The IPv6 address of a dual-stack activation is a real one: an IPv4 address
+// written as IPv6 would be installed as a second IPv4 address.
+func TestOpenVPNActivationRefusesMappedAddresses(t *testing.T) {
+	for ipv6, want := range map[string]bool{
+		"fd00:66::3/128":         true,
+		"::ffff:10.66.0.3/128":   false,
+		"::ffff:192.168.1.3/128": false,
+		"2001:db8::3/128":        false,
+	} {
+		args := openVPNConflictTestArgs("10.8.0.2/24", "10.8.0.1")
+		args.IPv6Enabled = true
+		args.Addresses = append(args.Addresses, ipv6)
+		args.AllowedIPs = []string{"0.0.0.0/0", "::/0"}
+		if _, _, _, ok := args.validate(); ok != want {
+			t.Errorf("activation with the IPv6 address %s accepted = %t, want %t", ipv6, ok, want)
+		}
+	}
+	if _, _, _, ok := openVPNConflictTestArgs("::ffff:10.8.0.2/120", "10.8.0.1").validate(); ok {
+		t.Error("activation with a mapped IPv4 address accepted")
 	}
 }
 

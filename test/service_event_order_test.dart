@@ -28,8 +28,13 @@ class _Window extends f.ProbeWindow {
 }
 
 class _Store extends f.ProbeStore {
+  SecuritySettings? _saved;
   @override
-  Future<void> saveSecuritySettings(SecuritySettings value) async {}
+  Future<SecuritySettings> securitySettings() async =>
+      _saved ?? await super.securitySettings();
+  @override
+  Future<void> saveSecuritySettings(SecuritySettings value) async =>
+      _saved = value;
 }
 
 class _Api extends f.ProbeApi {
@@ -96,6 +101,9 @@ class _Service {
   Completer<void>? releaseConnect;
   bool cached = true;
   bool kill = true;
+
+  /// Null: an older service, which does not tell who is at work.
+  bool? preparing;
   String transport = 'direct';
   bool failTransportOnce = false;
   int transportReads = 0;
@@ -112,6 +120,7 @@ class _Service {
       if (call.method != 'status') return {};
       return {
         'stopGeneration': generation,
+        'preparing': ?preparing,
         'tunnel': tunnel == null
             ? null
             : {'connected': true, 'protocol': tunnel, 'transport': transport},
@@ -356,13 +365,17 @@ void main() {
   ) async {
     await init(tester);
     try {
-      s.owner = 'wireguard';
+      s
+        ..owner = 'wireguard'
+        ..preparing = true;
       await win.send(ServiceTunnelEvent.reconcile);
       expect(app.vpnStatus, VpnStatus.blocked);
       expect(app.errorMessage, contains('préparation'));
       await win.send(ServiceTunnelEvent.reconcile);
       expect(app.errorMessage, contains('préparation'));
-      s.tunnel = 'wireguard';
+      s
+        ..tunnel = 'wireguard'
+        ..preparing = false;
       await win.send(ServiceTunnelEvent.connectedElsewhere);
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(seconds: 4));
@@ -373,6 +386,37 @@ void main() {
       app.dispose();
     }
   });
+
+  for (final announces in [true, false]) {
+    testWidgets('EV3 CLI preparation that failed, announced=$announces', (
+      tester,
+    ) async {
+      await init(tester);
+      try {
+        s
+          ..owner = 'wireguard'
+          ..preparing = announces ? true : null;
+        await win.send(ServiceTunnelEvent.reconcile);
+        expect(
+          app.errorMessage,
+          announces ? contains('préparation') : isNot(contains('préparation')),
+        );
+        if (announces) s.preparing = false;
+        // The end of the attempt may not be announced.
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(seconds: 4));
+        }
+        expect(app.vpnStatus, VpnStatus.blocked);
+        expect(
+          app.errorMessage,
+          'La connexion VPN s’est interrompue. Le kill switch bloque toujours le trafic réseau.',
+        );
+        expect(app.canRetryConnection, isTrue);
+      } finally {
+        app.dispose();
+      }
+    });
+  }
 
   testWidgets('EV3 a new connection preserves an unrelated error', (
     tester,

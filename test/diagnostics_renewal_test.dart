@@ -320,6 +320,11 @@ void main() {
         'certificate_invalid',
       );
 
+      // A server that stopped answering at that point is a timeout there.
+      const unconfirmed = 'openvpn_client_certificate_unconfirmed';
+      expect(diagnosticCodes, isNot(contains(unconfirmed)));
+      expect(diagnosticCode(unconfirmed), 'openvpn_connection_timeout');
+
       // Application traces carry the reportable category at their source.
       final marker = markTrace();
       await DiagnosticLog.recordFailure(

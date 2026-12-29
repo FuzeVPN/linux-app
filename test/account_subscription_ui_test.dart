@@ -90,6 +90,32 @@ void main() {
     );
   }
 
+  testWidgets('a subscription paid in the browser shows on the way back', (
+    tester,
+  ) async {
+    final app = _SubscriptionUiController()
+      ..response = _subscription(status: 'expired', hasAccess: false);
+    Future<void> comeBack() async {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    await _openAccount(tester, app);
+    expect(find.text('Non autorisé'), findsOneWidget);
+    app.response = _subscription();
+    await comeBack();
+    expect(app.refreshes, 2);
+    expect(find.text('Autorisé'), findsOneWidget);
+    expect(find.text('Non autorisé'), findsNothing);
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await tester.pumpAndSettle();
+    await comeBack();
+    expect(app.refreshes, 2);
+    await _closeApp(tester, app);
+  });
+
   testWidgets('a canceled paid period retains API access and no next charge', (
     tester,
   ) async {

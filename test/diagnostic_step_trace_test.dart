@@ -285,6 +285,10 @@ void main() {
         diagnosticCode('api_resolver_invalid_response'),
         'native_operation_failed',
       );
+      expect(
+        diagnosticCode('wireguard_dns_configuration_failed'),
+        'tunnel_failure',
+      );
       expect(diagnosticCode('unregistered_secret'), 'unknown_error');
     },
   );

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/app_shell.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
@@ -294,6 +295,53 @@ void main() {
     await _close(tester, app);
   });
 
+  for (final (where, stopped) in [
+    ('the account block', false),
+    ('the account block', true),
+    ('Devices', false),
+    ('Devices', true),
+  ]) {
+    testWidgets('$where checks the VPN state, then the kept session, '
+        'service stopped=$stopped', (tester) async {
+      final tunnel = _Fuzevpnd(down: true);
+      final api = fixtures.ProbeApi();
+      final app = _App(
+        store: stopped ? tunnel : _Fuzevpnd(),
+        tunnel: tunnel,
+        savedToken: 'synthetic-saved-session',
+        api: api,
+      );
+      await app.bootstrap();
+      if (where == 'Devices') app.selectSection(AppSection.devices);
+      await _pump(tester, app);
+      expect(app.runtimeVerificationPending, isTrue);
+      expect(app.savedSessionVerificationPending, isTrue);
+
+      final retry = where == 'Devices'
+          ? find
+                .descendant(
+                  of: find.byType(DevicesPage),
+                  matching: find.widgetWithText(OutlinedButton, 'Réessayer'),
+                )
+                .last
+          : find
+                .ancestor(
+                  of: find.text('Vérification du compte'),
+                  matching: find.byType(InkWell),
+                )
+                .first;
+      expect(find.widgetWithText(OutlinedButton, 'Se connecter'), findsNothing);
+      tunnel.down = false;
+      await _tap(tester, retry);
+      expect(app.runtimeVerificationPending, isFalse);
+      expect(app.savedSessionVerificationPending, isFalse);
+      expect(app.profile, fixtures.account);
+      expect(api.meCalls, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+      await _close(tester, app);
+    });
+  }
+
   testWidgets('the locations are read again once the service answers', (
     tester,
   ) async {
@@ -304,7 +352,7 @@ void main() {
     expect(find.text('Aucun emplacement disponible'), findsOneWidget);
     expect(app.protocolSelectionPending, isTrue);
 
-    // `sudo systemctl start fuzevpnd`, then Try again.
+    // `sudo systemctl enable --now fuzevpnd`, then Try again.
     service.down = false;
     await _tap(tester, find.byKey(const ValueKey('connection-primary-action')));
 

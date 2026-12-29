@@ -87,6 +87,10 @@ type protection struct {
 	// Phase is not persisted as "tunnel": after a restart only the prepared
 	// baseline exists.
 	Phase firewall.Phase `json:"-"`
+	// armedBy is the run of the service that armed this protection, nil when
+	// a client did, or prepared it since, and for a restored one: the run may
+	// lift what it armed, nothing else (releaseArmedLocked).
+	armedBy *bootRun
 }
 
 // Engine is the daemon core.
@@ -107,12 +111,18 @@ type Engine struct {
 
 	// mu serializes every operation that changes tunnels or protection.
 	mu sync.Mutex
-	// stops advances under mu on an explicit stop. A client continuing a
-	// preparation can also check it before superseding a boot connection.
-	stops atomic.Uint64
-	// Each independent preparation and successful activation supersedes
-	// earlier commands. The issuing process may suspend its source tunnel
-	// only until this preparation is superseded or consumed.
+	// stops advances under mu on an explicit stop, and ownStops, for one
+	// account, on a stop limited to it (stop.go). A client continuing a
+	// preparation can also check them before superseding a boot connection.
+	stops      atomic.Uint64
+	ownStopsMu sync.Mutex
+	ownStops   map[uint32]uint64
+	// stopped is the marker of the explicit stops of this boot, nil without
+	// one, as in stopped.json. It changes under mu.
+	stopped atomic.Pointer[stopMarker]
+	// Each independent preparation and successful activation of a client
+	// supersedes earlier commands. The issuing process may suspend its source
+	// tunnel only until this preparation is superseded or consumed.
 	attempts atomic.Uint64
 	prepared atomic.Pointer[preparedCommand]
 
@@ -124,12 +134,35 @@ type Engine struct {
 	fwPresent atomic.Bool
 	// fwDirty is set when the last apply failed; the watchdog retries.
 	fwDirty atomic.Bool
+	// flows are the open connections given to the table: the TCP ones read at
+	// every apply, the UDP ones around the first; guarded by fwMu. flowsFault
+	// is the last failure to read them, logged once.
+	flows      firewall.OpenFlows
+	flowsFault string
+	// flowsDue asks the next apply to read them all again: other connections
+	// may have been opened outside the tunnel since (options that let them, a
+	// failed apply). A missing table asks for it too (applyFirewall).
+	flowsDue atomic.Bool
 	// fwLeftover is set when the last apply was the removal of the table
-	// and it failed while the table is still installed: the table of a
-	// released protection blocks the network, and the watchdog retries the
+	// and it failed while the table is still installed, or may be when nft
+	// cannot tell (removeFirewallLocked): the table of a released
+	// protection blocks the network, and the watchdog retries the
 	// removal (maintainFirewall). The status replies read it
 	// (releasePending).
 	fwLeftover atomic.Bool
+	// fwFault is the failure to apply the table last written to the journal,
+	// empty once an apply succeeded or the protection was released: the
+	// watchdog tries again every few seconds. It changes under fwMu.
+	fwFault string
+	// fwUnread is set by Restore when nft could not tell whether the table is
+	// installed while a protection was recorded, which the previous run or
+	// fuzevpnd-early-boot may have applied: a removal that fails is then an
+	// error, and the watchdog retries it. It changes under fwMu.
+	fwUnread bool
+	// recordLeftover is set while the record of a released protection could
+	// not be removed (persistProtection): the next start would arm it again,
+	// so the watchdog retries. It changes under mu.
+	recordLeftover bool
 	// killSwitchGap is set by Restore when the kill switch it restores was
 	// not installed at the start of the service: fuzevpnd-early-boot did not
 	// arm it before the network. system.status reports it until the service
@@ -161,6 +194,9 @@ type Engine struct {
 	boot          *bootRun
 	shutdownBegun bool
 	shutdownRun   *bootRun
+	// resumeMu guards resume.json (autoconnect.go): a run a client stopped
+	// never writes it again once stopBoot removed it.
+	resumeMu sync.Mutex
 
 	// bg tracks the background goroutines Shutdown waits for; bgClosed
 	// (under bgMu) refuses new ones once Shutdown has begun.
@@ -169,24 +205,48 @@ type Engine struct {
 	bg       sync.WaitGroup
 
 	// state guards the fields below for concurrent status reads.
-	state      sync.RWMutex
-	prot       *protection
-	apiAddrs   *apiExceptions
-	endpoints  []firewall.Endpoint
+	state     sync.RWMutex
+	prot      *protection
+	apiAddrs  *apiExceptions
+	endpoints []firewall.Endpoint
+	// ovpnServer is the server of an OpenVPN tunnel that still runs and
+	// routes while the protection was prepared for another protocol
+	// (prepareLocked): the requests of the client to the API go through that
+	// tunnel until its connection replaces it. It goes with OpenVPN
+	// (stopOpenVPNLocked), and everything that stops a routed tunnel applies
+	// the table afterwards.
+	ovpnServer []firewall.Endpoint
+	// wgServer is the same for a WireGuard tunnel, whose transport is marked:
+	// it only needs the answers of its server. It goes with that tunnel
+	// (stopWireGuardLocked).
+	wgServer   []firewall.Endpoint
 	tunnelIPv6 bool
 	iface      string
-	// tunnelAddrs are the addresses the service configured on iface. The
-	// policy is rendered from them, not from the interface, which OpenVPN
-	// recreates (persist-tun) when the pushed options change.
+	// tunnelAddrs are the addresses of the tunnel interface, from before the
+	// service configures them until the tunnel is gone. The policy is
+	// rendered from them, not from the interface, which OpenVPN recreates
+	// (persist-tun) when the pushed options change.
 	tunnelAddrs []netip.Addr
 	bridges     []netconf.Bridge
+	// uplinkBridges are the bridges left out of bridges: the physical
+	// network, or a route outside, is behind them.
+	uplinkBridges []firewall.UplinkBridge
 	// localNets is the last snapshot of the local networks (localSubnets),
 	// compared at each change of the links and addresses.
 	localNets []netip.Prefix
 	route     *netconf.RouteSpec // routes of the current tunnel
-	// Guard strict reverse-path rules from before their installation until
-	// cleanup succeeds, including a partially installed routing policy.
-	stealthGuards []firewall.StealthReply
+	// routesDirty is set when the last refresh of the routes failed; the
+	// watchdog retries (retryRoutesLocked).
+	routesDirty bool
+	// routesFault is the last failure of that refresh, logged once.
+	routesFault string
+	// path is the last reading of the physical interfaces, refreshed with
+	// localNets.
+	path netconf.PhysicalPath
+	// returnGuard covers the rules of route.ReturnSources from before their
+	// installation until cleanup succeeds, including a partially installed
+	// routing policy.
+	returnGuard firewall.ReturnGuard
 	// routeAnnounced are the networks announced with the addresses of the
 	// current tunnel, before routedNetworks left out those kept outside it
 	// (applyRoutesLocked). They mean something only while route is set.
@@ -195,7 +255,7 @@ type Engine struct {
 	wgTunnel      *wg.Tunnel
 	wgOwner       uint32
 	wgReconnect   *wgReconnectCache
-	ovpnProc      *ovpn.Process
+	ovpnProc      openVPNProcess
 	ovpnOwner     uint32
 	ovpnReconnect *ovpnReconnectCache
 	ovpnDCO       bool
@@ -205,12 +265,29 @@ type Engine struct {
 	// wgAmnezia tells that wgTunnel runs on the AmneziaWG engine
 	// (amneziawg.go).
 	wgAmnezia bool
+	// wgConfirmed and ovpnConfirmed tell that the connection of wgTunnel or
+	// ovpnProc succeeded. Until then the tunnel exists, its protection in
+	// the tunnel phase included, without being connected (tunnel_state.go).
+	wgConfirmed, ovpnConfirmed bool
+	// localFaults counts the last passes of the watchdog, in a row, that
+	// left something of the current tunnel missing on this computer.
+	localFaults int
+	// detoured is set while the last pass found a rule of another program that
+	// takes the traffic of the tunnel (netconf.ErrDetour).
+	detoured bool
+	// announcedReason is the reason of the current tunnel last announced to
+	// the clients (announceTunnelChange, which tells detoured apart), empty
+	// while it is connected.
+	announcedReason string
 
 	// wgResumeLast allows a reconnection to resume wireguard-last.json: set
 	// only for a WireGuard protection restored at startup, until it is
 	// released, a connection succeeds or a client asks for a new one
 	// (lastWireGuardFor).
 	wgResumeLast bool
+	// knownCities holds, per account, the city its device is known to be in
+	// (placement.go).
+	knownCities map[uint32]locationID
 	// tunnelLost is set when a tunnel went away without a request (the
 	// watchdog found its interface or its process gone) and until a
 	// connection succeeds or the protection is released. The status
@@ -224,6 +301,10 @@ type Engine struct {
 	connections uint64
 }
 
+// vaultOptions configures the vault of New: the tests replace the accounts of
+// the system.
+var vaultOptions []vault.Option
+
 // New creates the engine and its state directories.
 func New(cfg Config) (*Engine, error) {
 	for _, dir := range []string{cfg.StateDir, cfg.RunDir} {
@@ -231,7 +312,10 @@ func New(cfg Config) (*Engine, error) {
 			return nil, err
 		}
 	}
-	v, err := vault.New(filepath.Join(cfg.StateDir, "users"))
+	// The records written beside those of the accounts, resume.json first,
+	// hold secrets too.
+	vault.RemoveTemporaries(cfg.StateDir)
+	v, err := vault.New(filepath.Join(cfg.StateDir, "users"), vaultOptions...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +333,7 @@ func New(cfg Config) (*Engine, error) {
 
 		automatic: automaticNetwork{identify: physicalNetworkID, now: time.Now},
 	}
+	e.stopped.Store(readStopMarker(cfg.StateDir))
 	netconf.SetConnectivityAnchor(e.connectivityAnchor)
 	return e, nil
 }
@@ -277,8 +362,9 @@ func (e *Engine) persistProtection(p *protection) error {
 	if p == nil {
 		err := os.Remove(e.protectionPath())
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			err = nil
 		}
+		e.recordLeftover = err != nil
 		return err
 	}
 	data, err := json.Marshal(p)
@@ -329,17 +415,24 @@ func (e *Engine) Restore(ctx context.Context) {
 	present, presentErr := tablePresent(ctx)
 	if presentErr == nil {
 		e.fwPresent.Store(present)
+	} else if _, err := os.Lstat(e.protectionPath()); !errors.Is(err, os.ErrNotExist) {
+		e.fwMu.Lock()
+		e.fwUnread = true
+		e.fwMu.Unlock()
 	}
 	// Read before anything below rewrites or removes the record.
-	interrupted := e.interruptedOwner()
+	interrupted := e.interruptedProtection()
 	saved, _ := e.savedProtection()
 	if saved != nil {
 		// The kill switch first, before the cleanup and the lookups below,
 		// which may take seconds: fuzevpnd-early-boot installs it before the
 		// network at boot, and when it did not, the network is already up.
-		// With the local bridges (a netlink read): the table of a restart
-		// must not cut the containers and virtual machines off meanwhile.
+		// With the local bridges and shared networks (netlink reads): the
+		// table of a restart must not cut the containers, virtual machines and
+		// clients of a shared connection off meanwhile.
 		e.refreshBridges()
+		e.refreshLocalNetworks()
+		e.adoptTunnelAddresses()
 		if presentErr == nil && !present {
 			e.killSwitchGap.Store(true)
 			slog.Warn("the kill switch to restore was not in place when the service started: " +
@@ -354,36 +447,41 @@ func (e *Engine) Restore(ctx context.Context) {
 		}
 	}
 	e.vault.PurgeRemovedAccounts()
-	if err := e.dns.RestoreAfterCrash(); err != nil {
-		slog.Warn("resolver restore failed", "error", err)
+	// Before the interfaces go, as for any end of a tunnel (revertDNSLocked).
+	if err := e.dns.RestoreAfterCrash(wg.InterfaceName, ovpn.InterfaceName); err != nil {
+		slog.Warn("resolver configuration not restored; trying again", "error", err)
 	}
 	_ = wg.RemoveStale()
 	_ = netconf.DeleteLink(ovpn.InterfaceName)
 	if err := e.routing.Remove(); err != nil {
 		slog.Warn("routing cleanup failed", "error", err)
 	}
-	// A bridge may have come, gone or become a way out during the cleanup
-	// (a container engine that starts beside the service): the table
+	// A bridge or a network may have come, gone or become a way out during the
+	// cleanup (a container engine that starts beside the service): the table
 	// follows at once. The network watch, which starts after Restore, would
-	// find the bridges already read and apply nothing.
-	if e.refreshBridges() && saved != nil {
+	// find them already read and apply nothing.
+	bridges := e.refreshBridges()
+	e.state.Lock()
+	leftover := len(e.tunnelAddrs) > 0
+	e.tunnelAddrs = nil
+	e.state.Unlock()
+	if (e.refreshLocalNetworks() || bridges || leftover) && saved != nil {
 		if err := e.applyFirewall(ctx); err != nil {
 			slog.Error("kill switch restore failed", "error", err)
 		}
 	}
-	e.refreshLocalNetworks()
 	if saved != nil {
 		// The owner changes nothing in the table restored above: it only
 		// names the account of the API exception, which has no address yet.
 		e.adoptOrphanProtection(ctx, saved)
-		e.startBootConnection(ctx, saved.Owner, interrupted)
+		e.startBootConnection(ctx, interrupted)
 		return
 	}
 	_ = e.persistProtection(nil)
 	if err := e.applyFirewall(ctx); err != nil {
 		slog.Warn("firewall cleanup failed", "error", err)
 	}
-	e.startBootConnection(ctx, 0, interrupted)
+	e.startBootConnection(ctx, interrupted)
 }
 
 // RestoreEarlyBoot applies the blocking baseline of an armed kill switch,
@@ -396,11 +494,22 @@ func (e *Engine) RestoreEarlyBoot(ctx context.Context) error {
 	}
 	e.restoreProtection(saved)
 	// fuzevpnd.service wants this unit, which therefore also runs when the
-	// service restarts (upgrade, crash): with the bridges that exist then,
-	// so the containers and virtual machines are not cut off until the
-	// service has started.
+	// service restarts (upgrade, crash): with the bridges and networks that
+	// exist then, so the containers, virtual machines and clients of a shared
+	// connection are not cut off until the service has started.
 	e.refreshBridges()
+	e.refreshLocalNetworks()
+	e.adoptTunnelAddresses()
 	return e.applyFirewall(ctx)
+}
+
+// adoptTunnelAddresses keeps the addresses of a tunnel guarded after a crash,
+// which leaves its interface until Restore removes it.
+func (e *Engine) adoptTunnelAddresses() {
+	addrs := append(netconf.LinkAddresses(wg.InterfaceName), netconf.LinkAddresses(ovpn.InterfaceName)...)
+	e.state.Lock()
+	e.tunnelAddrs = addrs
+	e.state.Unlock()
 }
 
 // Shutdown stops the tunnels and removes their routes and resolver changes.
@@ -426,11 +535,9 @@ func (e *Engine) shutdownLocked(run *bootRun) {
 	defer cancel()
 	e.saveResumeLocked(ctx, run)
 	e.endResumeBootLocked()
+	e.revertDNSLocked("")
 	e.stopWireGuardLocked()
 	e.stopOpenVPNLocked()
-	if err := e.dns.Revert(); err != nil {
-		slog.Warn("resolver revert failed", "error", err)
-	}
 	routeErr := e.routing.Remove()
 	if routeErr != nil {
 		slog.Warn("routing cleanup failed", "error", routeErr)
@@ -438,7 +545,7 @@ func (e *Engine) shutdownLocked(run *bootRun) {
 	e.state.Lock()
 	p := e.prot
 	e.apiAddrs = nil
-	e.endpoints = nil
+	e.endpoints, e.ovpnServer, e.wgServer = nil, nil, nil
 	e.iface = ""
 	e.tunnelAddrs = nil
 	e.tunnelIPv6 = false
@@ -518,6 +625,24 @@ type queuedOperation struct {
 // away, while it waited for the engine lock. It stopped and changed nothing.
 var errCancelled = &ipc.Error{Code: "operation_cancelled", Message: "The operation was cancelled before it started."}
 
+// errInterrupted answers a connection cancelled while it was in progress: what
+// it had started was stopped again (interrupted).
+var errInterrupted = &ipc.Error{Code: "operation_cancelled", Message: "The operation was cancelled while it was in progress."}
+
+// interrupted returns the failure to report for a connection that ended with
+// failure. Once its context has ended, the failure only tells where the
+// cancellation caught it: a disconnect, or the stop of the service, must not
+// be reported as a server or an interface that does not work.
+func (e *Engine) interrupted(ctx context.Context, failure *ipc.Error) *ipc.Error {
+	switch {
+	case failure == nil || ctx.Err() == nil:
+		return failure
+	case e.closing.Load():
+		return errShuttingDown
+	}
+	return errInterrupted
+}
+
 // beginOperation takes the engine lock for a long operation of caller that
 // an explicit disconnect of the same account may cancel.
 //
@@ -582,15 +707,14 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 var operationBegunHook atomic.Pointer[func(context.Context)]
 
 // cancelOperation cancels the running operation, and those waiting for the
-// engine lock, that caller started (every one for root). release is true
-// only for an explicit release that passed the ownership check (disconnect,
-// suspend): it also cancels the operations of an owner who is away. Requests
-// that touch only the caller's own identity or profile never cancel another
-// account's operation.
+// engine lock, for an explicit release of caller that passed the ownership
+// check (disconnect): its own, those of an owner who is away, and every one
+// for root. Requests that touch only the caller's own identity or profile
+// never cancel another account's operation (cancelOwnOperations).
 //
 // An operation that queues after this call is not cancelled: it was asked
 // for after the cancellation.
-func (e *Engine) cancelOperation(caller ipc.Caller, release bool) {
+func (e *Engine) cancelOperation(caller ipc.Caller) {
 	// The accounts with an operation, then whether caller may cancel each:
 	// outside opMu, the presence of an owner may be asked of logind.
 	allowed := make(map[uint32]bool)
@@ -603,7 +727,7 @@ func (e *Engine) cancelOperation(caller ipc.Caller, release bool) {
 	}
 	e.opMu.Unlock()
 	for owner := range allowed {
-		allowed[owner] = owner == caller.UID || caller.IsRoot() || (release && e.access.ownerAway(owner))
+		allowed[owner] = owner == caller.UID || caller.IsRoot() || e.access.ownerAway(owner)
 	}
 	e.opMu.Lock()
 	if e.opCancel != nil && allowed[e.opOwner] {
@@ -615,6 +739,23 @@ func (e *Engine) cancelOperation(caller ipc.Caller, release bool) {
 		}
 	}
 	e.opMu.Unlock()
+}
+
+// cancelOwnOperations is cancelOperation for a request that concerns only the
+// account uid: a stop limited to it (lockForOwnStop), or the reset of its
+// identity or profile. It reaches the operations of that account only, also
+// for root.
+func (e *Engine) cancelOwnOperations(uid uint32) {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+	if e.opCancel != nil && e.opOwner == uid {
+		e.opCancel()
+	}
+	for waiting := range e.opQueue {
+		if waiting.uid == uid {
+			waiting.cancelled = true
+		}
+	}
 }
 
 // readOnlyMethods answer without authorization: status only.
@@ -632,17 +773,30 @@ var userActionMethods = map[string]bool{
 
 // ownMethods concern only the data of the calling account.
 var ownMethods = map[string]map[string]bool{
-	"system": {"forgetAccount": true, "automaticNetwork": true},
+	"system":    {"forgetAccount": true, "automaticNetwork": true},
+	"wireguard": {"updateStealthEntries": true, "deviceMoved": true},
 }
 
 // ownScope reports whether req concerns only what already belongs to caller:
-// its per-account store and data, or anything while it holds the protection
-// or a tunnel. Such requests are also authorized from an inactive local
+// its per-account store and data, its own connection at startup when it is
+// disabled (setAutoConnect refuses to touch another one), or anything while it
+// holds the protection or a tunnel. Such requests are also authorized from an inactive local
 // session (PolkitOwnAction), so that switching to another user does not cut
 // the owner off from its own tunnel.
 func (e *Engine) ownScope(caller ipc.Caller, req ipc.Request) bool {
 	if req.Channel == "store" || ownMethods[req.Channel][req.Method] {
 		return true
+	}
+	if req.Channel == "wireguard" && req.Method == "disconnectAll" {
+		if own, _ := ownOnlyArg(req.Args); own {
+			return true
+		}
+	}
+	if req.Channel == "system" && req.Method == "setAutoConnect" {
+		var args autoConnectArgs
+		if decode(req.Args, &args) && args.Enabled != nil && !*args.Enabled {
+			return true
+		}
 	}
 	return e.holds(caller)
 }
@@ -660,14 +814,20 @@ func (e *Engine) holds(caller ipc.Caller) bool {
 
 // Handle dispatches one request.
 func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request) (any, *ipc.Error) {
+	if req.Channel == "wireguard" && req.Method == "disconnectAll" {
+		if _, err := ownOnlyArg(req.Args); err != nil {
+			return nil, err
+		}
+	}
 	if !readOnlyMethods[req.Channel][req.Method] {
 		ownOnly, err := e.access.authorizeScope(ctx, caller, e.ownScope(caller, req))
 		if err != nil {
 			return nil, err
 		}
 		if ownOnly {
-			// Allowed because caller held the protection or a tunnel when
-			// the request arrived: lockOwned checks it still does.
+			// What needs the protection or a tunnel was allowed because
+			// caller held it when the request arrived: lockOwned checks it
+			// still does.
 			ctx = context.WithValue(ctx, ownScopeOnlyKey{}, true)
 		}
 	}
@@ -675,15 +835,22 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 		switch req.Method {
 		case "prepareConnection", "connect", "importAndConnect", "connectStealth", "connectAmneziaWG", "reconnect",
 			"disconnect", "disconnectAll", "suspendForMigration",
-			"prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile":
-			guarded, err := e.guardContinuation(ctx, req.Args)
+			"prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount",
+			"getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity", "getOrCreateCsr", "renewCsr", "deleteProfile", "deviceMoved":
+			guarded, err := e.guardContinuation(ctx, caller, req.Args)
 			if err != nil {
 				return nil, err
 			}
 			ctx = guarded
+			// The window sends this one in the background only.
+			if req.Method != "getPublicKeyForPreparation" {
+				defer e.attemptRequest(caller)()
+			}
 		}
 		switch req.Method {
-		case "prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount", "getOrCreateCsr", "renewCsr", "deleteProfile", "connect", "importAndConnect":
+		case "prepareIdentityForAccount", "getOrCreatePublicKey", "getPublicKeyForPreparation", "recreateIdentityForAccount",
+			"getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity", "getOrCreateCsr", "renewCsr", "deleteProfile",
+			"connect", "connectStealth", "connectAmneziaWG", "importAndConnect":
 			guarded, err := e.guardDevice(ctx, caller, req.Args)
 			if err != nil {
 				return nil, err
@@ -696,8 +863,9 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 			}
 			ctx = guarded
 		}
-		// A boot connection never overrides what a client does meanwhile.
-		if userActionMethods[req.Method] {
+		// A boot connection never overrides what a client does meanwhile. A
+		// disconnect first sees whom it concerns (handleDisconnect).
+		if userActionMethods[req.Method] && req.Method != "disconnect" && req.Method != "disconnectAll" {
 			e.supersedeBoot(caller, req.Method)
 		}
 	}
@@ -715,12 +883,12 @@ func (e *Engine) Handle(ctx context.Context, caller ipc.Caller, req ipc.Request)
 	return nil, ipc.Errorf("not_implemented", "unknown channel")
 }
 
-// RunWatchdog keeps the protection, the tunnel routing and the resolver
-// configuration in place and cleans up after an OpenVPN process that exited by
-// itself. The whole table is re-applied every minute, which also repairs a
-// flushed chain. Missing tunnel routes and policy rules (another network
-// manager such as systemd-networkd deletes foreign rules when it reloads) are
-// put back without removing the others first.
+// RunWatchdog keeps the protection, the tunnel interface, its routing and the
+// resolver configuration in place, and removes a tunnel it cannot repair
+// (removeTunnelLocked). The whole table is re-applied every minute, which also
+// repairs a flushed chain. Missing tunnel routes and policy rules (another
+// network manager such as systemd-networkd deletes foreign rules when it
+// reloads) are put back without removing the others first.
 func (e *Engine) RunWatchdog(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -743,9 +911,15 @@ type watchdogState struct {
 	// routing and routingGap the last list of missing objects, each logged
 	// once while it persists.
 	routingFault, routingGap string
+	// linkFault is the last thing found missing from the tunnel interface,
+	// logged once while it persists.
+	linkFault string
 	// leftoverTable is set while a released protection left its table
 	// installed, so the failure to remove it is logged once.
 	leftoverTable bool
+	// tableMissing is set while the table of the protection is missing and
+	// cannot be put back, logged once too.
+	tableMissing bool
 }
 
 // watchdogPass runs one turn of the watchdog. A panic ends the turn, not
@@ -779,46 +953,51 @@ func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
 	if tunnel != nil {
 		sampleHandshake(tunnel)
 	}
+	e.announcePreparationEnd()
 	if !e.mu.TryLock() {
 		return
 	}
 	defer e.mu.Unlock()
-	e.state.RLock()
-	proc := e.ovpnProc
-	e.state.RUnlock()
-	if proc != nil && !proc.Alive() {
-		slog.Warn("OpenVPN exited; tunnel removed, protection kept")
-		e.stopOpenVPNLocked()
-		e.lowerToPreparedLocked(ctx)
-		e.tunnelLostLocked(ctx, OpenVPN)
+	// No operation is in progress: what is missing from the tunnel now is
+	// a failure. Read again, the tunnel sampled above may have been replaced
+	// meanwhile.
+	current := e.currentTunnel()
+	e.dropIPv6Locked(ctx)
+	gone, broken := e.checkTunnelLinkLocked(ctx, current, w)
+	if gone {
+		e.removeTunnelLocked(ctx, current, true, broken)
+		current, broken = tunnelState{}, nil
 	}
-	// Another program deleted the WireGuard interface (ip link del, a
-	// network manager): its routes went with it and nothing brings them
-	// back. Read again under the lock: the tunnel sampled above may have
-	// been replaced meanwhile.
-	e.state.RLock()
-	tunnel = e.wgTunnel
-	e.state.RUnlock()
-	if tunnel != nil && tunnelLinkGone(wg.InterfaceName) {
-		slog.Warn("WireGuard interface removed by another program; tunnel removed, protection kept")
-		e.stopWireGuardLocked()
-		e.lowerToPreparedLocked(ctx)
-		e.tunnelLostLocked(ctx, WireGuard)
+	// What could not be read is not known to be missing: a busy or
+	// interrupted netlink must not end a tunnel that works.
+	unread := errors.Is(broken, netconf.ErrUnread)
+	if unread {
+		broken = nil
 	}
 	e.state.RLock()
 	active := e.prot != nil
 	e.state.RUnlock()
-	if active && e.dns.Maintain() {
+	if !active && e.recordLeftover && e.persistProtection(nil) == nil {
+		slog.Info("record of the released protection removed")
+	}
+	// Without a protection too: a restore that failed is tried again.
+	if e.dns.Maintain() {
 		slog.Info("resolver configuration restored")
 	}
-	// Read after the OpenVPN cleanup above, which drops the routes. Every
-	// writer of e.route holds e.mu, so it cannot change before Unlock.
+	err := e.dropIPv6RoutesLocked()
+	e.retryRoutesLocked(ctx)
+	// Read after the removal above, which drops the routes. Every writer of
+	// e.route holds e.mu, so it cannot change before Unlock.
 	e.state.RLock()
 	route := e.route
 	e.state.RUnlock()
 	fault, gap := "", ""
+	detoured := false
 	if route != nil {
-		missing, err := e.routing.Verify(*route)
+		var missing []string
+		if err == nil {
+			missing, err = verifyRoutes(e.routing, *route)
+		}
 		if err == nil && len(missing) > 0 {
 			gap = strings.Join(missing, ", ")
 			if gap != w.routingGap {
@@ -833,9 +1012,19 @@ func (e *Engine) watchdogPass(ctx context.Context, w *watchdogState) {
 			if fault != w.routingFault {
 				slog.Error("tunnel routing not verified or repaired", "error", err)
 			}
+			switch {
+			case errors.Is(err, netconf.ErrDetour):
+				detoured = true
+			case errors.Is(err, netconf.ErrUnread):
+				unread = true
+			default:
+				broken = errors.Join(broken, err)
+			}
 		}
 	}
 	w.routingFault, w.routingGap = fault, gap
+	e.recordTunnelCheckLocked(ctx, current, broken, unread, detoured)
+	e.announceTunnelChange()
 }
 
 // maintainFirewall puts the table back when the protection is armed and the
@@ -876,11 +1065,15 @@ func (e *Engine) maintainFirewall(ctx context.Context, reapply bool, w *watchdog
 		// Released meanwhile: the release removed the table itself.
 		return
 	}
-	if (err == nil && !present) || e.fwDirty.Load() || reapply {
-		if err == nil && !present {
-			slog.Warn("protection table missing; reinstalling")
+	missing := err == nil && !present
+	if missing && !w.tableMissing {
+		slog.Warn("protection table missing; reinstalling")
+		w.tableMissing = true
+	}
+	if missing || e.fwDirty.Load() || reapply {
+		if e.applyFirewall(ctx) == nil {
+			w.tableMissing = false
 		}
-		_ = e.applyFirewall(ctx)
 	}
 }
 
@@ -899,19 +1092,19 @@ func (e *Engine) probeTable(ctx context.Context) (bool, error) {
 	return present, err
 }
 
-// refreshBridges records the local container and VM bridges and reports
-// whether they changed.
+// refreshBridges records the bridges of this computer, local or not, and
+// reports whether they changed.
 func (e *Engine) refreshBridges() bool {
-	bridges, err := netconf.LocalBridges()
+	bridges, uplinks, err := netconf.Bridges()
 	if err != nil {
 		return false
 	}
 	e.state.Lock()
 	defer e.state.Unlock()
-	if sameBridges(e.bridges, bridges) {
+	if sameBridges(e.bridges, bridges) && slices.Equal(e.uplinkBridges, uplinks) {
 		return false
 	}
-	e.bridges = bridges
+	e.bridges, e.uplinkBridges = bridges, uplinks
 	return true
 }
 
@@ -950,19 +1143,41 @@ func (e *Engine) bridgePrefixes() []netip.Prefix {
 // against the local networks of the moment (reapplyLocalNetworks): a network
 // that appears after the connection (a roam, a second interface) is never
 // taken into the tunnel.
+//
+// The rules of the physical addresses (spec.ReturnSources) are those of the
+// moment as well, at the connection and at every change of network. The
+// firewall guards each from before it exists until it is gone (returnGuard).
+//
+// Routes in place that the traffic does not follow, because of a rule of
+// another program, are a failure too: the tunnel would be reported connected
+// while it carries nothing.
 func (e *Engine) applyRoutesLocked(spec netconf.RouteSpec) error {
+	path, err := netconf.ReadPhysicalPath()
+	if err != nil {
+		return err
+	}
 	announced := spec.Networks
 	spec.LocalPrefixes = e.bridgePrefixes()
 	spec.Networks = routedNetworks(announced, e.localSubnets(), routeOptions(spec))
+	spec.ReturnSources, spec.SharedNetworks = path.ReturnSources, path.SharedNetworks
+	e.state.RLock()
+	before := e.returnGuard
+	e.state.RUnlock()
+	if err := e.setReturnGuard(before.Union(spec.ReturnGuard())); err != nil {
+		return err
+	}
 	if err := e.routing.Apply(spec); err != nil {
 		return err
 	}
 	e.state.Lock()
-	e.stealthGuards = spec.StealthReplies
 	e.route = &spec
 	e.routeAnnounced = announced
 	e.state.Unlock()
-	return nil
+	if err := e.setReturnGuard(spec.ReturnGuard()); err != nil {
+		return err
+	}
+	_, err = e.routing.Verify(spec)
+	return err
 }
 
 // routeOptions returns the options of spec that decide what stays outside
@@ -976,15 +1191,20 @@ func routeOptions(spec netconf.RouteSpec) Options {
 }
 
 // refreshLocalNetworks records the subnets of the local networks
-// (localSubnets) and reports whether they changed.
+// (localSubnets) and what the routes take from the physical interfaces
+// (netconf.PhysicalPath), and reports whether they changed.
 func (e *Engine) refreshLocalNetworks() bool {
 	nets := networkSnapshot(e.localSubnets())
+	path, err := netconf.ReadPhysicalPath()
 	e.state.Lock()
 	defer e.state.Unlock()
-	if slices.Equal(e.localNets, nets) {
+	if err != nil {
+		path = e.path
+	}
+	if slices.Equal(e.localNets, nets) && e.path.Equal(path) {
 		return false
 	}
-	e.localNets = nets
+	e.localNets, e.path = nets, path
 	return true
 }
 
@@ -1003,16 +1223,23 @@ func networkSnapshot(prefixes []netip.Prefix) []netip.Prefix {
 }
 
 // onLocalNetworksChanged re-applies the firewall and the tunnel routes when
-// the local networks change: a container or VM bridge appears or goes, or an
-// interface gains or loses a subnet.
+// the local networks change: a container or VM bridge appears or goes, an
+// interface gains or loses a subnet, or the address of a strict reverse path
+// filter changes, in the same subnet too.
 func (e *Engine) onLocalNetworksChanged(ctx context.Context) {
 	// The network watch and the watchdog both come here: one reading at a
 	// time, or the older of two crossed readings could be recorded last.
-	e.localMu.Lock()
-	// Both snapshots are refreshed, whichever changed.
-	bridges := e.refreshBridges()
-	changed := e.refreshLocalNetworks() || bridges
-	e.localMu.Unlock()
+	read := func() (bridges, changed bool) {
+		e.localMu.Lock()
+		defer e.localMu.Unlock()
+		// Both snapshots are refreshed, whichever changed.
+		bridges = e.refreshBridges()
+		return bridges, e.refreshLocalNetworks() || bridges
+	}
+	bridges, changed := read()
+	// Whatever changed: a route alone may move the Stealth transport to
+	// another address.
+	e.dropStaleStealth()
 	if !changed {
 		return
 	}
@@ -1034,6 +1261,10 @@ func (e *Engine) reapplyLocalNetworks(ctx context.Context) {
 	defer logPanic("local networks refresh")
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.reapplyLocalNetworksLocked(ctx)
+}
+
+func (e *Engine) reapplyLocalNetworksLocked(ctx context.Context) {
 	if e.closing.Load() {
 		return
 	}
@@ -1052,9 +1283,13 @@ func (e *Engine) reapplyLocalNetworks(ctx context.Context) {
 	}
 	spec := *route
 	spec.Networks = announced
-	if err := e.applyRoutesLocked(spec); err != nil {
-		slog.Warn("routes not refreshed", "error", err)
+	err := e.applyRoutesLocked(spec)
+	if errors.Is(err, netconf.ErrDetour) {
+		// The routes are those of the network: nothing to try again, and the
+		// watchdog watches the rule that comes before them.
+		err = nil
 	}
+	e.recordRouteRefresh(err)
 	// A tunnel address inside a local network refuses a configuration only
 	// at the connection (addressConflict, for WireGuard and for OpenVPN).
 	// One that a local network covers since then hides the host of that

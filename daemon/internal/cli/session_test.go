@@ -514,6 +514,297 @@ func TestUnavailableRenewalIsNotAnExpiredSession(t *testing.T) {
 	}
 }
 
+// The answer to a renewal or a conversion only settles the record that still
+// holds its request. A sign-out or another sign-in made while the request was
+// in flight stays, whatever the answer, and the command that sent it stops.
+func TestLateAnswerNeverUndoesASessionChange(t *testing.T) {
+	accessB, refreshB := apiForm("accessB"), apiForm("refreshB")
+	recordB := renewableRecord(t, accessB, testNow.Add(time.Hour), refreshB, nil)
+	refresh := renewableRecord(t, accessOld, testNow.Add(time.Minute), refreshOld, nil)
+	upgrade := `{"version":1,"pending":{"route":"upgrade","token":"` + accessOld + `","request_id":"` + storedReqID + `"}}`
+	changes := map[string]map[string]string{
+		"signed out":        {},
+		"classic sign-in":   {"access_token": accessB},
+		"renewable sign-in": {"renewable_session": recordB, "access_token": "older"},
+	}
+	for _, tc := range []struct {
+		name, record string
+		status       int
+		body         string
+	}{
+		{"renewed", refresh, 200, ""},
+		{"renewal refused", refresh, 401, `{"error":"unauthorized"}`},
+		{"converted", upgrade, 200, ""},
+		{"conversion refused", upgrade, 401, `{"error":"unauthorized"}`},
+		{"converted elsewhere", upgrade, 409, `{"error":"session_upgrade_conflict"}`},
+		{"conversion unknown", upgrade, 404, `{"error":"not_found"}`},
+	} {
+		for change, after := range changes {
+			t.Run(tc.name+", "+change, func(t *testing.T) {
+				service, daemon := startService(t, map[string]string{"renewable_session": tc.record, "access_token": accessOld})
+				fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
+					service.mu.Lock()
+					service.store = map[string]string{}
+					for key, value := range after {
+						service.store[key] = value
+					}
+					service.mu.Unlock()
+					if tc.status == 200 {
+						writeTokens(w, accessNew, refreshNew)
+						return
+					}
+					w.WriteHeader(tc.status)
+					io.WriteString(w, tc.body)
+				})
+				app, _, _ := testApp(daemon)
+				client, err := app.apiClient(context.Background(), true)
+				// A refused request says nothing of a session stored since: at
+				// the start of a command, that one is simply used.
+				adopted := change == "renewable sign-in" && (tc.status == 401 || tc.status == 409)
+				if adopted && (err != nil || client.Token != accessB) || !adopted && !errors.Is(err, errSessionReplaced) {
+					t.Errorf("got %v", err)
+				}
+				if len(fake.seen()) != 1 {
+					t.Errorf("requests: %v", fake.seen())
+				}
+				service.mu.Lock()
+				defer service.mu.Unlock()
+				if len(service.store) != len(after) {
+					t.Errorf("stored: %v", service.store)
+				}
+				for key, value := range after {
+					if service.store[key] != value {
+						t.Errorf("%s: %q", key, service.store[key])
+					}
+				}
+			})
+		}
+	}
+}
+
+// Another client that sent the same stored request first has stored the same
+// pair: it is the session of this command too.
+func TestPairStoredByAnotherClientIsAdopted(t *testing.T) {
+	service, daemon := startService(t, map[string]string{
+		"renewable_session": renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld,
+			&pendingRequest{Token: refreshOld, RequestID: storedReqID}),
+	})
+	stored := renewableRecord(t, accessNew, testNow.Add(15*time.Minute), refreshNew, nil)
+	startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) {
+		service.mu.Lock()
+		service.store["renewable_session"] = stored
+		service.mu.Unlock()
+		writeTokens(w, accessNew, refreshNew)
+	})
+	app, _, _ := testApp(daemon)
+	if token, err := app.renewAfterUnauthorized(context.Background(), accessOld); err != nil || token != accessNew {
+		t.Fatalf("got %q %v", token, err)
+	}
+	if raw, _ := service.get("renewable_session"); raw != stored {
+		t.Errorf("stored: %s", raw)
+	}
+}
+
+// A sign-out between the reading of the session and the request leaves no
+// session: the command does not go on with the token it read before.
+func TestSessionEndedBeforeItsRenewalIsNotUsed(t *testing.T) {
+	d, base := startFakeDaemon(t)
+	app, _, _ := testApp(base.daemon)
+	record := renewableRecord(t, accessOld, testNow.Add(time.Minute), refreshOld, nil)
+	reads := 0
+	d.handle("store.read", func(raw json.RawMessage) (any, *ipc.Error) {
+		var arg struct{ Key string }
+		_ = json.Unmarshal(raw, &arg)
+		if arg.Key == "renewable_session" {
+			if reads++; reads == 1 {
+				return record, nil
+			}
+		}
+		return nil, nil
+	})
+	fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]string) { unauthorized(w) })
+	if token, err := app.sessionToken(context.Background()); !errors.Is(err, errNotLoggedIn) || token != "" || len(fake.seen()) != 0 {
+		t.Fatalf("got %q %v, requests %v", token, err, fake.seen())
+	}
+}
+
+// replacedSession signs in to another session, stored in place of the one of
+// the running command, whose token the API then refuses.
+type replacedSession struct {
+	name, account string
+	store         func(d *fakeDaemon)
+}
+
+func replacedSessions(t *testing.T) []replacedSession {
+	other := renewableRecord(t, accessNew, testNow.Add(time.Hour), refreshNew, nil)
+	return []replacedSession{
+		{"renewed by the window", "user-A", func(d *fakeDaemon) { d.set("renewable_session", other) }},
+		{"another account", "user-B", func(d *fakeDaemon) { d.set("renewable_session", other) }},
+		{"another account, classic", "user-B", func(d *fakeDaemon) {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			delete(d.store, "renewable_session")
+			d.store["access_token"] = accessNew
+		}},
+	}
+}
+
+// A request the API refused is sent again with a session stored meanwhile by
+// another client only when it belongs to the account of the command. The
+// device of one account is never registered with the session of another.
+func TestRefusedConnectionNeverMovesToAnotherAccount(t *testing.T) {
+	for _, tc := range replacedSessions(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			d, base := connectingDaemon(t, &portalProbe{})
+			app, output, errOutput := testApp(base.daemon)
+			d.set("renewable_session", renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil))
+			d.handle("wireguard.connect", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+			fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+				fresh := r.Header.Get("Authorization") == "Bearer "+accessNew
+				switch r.URL.Path {
+				case "/v1/me":
+					account := "user-A"
+					if fresh {
+						account = tc.account
+					}
+					_ = json.NewEncoder(w).Encode(api.Profile{UserID: account})
+				case "/v1/locations":
+					_ = json.NewEncoder(w).Encode(map[string]any{"locations": []api.Location{dualStackLocation}})
+				case "/v1/devices":
+					if !fresh {
+						tc.store(d)
+						unauthorized(w)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1", Address: "10.8.0.2/32"})
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			})
+			code := app.Run([]string{"connect", "paris", "--protocol", "wireguard"})
+			replayed := false
+			for _, request := range fake.seen() {
+				replayed = replayed || request == "POST /v1/devices Bearer "+accessNew
+			}
+			if tc.account == "user-A" {
+				if code != 0 || !replayed || !d.called("wireguard.connect") {
+					t.Fatalf("exit %d, %q%q, requests %v", code, output, errOutput, fake.seen())
+				}
+				return
+			}
+			if code != 1 || replayed || d.called("wireguard.connect") || d.get("current_device_id") != "" ||
+				!strings.Contains(errOutput.String(), "account session changed") {
+				t.Fatalf("exit %d, %q, requests %v", code, errOutput, fake.seen())
+			}
+		})
+	}
+}
+
+// Nothing is done yet for any account when the first reading of the account
+// is refused: the command goes on with the session stored meanwhile, as if it
+// had started a moment later, and works for its account from then on.
+func TestRefusedFirstReadingUsesTheSessionStoredMeanwhile(t *testing.T) {
+	for _, args := range [][]string{{"account"}, {"connect", "paris", "--protocol", "wireguard"}} {
+		for _, tc := range replacedSessions(t) {
+			t.Run(args[0]+", "+tc.name, func(t *testing.T) {
+				d, base := connectingDaemon(t, &portalProbe{})
+				app, output, errOutput := testApp(base.daemon)
+				d.set("renewable_session", renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil))
+				d.handle("wireguard.connect", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+				fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+					if r.Header.Get("Authorization") != "Bearer "+accessNew {
+						tc.store(d)
+						unauthorized(w)
+						return
+					}
+					switch r.URL.Path {
+					case "/v1/me":
+						_ = json.NewEncoder(w).Encode(api.Profile{UserID: tc.account, Email: tc.account + "@example.com"})
+					case "/v1/billing/subscription":
+						io.WriteString(w, `{"status":"active","has_access":true}`)
+					case "/v1/locations":
+						_ = json.NewEncoder(w).Encode(map[string]any{"locations": []api.Location{dualStackLocation}})
+					case "/v1/devices":
+						_ = json.NewEncoder(w).Encode(api.DeviceConfiguration{DeviceID: "dev-1", Address: "10.8.0.2/32"})
+					default:
+						t.Errorf("unexpected request %s", r.URL.Path)
+					}
+				})
+				if code := app.Run(args); code != 0 {
+					t.Fatalf("exit %d, %q%q, requests %v", code, output, errOutput, fake.seen())
+				}
+				if seen := fake.seen(); len(seen) < 2 || seen[0] != "GET /v1/me Bearer "+accessOld || seen[1] != "GET /v1/me Bearer "+accessNew {
+					t.Errorf("requests %v", seen)
+				}
+				if app.sessions.account != tc.account {
+					t.Errorf("run bound to %q", app.sessions.account)
+				}
+			})
+		}
+	}
+}
+
+// Without a session to go on with, or when that one is refused in turn, the
+// command stops: the reading starts over only once.
+func TestRefusedFirstReadingStartsOverOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		store      func(d *fakeDaemon, request int)
+		requests   int
+	}{
+		{"signed out", "fuzevpn login", func(d *fakeDaemon, _ int) {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			delete(d.store, "renewable_session")
+			delete(d.store, "access_token")
+		}, 1},
+		{"replaced again", "account session changed", func(d *fakeDaemon, request int) {
+			access := apiForm("access" + strings.Repeat("Z", request))
+			d.set("renewable_session", renewableRecord(t, access, testNow.Add(time.Hour), refreshNew, nil))
+		}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, base := connectingDaemon(t, &portalProbe{})
+			app, _, errOutput := testApp(base.daemon)
+			d.set("renewable_session", renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil))
+			request := 0
+			fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+				request++
+				tc.store(d, request)
+				unauthorized(w)
+			})
+			if code := app.Run([]string{"account"}); code != 1 || !strings.Contains(errOutput.String(), tc.want) {
+				t.Errorf("exit %d, %q", code, errOutput)
+			}
+			if len(fake.seen()) != tc.requests {
+				t.Errorf("requests %v", fake.seen())
+			}
+		})
+	}
+}
+
+// The account of a removal is not known: any other session stops it.
+func TestRefusedRemovalNeverMovesToAnotherSession(t *testing.T) {
+	for _, tc := range replacedSessions(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			d, base := connectingDaemon(t, &portalProbe{})
+			app, _, errOutput := testApp(base.daemon)
+			d.set("renewable_session", renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil))
+			fake := startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+				tc.store(d)
+				unauthorized(w)
+			})
+			if code := app.Run([]string{"devices", "remove", "dev-of-A"}); code != 1 ||
+				!strings.Contains(errOutput.String(), "account session changed") {
+				t.Errorf("exit %d, %q", code, errOutput)
+			}
+			if seen := fake.seen(); len(seen) != 1 || seen[0] != "DELETE /v1/devices/dev-of-A Bearer "+accessOld {
+				t.Errorf("requests %v", seen)
+			}
+		})
+	}
+}
+
 func TestSignInEndsTheReplacedRenewableSession(t *testing.T) {
 	service, daemon := startService(t, map[string]string{
 		"renewable_session": renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil),

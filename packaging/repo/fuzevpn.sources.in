@@ -3,4 +3,5 @@ Types: deb
 URIs: @REPO_URL@/apt
 Suites: stable
 Components: main
+Architectures: @PKG_ARCH@
 Signed-By: /etc/apt/keyrings/fuzevpn-archive-keyring.gpg

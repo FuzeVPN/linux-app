@@ -37,6 +37,7 @@ func TestSharedPreferenceChangeIsAnnouncedToTheOtherClients(t *testing.T) {
 		return result
 	}
 	seq := int64(0)
+	// The other account is at the beginning, and stays there.
 	expect := func(step string) {
 		t.Helper()
 		got := preferenceTestWait(t, e, window, seq, 10*time.Second)
@@ -48,8 +49,11 @@ func TestSharedPreferenceChangeIsAnnouncedToTheOtherClients(t *testing.T) {
 			t.Fatalf("%s: the writer got %q (own=%v), want its own echo", step, echo.Event, echo.Own)
 		}
 		// Another account learns nothing of it, and waits for its delay.
-		if leaked := preferenceTestWait(t, e, other, seq, 50*time.Millisecond); leaked.Event != "none" {
-			t.Fatalf("%s: another account got %q", step, leaked.Event)
+		if leaked := preferenceTestWait(t, e, other, 0, 50*time.Millisecond); leaked.Event != "none" || leaked.Seq != 0 {
+			t.Fatalf("%s: another account got %q #%d, want none #0", step, leaked.Event, leaked.Seq)
+		}
+		if got.Seq != seq+1 {
+			t.Fatalf("%s: the window got #%d after #%d", step, got.Seq, seq)
 		}
 		seq = got.Seq
 	}
@@ -57,6 +61,8 @@ func TestSharedPreferenceChangeIsAnnouncedToTheOtherClients(t *testing.T) {
 	expect("write")
 	store(cli, "compareAndSet", `{"key":"selected_location","expected":null,"value":"frankfurt-01"}`)
 	expect("conditional write")
+	store(cli, "compareAndSet", `{"key":"security_settings","expected":null,"value":"v3|0|1|1|1"}`)
+	expect("conditional write of the security settings")
 	store(cli, "delete", `{"key":"vpn_protocol"}`)
 	expect("delete")
 
@@ -70,12 +76,12 @@ func TestSharedPreferenceChangeIsAnnouncedToTheOtherClients(t *testing.T) {
 	if got := preferenceTestWait(t, e, window, seq, 50*time.Millisecond); got.Event != "none" {
 		t.Fatalf("announced %q for a write that is not a shared preference", got.Event)
 	}
-	// An event for everyone published after one of another account still
-	// reaches the clients that skipped it.
+	// An event for everyone published after one of another account is the next
+	// one of the window: no jump that would look like events lost.
 	store(other, "write", `{"key":"vpn_protocol","value":"openvpn"}`)
 	e.events.publish("networkAvailable")
-	if got := preferenceTestWait(t, e, window, seq, 10*time.Second); got.Event != "networkAvailable" {
-		t.Fatalf("after an event of another account: %q, want networkAvailable", got.Event)
+	if got := preferenceTestWait(t, e, window, seq, 10*time.Second); got.Event != "networkAvailable" || got.Seq != seq+1 {
+		t.Fatalf("after an event of another account: %q #%d, want networkAvailable #%d", got.Event, got.Seq, seq+1)
 	}
 }
 

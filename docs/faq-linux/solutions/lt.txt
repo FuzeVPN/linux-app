@@ -1,0 +1,123 @@
+Iš naujo prisijunkite prie „Wi-Fi“ arba iš naujo prijunkite tinklo kabelį. Patikrinkite, ar galite atverti svetainę, tada spustelėkite @1.
+Atkurkite interneto ryšį. Jei sąrašas vis dar tuščias, spustelėkite @2.
+Vėl prisijunkite prie interneto ir spustelėkite @3.
+Užverkite programas, kuriose dirbate su neskelbtinais duomenimis. Jei sutinkate naršyti be VPN, spustelėkite @4, atverkite naršyklę ir patvirtinkite prisijungimą tinklo puslapyje. Prieš tęsdami darbą vėl prisijunkite prie VPN.
+Skiltyje @5 pasirinkite @41, jei ši parinktis siūloma. Jei paslauga vis dar nepasiekiama, išbandykite kitą patikimą tinklą.
+„Linux“ nuostatose patikrinkite datą, laiką ir laiko juostą. Įjunkite automatinį sinchronizavimą arba pataisykite laiką rankiniu būdu, tada bandykite prisijungti iš naujo.
+Kad liktumėte apsaugoti, atverkite „Linux“ datos ir laiko nustatymus, išjunkite automatinį nustatymą, patys pataisykite laiką ir vėl bandykite prisijungti. Prisijungę vėl įjunkite automatinį nustatymą. Jei sutinkate kurį laiką naršyti be VPN, verčiau spustelėkite @4, patikrinkite, ar automatinis nustatymas įjungtas, palaukite, kol laikas bus sinchronizuotas, tada vėl prisijunkite.
+Naršyklėje atverkite svetainę. Jei internetas veikia, išbandykite kitą patikimą tinklą ir vėl bandykite prisijungti prie „FuzeVPN“.
+Palaukite kelias minutes ir vėl bandykite prisijungti. Jei pranešimas nedingsta, atverkite @6.
+Programoje „FuzeVPN“ spustelėkite @7 ir prieš tęsdami užbaikite prisijungimą prie paskyros.
+Pristabdykite veiklą, kuriai reikia apsaugos. Spustelėkite @4, prisijunkite prie norimos paskyros ir vėl įjunkite VPN.
+Patikrinkite el. pašto adresą, klaviatūros išdėstymą ir didžiąsias raides. Jei reikia, „FuzeVPN“ svetainėje nustatykite slaptažodį iš naujo.
+Palaukite kelias minutes ir spustelėkite @1. Jei prisijungti vis dar nepavyksta, iš naujo paleiskite „FuzeVPN“.
+Palaukite, kol baigsis rodomas laukimo laikas, tada bandykite dar tik vieną kartą.
+Atverkite naujausią „FuzeVPN“ laišką ir spustelėkite patvirtinimo nuorodą. Patikrinkite šlamšto aplanką arba spustelėkite @8, tada prisijunkite iš naujo.
+Patikrinkite gautųjų ir šlamšto aplankus. Jei rodomas laukimo laikas, prieš spustelėdami @8 palaukite, kol jis baigsis.
+Programoje „FuzeVPN“ iš naujo prisijunkite prie tos pačios paskyros ir tęskite veiksmą.
+Spustelėkite @1, kad patikrintumėte išsaugotą seansą. Jei reikia, įprastame „Linux“ seanse vėl atverkite „FuzeVPN“.
+Dar kartą spustelėkite @9. Prieš perduodami kompiuterį kitam asmeniui įsitikinkite, kad rodomas prisijungimo langas.
+„Linux“ sistemoje nustatykite numatytąją naršyklę, patikrinkite, ar ji atsidaro, ir spustelėkite @10.
+Grįžkite į „FuzeVPN“ ir pasirinkite prisijungimą el. pašto adresu ir slaptažodžiu.
+Užverkite ankstesnius prisijungimo skirtukus. Programoje „FuzeVPN“ spustelėkite @10 ir užbaikite užklausą naujame skirtuke.
+Patikrinkite, prie kurios paskyros prisijungėte naršyklėje. Programoje „FuzeVPN“ pradėkite prisijungimą iš naujo ir patvirtinkite tik savo užklausą.
+Atverkite @11 ir patikrinkite su jūsų el. pašto adresu susietą prenumeratą. Jei reikia ją pratęsti, spustelėkite @12.
+Atverkite @12 ir patikrinkite mokėjimą. Jei sąskaitą jau apmokėjote, prieš mokėdami dar kartą kreipkitės į pagalbos tarnybą.
+Patikrinkite interneto ryšį ir iš naujo įkelkite @11. Jei būsena vis dar nerodoma, patikrinkite prenumeratą svetainėje.
+Pasirinkite vietą ir spustelėkite @13. Tada patikrinkite sąrašą skiltyje @14.
+Skiltyje @14 pasirinkite nebenaudojamą įrenginį ir spustelėkite @15. Prieš patvirtindami patikrinkite pavadinimą, tada iš naujo prijunkite naują įrenginį.
+Atverkite @14 ir spustelėkite @3. Jei pranešimas nedingsta, patikrinkite, ar prisijungėte prie tinkamos paskyros.
+Patikrinkite interneto ryšį, atnaujinkite sąrašą ir dar kartą bandykite pašalinti įrenginį tik jei jis vis dar sąraše.
+Tame įrenginyje vėl atverkite „FuzeVPN“ ir įsitikinkite, kad VPN atjungtas. Jei valymas vis dar nebaigtas, kreipkitės į pagalbos tarnybą.
+Vėl prisijunkite prie pradinės paskyros. Jei norite naudoti kitą paskyrą, pasirinkite @16, jei ši parinktis siūloma. Šis veiksmas pakeis vietinę VPN tapatybę.
+Patikrinkite, prie kurios paskyros prisijungėte, tada šiam kompiuteriui spustelėkite @16. Vėl prisijunkite prie VPN.
+Atsijungę nuo VPN atverkite @5, pasirinkite „WireGuard“ ir vėl pradėkite atnaujinimą.
+Įprastame „Linux“ seanse vėl atverkite „FuzeVPN“ ir bandykite dar kartą. Jei registracija vėl nepavyksta, prieš pašalindami įrenginį kreipkitės į pagalbos tarnybą.
+Pristabdykite veiklą, kuriai reikia apsaugos. Pasirinkite kitą vietą, spustelėkite @13 ir prieš tęsdami palaukite, kol bus rodoma būsena @17.
+Kad liktumėte apsaugoti, palikite įjungtą apsaugos jungiklį ir vėl bandykite prisijungti. Jei norite naudotis internetu be VPN, spustelėkite @4 tik jei sutinkate išjungti apsaugą.
+Palikite „FuzeVPN“ atvertą, kol veiksmas bus baigtas. Jei veiksmą nutrauksite spustelėdami @4, taip pat išjungsite VPN apsaugos priemones.
+Nedelsdami pristabdykite veiklą, kuriai reikia apsaugos. Atkurkite VPN ryšį ir prieš tęsdami palaukite, kol bus rodoma būsena @17. Kad kitą kartą nutrūkus ryšiui būtų blokuojamas visas srautas, įjunkite apsaugos jungiklį ir nesirinkite padalytojo tunelio parinkties @51. Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Pristabdykite veiklą, kuriai reikia apsaugos, spustelėkite @4 ir sulaukite patvirtinimo. Vėl prisijunkite prie VPN ir patikrinkite, ar rodoma būsena @17.
+Kol kas netęskite veiklos, kuriai reikia apsaugos. Dar kartą patikrinkite VPN būseną. Jei ji vis dar nežinoma, kreipkitės į pagalbos tarnybą.
+Jei norite sustabdyti VPN, spustelėkite @4. Prieš uždarydami „FuzeVPN“ sulaukite patvirtinimo.
+Šiame kompiuteryje pradėkite aktyvų vietinį seansą. Jei reikia, paprašykite administratoriaus įtraukti jus į grupę fuzevpn, tada atsijunkite nuo „Linux“ ir vėl prisijunkite.
+Paprašykite prisijungusio naudotojo atjungti VPN savo seanse. Jei reikia, administratorius, įspėjęs kitus naudotojus, gali vykdyti komandą @19. VPN bus atjungtas visame kompiuteryje.
+Įspėkite kitus naudotojus ir spustelėkite @4, kad atlaisvintumėte kompiuterio VPN ryšį. Vėl prisijunkite prie VPN naudodami savo paskyrą.
+Terminale vykdykite @48, tada vėl atverkite „FuzeVPN“. Jei tinklas vis dar užblokuotas ir sutinkate išjungti viso kompiuterio apsaugą, sustabdykite tarnybą komanda @21, vykdykite @22 ir vėl paleiskite tarnybą komanda @20. Vėl prisijunkite prie VPN.
+Palaukite, kol bus automatiškai bandoma dar kartą. Jei tinklas tebėra užblokuotas, įspėkite kitus naudotojus ir pristabdykite veiklą, kuriai reikia apsaugos. Norėdami išjungti viso kompiuterio apsaugą, iš eilės vykdykite @21, @22 ir @20. Tada vėl prisijunkite prie VPN.
+Užverkite ir vėl atverkite „FuzeVPN“. Jei tarnyba vis dar nepasiekiama, paprašykite administratoriaus vykdyti @20.
+Šiek tiek palaukite ir prieš kartodami komandą programoje patikrinkite VPN būseną.
+Naudodami savo distribucijos paketų tvarkytuvę atnaujinkite „FuzeVPN“ programą ir tarnybą, tada vėl atverkite programą.
+Įprastame „Linux“ seanse vėl atverkite „FuzeVPN“. Jei saugykla vis dar nepasiekiama, prieš šalindami duomenis kreipkitės į pagalbos tarnybą.
+Palaukite, kol bus baigtas paleidimas arba vykdomas veiksmas. Jei įmanoma, sistemos dėkle vėl atverkite „FuzeVPN“ langą, tada bandykite dar kartą.
+Spustelėkite @23, pasirinkite @24 ir ieškokite šalies arba miesto.
+Patikrinkite interneto ryšį ir spustelėkite @2. Jei sąrašas vis dar tuščias, išbandykite protokolo parinktį @25.
+Atverkite @26, pasirinkite miestą arba serverį ir spustelėkite @13.
+Skiltyje @26 atnaujinkite sąrašą ir pasirinkite kitą serverį tame pačiame arba gretimame mieste.
+Atnaujinkite vietų sąrašą ir patikrinkite pagrindiniame ekrane nurodytą serverį. Jei reikia konkrečios šalies, prieš tęsdami sulaukite jos patvirtinimo.
+Pasirinkite kitą vietovę, kurioje palaikomas jūsų protokolas. Jei norite išlaikyti tą patį miestą, atsijunkite nuo VPN ir skiltyje @5 pasirinkite @25. Jei @25 jau pasirinkta, rinkitės „OpenVPN“.
+Atnaujinkite vietoves. Jei pranešimas nedingsta, atsijunkite nuo VPN ir skiltyje @5 pasirinkite @25. Jei @25 jau pasirinkta, rinkitės „OpenVPN“.
+Pasirinkite kitą vietovę. Parinktis @25 niekada nebando „OpenVPN“: jei norite išlaikyti šį miestą, atsijunkite nuo VPN, skiltyje @5 pasirinkite „OpenVPN“ ir vėl prisijunkite.
+Pasirinkite kitą vietą, kurioje palaikomas jūsų protokolas. Jei norite išlaikyti tą patį miestą, atsijunkite nuo VPN ir skiltyje @5 pasirinkite @25.
+Palikite programą atvertą, patikrinkite interneto ryšį ir spustelėkite @27. Sulaukite naujos vietos patvirtinimo.
+Palaukite, kol bus baigta keisti vietą. Prieš pasirinkdami kitą vietą spustelėkite @27.
+Palikite „FuzeVPN“ atvertą, kol vieta bus pakeista, ir prieš užverdami programą patikrinkite rodomą vietą.
+Spustelėkite @2, vėl pasirinkite vietą ir bandykite dar kartą. Jei reikia, pasirinkite kitą serverį.
+Atnaujinkite eigos informaciją. Jei vietos pakeisti vis dar nepavyksta, kreipkitės į pagalbos tarnybą ir nurodykite pasirinktą miestą bei bandymo laiką.
+Palaukite, kol VPN bus atjungtas, atverkite @5 ir pasirinkite protokolą. Jei abejojate, pasirinkite @25, tada vėl prisijunkite prie VPN.
+Išbandykite kitą vietą. Jei problema išlieka, atsijunkite nuo VPN, skiltyje @5 rankiniu būdu pasirinkite „OpenVPN“ ir vėl prisijunkite.
+Išbandykite kitą vietovę. Jei problema išlieka, atsijunkite nuo VPN, skiltyje @5 pasirinkite @25 ir vėl prisijunkite: ši parinktis išbando ir režimą @41, jei jis pasiekiamas. Jei @25 jau pasirinkta, išbandykite kitą patikimą tinklą.
+Palikite įjungtą apsaugos jungiklį. Patikrinkite „Wi-Fi“ ryšį arba tinklo kabelį ir vėl bandykite prisijungti prie VPN.
+Patikrinkite interneto ryšį. Atnaujinkite vietų sąrašą ir išbandykite kitą „WireGuard“ serverį.
+Pasirinkite kitą serverį ir vėl bandykite užmegzti „WireGuard“ ryšį. Jei prisijungti vis dar nepavyksta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Pristabdykite veiklą, kuriai reikia apsaugos. Vėl atverkite „FuzeVPN“ ir dar kartą bandykite prisijungti. Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+VPN protokolo nuostatose pasirinkite @25 ir vėl prisijunkite. Norimą protokolą dar kartą išbandykite vėliau.
+Naudodami savo distribucijos paketų tvarkytuvę atnaujinkite „FuzeVPN“, tada vėl atverkite programą ir pasirinkite norimą protokolą.
+Prijunkite šį kompiuterį prie kito patikimo tinklo ir iš naujo paleiskite režimą @41, kad atnaujintumėte prieigos duomenis.
+Kelias minutes nebandykite jungtis, tada bandykite dar vieną kartą.
+Išbandykite kitą vietovę, tada rankiniu būdu pasirinkite „OpenVPN“. Jei prisijungti vis dar nepavyksta, išbandykite kitą patikimą tinklą. Jei netinka joks tinklas, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Įdiekite 2.5 arba naujesnę paketo openvpn versiją. Sistemoje „Debian“ arba „Ubuntu“ vykdykite @29. Sistemoje „Fedora“ vykdykite @30. Tada vėl bandykite prisijungti.
+Patikrinkite, ar paketas openvpn įdiegtas ir atnaujintas. Vėl atverkite „FuzeVPN“ ir bandykite dar kartą. Jei reikia, pasirinkite @25.
+Prisijunkite prie paskyros, kuriai priklauso šis įrenginys, ir spustelėkite @31.
+Patikrinkite aktyvią paskyrą ir spustelėkite @31, jei ši parinktis siūloma. Jei problema išlieka, kreipkitės į pagalbos tarnybą.
+Jei norite toliau blokuoti ryšį, palikite įjungtą apsaugos jungiklį. Vėl bandykite užmegzti „OpenVPN“ ryšį. Jei atnaujinti vėl nepavyksta, kreipkitės į pagalbos tarnybą.
+Vėl bandykite prisijungti naudodami esamą profilį. Jei „FuzeVPN“ siūlo @31, pasinaudokite šia parinktimi.
+Šiek tiek palaukite ir vėl bandykite užmegzti „OpenVPN“ ryšį nekurdami naujo įrenginio.
+Bandykite vėliau arba VPN protokolo nuostatose pasirinkite @25.
+Dar vieną kartą bandykite užmegzti „OpenVPN“ ryšį. Jei liudijimas vis dar nepatvirtintas, kreipkitės į pagalbos tarnybą.
+Patikrinkite „Linux“ datą ir laiką. Bandykite dar kartą patikimame tinkle. Jei įspėjimas nedingsta, nebandykite jungtis priverstinai ir kreipkitės į pagalbos tarnybą.
+Pasirinkite kitą „OpenVPN“ serverį. Jei vėl viršijamas laukimo laikas, išbandykite kitą patikimą tinklą.
+Atnaujinkite „OpenVPN“ ir „FuzeVPN“, tada bandykite dar kartą. Kol kas skiltyje @5 galite pasirinkti „WireGuard“.
+Vėl atverkite @5, dar kartą pakeiskite parinktį ir iš naujo atvėrę programą patikrinkite, ar pasirinkimas išliko.
+Atnaujinkite vietų sąrašą, vėl pasirinkite serverį ir iš naujo atvėrę programą patikrinkite parankinius arba savo pasirinkimą.
+Pristabdykite veiklą, kuriai reikia apsaugos, spustelėkite @4, pakeiskite norimas nuostatas ir vėl prisijunkite prie VPN.
+Atsijungę nuo VPN atverkite @5, tada @32. Patikrinkite kiekvieną apsaugą ir pakeiskite tas, kurios jums netinka: kiekvienas pakeitimas išsaugomas iš karto. Jei visos tinka, vieną pakeiskite ir vėl grąžinkite į ankstesnę būseną, kad nustatymai būtų išsaugoti iš naujo. Tada vėl prisijunkite prie VPN.
+Bandykite dar kartą. Jei pranešimas vėl pasirodo, iš naujo atverkite „FuzeVPN“ ir pašalinkite nebereikalingus diapazonus: sąraše gali būti ne daugiau kaip 16 diapazonų. Taip pat patikrinkite, ar diskas nepilnas.
+Naudodami savo distribucijos paketų tvarkytuvę atnaujinkite „FuzeVPN“, tada vėl atverkite programą. Jei pranešimas nedingsta ir sutinkate ištrinti abu adresų sąrašus, terminale vykdykite @43, vėl atverkite „FuzeVPN“ ir skiltyje @33 iš naujo įveskite savo adresus.
+Įveskite adresą, pvz., @34, arba intervalą, pvz., @35, be domeno vardo ir prievado.
+Nurodykite tikrąjį norimo įrenginio arba tinklo adresą. Nenaudokite vietinio grįžtamojo ryšio adreso, pvz., @36.
+Patikrinkite esamą sąrašą. Jei adresas arba intervalas jame jau yra, palikite tik vieną įrašą.
+Prieš pridėdami kitą intervalą pašalinkite nebereikalingą. Patikrinkite, ar pasirinktas režimas vis dar atitinka jūsų poreikius.
+Pridėkite norimą adresą arba intervalą ir prieš vėl prisijungdami patikrinkite skaidomojo tuneliavimo režimą.
+Patikrinkite ryšį, vėl atverkite @5 ir patikrinkite parinkties @37 būseną. Jei nuostata vis dar nepasiekiama, bandykite vėliau.
+Perskaitykite po šia antrašte rodomą pranešimą ir suraskite jį šiame žinyne. Jei jo čia nėra, terminale vykdykite @42, atverkite @6, tada @40 ir išsiųskite rezultatą.
+Šiek tiek palaukite, tada užverkite ir vėl atverkite „FuzeVPN“. Jei niekas nepasikeičia, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Patikrinkite interneto ryšį ir bandykite dar kartą. Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Patikrinkite „Wi-Fi“ ryšį arba tinklo kabelį ir bandykite dar kartą. Jei reikia, išbandykite kitą patikimą tinklą.
+Palaukite minutę: pranešimas dings, kai nustatymai bus atkurti. Jei jis nedingsta, terminale vykdykite @44. Jei svetainės vis dar neatsidaro, atjunkite ir vėl prijunkite „Wi-Fi“ arba tinklo kabelį.
+Terminale vykdykite @45. Jei rodoma raidė @46, atrakinkite failą komanda @47 ir vėl prisijunkite prie VPN. Taip pat patikrinkite, ar diskas nepilnas. Naudojant kitą serverį arba kitą protokolą įvyktų ta pati klaida.
+Spustelėkite @49: „FuzeVPN“ pridės šį kompiuterį prie jūsų paskyros ir prisijungs. Jei jis jau buvo paskyroje ir jį pašalinote ne jūs, patikrinkite sąrašą skiltyje @14, tada „FuzeVPN“ svetainėje nustatykite slaptažodį iš naujo.
+Skiltyje @14 raskite šį kompiuterį, spustelėkite @50 ir patvirtinkite. Tada spustelėkite @13: „FuzeVPN“ sukurs naujus raktus.
+Skiltyje @14 pažiūrėkite, kokia šio kompiuterio vietovė. Jei norite ją palikti, dar kartą pasirinkite ją skiltyje @26 ir vėl prisijunkite. Jei norite ją pakeisti, atnaujinkite „FuzeVPN“ ir bandykite dar kartą. Jei pranešimas vėl pasirodo, spustelėkite @50 ir patvirtinkite. Tada pasirinkite naują vietovę ir spustelėkite @13.
+Palaukite, kol baigsis kitas prisijungimas, pradėtas terminale arba kitame seanse. Tada vėl prisijunkite programoje „FuzeVPN“.
+Palaukite minutę: ryšys gali atsikurti savaime. Jei neatsikuria, patikrinkite „Wi-Fi“ ryšį arba tinklo kabelį ir spustelėkite @1. Jei problema išlieka, pasirinkite kitą vietovę ir bandykite dar kartą.
+Atjunkite kitus VPN: programas, VPN ryšius „Linux“ tinklo nustatymuose ir kartu su kompiuteriu paleidžiamas tarnybas. Tada „FuzeVPN“ per kelias sekundes atkurs ryšį. Jei nerandate tos programos, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Kad liktumėte apsaugoti, atverkite svetainę kitame įrenginyje, pavyzdžiui, telefone. Kitu atveju pristabdykite veiklą, kuriai reikia apsaugos, spustelėkite @4, atverkite svetainę, tada vėl prisijunkite prie VPN.
+Naudodami savo distribucijos paketų tvarkytuvę atnaujinkite „FuzeVPN“, tada iš naujo paleiskite kompiuterį. Paskui pakeiskite nustatymą.
+Dabartiniam ryšiui tebetaikomi ankstesni nustatymai. Jei norite pakeitimą pritaikyti dabar, pristabdykite veiklą, kuriai reikia apsaugos, spustelėkite @4 ir vėl prisijunkite prie VPN.
+Atsijungę nuo VPN atverkite @5, tada @32. Skiltyje @33 pašalinkite diapazoną, į kurį patenka VPN adresas (paprastai jis plačiausias), arba pakeiskite jį tik reikalingais adresais. Tada vėl prisijunkite prie VPN.
+Prisijunkite prie kito „Wi-Fi“ tinklo arba mobiliojo viešosios prieigos taško ir bandykite dar kartą. Jei pranešimas vėl pasirodo, sustabdykite konteinerius ir virtualiąsias mašinas: galbūt jų tinklas naudoja tą patį adresą.
+Jei jums reikia šios apsaugos, atsijunkite nuo VPN. Skiltyje @33 pasirinkite @52 arba išjunkite padalytąjį tunelį, tada vėl prisijunkite prie VPN.
+Spustelėkite @24, kad pasirinktumėte kitą serverį. Jei jums reikia P2P, vietoves atnaujinkite vėliau.
+Atverkite naršyklę ir patvirtinkite prisijungimą tinklo puslapyje. Jei puslapis nepasirodo, atjunkite ir vėl prijunkite „Wi-Fi“ arba tinklo kabelį. Tada bandykite dar kartą programoje „FuzeVPN“.
+Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.

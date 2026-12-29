@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 import 'package:fuzevpn_linux/core/diagnostics_bridge.dart';
 import 'package:fuzevpn_linux/core/diagnostics_controller.dart';
@@ -71,7 +72,7 @@ class _Bridge extends DiagnosticsBridge {
 }
 
 class _Delivery extends DiagnosticsController {
-  _Delivery({this.consent = true});
+  _Delivery({this.consent = true}) : super(appVersion: BrandConfig.appVersion);
   final sent = <FrozenDiagnosticReport>[];
   bool consent;
   bool receive = true;
@@ -239,7 +240,7 @@ void main() {
       await controller.runCompleteDiagnostic();
       expect(delivery.sent, hasLength(1));
       final report = delivery.sent.single;
-      expect(report.json['app_version'], '1.3.1');
+      expect(report.json['app_version'], BrandConfig.appVersion);
       expect((report.json['checks'] as List).single['result'], 'passed');
       final support = supportOf(report);
       expect((support['service'] as Map)['state'], 'stopped');

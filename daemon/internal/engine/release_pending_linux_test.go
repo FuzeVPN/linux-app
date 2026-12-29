@@ -109,16 +109,16 @@ func TestReleasePendingWhileTheRemovalFails(t *testing.T) {
 	}
 }
 
-// Without nft nothing was installed: a failed removal blocks nothing, and
-// the watchdog does not retry it.
+// Without nft nothing was installed: a failed removal blocks nothing, is no
+// error, and the watchdog does not retry it.
 func TestReleasePendingFalseWithoutNft(t *testing.T) {
 	e := apiTestEngine(t)
 	ctx := context.Background()
 	result := errors.New("nft not found: install the nftables package")
 	removals := stubTableRemoval(t, false, &result)
 	stubTablePresent(t, false, result)
-	if err := e.applyFirewall(ctx); err == nil {
-		t.Fatal("removal reported as done")
+	if err := e.applyFirewall(ctx); err != nil {
+		t.Fatalf("nothing was ever installed, but the removal reports %v", err)
 	}
 	releasePendingTestCheck(t, e, "no nft", false)
 	w := watchdogState{tick: 1}
@@ -160,8 +160,8 @@ func TestNoReleasePendingWithoutATable(t *testing.T) {
 		result := refused
 		removals := stubTableRemoval(t, true, &result)
 		stubTablePresent(t, false, refused)
-		if err := e.applyFirewall(ctx); err == nil {
-			t.Fatal("removal reported as done")
+		if err := e.applyFirewall(ctx); err != nil {
+			t.Fatalf("nothing was ever installed, but the removal reports %v", err)
 		}
 		releasePendingTestCheck(t, e, "nothing installed by this run", false)
 		w := watchdogState{tick: 1}

@@ -2546,6 +2546,15 @@ class _MarkerStore extends enrollment.FakeSecureStore {
   // Every write of the marker, a clear being recorded as null.
   final renewalWrites = <String?>[];
 
+  String? storedByServer;
+
+  @override
+  Future<bool> openVpnRenewalStoredByServer() async =>
+      storedByServer != null && storedByServer == renewalCsrSha256;
+  @override
+  Future<void> markOpenVpnRenewalStoredByServer(String csrSha256) async =>
+      storedByServer = csrSha256;
+
   @override
   Future<String?> openVpnRenewalDeviceId() async => renewalDevice;
 

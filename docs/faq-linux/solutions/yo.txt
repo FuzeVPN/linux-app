@@ -1,0 +1,123 @@
+Sopọ̀ mọ́ Wi-Fi lẹ́ẹ̀kan sí i tàbí tún okùn nẹ́tíwọ́ọ̀kì so mọ́ ẹ̀rọ. Rí i pé o lè ṣí ojúlé kan, lẹ́yìn náà tẹ @1.
+Mú ìsopọ̀ íńtánẹ́ẹ̀tì rẹ padà, kí o sì tẹ @2 bí àtòjọ náà bá ṣì ṣófo.
+Tún sopọ̀ mọ́ íńtánẹ́ẹ̀tì, lẹ́yìn náà tẹ @3.
+Pa àwọn ìṣàfilọ́lẹ̀ tó nílò ààbò dé. Bí o bá gbà láti lo íńtánẹ́ẹ̀tì láìsí VPN, tẹ @4, ṣí aṣàwákiri kí o sì fọwọ́ sí ìbéèrè lórí ojú ìwé nẹ́tíwọ́ọ̀kì náà. Tún VPN so pọ̀ kí o tó tẹ̀ síwájú pẹ̀lú iṣẹ́ rẹ.
+Nínú @5, yan @41 bí ó bá wà. Bí o kò bá ṣì lè lo iṣẹ́ náà, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán.
+Ṣàyẹ̀wò ọjọ́, àkókò àti agbègbè àkókò nínú ètò Linux. Tan àtúnṣe àkókò aládàáṣiṣẹ́ tàbí kí o fúnra rẹ ṣàtúnṣe àkókò, lẹ́yìn náà tún gbìyànjú láti sopọ̀.
+Láti wà lábẹ́ ààbò, ṣí ètò ọjọ́ àti àkókò Linux, pa àtúnṣe àkókò aládàáṣiṣẹ́, fúnra rẹ ṣàtúnṣe àkókò kí o sì tún gbìyànjú láti sopọ̀. Lẹ́yìn tí o bá ti sopọ̀, tún tan àtúnṣe àkókò aládàáṣiṣẹ́. Bí o bá gbà láti lo íńtánẹ́ẹ̀tì láìsí VPN fún ìgbà díẹ̀, tẹ @4 dípò bẹ́ẹ̀, rí i pé àtúnṣe àkókò aládàáṣiṣẹ́ wà ní títàn, dúró kí aago ṣe ìmúṣiṣẹ́pọ̀, lẹ́yìn náà tún sopọ̀.
+Ṣí ojúlé kan nínú aṣàwákiri. Bí íńtánẹ́ẹ̀tì bá ń ṣiṣẹ́, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán, kí o sì tún gbìyànjú láti sopọ̀ mọ́ FuzeVPN.
+Dúró fún ìṣẹ́jú díẹ̀, lẹ́yìn náà tún gbìyànjú láti sopọ̀. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣí @6.
+Tẹ @7 nínú FuzeVPN kí o sì parí wíwọlé sí àkọọ́lẹ̀ rẹ kí o tó tẹ̀ síwájú.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná. Tẹ @4, wọ àkọọ́lẹ̀ tí o fẹ́, lẹ́yìn náà tún VPN tàn.
+Ṣàyẹ̀wò àdírẹ́sì ímeèlì, bí àwọn kọ́kọ́rọ́ àtẹ̀wé ṣe tò àti àwọn lẹ́tà ńlá. Bí ó bá yẹ, tún ọ̀rọ̀ aṣínà rẹ ṣe lórí ojúlé FuzeVPN.
+Dúró fún ìṣẹ́jú díẹ̀, lẹ́yìn náà tẹ @1. Bí ìsopọ̀ náà kò bá tíì pé, tún FuzeVPN bẹ̀rẹ̀.
+Dúró kí àkókò tí a fi hàn parí kí o tó tún gbìyànjú lẹ́ẹ̀kan ṣoṣo.
+Ṣí ímeèlì tuntun jù lọ láti ọ̀dọ̀ FuzeVPN kí o sì tẹ ìjápọ̀ ìmúdájú. Ṣàyẹ̀wò àpò ímeèlì àìfẹ́ tàbí tẹ @8, lẹ́yìn náà tún wọlé.
+Ṣàyẹ̀wò àpò ìwọlé àti àpò ímeèlì àìfẹ́ rẹ. Bí àkókò ìdúró bá wà, dúró kí ó parí kí o tó tẹ @8.
+Tún lo àkọọ́lẹ̀ kan náà láti wọlé sí FuzeVPN, lẹ́yìn náà tẹ̀ síwájú pẹ̀lú ohun tí ò ń ṣe.
+Tẹ @1 láti ṣàyẹ̀wò ìgbà wíwọlé tí a fi pamọ́. Bí ó bá yẹ, tún FuzeVPN ṣí láti inú àkọọ́lẹ̀ Linux tí o máa ń lò.
+Tún tẹ @9. Rí i pé ojú ìwé ìwọlé hàn kí o tó fi kọ̀ǹpútà náà sílẹ̀ fún ẹlòmíràn.
+Yan aṣàwákiri àkọ́kọ́ nínú Linux, rí i pé ó ń ṣí, lẹ́yìn náà tẹ @10.
+Padà sínú FuzeVPN kí o sì yan láti wọlé pẹ̀lú ímeèlì àti ọ̀rọ̀ aṣínà rẹ.
+Pa àwọn táàbù ìwọlé àtijọ́ dé. Tẹ @10 láti inú FuzeVPN kí o sì parí ìbéèrè náà nínú táàbù tuntun.
+Ṣàyẹ̀wò àkọọ́lẹ̀ tí o ṣí nínú aṣàwákiri. Tún ìwọlé bẹ̀rẹ̀ láti inú FuzeVPN kí o sì fọwọ́ sí ìbéèrè tirẹ nìkan.
+Ṣí @11 kí o sì ṣàyẹ̀wò ìforúkọsílẹ̀ iṣẹ́ tó so mọ́ àdírẹ́sì ímeèlì rẹ. Bí ó bá yẹ, tẹ @12 láti sọ ọ́ di tuntun.
+Ṣí @12 kí o sì ṣàyẹ̀wò ìsanwó náà. Bí o bá ti san owó náà, kàn sí ẹ̀ka ìrànlọ́wọ́ kí o tó tún sanwó.
+Ṣàyẹ̀wò ìsopọ̀ íńtánẹ́ẹ̀tì rẹ kí o sì tún @11 ṣí. Bí ipò ìforúkọsílẹ̀ rẹ kò bá ṣì hàn, ṣàyẹ̀wò rẹ̀ lórí ojúlé náà.
+Yan ibì kan kí o sì tẹ @13. Lẹ́yìn náà, ṣàyẹ̀wò àtòjọ nínú @14.
+Nínú @14, yan ẹ̀rọ tí o kò lò mọ́ kí o sì tẹ @15. Ṣàyẹ̀wò orúkọ rẹ̀ kí o tó fọwọ́ sí i, lẹ́yìn náà tún ẹ̀rọ tuntun náà so pọ̀.
+Ṣí @14 kí o sì tẹ @3. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, rí i pé àkọọ́lẹ̀ tó tọ́ ni o wọ̀.
+Ṣàyẹ̀wò íńtánẹ́ẹ̀tì, sọ àtòjọ náà di tuntun. Tún gbìyànjú láti yọ ẹ̀rọ náà kúrò kìkì bí ó bá ṣì wà nínú àtòjọ.
+Tún FuzeVPN ṣí lórí ẹ̀rọ náà kí o sì rí i pé ìsopọ̀ VPN ti gé. Kàn sí ẹ̀ka ìrànlọ́wọ́ bí ìmúkúrò náà kò bá tíì pé.
+Tún wọ àkọọ́lẹ̀ àkọ́kọ́. Láti lo àkọọ́lẹ̀ mìíràn, yan @16 bí ó bá wà. Ìgbésẹ̀ yìí yóò rọ́pò ìdánimọ̀ VPN lórí ẹ̀rọ yìí.
+Ṣàyẹ̀wò àkọọ́lẹ̀ tí o wọ̀, lẹ́yìn náà tẹ @16 fún kọ̀ǹpútà yìí. Tún VPN so pọ̀.
+Lẹ́yìn tí ìsopọ̀ VPN bá gé, ṣí @5, yan “WireGuard” kí o sì tún ìsọdọtun náà bẹ̀rẹ̀.
+Tún FuzeVPN ṣí nínú àkọọ́lẹ̀ Linux tí o máa ń lò kí o sì tún gbìyànjú. Bí ìforúkọsílẹ̀ bá tún kùnà, kàn sí ẹ̀ka ìrànlọ́wọ́ kí o tó yọ ẹ̀rọ kankan kúrò.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná. Yan ibòmíràn, tẹ @13 kí o sì dúró kí ipò náà fi @17 hàn kí o tó tẹ̀ síwájú.
+Láti wà lábẹ́ ààbò, jẹ́ kí kill switch máa ṣiṣẹ́ kí o sì tún gbìyànjú láti sopọ̀. Láti lo íńtánẹ́ẹ̀tì láìsí VPN, tẹ @4 kìkì bí o bá gbà láti yọ ààbò náà kúrò.
+Fi FuzeVPN sílẹ̀ ní ṣíṣí títí iṣẹ́ náà yóò fi parí. Bí o bá lo @4 láti dá a dúró, yóò tún yọ àwọn ààbò VPN kúrò.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná lẹ́sẹ̀kẹsẹ̀. Mú ìsopọ̀ VPN padà kí o sì dúró kí ipò náà fi @17 hàn kí o tó tẹ̀ síwájú. Láti dí gbogbo ìrìnàjò dátà nígbà tí VPN bá tún já, tan kill switch, má sì ṣe ṣètò ọ̀nà VPN pínpín sí @51. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná, tẹ @4 kí o sì dúró de ìmúdájú. Tún VPN so pọ̀ kí o sì rí i pé ipò náà fi @17 hàn.
+Má ṣe bẹ̀rẹ̀ àwọn iṣẹ́ tó nílò ààbò síbẹ̀. Tún ṣàyẹ̀wò ipò VPN. Bí ipò náà kò bá ṣì ṣe kedere, kàn sí ẹ̀ka ìrànlọ́wọ́.
+Bí o bá fẹ́ dá VPN dúró, tẹ @4. Dúró de ìmúdájú kí o tó jáde kúrò ní FuzeVPN.
+Wọlé ní tààrà lórí kọ̀ǹpútà yìí kí ìgbà ìlò rẹ lè ṣiṣẹ́. Bí ó bá yẹ, ní kí alábòójútó fi ọ́ kún ẹgbẹ́ fuzevpn, lẹ́yìn náà jáde kúrò nínú Linux kí o sì tún wọlé.
+Ní kí ẹni tó wọlé gé ìsopọ̀ VPN láti inú àkọọ́lẹ̀ rẹ̀. Bí ó bá yẹ, alábòójútó lè ṣiṣẹ́ àṣẹ @19 lẹ́yìn tó bá ti sọ fún àwọn aṣàmúlò yòókù. Ìsopọ̀ náà yóò gé fún gbogbo kọ̀ǹpútà náà.
+Sọ fún àwọn aṣàmúlò yòókù, lẹ́yìn náà tẹ @4 kí VPN kọ̀ǹpútà náà lè wà fún lílò. Tún un so pọ̀ pẹ̀lú àkọọ́lẹ̀ rẹ.
+Nínú tẹ́mínà, ṣiṣẹ́ àṣẹ @48, lẹ́yìn náà tún FuzeVPN ṣí. Bí nẹ́tíwọ́ọ̀kì bá ṣì dí tí o sì gbà láti yọ ààbò gbogbo kọ̀ǹpútà kúrò, lo @21 láti dá iṣẹ́ náà dúró, ṣiṣẹ́ àṣẹ @22, lẹ́yìn náà lo @20 láti tún iṣẹ́ náà bẹ̀rẹ̀. Tún VPN so pọ̀.
+Dúró kí ètò náà tún gbìyànjú fúnra rẹ̀. Bí ìdènà náà bá ṣì wà, sọ fún àwọn aṣàmúlò yòókù kí o sì dá àwọn iṣẹ́ tó nílò ààbò dúró ná. Láti yọ ààbò gbogbo kọ̀ǹpútà kúrò, ṣiṣẹ́ àwọn àṣẹ @21, @22 àti @20 ní ìtẹ̀lé yẹn. Lẹ́yìn náà tún VPN so pọ̀.
+Pa FuzeVPN dé kí o sì tún un ṣí. Bí iṣẹ́ náà kò bá ṣì sí, ní kí alábòójútó ṣiṣẹ́ àṣẹ @20.
+Dúró díẹ̀ kí o sì ṣàyẹ̀wò ipò VPN nínú ìṣàfilọ́lẹ̀ kí o tó tún àṣẹ náà ṣiṣẹ́.
+Lo olùṣàkóso àkójọpọ̀ sọ́fitiwia ẹ̀yà rẹ láti ṣe ìmúdójúìwọ̀n ìṣàfilọ́lẹ̀ àti iṣẹ́ FuzeVPN, lẹ́yìn náà tún ìṣàfilọ́lẹ̀ náà ṣí.
+Tún FuzeVPN ṣí láti inú àkọọ́lẹ̀ Linux tí o máa ń lò. Bí o kò bá ṣì lè wọ ibi ìpamọ́, kàn sí ẹ̀ka ìrànlọ́wọ́ kí o tó pa dátà kankan rẹ́.
+Dúró kí ìbẹ̀rẹ̀ tàbí iṣẹ́ tó ń lọ lọ́wọ́ parí. Tún fèrèsé FuzeVPN ṣí láti orí ọ̀pá ètò bí ó bá wà, lẹ́yìn náà tún gbìyànjú.
+Tẹ @23, yan @24 kí o sì wá orílẹ̀-èdè tàbí ìlú náà.
+Ṣàyẹ̀wò ìsopọ̀ íńtánẹ́ẹ̀tì rẹ kí o sì tẹ @2. Bí àtòjọ náà bá ṣì ṣófo, gbìyànjú ìlànà ìsopọ̀ @25.
+Ṣí @26, yan ìlú tàbí sáfà kan, lẹ́yìn náà tẹ @13.
+Nínú @26, sọ àtòjọ di tuntun kí o sì yan sáfà mìíràn ní ìlú kan náà tàbí ní ìlú tó wà nítòsí.
+Sọ àtòjọ àwọn ibi di tuntun kí o sì ṣàyẹ̀wò sáfà tó hàn lójú ìbẹ̀rẹ̀. Bí o bá nílò orílẹ̀-èdè pàtó kan, dúró de ìmúdájú rẹ̀ kí o tó tẹ̀ síwájú.
+Yan ibòmíràn tó bá ìlànà ìsopọ̀ rẹ mu. Láti lo ìlú kan náà, gé ìsopọ̀ VPN kí o sì yan @25 nínú @5. Bí o bá ti yan @25 tẹ́lẹ̀, yan “OpenVPN”.
+Sọ àtòjọ àwọn ibi di tuntun. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, gé ìsopọ̀ VPN kí o sì yan @25 nínú @5. Bí o bá ti yan @25 tẹ́lẹ̀, yan “OpenVPN”.
+Yan ibòmíràn. @25 kì í gbìyànjú OpenVPN rárá: láti máa lo ìlú yìí, gé ìsopọ̀ VPN, yan “OpenVPN” nínú @5, lẹ́yìn náà tún sopọ̀.
+Yan ibòmíràn tó bá ìlànà ìsopọ̀ rẹ mu. Láti lo ìlú kan náà, gé ìsopọ̀ VPN kí o sì yan @25 nínú @5.
+Fi ìṣàfilọ́lẹ̀ náà sílẹ̀ ní ṣíṣí, ṣàyẹ̀wò íńtánẹ́ẹ̀tì, lẹ́yìn náà tẹ @27. Dúró de ìmúdájú ibi tuntun náà.
+Dúró kí ìyípadà tó ń lọ lọ́wọ́ parí. Tẹ @27 kí o tó yan ibi mìíràn.
+Fi FuzeVPN sílẹ̀ ní ṣíṣí títí ìyípadà yóò fi parí kí o sì ṣàyẹ̀wò ibi tí a fi hàn kí o tó pa ìṣàfilọ́lẹ̀ náà dé.
+Tẹ @2, tún yan ibi náà kí o sì tún gbìyànjú. Bí ó bá yẹ, yan sáfà mìíràn.
+Sọ ìsọfúnni ìtẹ̀lé di tuntun. Bí ìyípadà náà bá ṣì dúró sí ojú kan, kàn sí ẹ̀ka ìrànlọ́wọ́ kí o sì sọ ìlú tí o béèrè fún àti àkókò tí o gbìyànjú.
+Dúró kí ìsopọ̀ VPN gé, ṣí @5 kí o sì yan ìlànà ìsopọ̀ kan. Bí o kò bá dá ọ lójú, yan @25, lẹ́yìn náà tún VPN so pọ̀.
+Gbìyànjú ibòmíràn. Bí ìṣòro náà bá ṣì wà, gé ìsopọ̀ VPN kí o sì fúnra rẹ yan “OpenVPN” nínú @5, lẹ́yìn náà tún sopọ̀.
+Gbìyànjú ibòmíràn. Bí ìṣòro náà bá ṣì wà, gé ìsopọ̀ VPN, yan @25 nínú @5, lẹ́yìn náà tún sopọ̀: àṣàyàn yìí tún máa ń gbìyànjú ipò @41 bí ó bá wà. Bí o bá ti yan @25 tẹ́lẹ̀, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán.
+Jẹ́ kí kill switch máa ṣiṣẹ́. Ṣàyẹ̀wò Wi-Fi tàbí okùn nẹ́tíwọ́ọ̀kì, lẹ́yìn náà tún gbìyànjú láti so VPN pọ̀.
+Ṣàyẹ̀wò ìsopọ̀ íńtánẹ́ẹ̀tì rẹ. Sọ àtòjọ àwọn ibi di tuntun kí o sì gbìyànjú sáfà WireGuard mìíràn.
+Yan sáfà mìíràn kí o sì tún gbìyànjú láti sopọ̀ mọ́ WireGuard. Bí ìsopọ̀ bá tún kùnà, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná. Tún FuzeVPN ṣí kí o sì tún gbìyànjú láti sopọ̀. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Yan @25 nínú ètò ìlànà ìsopọ̀ VPN, lẹ́yìn náà tún sopọ̀. Tún gbìyànjú ìlànà tí o fẹ́ nígbà mìíràn.
+Lo olùṣàkóso àkójọpọ̀ sọ́fitiwia ẹ̀yà rẹ láti ṣe ìmúdójúìwọ̀n FuzeVPN, lẹ́yìn náà tún ìṣàfilọ́lẹ̀ náà ṣí kí o sì yan ìlànà ìsopọ̀ tí o fẹ́.
+So kọ̀ǹpútà yìí mọ́ nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán kí o sì tún ipò @41 bẹ̀rẹ̀ láti sọ àwọn àṣẹ ìwọlé di tuntun.
+Dúró fún ìṣẹ́jú díẹ̀ láìtún ìsopọ̀ bẹ̀rẹ̀, lẹ́yìn náà tún gbìyànjú lẹ́ẹ̀kan ṣoṣo.
+Gbìyànjú ibòmíràn, lẹ́yìn náà fúnra rẹ yan “OpenVPN”. Bí ìsopọ̀ bá tún kùnà, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán. Bí kò bá sí nẹ́tíwọ́ọ̀kì kankan tó ṣiṣẹ́, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Fi àkójọpọ̀ openvpn ẹ̀yà 2.5 tàbí èyí tó tuntun jù ú lọ sí ẹ̀rọ. Lórí Debian tàbí Ubuntu, lo @29. Lórí Fedora, lo @30. Lẹ́yìn náà tún gbìyànjú láti sopọ̀.
+Rí i pé a ti fi àkójọpọ̀ openvpn sí ẹ̀rọ àti pé ó ti wà ní ìmúdójúìwọ̀n. Tún FuzeVPN ṣí kí o sì tún gbìyànjú. Bí ó bá yẹ, yan @25.
+Wọ àkọọ́lẹ̀ tí ẹ̀rọ yìí jẹ́ tirẹ̀, lẹ́yìn náà tẹ @31.
+Ṣàyẹ̀wò àkọọ́lẹ̀ tí ò ń lò, lẹ́yìn náà tẹ @31 bí ó bá wà. Bí ìṣòro náà bá ṣì wà, kàn sí ẹ̀ka ìrànlọ́wọ́.
+Jẹ́ kí kill switch máa ṣiṣẹ́ bí o bá fẹ́ kí ìdènà náà dúró. Tún gbìyànjú láti sopọ̀ mọ́ OpenVPN. Bí ìsọdọtun bá tún kùnà, kàn sí ẹ̀ka ìrànlọ́wọ́.
+Tún ìsopọ̀ bẹ̀rẹ̀ pẹ̀lú prófáìlì tó wà tẹ́lẹ̀. Bí FuzeVPN bá fi @31 hàn, lo àṣàyàn yẹn.
+Dúró díẹ̀, lẹ́yìn náà tún gbìyànjú láti sopọ̀ mọ́ OpenVPN láìṣẹ̀dá ẹ̀rọ tuntun.
+Tún gbìyànjú nígbà mìíràn tàbí yan @25 nínú ètò ìlànà ìsopọ̀ VPN.
+Tún gbìyànjú láti sopọ̀ mọ́ OpenVPN lẹ́ẹ̀kan ṣoṣo. Bí a kò bá tíì fìdí ìwé ẹ̀rí náà múlẹ̀, kàn sí ẹ̀ka ìrànlọ́wọ́.
+Ṣàyẹ̀wò ọjọ́ àti àkókò Linux. Tún gbìyànjú lórí nẹ́tíwọ́ọ̀kì tí o fọkàn tán. Bí ìkìlọ̀ náà bá ṣì ń hàn, má ṣe fipá sopọ̀, kàn sí ẹ̀ka ìrànlọ́wọ́.
+Yan sáfà OpenVPN mìíràn. Bí àkókò ìdúró bá tún kọjá, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán.
+Ṣe ìmúdójúìwọ̀n OpenVPN àti FuzeVPN, lẹ́yìn náà tún gbìyànjú. Ní àkókò yìí, o lè yan “WireGuard” nínú @5.
+Tún @5 ṣí, tún àṣàyàn náà yí padà kí o sì rí i pé ó ṣì wà bí o ṣe yàn án nígbà tí o bá tún ìṣàfilọ́lẹ̀ náà ṣí.
+Sọ àtòjọ àwọn ibi di tuntun, tún yan sáfà náà kí o sì ṣàyẹ̀wò àwọn àyànfẹ́ rẹ tàbí àṣàyàn rẹ lẹ́yìn tí o bá tún ìṣàfilọ́lẹ̀ ṣí.
+Dá àwọn iṣẹ́ tó nílò ààbò dúró ná, tẹ @4, ṣàtúnṣe àwọn ètò tí o fẹ́ kí o sì tún VPN so pọ̀.
+Lẹ́yìn tí ìsopọ̀ VPN bá gé, ṣí @5, lẹ́yìn náà @32. Ṣàyẹ̀wò ààbò kọ̀ọ̀kan kí o sì yí àwọn tí kò bá ọ mu padà: a máa ń fi ìyípadà kọ̀ọ̀kan pamọ́ lẹ́sẹ̀kẹsẹ̀. Bí gbogbo wọn bá bá ọ mu, yí ọ̀kan padà, lẹ́yìn náà dá a padà sí bó ṣe wà tẹ́lẹ̀ láti tún fi gbogbo wọn pamọ́. Lẹ́yìn náà tún VPN so pọ̀.
+Tún gbìyànjú. Bí ìfiránṣẹ́ náà bá tún hàn, tún FuzeVPN ṣí kí o sì yọ àwọn àkójọ àdírẹ́sì tí o kò nílò mọ́ kúrò: àtòjọ náà kò lè ju àkójọ àdírẹ́sì 16 lọ. Tún rí i pé disiki náà kò kún.
+Lo olùṣàkóso àkójọpọ̀ sọ́fitiwia ẹ̀yà rẹ láti ṣe ìmúdójúìwọ̀n FuzeVPN, lẹ́yìn náà tún ìṣàfilọ́lẹ̀ náà ṣí. Bí ìfiránṣẹ́ náà bá ṣì ń hàn tí o sì gbà láti pa àtòjọ àdírẹ́sì méjèèjì rẹ́, ṣiṣẹ́ àṣẹ @43 nínú tẹ́mínà, tún FuzeVPN ṣí kí o sì tún tẹ àwọn àdírẹ́sì rẹ sí i nínú @33.
+Tẹ àdírẹ́sì bí @34 tàbí àkójọ àdírẹ́sì bí @35 sí i láìfi orúkọ dómeènì tàbí nọ́ńbà pọ́ọ̀tì kún un.
+Tẹ àdírẹ́sì gidi ẹ̀rọ tàbí nẹ́tíwọ́ọ̀kì tí o fẹ́ sí i. Má ṣe lo àdírẹ́sì tó ń darí ìsopọ̀ padà sí ẹ̀rọ náà bí @36.
+Ṣàyẹ̀wò àtòjọ tó wà tẹ́lẹ̀. Bí àdírẹ́sì tàbí àkójọ àdírẹ́sì náà bá ti wà níbẹ̀, fi ọ̀kan ṣoṣo sílẹ̀.
+Yọ àkójọ àdírẹ́sì tí o kò nílò mọ́ kúrò kí o tó fi òmíràn kún un. Rí i pé ipò tí o yàn ṣì bá ohun tí o nílò mu.
+Fi àdírẹ́sì tàbí àkójọ àdírẹ́sì tí o fẹ́ kún un kí o sì ṣàyẹ̀wò ipò pípín ọ̀nà ìsopọ̀ kí o tó tún sopọ̀.
+Ṣàyẹ̀wò ìsopọ̀ rẹ, tún @5 ṣí kí o sì ṣàyẹ̀wò ipò @37. Tún gbìyànjú nígbà mìíràn bí ètò náà kò bá ṣì sí.
+Ka ìfiránṣẹ́ tó hàn lábẹ́ àkọlé yìí kí o sì wá a nínú ìrànlọ́wọ́ yìí. Bí kò bá sí níbẹ̀, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà, ṣí @6, lẹ́yìn náà tẹ @40 kí o sì fi èsì náà ránṣẹ́.
+Dúró díẹ̀, lẹ́yìn náà pa FuzeVPN dé kí o sì tún un ṣí. Bí ohun tó hàn kò bá yí padà, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Ṣàyẹ̀wò ìsopọ̀ íńtánẹ́ẹ̀tì rẹ kí o sì tún gbìyànjú. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Ṣàyẹ̀wò Wi-Fi tàbí okùn nẹ́tíwọ́ọ̀kì, lẹ́yìn náà tún gbìyànjú. Bí ó bá yẹ, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán.
+Dúró fún ìṣẹ́jú kan: ìfiránṣẹ́ náà yóò lọ nígbà tí àwọn ètò bá ti padà sípò. Bí ó bá ṣì wà, ṣiṣẹ́ àṣẹ @44 nínú tẹ́mínà. Bí àwọn ojúlé kò bá ṣì ṣí, gé ìsopọ̀ Wi-Fi kí o sì tún sopọ̀ mọ́ ọn, tàbí yọ okùn nẹ́tíwọ́ọ̀kì kí o sì tún un so mọ́ ẹ̀rọ.
+Nínú tẹ́mínà, ṣiṣẹ́ àṣẹ @45. Bí lẹ́tà @46 bá hàn, lo @47 láti ṣí títìpa fáìlì náà, lẹ́yìn náà tún VPN so pọ̀. Tún rí i pé disiki náà kò kún. Sáfà mìíràn tàbí ìlànà ìsopọ̀ mìíràn yóò kùnà lọ́nà kan náà.
+Tẹ @49: FuzeVPN yóò fi kọ̀ǹpútà yìí kún àkọọ́lẹ̀ rẹ, yóò sì sopọ̀. Bí ó bá ti wà nínú àkọọ́lẹ̀ náà tẹ́lẹ̀, tí kì í sì í ṣe ìwọ lo yọ ọ́ kúrò, ṣàyẹ̀wò àtòjọ nínú @14, lẹ́yìn náà tún ọ̀rọ̀ aṣínà rẹ ṣe lórí ojúlé FuzeVPN.
+Nínú @14, wá kọ̀ǹpútà yìí, tẹ @50 kí o sì fọwọ́ sí i. Lẹ́yìn náà tẹ @13: FuzeVPN yóò ṣẹ̀dá àwọn kọ́kọ́rọ́ tuntun.
+Nínú @14, wo ibi tí a fi hàn fún kọ̀ǹpútà yìí. Láti máa lo ibi náà, tún yan án nínú @26 kí o sì tún gbìyànjú láti sopọ̀. Láti yí i padà, ṣe ìmúdójúìwọ̀n FuzeVPN kí o sì tún gbìyànjú. Bí ìfiránṣẹ́ náà bá tún hàn, tẹ @50 kí o sì fọwọ́ sí i. Lẹ́yìn náà yan ibi tuntun kí o sì tẹ @13.
+Dúró kí ìsopọ̀ mìíràn tí a bẹ̀rẹ̀ nínú tẹ́mínà tàbí nínú ìgbà wíwọlé mìíràn parí. Lẹ́yìn náà tún gbìyànjú láti sopọ̀ nínú FuzeVPN.
+Dúró fún ìṣẹ́jú kan: ìsopọ̀ náà lè padà fúnra rẹ̀. Bí kò bá padà, ṣàyẹ̀wò Wi-Fi tàbí okùn nẹ́tíwọ́ọ̀kì, lẹ́yìn náà tẹ @1. Bí ìṣòro náà bá ṣì wà, yan ibòmíràn kí o sì tún gbìyànjú.
+Gé ìsopọ̀ àwọn VPN mìíràn: àwọn ìṣàfilọ́lẹ̀, àwọn ìsopọ̀ VPN tó wà nínú ètò nẹ́tíwọ́ọ̀kì Linux, àwọn iṣẹ́ tó ń bẹ̀rẹ̀ nígbà tí a bá tan kọ̀ǹpútà. Lẹ́yìn náà, FuzeVPN yóò tún sopọ̀ láàárín ìṣẹ́jú àáyá díẹ̀. Bí o kò bá rí ètò kọ̀ǹpútà náà, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Láti wà lábẹ́ ààbò, ṣí ojúlé náà lórí ẹ̀rọ mìíràn, bíi fóònù rẹ. Bí bẹ́ẹ̀ kọ́, dá àwọn iṣẹ́ tó nílò ààbò dúró ná, tẹ @4, ṣí ojúlé náà, lẹ́yìn náà tún VPN so pọ̀.
+Lo olùṣàkóso àkójọpọ̀ sọ́fitiwia ẹ̀yà rẹ láti ṣe ìmúdójúìwọ̀n FuzeVPN kí o sì tún kọ̀ǹpútà náà bẹ̀rẹ̀. Lẹ́yìn náà yí ètò náà padà.
+Ìsopọ̀ tó ń ṣiṣẹ́ lọ́wọ́ ṣì ń lo àwọn ètò ti tẹ́lẹ̀. Láti lo ìyípadà náà báyìí, dá àwọn iṣẹ́ tó nílò ààbò dúró ná, tẹ @4, lẹ́yìn náà tún VPN so pọ̀.
+Lẹ́yìn tí ìsopọ̀ VPN bá gé, ṣí @5, lẹ́yìn náà @32. Nínú @33, yọ àkójọ àdírẹ́sì tí àdírẹ́sì VPN wà nínú rẹ̀ kúrò, èyí tó sábà máa ń jẹ́ èyí tó tóbi jù lọ, tàbí fi kìkì àwọn àdírẹ́sì tí o nílò rọ́pò rẹ̀. Lẹ́yìn náà tún VPN so pọ̀.
+Sopọ̀ mọ́ nẹ́tíwọ́ọ̀kì Wi-Fi mìíràn tàbí íńtánẹ́ẹ̀tì tí a pín láti orí fóònù, lẹ́yìn náà tún gbìyànjú. Bí ìfiránṣẹ́ náà bá tún hàn, dá àwọn kọ̀ńténà àti àwọn kọ̀ǹpútà inú sọ́fitiwia (virtual machines) dúró: nẹ́tíwọ́ọ̀kì wọn lè máa lo àdírẹ́sì kan náà.
+Bí o bá nílò ààbò yìí, gé ìsopọ̀ VPN. Nínú @33, yan @52 tàbí dá ọ̀nà VPN pínpín dúró, lẹ́yìn náà tún VPN so pọ̀.
+Tẹ @24 láti yan sáfà mìíràn. Bí o bá nílò P2P, tún sọ àtòjọ àwọn ibi di tuntun nígbà mìíràn.
+Ṣí aṣàwákiri kí o sì fọwọ́ sí ìbéèrè lórí ojú ìwé nẹ́tíwọ́ọ̀kì náà. Bí ojú ìwé náà kò bá hàn, gé ìsopọ̀ Wi-Fi kí o sì tún sopọ̀ mọ́ ọn, tàbí yọ okùn nẹ́tíwọ́ọ̀kì kí o sì tún un so mọ́ ẹ̀rọ. Lẹ́yìn náà, gbìyànjú lẹ́ẹ̀kan sí i nínú FuzeVPN.
+Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -125,35 +126,176 @@ func TestSharedDeviceRefusalStopsBothProtocols(t *testing.T) {
 	}
 }
 
-func TestSharedDeviceMoveNeverReleasesProfiles(t *testing.T) {
-	for _, tc := range []struct {
-		protocol string
-		hasWG    bool
-	}{
-		{"auto", false}, {"wireguard", true}, {"openvpn", false},
-	} {
-		t.Run(tc.protocol, func(t *testing.T) {
-			d, app := connectingDaemon(t, &portalProbe{})
-			d.set("current_device_id", "dev-1")
-			d.set("amneziawg_profile", "cached")
-			fake := connectionAPI(t, func(w http.ResponseWriter, r *http.Request) {
-				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/devices":
-					sharedDeviceList(w, "source", tc.hasWG)
-				case "POST /v1/devices/dev-1/location-migrations":
-					w.WriteHeader(http.StatusConflict)
-					_, _ = io.WriteString(w, `{"error":"device_location_locked"}`)
-				default:
-					t.Errorf("unexpected request %s %s", r.Method, r.URL)
-					http.NotFound(w, r)
+const releaseAmnezia = "DELETE /v1/devices/dev-1/profiles/amneziawg"
+
+// movingBench is a computer whose device is in Frankfurt with an AmneziaWG
+// profile of the window.
+func movingBench(t *testing.T) (*accountBench, *benchDevice) {
+	b := newAccountBench(t)
+	device := b.add("u1", "key-1", "frankfurt-01")
+	device.amnezia = true
+	b.d.set("current_device_id", device.id)
+	b.d.set("selected_location", "frankfurt-01")
+	b.d.set("amneziawg_profile", "cached")
+	b.d.set("amneziawg_device_id", device.id)
+	b.d.set("stealth_cache", "cached")
+	return b, device
+}
+
+// The API keeps a device at its location while it has an AmneziaWG profile:
+// the command gives it back for the location that the user asks for.
+func TestAmneziaWGProfileIsGivenBackForAnotherLocation(t *testing.T) {
+	const migrate = "POST /v1/devices/dev-1/location-migrations"
+	const attach = "POST /v1/devices/dev-1/profiles/wireguard"
+	for _, protocol := range []string{"wireguard", "openvpn", "auto"} {
+		for _, tc := range []struct {
+			name          string
+			openVPN, bare bool
+			device        string
+			before        []string // the requests until the device is there
+		}{
+			{"with WireGuard", false, false, "dev-1", []string{releaseAmnezia, migrate}},
+			{"with every profile", true, false, "dev-1", []string{releaseAmnezia, migrate}},
+			{"with OpenVPN only", true, true, "dev-1", []string{attach, releaseAmnezia, migrate}},
+			{"alone", false, true, "dev-2", []string{releaseAmnezia, "POST /v1/devices"}},
+		} {
+			t.Run(protocol+"/"+tc.name, func(t *testing.T) {
+				b, device := movingBench(t)
+				device.openVPN, device.bare = tc.openVPN, tc.bare
+				b.before["POST /v1/devices"] = func() {
+					if b.d.get("device_removed") != "" || b.d.get("stealth_cache") != "" {
+						t.Error("the device that left was treated as removed by someone")
+					}
+				}
+				code, _, said := b.run("connect", "paris", "--protocol", protocol)
+				if code != 0 || b.sent.Endpoint != "paris-01:51820" || b.sent.LocationID != "paris-01" || b.sent.ExpectedDeviceID != tc.device {
+					t.Fatalf("exit %d, sent %+v, %s", code, b.sent, said)
+				}
+				if len(b.requests) < len(tc.before) || !slices.Equal(b.requests[:len(tc.before)], tc.before) || slices.Contains(b.requests[len(tc.before):], releaseAmnezia) {
+					t.Errorf("requests %q, want first %q", b.requests, tc.before)
+				}
+				if devices := b.devices["u1"]; len(devices) != 1 || devices[0].id != tc.device || devices[0].city != "paris-01" || devices[0].amnezia {
+					t.Errorf("devices of the account %+v", devices)
+				}
+				if tc.device == "dev-2" && !b.dual {
+					t.Error("registered again without IPv6")
+				}
+				want := map[string]string{"current_device_id": tc.device, "selected_location": "paris-01", "amneziawg_profile": "", "amneziawg_device_id": "", "device_removed": ""}
+				for key, value := range want {
+					if got := b.d.get(key); got != value {
+						t.Errorf("%s = %q, want %q", key, got, value)
+					}
+				}
+				if !b.d.called("wireguard.resetAmneziaWGIdentity") || b.d.called("wireguard.disconnectAll") || b.d.called("wireguard.disconnect") {
+					t.Error("the revoked key stayed, or the protection was released")
 				}
 			})
-			err := app.connect(t.Context(), []string{"paris", "--protocol", tc.protocol})
-			if !api.IsCode(err, "device_location_locked") || len(fake.seen()) != 4 || d.called("wireguard.prepareIdentityForAccount") || d.called("openvpn.getOrCreateCsr") {
-				t.Fatalf("got %v, requests %v", err, fake.seen())
+		}
+	}
+}
+
+// The device stays where it was, and nothing of this computer changes, while
+// the API did not say that the profile is gone.
+func TestAmneziaWGProfileThatCannotBeGivenBack(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		answer   openVPNAnswer
+		bare     bool
+		requests int
+		kept     bool // the location asked for stays the next selection
+	}{
+		{"refused", refusal(409, "openvpn_operation_pending"), false, 1, false},
+		{"unavailable", refusal(503, "service_unavailable"), false, 1, false},
+		{"alone, unavailable", refusal(503, "service_unavailable"), true, 1, false},
+		{"server failure", refusal(500, ""), false, 3, true},
+		{"not an answer of the API", refusal(404, ""), false, 1, true},
+		{"another success", openVPNAnswer{http.StatusAccepted, map[string]string{}}, false, 1, true},
+		{"no answer", openVPNAnswer{}, false, 3, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, device := movingBench(t)
+			device.bare = tc.bare
+			var asked atomic.Int32
+			b.before[releaseAmnezia] = func() {
+				asked.Add(1)
+				if tc.answer.status == 0 {
+					panic(http.ErrAbortHandler)
+				}
 			}
-			assertSharedDeviceIntact(t, d)
+			b.refusals[releaseAmnezia] = tc.answer
+			code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
+			if code != 1 || said == "" || int(asked.Load()) != tc.requests || len(b.heard()) != 0 || device.city != "frankfurt-01" {
+				t.Errorf("exit %d, asked %d times, heard %q, %s", code, asked.Load(), b.heard(), said)
+			}
+			for _, method := range []string{"wireguard.resetAmneziaWGIdentity", "wireguard.connect", "wireguard.disconnectAll", "store.delete"} {
+				if b.d.called(method) {
+					t.Errorf("%s was called", method)
+				}
+			}
+			selection := "frankfurt-01"
+			if tc.kept {
+				selection = "paris-01"
+			}
+			if b.d.get("current_device_id") != "dev-1" || b.d.get("amneziawg_profile") != "cached" || b.d.get("selected_location") != selection {
+				t.Errorf("device %q, next selection %q", b.d.get("current_device_id"), b.d.get("selected_location"))
+			}
 		})
+	}
+}
+
+// The API took the profile back, and its answer was lost: the same request
+// is sent again, and gets the same answer.
+func TestAmneziaWGProfileGivenBackWithoutAnAnswer(t *testing.T) {
+	b, device := movingBench(t)
+	var asked atomic.Int32
+	b.before[releaseAmnezia] = func() {
+		if asked.Add(1) == 1 {
+			b.mu.Lock()
+			device.amnezia = false
+			b.mu.Unlock()
+			panic(http.ErrAbortHandler)
+		}
+	}
+	code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
+	if code != 0 || asked.Load() != 2 || device.city != "paris-01" || b.sent.Endpoint != "paris-01:51820" {
+		t.Fatalf("exit %d, asked %d times, %s", code, asked.Load(), said)
+	}
+}
+
+// Nothing is asked of the API after a stop. A profile that is already gone
+// takes its key and its activation with it.
+func TestStopWhileTheAmneziaWGProfileIsGivenBack(t *testing.T) {
+	for request, released := range map[string]bool{"GET /v1/devices": false, releaseAmnezia: true} {
+		t.Run(request, func(t *testing.T) {
+			b, device := movingBench(t)
+			var stopped atomic.Bool
+			b.before[request] = func() { stopped.Store(true) }
+			b.d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+				generation := "g"
+				if stopped.Load() {
+					generation = "stopped"
+				}
+				return map[string]any{"tunnel": nil, "protection": nil, "stopGeneration": generation}, nil
+			})
+			b.d.handle("wireguard.prepareConnection", func(json.RawMessage) (any, *ipc.Error) { return map[string]any{"stopGeneration": "g"}, nil })
+			code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
+			if code != 1 || !strings.Contains(said, "The VPN operation was cancelled.") || len(b.moves) != 0 || device.city != "frankfurt-01" {
+				t.Errorf("exit %d, heard %q, %s", code, b.moves, said)
+			}
+			if device.amnezia == released || b.d.called("wireguard.resetAmneziaWGIdentity") != released || (b.d.get("amneziawg_profile") == "") != released {
+				t.Errorf("given back %v, activation %q", !device.amnezia, b.d.get("amneziawg_profile"))
+			}
+		})
+	}
+}
+
+// The server has the profile no more, and this computer could not forget it.
+func TestAmneziaWGCleanupThatFailsIsSaid(t *testing.T) {
+	b, device := movingBench(t)
+	b.d.handle("wireguard.resetAmneziaWGIdentity", func(json.RawMessage) (any, *ipc.Error) { return nil, &ipc.Error{Code: "storage_failure"} })
+	code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
+	if code != 1 || !strings.Contains(said, "Local cleanup was not confirmed") || len(b.moves) != 0 || device.city != "frankfurt-01" {
+		t.Fatalf("exit %d, heard %q, %s", code, b.moves, said)
 	}
 }
 
@@ -202,7 +344,7 @@ func TestSharedDeviceIdentityAndIPv6RecoveryStayOnTheSameRoute(t *testing.T) {
 }
 
 func TestSharedDeviceUnconfirmedBinding(t *testing.T) {
-	for _, tc := range []string{"lookup failed", "missing device", "missing location", "device changed"} {
+	for _, tc := range []string{"lookup failed", "missing location", "device changed"} {
 		t.Run(tc, func(t *testing.T) {
 			d, app := connectingDaemon(t, &portalProbe{})
 			d.set("current_device_id", "dev-1")
@@ -216,8 +358,6 @@ func TestSharedDeviceUnconfirmedBinding(t *testing.T) {
 				switch tc {
 				case "lookup failed":
 					http.Error(w, "unavailable", http.StatusServiceUnavailable)
-				case "missing device":
-					legacyDeviceList(w, "other")
 				case "missing location":
 					sharedDeviceList(w, "", false)
 				case "device changed":
@@ -231,7 +371,7 @@ func TestSharedDeviceUnconfirmedBinding(t *testing.T) {
 			if tc == "lookup failed" {
 				requests = 5
 			}
-			if !errors.Is(err, errDeviceUpdate) || len(fake.seen()) != requests || d.called("wireguard.connect") || d.called("openvpn.prepareConnection") {
+			if errors.Is(err, errDeviceUpdate) == (tc == "device changed") || errors.Is(err, errDeviceChanged) != (tc == "device changed") || len(fake.seen()) != requests || d.called("wireguard.connect") || d.called("openvpn.prepareConnection") {
 				t.Fatalf("got %v, requests %s", err, strings.Join(fake.seen(), ", "))
 			}
 			if tc != "device changed" {

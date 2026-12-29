@@ -49,6 +49,16 @@ overrides:
     recommends:
       - xdg-utils
 contents:
+  # A tree entry owns its destination, not the parent: without these two, the
+  # removal of the RPM package leaves both directories (dpkg removes them).
+  - dst: /usr/lib/fuzevpn
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
+  - dst: /usr/share/doc/fuzevpn
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
   - src: ${FLUTTER_BUNDLE}/
     dst: /usr/lib/fuzevpn/gui/
     type: tree

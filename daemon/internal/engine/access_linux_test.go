@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os/exec"
 	"strings"
@@ -379,8 +380,10 @@ func TestOwnScope(t *testing.T) {
 	if !e.ownScope(bob, ipc.Request{Channel: "store", Method: "write"}) {
 		t.Fatal("bob's store is not its own scope")
 	}
-	if e.ownScope(bob, ipc.Request{Channel: "system", Method: "setAutoConnect"}) {
-		t.Fatal("the boot connection of the computer counted as bob's own")
+	for args, own := range map[string]bool{`{"enabled":false}`: true, `{"enabled":true}`: false, `{"enabled":null}`: false, `{}`: false, ``: false} {
+		if e.ownScope(bob, ipc.Request{Channel: "system", Method: "setAutoConnect", Args: json.RawMessage(args)}) != own {
+			t.Errorf("setAutoConnect %s counted as bob's own: %v, want %v", args, !own, own)
+		}
 	}
 }
 
@@ -570,11 +573,11 @@ func TestTakeoverWhenOwnerAway(t *testing.T) {
 	cancelled := false
 	e.opCancel = func() { cancelled = true }
 	e.opOwner = 1000
-	e.cancelOperation(bob, false)
+	e.cancelOwnOperations(bob.UID)
 	if cancelled {
 		t.Fatal("operation of the absent owner cancelled outside a release")
 	}
-	e.cancelOperation(bob, true)
+	e.cancelOperation(bob)
 	if !cancelled {
 		t.Fatal("operation of the absent owner not cancelled by the release")
 	}

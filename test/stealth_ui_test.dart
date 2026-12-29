@@ -18,7 +18,7 @@ const _linuxAutomatic =
 const _wireGuardDescription =
     'Le plus rapide. Connexion quasi instantanée et débits élevés, avec un chiffrement moderne : le bon choix au quotidien, pour le streaming et les jeux.';
 const _amneziaWgDescription =
-    'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.';
+    'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement.';
 const _openVpnDescription =
     'La valeur sûre. Un protocole éprouvé depuis plus de vingt ans, audité à plusieurs reprises et reconnu pour sa fiabilité.';
 const _stealthDescription =
@@ -119,73 +119,74 @@ void main() {
     setUp(() => PlatformFeatures.debugLinuxOverride = true);
     tearDown(() => PlatformFeatures.debugLinuxOverride = false);
 
-    testWidgets('automatic is selected and all five choices follow the procedure order', (
-      tester,
-    ) async {
-      final app = _StealthUiController();
-      await mount(tester, app);
-      await openConnectionSettings(tester);
-      const expected = [
-        VpnProtocolPreference.automatic,
-        VpnProtocolPreference.wireGuard,
-        VpnProtocolPreference.amneziaWg,
-        VpnProtocolPreference.openVpn,
-        VpnProtocolPreference.stealth,
-      ];
-      final group = find.byType(RadioGroup<VpnProtocolPreference>);
-      expect(
-        tester.widget<RadioGroup<VpnProtocolPreference>>(group).groupValue,
-        VpnProtocolPreference.automatic,
-      );
-      final sameTransport = find.textContaining('Rétablit le même protocole');
-      expect(sameTransport, findsNothing);
-      final choices = find.byType(RadioListTile<VpnProtocolPreference>);
-      for (final offered in [false, true]) {
+    testWidgets(
+      'automatic is selected and all five choices follow the procedure order',
+      (tester) async {
+        final app = _StealthUiController();
+        await mount(tester, app);
+        await openConnectionSettings(tester);
+        const expected = [
+          VpnProtocolPreference.automatic,
+          VpnProtocolPreference.wireGuard,
+          VpnProtocolPreference.amneziaWg,
+          VpnProtocolPreference.openVpn,
+          VpnProtocolPreference.stealth,
+        ];
+        final group = find.byType(RadioGroup<VpnProtocolPreference>);
+        expect(
+          tester.widget<RadioGroup<VpnProtocolPreference>>(group).groupValue,
+          VpnProtocolPreference.automatic,
+        );
+        final sameTransport = find.textContaining('Rétablit le même protocole');
+        expect(sameTransport, findsNothing);
+        final choices = find.byType(RadioListTile<VpnProtocolPreference>);
+        for (final offered in [false, true]) {
+          app
+            ..offered = offered
+            ..rebuild();
+          await tester.pumpAndSettle();
+          final tiles = tester.widgetList<RadioListTile<VpnProtocolPreference>>(
+            choices,
+          );
+          expect(tiles.map((t) => t.value), expected);
+          expect(tiles.every((t) => t.enabled == true), isTrue);
+          expect(tiles.map((t) => (t.title! as Text).data), [
+            'Automatique',
+            'WireGuard',
+            'AmneziaWG',
+            'OpenVPN',
+            'Furtif',
+          ]);
+          // Each choice says what it brings.
+          expect(tiles.map((t) => (t.subtitle! as Text).data), [
+            _linuxAutomatic,
+            _wireGuardDescription,
+            _amneziaWgDescription,
+            _openVpnDescription,
+            _stealthDescription,
+          ]);
+        }
+        for (final choice in expected.skip(1)) {
+          await tester.ensureVisible(_tile(choice));
+          await tester.pumpAndSettle();
+          await tester.tap(_tile(choice));
+          await tester.pumpAndSettle();
+          expect(app.preferences.last, choice);
+          expect(sameTransport, findsOneWidget);
+        }
         app
-          ..offered = offered
+          ..status = StealthStatus.unavailable
           ..rebuild();
         await tester.pumpAndSettle();
-        final tiles = tester.widgetList<RadioListTile<VpnProtocolPreference>>(
-          choices,
+        expect(
+          find.text(
+            'Le mode Furtif n’est pas disponible pour ce compte ou cet appareil.',
+          ),
+          findsOneWidget,
         );
-        expect(tiles.map((t) => t.value), expected);
-        expect(tiles.every((t) => t.enabled == true), isTrue);
-        expect(tiles.map((t) => (t.title! as Text).data), [
-          'Automatique',
-          'WireGuard',
-          'AmneziaWG',
-          'OpenVPN',
-          'Furtif',
-        ]);
-        // Each choice says what it brings.
-        expect(tiles.map((t) => (t.subtitle! as Text).data), [
-          _linuxAutomatic,
-          _wireGuardDescription,
-          _amneziaWgDescription,
-          _openVpnDescription,
-          _stealthDescription,
-        ]);
-      }
-      for (final choice in expected.skip(1)) {
-        await tester.ensureVisible(_tile(choice));
-        await tester.pumpAndSettle();
-        await tester.tap(_tile(choice));
-        await tester.pumpAndSettle();
-        expect(app.preferences.last, choice);
-        expect(sameTransport, findsOneWidget);
-      }
-      app
-        ..status = StealthStatus.unavailable
-        ..rebuild();
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'Le mode Furtif n’est pas disponible pour ce compte ou cet appareil.',
-        ),
-        findsOneWidget,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('active mode and translated summary agree', (tester) async {
       final app = _StealthUiController(section: AppSection.connection)

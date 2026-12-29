@@ -113,6 +113,24 @@ void main() {
     });
   });
 
+  test('updateStealthEntries names the connection it renews', () async {
+    final calls = mock(_wireguard, (call) async => true);
+    final entries = stealthEntries();
+    await WireGuardBridge().updateStealthEntries(
+      accountId: 'user-1',
+      configuration: dualStackConfiguration,
+      entries: entries,
+    );
+    expect(calls.single.method, 'updateStealthEntries');
+    expect(calls.single.arguments, {
+      'accountId': 'user-1',
+      'deviceId': 'dev_1',
+      'serverPublicKey': 'server-public-key',
+      'endpoint': '203.0.113.10:51820',
+      'stealth': entries.toDaemonArgs(),
+    });
+  });
+
   group('wireguard.tunnelTransport', () {
     test('lit le transport du tunnel courant', () async {
       final calls = mock(

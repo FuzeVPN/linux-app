@@ -14,13 +14,41 @@ class _DiagnosticsPage extends StatelessWidget {
     subtitle: null,
     maxWidth: 920,
     action: _diagnosticSupportButton(context),
-    child: _DiagnosticsPanel(controller: controller),
+    child: PlatformFeatures.isLinux
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 20,
+            children: [
+              _DiagnosticsPanel(controller: controller),
+              const _LinuxLocalDiagnostic(),
+            ],
+          )
+        : _DiagnosticsPanel(controller: controller),
   );
 }
 
-/// Linux help: diagnostic reports are not accepted by the API for Linux yet,
-/// so the page leads to Web support. `fuzevpn diagnostics` prints the local
-/// facts a support agent may ask for.
+/// `fuzevpn diagnostics` prints the local facts a support agent may ask for,
+/// and the path below it is the log some error messages refer to.
+class _LinuxLocalDiagnostic extends StatelessWidget {
+  const _LinuxLocalDiagnostic();
+
+  @override
+  Widget build(BuildContext context) => _DiagnosticSurface(
+    icon: Icons.terminal,
+    title: 'Diagnostic local',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        for (final line in ['fuzevpn diagnostics', ?DiagnosticLog.filePath])
+          SelectableText(line, textDirection: TextDirection.ltr),
+      ],
+    ),
+  );
+}
+
+/// The help of Linux while its reports are off
+/// (PlatformFeatures.linuxDiagnosticReports): it leads to the Web support.
 class _LinuxHelpPage extends StatelessWidget {
   const _LinuxHelpPage({super.key});
 
@@ -30,14 +58,7 @@ class _LinuxHelpPage extends StatelessWidget {
     subtitle: 'Vérifiez les éléments utiles avant de contacter l’assistance.',
     maxWidth: 920,
     action: _diagnosticSupportButton(context),
-    child: const _DiagnosticSurface(
-      icon: Icons.terminal,
-      title: 'Diagnostic local',
-      child: SelectableText(
-        'fuzevpn diagnostics',
-        textDirection: TextDirection.ltr,
-      ),
-    ),
+    child: const _LinuxLocalDiagnostic(),
   );
 }
 
@@ -172,7 +193,10 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
             children: [
               Text(
                 context.tr(
-                  'Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.',
+                  // A Linux report has no part for the lines of the logs.
+                  PlatformFeatures.isLinux
+                      ? 'Le bouton Diagnostic collecte les vérifications, l’état du service et une chronologie technique. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.'
+                      : 'Le bouton Diagnostic collecte les vérifications, l’état du service et les journaux techniques. Si l’envoi automatique est activé, ils sont transmis à l’assistance FuzeVPN ; sinon, seulement lorsque vous appuyez sur « Envoyer ». Les secrets et l’historique de navigation sont exclus. Conservation sur le serveur : 30 jours.',
                 ),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

@@ -35,16 +35,21 @@ List<_SettingsCategory> get _visibleSettingsCategories => [
 ];
 
 class _SettingsPage extends StatefulWidget {
-  const _SettingsPage({super.key, required this.controller});
+  const _SettingsPage({
+    super.key,
+    required this.controller,
+    required this.initialCategory,
+  });
 
   final AppController controller;
+  final _SettingsCategory initialCategory;
 
   @override
   State<_SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<_SettingsPage> {
-  _SettingsCategory _category = _SettingsCategory.general;
+  late _SettingsCategory _category = widget.initialCategory;
   final _languageFieldKey = GlobalKey<FormFieldState<AppLanguage>>();
   // Keep the draft and any pending submission when the panel changes parents.
   final _splitTunnelPanelKey = GlobalKey<_SplitTunnelPanelState>();
@@ -261,7 +266,10 @@ class _SettingsPageState extends State<_SettingsPage> {
                 title: Text(context.tr('Protection WebRTC')),
                 subtitle: Text(
                   context.tr(
-                    'Bloque l’UDP hors du tunnel VPN. Pour couvrir aussi WebRTC via TCP/TLS, activez le kill switch.',
+                    PlatformFeatures.isLinux &&
+                            controller.splitTunnel.effectiveMode == 'include'
+                        ? 'Cette protection ne s’applique pas quand le tunnel fractionné est réglé sur « Seulement via le VPN ». Un site peut alors voir votre adresse IP réelle avec WebRTC.'
+                        : 'Bloque l’UDP hors du tunnel VPN. Pour couvrir aussi WebRTC via TCP/TLS, activez le kill switch.',
                   ),
                 ),
                 value: controller.webRtcProtectionEnabled,
@@ -278,6 +286,15 @@ class _SettingsPageState extends State<_SettingsPage> {
                     ),
                   ),
                 ),
+              if (controller.securityAppliesAfterDisconnect)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  child: Text(
+                    context.tr(
+                      'Ce changement s’appliquera après une déconnexion.',
+                    ),
+                  ),
+                ),
               if (controller.securitySettingsError case final error?)
                 Padding(
                   padding: const EdgeInsets.all(20),
@@ -289,7 +306,9 @@ class _SettingsPageState extends State<_SettingsPage> {
                   ),
                 ),
               const Divider(height: 1),
-              _AdBlockerSwitch(controller: controller),
+              _KeepsFocusWhileDisabled(
+                child: _AdBlockerSwitch(controller: controller),
+              ),
             ],
           ),
           _SplitTunnelPanel(key: _splitTunnelPanelKey, controller: controller),
@@ -695,8 +714,7 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final enabled =
-        !controller.requiresExplicitDisconnect && !controller.isConnectionBusy;
+    final enabled = controller.canChangeNetworkProtection;
     final linux = PlatformFeatures.isLinux;
     final stealthOffered = controller.stealthOffered;
     final stealthChosen =
@@ -751,7 +769,9 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
       tile(
         VpnProtocolPreference.amneziaWg,
         'AmneziaWG',
-        'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.',
+        linux
+            ? 'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement.'
+            : 'Pour les réseaux qui bloquent WireGuard. À choisir seulement si la connexion échoue autrement : le split tunneling n’y est pas disponible.',
       ),
       if (amneziaWgNote != null) note(amneziaWgNote),
     ];
@@ -810,6 +830,15 @@ class _ProtocolPanelState extends State<_ProtocolPanel> {
             ],
           ),
         ),
+        if (!enabled)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              context.tr(
+                'Déconnectez-vous avant de modifier le protocole VPN.',
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -879,11 +908,16 @@ class _AdBlockerSwitch extends StatefulWidget {
 }
 
 class _AdBlockerSwitchState extends State<_AdBlockerSwitch> {
-  @override
-  void initState() {
-    super.initState();
-    // Another device may have changed the choice: read it each time the
-    // switch appears, once the current frame is built.
+  String? _readFor;
+
+  // Another device may have changed the choice: read it each time the switch
+  // appears, once the current frame is built. The account may be verified or
+  // replaced later, by this very read included: its own choice is then read.
+  void _readForCurrentAccount() {
+    final userId = widget.controller.profile?.userId;
+    if (userId == _readFor) return;
+    _readFor = userId;
+    if (userId == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(widget.controller.refreshDnsFilter());
     });
@@ -891,6 +925,7 @@ class _AdBlockerSwitchState extends State<_AdBlockerSwitch> {
 
   @override
   Widget build(BuildContext context) {
+    _readForCurrentAccount();
     final controller = widget.controller;
     final settings = controller.dnsFilter;
     final busy = controller.isLoadingDnsFilter || controller.isSavingDnsFilter;
@@ -993,6 +1028,10 @@ class _SplitTunnelPanelState extends State<_SplitTunnelPanel> {
     }
   }
 
+  void _forgetRangeError() {
+    if (_rangeError != null) setState(() => _rangeError = null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = _controller.splitTunnel;
@@ -1002,7 +1041,11 @@ class _SplitTunnelPanelState extends State<_SplitTunnelPanel> {
       color: Theme.of(context).colorScheme.onSurfaceVariant,
       height: 1.4,
     );
-    void save(SplitTunnelSettings next) => _controller.setSplitTunnel(next);
+    void save(SplitTunnelSettings next) {
+      _forgetRangeError();
+      _controller.setSplitTunnel(next);
+    }
+
     return _SettingsPanel(
       icon: Icons.call_split_outlined,
       title: 'Tunnel fractionné',
@@ -1120,7 +1163,10 @@ class _SplitTunnelPanelState extends State<_SplitTunnelPanel> {
                             : context.tr(_rangeError!),
                         errorMaxLines: 3,
                       ),
-                      onSubmitted: (_) => _addRange(),
+                      onChanged: (_) => _forgetRangeError(),
+                      // Unlike onSubmitted, leaves the focus in the field for
+                      // the next range.
+                      onEditingComplete: _addRange,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1154,6 +1200,13 @@ class _SplitTunnelPanelState extends State<_SplitTunnelPanel> {
               context.tr(
                 'Déconnectez le VPN pour modifier le tunnel fractionné.',
               ),
+            ),
+          ),
+        if (_controller.splitTunnelAppliesAfterDisconnect)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Text(
+              context.tr('Ce changement s’appliquera après une déconnexion.'),
             ),
           ),
         if (_controller.splitTunnelSettingsError case final error?)

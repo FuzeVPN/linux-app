@@ -38,6 +38,7 @@ var AllowedKeys = map[string]bool{
 	"recent_locations":                      true,
 	"current_device_id":                     true,
 	"amneziawg_device_id":                   true,
+	"device_removed":                        true,
 	"location_migration_id":                 true,
 	"location_migration_device_id":          true,
 	"location_migration_target_location_id": true,
@@ -126,6 +127,25 @@ func (s *Store) Read(uid uint32, key string) (value string, ok bool, err error) 
 	}
 	defer s.lock(uid)()
 	values, err := s.load(uid)
+	if err != nil {
+		return "", false, err
+	}
+	value, ok = values[key]
+	return value, ok, nil
+}
+
+// Peek is Read for a caller that must answer at once (Vault.Known): it waits
+// neither for a name service nor for a change in progress. A damaged record
+// reads as empty, as Read makes it, but stays in place.
+func (s *Store) Peek(uid uint32, key string) (value string, ok bool, err error) {
+	if !AllowedKeys[key] {
+		return "", false, ErrKeyNotAllowed
+	}
+	var values map[string]string
+	err = s.vault.Known().ReadJSON(uid, storeRecord, &values)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrDamaged) {
+		return "", false, nil
+	}
 	if err != nil {
 		return "", false, err
 	}

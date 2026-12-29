@@ -16,6 +16,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ovpn"
+	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
@@ -36,7 +37,7 @@ func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Req
 	// client using unconditional write or delete. Other keys stay independent.
 	if args.Key == "current_device_id" && (req.Method == "write" || req.Method == "delete" || req.Method == "compareAndSet") {
 		if req.Method == "compareAndSet" {
-			guarded, err := e.guardContinuation(ctx, req.Args)
+			guarded, err := e.guardContinuation(ctx, caller, req.Args)
 			if err != nil {
 				return nil, err
 			}
@@ -81,7 +82,7 @@ func (e *Engine) handleStore(ctx context.Context, caller ipc.Caller, req ipc.Req
 		return nil, nil
 	case "compareAndSet":
 		switch args.Key {
-		case "split_tunnel_settings", "current_device_id", "selected_location":
+		case prefs.SecurityKey, prefs.SplitKey, "current_device_id", "selected_location":
 		default:
 			return nil, ipc.Errorf("invalid_argument", "key not supported for conditional writes")
 		}
@@ -162,10 +163,11 @@ func (e *Engine) handleSystem(ctx context.Context, caller ipc.Caller, req ipc.Re
 		if !decode(req.Args, &args) || !args.TrackStop {
 			return e.status(ctx, caller), nil
 		}
-		generation := e.stopGeneration()
+		generation := e.stopGeneration(caller.UID)
 		if args.GenerationOnly {
 			// A continuation check between API requests needs neither
 			// a new traffic sample nor a settings read.
+			e.attemptRequest(caller)()
 			return map[string]any{"stopGeneration": generation}, nil
 		}
 		result := e.status(ctx, caller)
@@ -251,7 +253,10 @@ func (e *Engine) hello() map[string]any {
 	}
 	openvpn["dcoModuleLoaded"] = moduleLoaded("ovpn", "ovpn-dco-v2", "ovpn-dco")
 	return map[string]any{
-		"version":  e.cfg.Version,
+		"version": e.cfg.Version,
+		// What a client must know before it relies on it, because an earlier
+		// version would ignore the argument.
+		"features": []string{"disconnectOwnOnly"},
 		"protocol": ipc.ProtocolVersion,
 		"kernel":   kernelRelease(),
 		"os":       osRelease(),
@@ -269,25 +274,20 @@ func (e *Engine) hello() map[string]any {
 // part comes from the same view as networkProtectionStatus.
 func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 	view, protected := e.viewProtection(caller)
-	e.state.RLock()
-	wgUp := e.wgTunnel != nil
-	transport := "direct"
-	if e.wgStealth != nil {
-		transport = "stealth"
-	} else if e.wgAmnezia {
-		transport = "amneziawg"
-	}
-	ovpnProc := e.ovpnProc
-	dco := e.ovpnDCO
-	lost := e.tunnelLost
-	e.state.RUnlock()
+	current := e.currentTunnel()
 	result := map[string]any{
 		"protection": nil,
 		"tunnel":     nil,
 		// null is distinct from an explicitly disabled boot connection.
 		"autoConnect": nil,
+		// Whether the connection at startup the caller enabled still has a
+		// configuration it can use; null when it is not enabled.
+		"autoConnectReady": nil,
 		// No protection, but its table is still installed (contract C9).
 		"releasePending": e.releasePending(),
+		// The resolver configuration of the system could not be put back
+		// after a tunnel: names may not resolve. The watchdog tries again.
+		"resolverPending": e.dns.RestorePending(),
 		// The kill switch restored at this start of the service was not in
 		// place when it started (Restore): the traffic was not blocked
 		// between the start of the network and that of the service.
@@ -299,9 +299,23 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 		// A tunnel went away without a request and no connection replaced
 		// it yet. Told to the account that holds the protection only.
 		"connectionLost": false,
+		// The caller was disconnected on purpose since the computer started,
+		// and no client connected since.
+		"stopped": e.stopped.Load().concerns(caller.UID),
+		// Another process is preparing a connection under the protection in
+		// force. False for a protection a command left behind, or one whose
+		// attempt failed.
+		"preparing": false,
+		// Without a connected tunnel, reconnect would replay the connection
+		// the caller still wants under the protection in force.
+		"resumable": false,
 	}
 	if s, err := e.readSettings(); err == nil {
-		result["autoConnect"] = s.autoConnectEnabledFor(caller.UID)
+		enabled := s.autoConnectEnabledFor(caller.UID)
+		result["autoConnect"] = enabled
+		if enabled {
+			result["autoConnectReady"] = e.autoConnectReady(caller.UID)
+		}
 	}
 	if protected {
 		result["protection"] = map[string]any{
@@ -315,25 +329,39 @@ func (e *Engine) status(ctx context.Context, caller ipc.Caller) map[string]any {
 			"ownerAway":          view.ownerAway,
 			"enforced":           view.enforced,
 		}
-		result["connectionLost"] = lost && !view.ownedByAnotherUser
+		if !view.ownedByAnotherUser {
+			result["connectionLost"] = current.lost
+			result["preparing"] = e.preparing(caller)
+			result["resumable"] = !current.connected() && e.resumable(caller, view.protocol)
+		}
 	}
-	switch {
-	case wgUp:
-		tunnel := map[string]any{"protocol": "wireguard", "interface": wg.InterfaceName, "connected": e.wireGuardConnected(), "transport": transport}
+	if current.protocol == "" {
+		return result
+	}
+	tunnel := map[string]any{"protocol": string(current.protocol), "connected": current.connected()}
+	if current.reason != "" {
+		// Why the tunnel is not connected (tunnel_state.go).
+		tunnel["reason"] = current.reason
+	}
+	if current.detoured {
+		// Another program takes the traffic: only the user can stop it.
+		tunnel["detoured"] = true
+	}
+	if current.protocol == WireGuard {
+		tunnel["interface"], tunnel["transport"] = wg.InterfaceName, current.transport
 		if traffic := e.wireGuardTraffic(caller); traffic != nil {
 			tunnel["traffic"] = traffic
 		}
-		result["tunnel"] = tunnel
-	case ovpnProc != nil:
-		tunnel := map[string]any{"protocol": "openvpn", "interface": ovpn.InterfaceName, "connected": ovpnProc.Connected(), "dco": dco, "state": ovpnProc.State()}
+	} else {
+		tunnel["interface"], tunnel["dco"], tunnel["state"] = ovpn.InterfaceName, current.dco, current.openVPN.State()
 		if traffic := e.openVPNTraffic(caller); traffic != nil {
 			tunnel["traffic"] = traffic
 		}
-		if at := ovpnProc.ConnectedAt(); !at.IsZero() {
+		if at := current.openVPN.ConnectedAt(); !at.IsZero() {
 			tunnel["connectedSince"] = at.UTC().Format(time.RFC3339)
 		}
-		result["tunnel"] = tunnel
 	}
+	result["tunnel"] = tunnel
 	return result
 }
 

@@ -22,6 +22,18 @@ func eventsTestWait(h *eventHub, after *int64, epoch string, timeout time.Durati
 	return h.wait(ctx, after, epoch)
 }
 
+// eventsTestPublished counts the events published so far, those private to
+// an account included.
+func eventsTestPublished(e *Engine) int64 {
+	e.events.mu.Lock()
+	defer e.events.mu.Unlock()
+	total := e.events.seq
+	for _, own := range e.events.own {
+		total += own.seq - e.events.seq
+	}
+	return total
+}
+
 // A client busy with the previous event (the interface awaits its handler
 // before it waits again) must still get the events published meanwhile.
 func TestEventHubReturnsEventsPublishedBetweenWaits(t *testing.T) {
@@ -357,6 +369,98 @@ func TestWaitEventSyncKeepsTheOldestAvailableAfterOverflow(t *testing.T) {
 	checkSyncReply(t, h.waitEvent(context.Background(), ipc.Caller{UID: caller.UID}, args, time.Second), "tunnelConnected", 3, false)
 	args.After = eventsTestAfter(3)
 	checkSyncReply(t, h.waitEvent(context.Background(), ipc.Caller{}, args, time.Second), "systemResumed", 4, false)
+}
+
+// The events private to one account leave no trace for another: neither its
+// numbers nor the events kept for it change, whether it waits or comes back.
+// The account they concern sees them in the order they were published.
+func TestEventsAreNumberedForEachAccount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newEventHub()
+		alice, bob := ipc.Caller{UID: 1000, PID: 10}, ipc.Caller{UID: 1001, PID: 11}
+		after := func(caller ipc.Caller, seq int64, limit time.Duration) event {
+			got := h.waitEvent(context.Background(), caller, waitEventArgs{After: &seq, Epoch: h.epoch, Sync: true}, limit)
+			return event{got.Event, got.Seq}
+		}
+		h.publish("networkAvailable")
+		h.publishPrivate("preferencesChanged", bob)
+
+		// Alice and the service itself wait while bob writes again, until
+		// their delay ends.
+		waiting := make(chan event, 2)
+		start := time.Now()
+		go func() { waiting <- after(alice, 1, time.Minute) }()
+		go func() { waiting <- eventsTestWait(h, eventsTestAfter(1), h.epoch, time.Minute) }()
+		synctest.Wait()
+		h.publishPrivate("preferencesChanged", bob)
+		for range 2 {
+			if got := <-waiting; got != (event{"none", 1}) || time.Since(start) != time.Minute {
+				t.Fatalf("after the writes of bob: %+v in %v, want none #1 in a minute", got, time.Since(start))
+			}
+		}
+		if got := after(bob, 3, time.Minute); got != (event{"none", 3}) {
+			t.Fatalf("bob, up to date: %+v, want none #3", got)
+		}
+		// Nor does her position show anything when she comes back.
+		if got := h.waitEvent(context.Background(), alice, waitEventArgs{Sync: true}, time.Minute); got.Event != "none" || got.Seq != 1 {
+			t.Fatalf("alice synchronizes at %+v, want 1", got)
+		}
+
+		// Both wait for the next public event, as the service itself does,
+		// which each of them sees as the next one.
+		type answer struct {
+			reader string
+			event
+		}
+		answers := make(chan answer, 3)
+		go func() { answers <- answer{"alice", after(alice, 1, time.Minute)} }()
+		go func() { answers <- answer{"bob", after(bob, 3, time.Minute)} }()
+		go func() { answers <- answer{"service", eventsTestWait(h, eventsTestAfter(1), h.epoch, time.Minute)} }()
+		synctest.Wait()
+		h.publish("systemResumed")
+		want := map[string]int64{"alice": 2, "bob": 4, "service": 2}
+		for range want {
+			if got := <-answers; got.event != (event{"systemResumed", want[got.reader]}) {
+				t.Fatalf("%s got %+v, want systemResumed #%d", got.reader, got.event, want[got.reader])
+			}
+		}
+		for i, name := range []string{"networkAvailable", "preferencesChanged", "preferencesChanged", "systemResumed"} {
+			if got := after(bob, int64(i), time.Minute); got != (event{name, int64(i + 1)}) {
+				t.Fatalf("bob, event %d: %+v, want %s", i+1, got, name)
+			}
+		}
+
+		// The events of bob do not push out those kept for alice.
+		for range 2 * eventBacklog {
+			h.publishPrivate("preferencesChanged", bob)
+		}
+		if got := after(alice, 0, time.Minute); got != (event{"networkAvailable", 1}) {
+			t.Fatalf("alice, first event: %+v, want networkAvailable #1", got)
+		}
+		// Those she really missed leave a gap.
+		for range eventBacklog {
+			h.publish("networkAvailable")
+		}
+		if got := after(alice, 1, time.Minute); got != (event{"networkAvailable", 3}) {
+			t.Fatalf("alice, 33 events behind: %+v, want #3 after a gap", got)
+		}
+	})
+	// However many public events came before the first private one.
+	for before := range int64(eventBacklog) {
+		h := newEventHub()
+		bob := ipc.Caller{UID: 1001}
+		for range before {
+			h.publish("networkAvailable")
+		}
+		h.publishPrivate("preferencesChanged", bob)
+		h.publish("systemResumed")
+		for i, name := range []string{"preferencesChanged", "systemResumed"} {
+			seq := before + int64(i)
+			if got := h.waitEvent(context.Background(), bob, waitEventArgs{After: &seq, Epoch: h.epoch, Sync: true}, time.Second); got.Event != name || got.Seq != seq+1 {
+				t.Fatalf("after %d public events: %+v, want %s #%d", before, got, name, seq+1)
+			}
+		}
+	}
 }
 
 func TestLogPanicStopsAPanic(t *testing.T) {

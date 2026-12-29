@@ -59,6 +59,22 @@ func TestPhysicalDefaultRoute(t *testing.T) {
 	}
 }
 
+// A server may have no system bus at all: its network is told by its routes.
+func TestRootPhysicalNetworkWithoutASystemBus(t *testing.T) {
+	if !leakNamespace(t, "-m") {
+		return
+	}
+	if err := unix.Mount("tmpfs", "/run", "tmpfs", 0, "mode=755"); err != nil {
+		t.Skipf("cannot give the test a /run of its own: %v", err)
+	}
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "")
+	sysbus.Close()
+	t.Cleanup(sysbus.Close)
+	if profile, unmanaged := networkManagerProfile(t.Context(), "eth0"); profile != "" || !unmanaged {
+		t.Errorf("profile %q, unmanaged %t", profile, unmanaged)
+	}
+}
+
 func TestPhysicalNetworkManagerProfile(t *testing.T) {
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", bustest.Start(t))
 	sysbus.Close()
@@ -189,5 +205,49 @@ func TestPhysicalNetworkDigest(t *testing.T) {
 	}
 	if unmanagedNetworkID(link, netlink.Route{}, nil) != "" {
 		t.Fatal("interface name alone used to identify a network")
+	}
+	// A modem resolves no address: whatever the kernel notes for its next
+	// hop, the network keeps one identity.
+	modem := &netlink.LinkAttrs{Name: "wwan0", HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 9}, RawFlags: unix.IFF_NOARP}
+	routers[0].State = unix.NUD_NOARP
+	if id := unmanagedNetworkID(modem, route, nil); id == "" || id != unmanagedNetworkID(modem, route, routers) {
+		t.Fatal("link without address resolution not identified, or in two ways")
+	}
+}
+
+// On a link that no profile describes, a gateway whose hardware address is
+// not known at the moment is an incomplete observation, not another network:
+// the blocked transports noted on this network stay. Another gateway behind
+// the same address is another network.
+func TestUnresolvedGatewayKeepsTheNetwork(t *testing.T) {
+	e := apiTestEngine(t)
+	link := &netlink.LinkAttrs{Name: "eth0", HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 9}}
+	route := netlink.Route{Gw: net.ParseIP("192.0.2.1")}
+	entry := func(state int, last byte) []netlink.Neigh {
+		neighbor := netlink.Neigh{IP: route.Gw, State: state}
+		if state&(unix.NUD_FAILED|unix.NUD_INCOMPLETE) == 0 {
+			neighbor.HardwareAddr = net.HardwareAddr{2, 0, 0, 0, 0, last}
+		}
+		return []netlink.Neigh{neighbor}
+	}
+	neighbors := entry(unix.NUD_REACHABLE, 1)
+	e.automatic.identify = func(context.Context) string { return unmanagedNetworkID(link, route, neighbors) }
+	read := func() map[string]any { return automaticCall(t, e, "S1", "", "", false) }
+	epoch := read()["generation"].(string)
+	automaticCall(t, e, "S1", epoch, "wireguard", true)
+	for name, gap := range map[string][]netlink.Neigh{
+		"failed": entry(unix.NUD_FAILED, 0), "incomplete": entry(unix.NUD_INCOMPLETE, 0), "absent": nil,
+	} {
+		neighbors = gap
+		e.observeAutomaticNetwork(t.Context())
+		e.bg.Wait()
+		neighbors = entry(unix.NUD_STALE, 1)
+		if plan := read(); plan["generation"] != epoch || plan["wireguard"] != true {
+			t.Errorf("%s neighbor entry erased the network: %v", name, plan)
+		}
+	}
+	neighbors = entry(unix.NUD_REACHABLE, 2)
+	if plan := read(); plan["generation"] == epoch || plan["wireguard"] != false {
+		t.Fatalf("another gateway inherited the blocks: %v", plan)
 	}
 }

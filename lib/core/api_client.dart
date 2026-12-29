@@ -7,11 +7,13 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
 import '../brand_config.dart';
+import 'compromised_authorities.dart';
 import 'diagnostic_log.dart';
 import 'diagnostics_models.dart';
 import 'dns_filter.dart';
 import 'amneziawg_models.dart';
 import 'models.dart';
+import 'platform_features.dart';
 import 'wireguard_bridge.dart';
 import 'windows_update_models.dart';
 import 'windows_tls_trust.dart';
@@ -31,6 +33,7 @@ class ApiException implements Exception, DiagnosticFailureDetails {
     this.observedHttpStatus,
     this.localErrorCode,
     this.windowsError,
+    this.unreadableBody = false,
   });
 
   final int statusCode;
@@ -43,6 +46,12 @@ class ApiException implements Exception, DiagnosticFailureDetails {
   /// Allowlisted local failure, never native exception text or credentials.
   final String? localErrorCode;
   final int? windowsError;
+
+  /// The server refused the request, but its explanation was lost: the body
+  /// was cut, too long or not text. [errorCode] then says nothing, and the
+  /// status alone never proves a lasting refusal: the request may be sent
+  /// again, and what was obtained before stays usable.
+  final bool unreadableBody;
 
   String get diagnosticErrorCode => localErrorCode ?? errorCode;
 
@@ -119,16 +128,18 @@ class ApiException implements Exception, DiagnosticFailureDetails {
   bool get isUnauthorized =>
       statusCode == HttpStatus.unauthorized && errorCode == 'unauthorized';
 
+  /// [body] is null when it could not be read. The status and the server's
+  /// delay arrived before it and still count.
   factory ApiException.fromResponse({
     required int statusCode,
-    required String body,
+    required String? body,
     String? retryAfterHeader,
     DateTime? now,
   }) {
     var errorCode = 'api_error';
     int? retryAfterSeconds = _retryAfter(retryAfterHeader, now: now);
     try {
-      final decoded = jsonDecode(body);
+      final decoded = jsonDecode(body ?? '');
       if (decoded is Map<String, dynamic>) {
         final candidate = decoded['error'];
         if (candidate is String && _isStableErrorCode(candidate)) {
@@ -144,6 +155,7 @@ class ApiException implements Exception, DiagnosticFailureDetails {
       errorCode: errorCode,
       retryAfterSeconds: retryAfterSeconds,
       observedHttpStatus: statusCode,
+      unreadableBody: body == null,
     );
   }
 
@@ -275,6 +287,42 @@ class ApiClient {
     Future<T> Function() action,
   ) => runZoned(action, zoneValues: {_deviceMutationGuard: validate});
 
+  static final _dispatchReport = Object();
+
+  /// Runs [action] and tells [report] what became of each request it makes:
+  /// false when no connection was opened for it, so that nothing can have
+  /// reached the API, true right before one is sent.
+  static Future<T> withDispatchReport<T>(
+    void Function(bool sent) report,
+    Future<T> Function() action,
+  ) => runZoned(action, zoneValues: {_dispatchReport: report});
+
+  /// Public for the doubles of this client.
+  static void reportDispatch({required bool sent}) =>
+      (Zone.current[_dispatchReport] as void Function(bool)?)?.call(sent);
+
+  static final _requestRecovery = Object();
+
+  /// Runs [action]. When one of its requests fails, [recover] may open another
+  /// way to the API and return true, and that request is then sent once more.
+  /// What [action] leaves behind it fails as usual.
+  static Future<T> withRequestRecovery<T>(
+    Future<bool> Function(Object error) recover,
+    Future<T> Function() action,
+  ) async {
+    var running = true;
+    Future<bool> whileRunning(Object error) async =>
+        running && await recover(error);
+    try {
+      return await runZoned(
+        action,
+        zoneValues: {_requestRecovery: whileRunning},
+      );
+    } finally {
+      running = false;
+    }
+  }
+
   ApiClient({
     HttpClient? client,
     Uri? baseUri,
@@ -339,8 +387,8 @@ class ApiClient {
             errorCode: 'api_transport_unsupported',
           );
         }
-        final generation = _addressGeneration;
-        bool isCurrentRoute() => generation == _addressGeneration;
+        final route = _routeGeneration;
+        final addresses = _addressGeneration;
         final attempt = _ResolvedApiConnection(
           uri: uri,
           resolve: _resolvedAddresses,
@@ -348,9 +396,9 @@ class ApiClient {
           timeout: _connectionTimeout,
           fallbackDelay: _addressFallbackDelay,
           lookupHost: _lookupApiHost,
-          isCurrentRoute: isCurrentRoute,
-          onFailure: () {
-            if (isCurrentRoute()) invalidateBootstrapCache();
+          isCurrentRoute: () => route == _routeGeneration,
+          onAddressesFailed: () {
+            if (addresses == _addressGeneration) _forgetAddresses();
           },
           recoverTlsTrust: _verifyApiCertificate == null
               ? null
@@ -403,6 +451,7 @@ class ApiClient {
   Future<List<InternetAddress>>? _addressResolution;
   Stopwatch? _addressAge;
   int _addressGeneration = 0;
+  int _routeGeneration = 0;
   final Duration Function()? windowsUpdateClock;
 
   /// Asked once when an authenticated request is answered 401 unauthorized:
@@ -527,14 +576,7 @@ class ApiClient {
         }
         release = WindowsUpdateRelease.fromJson(decoded, package: package);
       }
-      final cacheDirectives =
-          response.headers
-              .value(HttpHeaders.cacheControlHeader)
-              ?.toLowerCase()
-              .split(',')
-              .map((value) => value.trim())
-              .toList() ??
-          const <String>[];
+      final cacheDirectives = _cacheDirectives(response);
       if (cacheDirectives.contains('no-store')) {
         _clearWindowsUpdateCache(cache);
       } else {
@@ -579,7 +621,17 @@ class ApiClient {
     }
   }
 
+  /// The route to the API may have changed: the addresses are resolved
+  /// again, and an answer of the service about the previous route no longer
+  /// permits the system DNS.
   void invalidateBootstrapCache() {
+    _routeGeneration++;
+    _forgetAddresses();
+  }
+
+  /// The addresses did not work. The route is the same: a request that is
+  /// still resolving goes on.
+  void _forgetAddresses() {
     _addressGeneration++;
     _addressResolution = null;
     _addressAge = null;
@@ -766,7 +818,7 @@ class ApiClient {
           requestId: traceId,
           durationMs: timer.elapsedMilliseconds,
         );
-        if (generation == _addressGeneration) invalidateBootstrapCache();
+        if (generation == _addressGeneration) _forgetAddresses();
         throw ApiException._resolverFailure(error);
       }
     }();
@@ -825,7 +877,7 @@ class ApiClient {
       'POST',
       '/v1/auth/desktop/token',
       body: {
-        'client_id': BrandConfig.windowsBrowserClientId,
+        'client_id': BrandConfig.desktopClientId,
         'code': code,
         'redirect_uri': redirectUri.toString(),
         'code_verifier': codeVerifier,
@@ -913,7 +965,7 @@ class ApiClient {
     );
     if ((response.statusCode != HttpStatus.ok &&
             response.statusCode != HttpStatus.created) ||
-        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+        !_hasNoStore(response)) {
       await _readResponseBody(response);
       throw ApiException(
         statusCode: HttpStatus.badGateway,
@@ -1033,7 +1085,7 @@ class ApiClient {
     String? expectedTarget,
     String? expectedMigrationId,
   }) async {
-    if (!_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+    if (!_hasNoStore(response)) {
       await _readResponseBody(response);
       throw const ApiException(
         statusCode: 502,
@@ -1049,7 +1101,7 @@ class ApiClient {
         decoded,
         expectedDeviceId: expectedDeviceId,
         retryAfterSeconds: ApiException._retryAfter(
-          response.headers.value(HttpHeaders.retryAfterHeader),
+          _retryAfterHeader(response),
           now: _retryAfterClock(),
         ),
       );
@@ -1148,8 +1200,7 @@ class ApiClient {
           'ip_families': ipFamilies.map((family) => family.apiValue).toList(),
       },
     );
-    if (response.statusCode != HttpStatus.created ||
-        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+    if (response.statusCode != HttpStatus.created || !_hasNoStore(response)) {
       await _readResponseBody(response);
       throw const ApiException(
         statusCode: 502,
@@ -1231,8 +1282,7 @@ class ApiClient {
     HttpClientResponse response,
     T Function(Map<String, dynamic> json) parse,
   ) async {
-    if (response.statusCode != HttpStatus.ok ||
-        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+    if (response.statusCode != HttpStatus.ok || !_hasNoStore(response)) {
       await _readResponseBody(response);
       throw const ApiException(
         statusCode: HttpStatus.badGateway,
@@ -1337,11 +1387,7 @@ class ApiClient {
     );
     await _readResponseBody(response);
     if (response.statusCode != HttpStatus.noContent) {
-      throw ApiException(
-        statusCode: HttpStatus.badGateway,
-        observedHttpStatus: response.statusCode,
-        errorCode: 'invalid_api_response',
-      );
+      throw _invalidApiResponse(response);
     }
   }
 
@@ -1368,12 +1414,12 @@ class ApiClient {
           HttpStatus.created,
           HttpStatus.accepted,
         }.contains(response.statusCode) ||
-        !_hasNoStore(response.headers.value(HttpHeaders.cacheControlHeader))) {
+        !_hasNoStore(response)) {
       await _readResponseBody(response);
       throw invalid;
     }
     final retryAfter = ApiException._retryAfter(
-      response.headers.value(HttpHeaders.retryAfterHeader),
+      _retryAfterHeader(response),
       now: _retryAfterClock(),
     );
     try {
@@ -1402,13 +1448,19 @@ class ApiClient {
     }
   }
 
-  static bool _hasNoStore(String? cacheControl) =>
-      cacheControl
-          ?.toLowerCase()
-          .split(',')
-          .map((directive) => directive.trim())
-          .contains('no-store') ??
-      false;
+  // An intermediary may add its own line to a header the API already sent.
+  // HttpHeaders.value refuses such a header, although the answer is valid.
+  static List<String> _cacheDirectives(HttpClientResponse response) => [
+    for (final line
+        in response.headers[HttpHeaders.cacheControlHeader] ?? const <String>[])
+      for (final directive in line.toLowerCase().split(',')) directive.trim(),
+  ];
+
+  static bool _hasNoStore(HttpClientResponse response) =>
+      _cacheDirectives(response).contains('no-store');
+
+  static String? _retryAfterHeader(HttpClientResponse response) =>
+      response.headers[HttpHeaders.retryAfterHeader]?.firstOrNull;
 
   /// Converts a classic session ([upgrade], with its access token) or renews
   /// a renewable one (with its refresh token). Every retry of one operation
@@ -1428,17 +1480,9 @@ class ApiClient {
     try {
       return SessionTokens.fromJson(await _readJsonObject(response));
     } on FormatException {
-      throw ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'invalid_api_response',
-        observedHttpStatus: response.statusCode,
-      );
+      throw _invalidApiResponse(response);
     } on TypeError {
-      throw ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'invalid_api_response',
-        observedHttpStatus: response.statusCode,
-      );
+      throw _invalidApiResponse(response);
     }
   }
 
@@ -1468,8 +1512,13 @@ class ApiClient {
 
   Future<UserProfile> me(String token) async {
     final response = await _request('GET', '/v1/me', token: token);
-    final body = await _readJsonObject(response);
-    return UserProfile.fromJson(body);
+    try {
+      return UserProfile.fromJson(await _readJsonObject(response));
+    } on FormatException {
+      throw _invalidApiResponse(response);
+    } on TypeError {
+      throw _invalidApiResponse(response);
+    }
   }
 
   Future<DnsFilterSettings> dnsFilter(String token) async {
@@ -1559,6 +1608,8 @@ class ApiClient {
   }) {
     final traceId = DiagnosticLog.nextRequestId();
     final timer = Stopwatch()..start();
+    final recover =
+        Zone.current[_requestRecovery] as Future<bool> Function(Object)?;
     // A fixed route category identifies the operation without exposing paths,
     // query parameters, device/account identifiers or authentication data.
     final category = switch (path.split('?').first) {
@@ -1612,7 +1663,12 @@ class ApiClient {
       try {
         HttpClientResponse response;
         try {
-          response = await send(token);
+          try {
+            response = await send(token);
+          } catch (error) {
+            if (recover == null || !await recover(error)) rethrow;
+            response = await send(token);
+          }
         } on ApiException catch (error) {
           final retryToken = retryUnauthorized
               ? retryTokenAfterUnauthorized
@@ -1743,12 +1799,15 @@ class ApiClient {
     } on TimeoutException {
       openingExpired = true;
       request?.abort();
+      reportDispatch(sent: false);
       throw _timeoutException();
     } catch (_) {
       openingExpired = true;
       request?.abort();
+      reportDispatch(sent: false);
       rethrow;
     }
+    reportDispatch(sent: true);
 
     late final HttpClientResponse response;
     final activeRequest = request;
@@ -1780,12 +1839,17 @@ class ApiClient {
     );
     if ((response.statusCode < 200 || response.statusCode >= 300) &&
         !(allowNotModified && response.statusCode == HttpStatus.notModified)) {
-      final reading = _readResponseBody(response, cancellation: cancellation);
-      final body = await (cancellation?.wait(reading) ?? reading);
+      String? body;
+      try {
+        final reading = _readResponseBody(response, cancellation: cancellation);
+        body = await (cancellation?.wait(reading) ?? reading);
+      } catch (_) {
+        cancellation?.check();
+      }
       throw ApiException.fromResponse(
         statusCode: response.statusCode,
         body: body,
-        retryAfterHeader: response.headers.value(HttpHeaders.retryAfterHeader),
+        retryAfterHeader: _retryAfterHeader(response),
         now: _retryAfterClock(),
       );
     }
@@ -1902,6 +1966,14 @@ class ApiClient {
     }
   }
 
+  /// A successful status whose body is not what the API promises.
+  static ApiException _invalidApiResponse(HttpClientResponse response) =>
+      ApiException(
+        statusCode: HttpStatus.badGateway,
+        observedHttpStatus: response.statusCode,
+        errorCode: 'invalid_api_response',
+      );
+
   static ApiException _timeoutException() => const ApiException(
     statusCode: HttpStatus.requestTimeout,
     errorCode: 'request_timeout',
@@ -1932,7 +2004,7 @@ class _ResolvedApiConnection {
     required this.fallbackDelay,
     required this.lookupHost,
     required this.isCurrentRoute,
-    required this.onFailure,
+    required this.onAddressesFailed,
     this.recoverTlsTrust,
   });
 
@@ -1950,7 +2022,11 @@ class _ResolvedApiConnection {
   final Duration fallbackDelay;
   final Future<List<InternetAddress>> Function(String host) lookupHost;
   final bool Function() isCurrentRoute;
-  final void Function() onFailure;
+
+  /// Called when an address was tried without success. A connection given up
+  /// before that leaves the addresses to the next one: a resolution slower
+  /// than the connection timeout would otherwise never be used.
+  final void Function() onAddressesFailed;
   final Future<SecurityContext?> Function(Uint8List)? recoverTlsTrust;
   bool _cancelled = false;
   final _cancellation = Completer<void>();
@@ -2051,7 +2127,7 @@ class _ResolvedApiConnection {
         family: _family,
         durationMs: timer.elapsedMilliseconds,
       );
-      onFailure();
+      if (_attemptCount > 0) onAddressesFailed();
       rethrow;
     }
   }
@@ -2218,6 +2294,9 @@ class _ResolvedApiConnection {
           }, onError: (Object _, StackTrace _) {}),
         );
         secured = await handshake.timeout(timeout);
+        if (PlatformFeatures.isLinux) {
+          refuseCompromisedIssuer(secured.peerCertificate);
+        }
         DiagnosticLog.record(
           area: 'api_transport',
           event: 'tls_completed',

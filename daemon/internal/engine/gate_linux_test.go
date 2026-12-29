@@ -37,7 +37,7 @@ var dispatchedMethods = map[string][]string{
 		"getOrCreateAmneziaWGPublicKey", "recreateAmneziaWGIdentity", "resetAmneziaWGIdentity",
 		"getOrCreatePublicKey", "prepareIdentityForAccount", "recreateIdentityForAccount", "resetIdentity",
 		"prepareConnection", "connect", "connectStealth", "connectAmneziaWG", "tunnelTransport",
-		"reconnect", "disconnect", "disconnectAll", "suspendForMigration",
+		"updateStealthEntries", "deviceMoved", "reconnect", "disconnect", "disconnectAll", "suspendForMigration",
 	},
 	"openvpn": {
 		"resolveApiAddresses", "isAvailable", "isConnected", "isNetworkProtectionActive", "networkProtectionStatus",
@@ -106,6 +106,7 @@ func TestHandleRefusesWhoIsNotAuthorized(t *testing.T) {
 		"wireguard.reconnect":            `{}`,
 		"openvpn.reconnect":              `{}`,
 		"system.forgetAccount":           `{}`,
+		"wireguard.deviceMoved":          `{"locationId":"paris-01"}`,
 		"wireguard.getOrCreatePublicKey": `{"accountId":"acct-1"}`,
 	}
 	requests := []ipc.Request{
@@ -189,7 +190,7 @@ func TestHandleRefusesWhoIsNotAuthorized(t *testing.T) {
 // refused once it gets the engine lock if another account released the
 // protection meanwhile. A fully authorized request carries no mark.
 func TestHandleMarksWhatOnlyTheOwnScopeAllowed(t *testing.T) {
-	v, err := vault.New(t.TempDir())
+	v, err := vault.New(t.TempDir(), vaultOptions...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +219,7 @@ func TestHandleMarksWhatOnlyTheOwnScopeAllowed(t *testing.T) {
 	// engine lock, with key_unavailable.
 	connect := ipc.Request{Version: 1, Channel: "wireguard", Method: "connect", Args: json.RawMessage(
 		`{"endpoint":"vpn.example.com:51820","addresses":["10.64.0.2/32"],"dns":["10.64.0.1"],"serverPublicKey":"` + testPeerKey + `"}`)}
-	e := &Engine{access: a, wgIDs: identity.WireGuardStore{Vault: v}}
+	e := &Engine{access: a, wgIDs: identity.WireGuardStore{Vault: v}, events: newEventHub()}
 	alice, carol := testCaller(1000, newFakePeer()), testCaller(60001, newFakePeer())
 
 	hold(e, 1000)

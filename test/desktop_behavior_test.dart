@@ -16,6 +16,7 @@ import 'support/audit_fixtures.dart' as fix;
 class _Window extends fix.ProbeWindow {
   ServiceTunnelEventHandler? event;
   final alerts = <String>[];
+  int withdrawn = 0;
   final ready = <bool>[];
   Completer<void>? holdShow;
   Completer<void>? holdStartup;
@@ -42,6 +43,12 @@ class _Window extends fix.ProbeWindow {
   }) async {
     alerts.add('$title / $message');
     await super.showNotification(title: title, message: message);
+  }
+
+  @override
+  Future<void> withdrawNotification() async {
+    withdrawn++;
+    await super.withdrawNotification();
   }
 
   @override
@@ -74,6 +81,28 @@ class _Api extends fix.ProbeApi {
 class _Status extends fix.ProbeWireGuard {
   bool failStatus = false;
   bool transient = false;
+  bool elsewhere = false;
+
+  /// The tunnel stops, and the firewall of the protection cannot be removed.
+  bool failRemoval = false;
+
+  @override
+  Future<void> disconnect() async {
+    await super.disconnect();
+    if (failRemoval) {
+      throw PlatformException(code: 'network_protection_failed');
+    }
+  }
+
+  @override
+  Future<NetworkProtectionStatus> networkProtectionStatus() async =>
+      NetworkProtectionStatus(
+        active: await isNetworkProtectionActive(),
+        killSwitch: true,
+        phase: connected ? 'tunnel' : 'inactive',
+        ownedByAnotherUser: elsewhere && connected,
+        releasePending: failRemoval && !connected,
+      );
 
   @override
   Future<bool> isConnected() async {
@@ -97,6 +126,7 @@ void main() {
   late AppController app;
   late TrayController icon;
   late Map<String, dynamic> connection;
+  late String menuState;
 
   void scenario(
     String name,
@@ -133,6 +163,7 @@ void main() {
           connection = Map<String, dynamic>.from(
             items.firstWhere((e) => e['key'] == 'connection') as Map,
           );
+          menuState = items[1]['label'] as String;
         }
         return null;
       });
@@ -186,6 +217,30 @@ void main() {
 
   for (final stop in [false, true]) {
     for (final changes in [0, 1, 2]) {
+      scenario(
+        'a protection that could not be removed is not a failed connection',
+        (tester) async {
+          wg.failRemoval = true;
+          await app.disconnectVpn();
+          await tester.pump();
+          expect(app.vpnStatus, VpnStatus.error);
+          expect(window.alerts, [
+            'Trafic bloqué / La protection n’a pas pu être retirée. Le service réessaie.',
+          ]);
+          expect(menuState, 'VPN : protection non retirée, réseau bloqué');
+
+          // The service removed it: nothing more is said.
+          wg.failRemoval = false;
+          await app.checkTunnelHealthNow();
+          await tester.pump();
+          expect(app.vpnStatus, VpnStatus.disconnected);
+          expect(menuState, 'VPN : non protégé');
+          expect(window.alerts, hasLength(1));
+          expect(window.withdrawn, 1);
+        },
+        initiallyConnected: true,
+      );
+
       scenario(
         'A delayed tray click respects newer actions, stop=$stop, changes=$changes',
         (tester) async {
@@ -342,6 +397,132 @@ void main() {
       expect(window.alerts, isEmpty);
     });
   }
+
+  for (final (name, stop) in [
+    ('this window', (WidgetTester _) => app.disconnectVpn()),
+    ('another client', (WidgetTester tester) => external(tester, false)),
+  ]) {
+    for (final enabled in [true, false]) {
+      scenario(
+        'A stop from $name removes the connection alert, enabled=$enabled',
+        (tester) async {
+          await app.quickConnect();
+          expect(window.alerts.single, startsWith('VPN connecté'));
+          expect(window.withdrawn, 0);
+          // What is already displayed goes away whatever the setting says.
+          app.windowsNotificationsEnabled = enabled;
+          await stop(tester);
+          expect(app.vpnStatus, VpnStatus.disconnected);
+          expect(window.alerts, hasLength(1));
+          expect(window.withdrawn, 1);
+        },
+      );
+    }
+  }
+
+  for (final named in [false, true]) {
+    scenario('A tunnel that goes elsewhere removes the alert that names its '
+        'location, named=$named', (tester) async {
+      // The location of a tunnel started elsewhere is not known.
+      await (named ? app.quickConnect() : external(tester, true));
+      expect(window.alerts.single, startsWith('VPN connecté'));
+      expect(window.alerts.single.contains('Connexion établie sur'), named);
+      expect(app.tunnelLocationId, named ? isNotNull : isNull);
+      await app.checkTunnelHealthNow();
+      expect(window.withdrawn, 0);
+      // Another client of the same account replaced the tunnel.
+      await external(tester, true);
+      expect(app.tunnelLocationId, isNull);
+      expect(window.alerts, hasLength(1));
+      expect(window.withdrawn, named ? 1 : 0);
+      await app.checkTunnelHealthNow();
+      expect(window.withdrawn, named ? 1 : 0);
+    });
+  }
+
+  scenario('An unknown state read again removes its alert', (tester) async {
+    await app.quickConnect();
+    wg.failStatus = true;
+    for (var i = 0; i < 4; i++) {
+      await app.checkTunnelHealthNow();
+    }
+    expect(window.alerts.last, startsWith('État VPN inconnu'));
+    expect(window.withdrawn, 0);
+    wg.failStatus = false;
+    await app.checkTunnelHealthNow();
+    expect(app.vpnStatus, VpnStatus.connected);
+    expect(window.alerts, hasLength(2));
+    expect(window.withdrawn, 1);
+  });
+
+  scenario('A stop that succeeds at last removes the refusal', (tester) async {
+    Future<void> stop() async {
+      var done = false;
+      final stopping = app.disconnectVpn().whenComplete(() => done = true);
+      for (var i = 0; i < 200 && !done; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await stopping;
+    }
+
+    await app.quickConnect();
+    wg.failDisconnect = true;
+    await stop();
+    expect(window.alerts.last, contains('toujours actif'));
+    final withdrawn = window.withdrawn;
+    wg.failDisconnect = false;
+    await stop();
+    expect(app.vpnStatus, VpnStatus.disconnected);
+    expect(window.alerts, hasLength(2));
+    expect(window.withdrawn, withdrawn + 1);
+  });
+
+  scenario('The tunnel of another account is not announced', (tester) async {
+    wg.elsewhere = true;
+    await external(tester, true);
+    expect(app.runtimeOwnedByAnotherUser, isTrue);
+    await external(tester, false);
+    expect(app.runtimeOwnedByAnotherUser, isFalse);
+    // The same without any announcement: the state is only read again.
+    wg.connected = wg.protectionActive = true;
+    await app.checkTunnelHealthNow();
+    wg.connected = wg.protectionActive = false;
+    for (var i = 0; i < 3; i++) {
+      await app.checkTunnelHealthNow();
+      await tester.pump();
+    }
+    expect(app.vpnStatus, VpnStatus.disconnected);
+    expect(window.alerts, isEmpty);
+
+    // A real loss of this account's own tunnel is still announced.
+    wg.elsewhere = false;
+    await app.quickConnect();
+    wg.connected = wg.protectionActive = false;
+    await app.checkTunnelHealthNow();
+    await app.checkTunnelHealthNow();
+    expect(app.vpnStatus, isNot(VpnStatus.connected));
+    expect(window.alerts.last, startsWith('VPN déconnecté'));
+  });
+
+  test('The runner is asked to remove an alert on Linux only', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    var refuses = false;
+    messenger.setMockMethodCallHandler(windowChannel, (call) async {
+      calls.add(call.method);
+      if (refuses) throw PlatformException(code: 'refused');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(windowChannel, null));
+    await const WindowBridge().withdrawNotification();
+    refuses = true;
+    await const WindowBridge().withdrawNotification();
+    expect(calls, ['withdrawNotification', 'withdrawNotification']);
+    PlatformFeatures.debugLinuxOverride = false;
+    await const WindowBridge().withdrawNotification();
+    expect(calls, hasLength(2));
+  });
 
   for (final enabled in [false, true]) {
     scenario('Desktop notifications without an icon, enabled=$enabled', (

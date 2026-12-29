@@ -77,11 +77,11 @@ func TestWireGuardResumeFollowsTheProtectedConnection(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "failed replacement":
-				// Rejected under the operation lock, before any network I/O.
-				opts := bootTestOptions
-				opts.SplitMode = firewall.SplitExclude
-				opts.SplitRanges = []string{"10.66.0.0/24"}
-				if err := e.connectWireGuard(ctx, caller, bootTestArgs(t), opts); err != errInvalidConfig {
+				// Rejected under the operation lock, before any network I/O:
+				// the range that the protection in place excludes stays.
+				e.prot.Options.SplitMode = firewall.SplitExclude
+				e.prot.Options.SplitRanges = []string{"10.66.0.0/24"}
+				if err := e.connectWireGuard(ctx, caller, bootTestArgs(t), e.prot.Options); err != errExcludedRange {
 					t.Fatalf("new connection: %v", err)
 				}
 			case "disconnected":

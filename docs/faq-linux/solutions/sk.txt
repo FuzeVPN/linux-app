@@ -1,0 +1,123 @@
+Znova sa pripojte k sieti Wi-Fi alebo odpojte a znova zapojte sieťový kábel. Overte, či môžete otvoriť webovú stránku, a kliknite na @1.
+Obnovte internetové pripojenie. Ak je zoznam stále prázdny, kliknite na @2.
+Znova sa pripojte k internetu a kliknite na @3.
+Zatvorte aplikácie s citlivými údajmi. Ak súhlasíte s prehliadaním webu bez VPN, kliknite na @4, otvorte prehliadač a potvrďte prístup na prihlasovacej stránke siete. Pred pokračovaním znova pripojte VPN.
+V časti @5 vyberte @41, ak je táto možnosť k dispozícii. Ak je služba stále nedostupná, skúste inú dôveryhodnú sieť.
+V nastaveniach systému Linux skontrolujte dátum, čas a časové pásmo. Zapnite automatickú synchronizáciu alebo upravte čas ručne a skúste sa znova pripojiť.
+Ak chcete zachovať ochranu, otvorte v systéme Linux nastavenia dátumu a času, vypnite automatické nastavenie, opravte čas ručne a skúste sa znova pripojiť. Po pripojení automatické nastavenie znova zapnite. Ak súhlasíte s tým, že budete chvíľu prehliadať web bez VPN, kliknite namiesto toho na @4, overte, či je automatické nastavenie zapnuté, počkajte, kým sa čas synchronizuje, a znova sa pripojte.
+Otvorte v prehliadači webovú stránku. Ak internet funguje, skúste inú dôveryhodnú sieť a znova sa pripojte k FuzeVPN.
+Počkajte niekoľko minút a skúste sa znova pripojiť. Ak sa hlásenie zobrazuje naďalej, otvorte @6.
+V aplikácii FuzeVPN kliknite na @7 a pred pokračovaním dokončite prihlásenie do účtu.
+Pozastavte činnosti vyžadujúce ochranu. Kliknite na @4, prihláste sa do požadovaného účtu a znova zapnite VPN.
+Skontrolujte e-mailovú adresu, rozloženie klávesnice a veľké písmená. V prípade potreby si na webe FuzeVPN obnovte heslo.
+Počkajte niekoľko minút a kliknite na @1. Ak sa pripojenie stále nedokončilo, reštartujte FuzeVPN.
+Počkajte, kým uplynie zobrazený čas, a potom to skúste ešte raz.
+Otvorte najnovší e-mail od FuzeVPN a kliknite na potvrdzovací odkaz. Skontrolujte priečinok nevyžiadanej pošty alebo kliknite na @8 a znova sa prihláste.
+Skontrolujte doručenú aj nevyžiadanú poštu. Ak sa zobrazuje odpočítavanie, počkajte, kým skončí, a potom kliknite na @8.
+Znova sa prihláste do FuzeVPN pomocou toho istého účtu a pokračujte v operácii.
+Kliknutím na @1 overte uloženú reláciu. V prípade potreby znova otvorte FuzeVPN vo svojej bežnej relácii systému Linux.
+Znova kliknite na @9. Pred odovzdaním počítača inej osobe sa uistite, že sa zobrazila prihlasovacia obrazovka.
+V systéme Linux nastavte predvolený prehliadač, overte, či sa otvorí, a kliknite na @10.
+Vráťte sa do FuzeVPN a vyberte prihlásenie pomocou e-mailovej adresy a hesla.
+Zatvorte staré karty s prihlasovacou stránkou. Vo FuzeVPN kliknite na @10 a dokončite žiadosť na novej karte.
+Skontrolujte, do ktorého účtu ste prihlásení v prehliadači. Znova spustite prihlásenie z FuzeVPN a potvrďte iba vlastnú žiadosť.
+Otvorte @11 a skontrolujte predplatné priradené k vašej e-mailovej adrese. V prípade potreby ho obnovte kliknutím na @12.
+Otvorte @12 a skontrolujte platbu. Ak ste faktúru už uhradili, pred ďalšou platbou kontaktujte podporu.
+Skontrolujte internetové pripojenie a znova načítajte @11. Ak je stav stále nedostupný, skontrolujte predplatné na webe.
+Vyberte lokalitu a kliknite na @13. Potom skontrolujte zoznam v časti @14.
+V časti @14 vyberte zariadenie, ktoré už nepoužívate, a kliknite na @15. Pred potvrdením skontrolujte názov a potom znova pripojte nové zariadenie.
+Otvorte @14 a kliknite na @3. Ak sa hlásenie zobrazuje naďalej, overte, či ste prihlásení do správneho účtu.
+Skontrolujte internetové pripojenie, obnovte zoznam a skúste zariadenie znova odstrániť, len ak je stále v zozname.
+Na príslušnom zariadení znova otvorte FuzeVPN a overte, či je VPN odpojená. Ak sa čistenie stále nedokončilo, kontaktujte podporu.
+Znova sa prihláste do pôvodného účtu. Ak chcete použiť iný účet, vyberte @16, ak je táto možnosť k dispozícii. Tým nahradíte miestnu identitu VPN.
+Skontrolujte, do ktorého účtu ste prihlásení, a pri tomto počítači kliknite na @16. Znova pripojte VPN.
+Po odpojení VPN otvorte @5, vyberte „WireGuard“ a znova spustite obnovenie.
+Znova otvorte FuzeVPN vo svojej bežnej relácii systému Linux a skúste to znova. Ak registrácia opäť zlyhá, pred odstránením zariadenia kontaktujte podporu.
+Pozastavte citlivé činnosti. Vyberte inú lokalitu, kliknite na @13 a pokračujte až po zobrazení stavu @17.
+Ak chcete zachovať ochranu, nechajte núdzové odpojenie zapnuté a skúste sa znova pripojiť. Ak chcete používať internet bez VPN, kliknite na @4 iba vtedy, ak súhlasíte s vypnutím ochrany.
+Nechajte FuzeVPN otvorenú až do dokončenia operácie. Ak operáciu prerušíte kliknutím na @4, vypnete aj ochranu VPN.
+Okamžite pozastavte citlivé činnosti. Obnovte pripojenie VPN a pokračujte až po zobrazení stavu @17. Ak chcete pri ďalšom výpadku zablokovať všetku prevádzku, zapnite núdzové odpojenie a nenastavujte delené tunelovanie na @51. Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.
+Pozastavte citlivé činnosti, kliknite na @4 a počkajte na potvrdenie. Znova pripojte VPN a overte, či sa zobrazuje stav @17.
+Citlivé činnosti zatiaľ neobnovujte. Znova skontrolujte stav VPN. Ak je stav naďalej neznámy, kontaktujte podporu.
+Ak chcete VPN zastaviť, kliknite na @4. Pred ukončením FuzeVPN počkajte na potvrdenie.
+Prihláste sa lokálne na tomto počítači do aktívnej relácie. V prípade potreby požiadajte správcu, aby vás pridal do skupiny fuzevpn, potom sa zo systému Linux odhláste a znova prihláste.
+Požiadajte prihláseného používateľa, aby vo svojej relácii odpojil VPN. V prípade potreby môže správca po upozornení ostatných používateľov spustiť @19. VPN sa odpojí na celom počítači.
+Upozornite ostatných používateľov a kliknutím na @4 uvoľnite pripojenie VPN na počítači. Znova pripojte VPN pomocou svojho účtu.
+V termináli spustite @48 a znova otvorte FuzeVPN. Ak je sieť stále zablokovaná a súhlasíte s vypnutím ochrany celého počítača, zastavte službu príkazom @21, spustite @22 a potom službu znova spustite príkazom @20. Znova pripojte VPN.
+Počkajte na ďalší automatický pokus. Ak blokovanie pretrváva, upozornite ostatných používateľov a pozastavte citlivé činnosti. Ochranu celého počítača vypnete postupným spustením príkazov @21, @22 a @20. Potom znova pripojte VPN.
+Zatvorte a znova otvorte FuzeVPN. Ak je služba stále nedostupná, požiadajte správcu o spustenie príkazu @20.
+Chvíľu počkajte a pred opätovným spustením príkazu skontrolujte stav VPN v aplikácii.
+Pomocou správcu balíkov svojej distribúcie aktualizujte aplikáciu aj službu FuzeVPN a potom aplikáciu znova otvorte.
+Znova otvorte FuzeVPN vo svojej bežnej relácii systému Linux. Ak je úložisko stále nedostupné, pred odstránením údajov kontaktujte podporu.
+Počkajte na dokončenie spúšťania alebo prebiehajúcej operácie. Ak je k dispozícii ikona FuzeVPN v oznamovacej oblasti, znova cez ňu otvorte okno aplikácie a skúste to znova.
+Kliknite na @23, vyberte @24 a vyhľadajte krajinu alebo mesto.
+Skontrolujte internetové pripojenie a kliknite na @2. Ak je zoznam stále prázdny, skúste pre protokol vybrať @25.
+Otvorte @26, vyberte mesto alebo server a kliknite na @13.
+V časti @26 obnovte zoznam a vyberte iný server v tom istom alebo blízkom meste.
+Obnovte zoznam lokalít a skontrolujte server uvedený na hlavnej obrazovke. Ak potrebujete konkrétnu krajinu, pred pokračovaním počkajte na jej potvrdenie.
+Vyberte iné umiestnenie kompatibilné s vaším protokolom. Ak chcete zachovať mesto, odpojte VPN a v časti @5 vyberte @25. Ak je možnosť @25 už vybraná, vyberte „OpenVPN“.
+Obnovte umiestnenia. Ak sa hlásenie zobrazuje naďalej, odpojte VPN a v časti @5 vyberte @25. Ak je možnosť @25 už vybraná, vyberte „OpenVPN“.
+Vyberte iné umiestnenie. Možnosť @25 nikdy neskúša OpenVPN: ak chcete zachovať toto mesto, odpojte VPN, v časti @5 vyberte „OpenVPN“ a znova sa pripojte.
+Vyberte inú lokalitu kompatibilnú s vaším protokolom. Ak chcete zachovať mesto, odpojte VPN a v časti @5 vyberte @25.
+Nechajte aplikáciu otvorenú, skontrolujte internetové pripojenie a kliknite na @27. Počkajte na potvrdenie novej lokality.
+Počkajte na dokončenie prebiehajúcej zmeny. Pred výberom iného cieľa kliknite na @27.
+Nechajte FuzeVPN otvorenú až do dokončenia zmeny a pred zatvorením aplikácie skontrolujte zobrazený cieľ.
+Kliknite na @2, znova vyberte cieľ a skúste to znova. V prípade potreby vyberte iný server.
+Obnovte informácie o priebehu. Ak zmena stále nepokračuje, kontaktujte podporu a uveďte požadované mesto a čas pokusu.
+Počkajte na odpojenie VPN, otvorte @5 a vyberte protokol. Ak si nie ste istí, vyberte @25 a potom znova pripojte VPN.
+Skúste inú lokalitu. Ak problém pretrváva, odpojte VPN, v časti @5 ručne vyberte „OpenVPN“ a znova sa pripojte.
+Skúste iné umiestnenie. Ak problém pretrváva, odpojte VPN, v časti @5 vyberte @25 a znova sa pripojte: táto možnosť skúsi aj režim @41, ak je k dispozícii. Ak je možnosť @25 už vybraná, skúste inú dôveryhodnú sieť.
+Nechajte núdzové odpojenie zapnuté. Skontrolujte Wi-Fi alebo sieťový kábel a skúste znova pripojiť VPN.
+Skontrolujte internetové pripojenie. Obnovte zoznam lokalít a skúste iný server WireGuard.
+Vyberte iný server a skúste sa znova pripojiť cez WireGuard. Ak pripojenie opäť zlyhá, spustite v termináli @42 a výsledok pošlite podpore.
+Pozastavte citlivé činnosti. Znova otvorte FuzeVPN a skúste sa znova pripojiť. Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.
+V nastaveniach protokolu VPN vyberte @25 a znova sa pripojte. Požadovaný protokol skúste znova neskôr.
+Pomocou správcu balíkov svojej distribúcie aktualizujte FuzeVPN, potom aplikáciu znova otvorte a vyberte požadovaný protokol.
+Pripojte tento počítač k inej dôveryhodnej sieti a znova spustite režim @41, aby sa obnovili prístupové údaje.
+Počkajte niekoľko minút bez ďalších pokusov o pripojenie a potom to skúste ešte raz.
+Skúste iné umiestnenie a potom ručne vyberte „OpenVPN“. Ak pripojenie opäť zlyhá, skúste inú dôveryhodnú sieť. Ak sa to nepodarí v žiadnej sieti, spustite v termináli @42 a výsledok pošlite podpore.
+Nainštalujte balík openvpn vo verzii 2.5 alebo novšej. V distribúcii Debian alebo Ubuntu použite @29. V distribúcii Fedora použite @30. Potom sa skúste znova pripojiť.
+Overte, či je balík openvpn nainštalovaný a aktuálny. Znova otvorte FuzeVPN a skúste to znova. V prípade potreby vyberte @25.
+Prihláste sa do účtu, ku ktorému patrí toto zariadenie, a kliknite na @31.
+Skontrolujte aktívny účet a kliknite na @31, ak je táto možnosť dostupná. Ak problém pretrváva, kontaktujte podporu.
+Ak chcete zachovať blokovanie, nechajte núdzové odpojenie zapnuté. Skúste sa znova pripojiť cez OpenVPN. Ak obnovenie opäť zlyhá, kontaktujte podporu.
+Znova sa pripojte pomocou existujúceho profilu. Ak FuzeVPN ponúkne možnosť @31, použite ju.
+Chvíľu počkajte a znova sa pripojte cez OpenVPN bez vytvorenia nového zariadenia.
+Skúste to znova neskôr alebo v nastaveniach protokolu VPN vyberte @25.
+Skúste sa ešte raz pripojiť cez OpenVPN. Ak certifikát zostane nepotvrdený, kontaktujte podporu.
+Skontrolujte dátum a čas v systéme Linux. Skúste to znova v dôveryhodnej sieti. Ak sa upozornenie zobrazuje naďalej, nevynucujte pripojenie a kontaktujte podporu.
+Vyberte iný server OpenVPN. Ak opäť uplynie časový limit, skúste inú dôveryhodnú sieť.
+Aktualizujte OpenVPN aj FuzeVPN a skúste to znova. Dovtedy môžete v časti @5 vybrať „WireGuard“.
+Znova otvorte @5, zmeňte výber ešte raz a overte, či sa zachová aj po opätovnom otvorení aplikácie.
+Obnovte zoznam lokalít, znova vyberte server a po opätovnom otvorení aplikácie skontrolujte obľúbené položky alebo svoj výber.
+Pozastavte citlivé činnosti, kliknite na @4, upravte požadované nastavenia a znova pripojte VPN.
+Po odpojení VPN otvorte @5 a potom @32. Skontrolujte jednotlivé ochrany a zmeňte tie, ktoré vám nevyhovujú: každá zmena sa hneď uloží. Ak vám všetky vyhovujú, jednu z nich zmeňte a potom ju vráťte do pôvodného stavu, aby sa všetky znova uložili. Potom znova pripojte VPN.
+Skúste to znova. Ak sa hlásenie opäť zobrazí, znova otvorte FuzeVPN a odstráňte rozsahy, ktoré už nepotrebujete: zoznam je obmedzený na 16 rozsahov. Skontrolujte tiež, či nie je plný disk.
+Pomocou správcu balíkov svojej distribúcie aktualizujte FuzeVPN a potom aplikáciu znova otvorte. Ak sa hlásenie zobrazuje naďalej a súhlasíte s vymazaním oboch zoznamov adries, spustite v termináli @43, znova otvorte FuzeVPN a v časti @33 znova zadajte svoje adresy.
+Zadajte adresu ako @34 alebo rozsah ako @35 bez názvu domény a portu.
+Zadajte skutočnú adresu požadovaného zariadenia alebo siete. Nepoužívajte adresu spätnej slučky, napríklad @36.
+Skontrolujte existujúci zoznam. Ak sa v ňom adresa alebo rozsah už nachádza, ponechajte iba jeden záznam.
+Pred pridaním ďalšieho rozsahu odstráňte rozsah, ktorý už nepotrebujete. Overte, či vybraný režim stále vyhovuje vašim potrebám.
+Pridajte požadovanú adresu alebo rozsah a pred opätovným pripojením skontrolujte režim rozdeleného tunelovania.
+Skontrolujte pripojenie, znova otvorte @5 a skontrolujte stav funkcie @37. Ak je nastavenie stále nedostupné, skúste to znova neskôr.
+Prečítajte si hlásenie zobrazené pod týmto nadpisom a vyhľadajte ho v tomto pomocníkovi. Ak tu nie je, spustite v termináli @42, otvorte @6, kliknite na @40 a výsledok pošlite.
+Chvíľu počkajte a potom FuzeVPN zatvorte a znova otvorte. Ak sa údaj nezmení, spustite v termináli @42 a výsledok pošlite podpore.
+Skontrolujte internetové pripojenie a skúste to znova. Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.
+Skontrolujte Wi-Fi alebo sieťový kábel a skúste to znova. V prípade potreby skúste inú dôveryhodnú sieť.
+Počkajte minútu: hlásenie zmizne, keď sa nastavenia obnovia. Ak nezmizne, spustite v termináli @44. Ak sa webové stránky stále neotvárajú, odpojte a znova pripojte Wi-Fi alebo sieťový kábel.
+V termináli spustite @45. Ak sa zobrazí písmeno @46, odomknite súbor príkazom @47 a znova pripojte VPN. Skontrolujte tiež, či nie je plný disk. Iný server alebo iný protokol by zlyhal rovnako.
+Kliknite na @49: FuzeVPN tento počítač pridá do vášho účtu a pripojí sa. Ak už v účte bol a neodstránili ste ho vy, skontrolujte zoznam v časti @14 a potom si na webe FuzeVPN obnovte heslo.
+V časti @14 nájdite tento počítač, kliknite na @50 a potvrďte. Potom kliknite na @13: FuzeVPN vytvorí nové kľúče.
+V časti @14 zistite umiestnenie tohto počítača. Ak ho chcete zachovať, znova ho vyberte v časti @26 a skúste sa znova pripojiť. Ak ho chcete zmeniť, aktualizujte FuzeVPN a skúste to znova. Ak sa hlásenie opäť zobrazí, kliknite na @50 a potvrďte. Potom vyberte nové umiestnenie a kliknite na @13.
+Počkajte na dokončenie druhého pripojenia, spusteného v termináli alebo v inej relácii. Potom sa vo FuzeVPN skúste znova pripojiť.
+Počkajte minútu: pripojenie sa môže obnoviť samo. Ak sa neobnoví, skontrolujte Wi-Fi alebo sieťový kábel a kliknite na @1. Ak problém pretrváva, vyberte iné umiestnenie a skúste to znova.
+Odpojte ostatné VPN: aplikácie, pripojenia VPN v nastaveniach siete systému Linux, služby spúšťané pri štarte počítača. FuzeVPN potom do niekoľkých sekúnd pripojenie obnoví. Ak program neviete nájsť, spustite v termináli @42 a výsledok pošlite podpore.
+Ak chcete zachovať ochranu, otvorte webovú stránku na inom zariadení, napríklad na telefóne. Inak pozastavte citlivé činnosti, kliknite na @4, otvorte webovú stránku a znova pripojte VPN.
+Pomocou správcu balíkov svojej distribúcie aktualizujte FuzeVPN a reštartujte počítač. Potom nastavenie zmeňte.
+Aktuálne pripojenie si zachováva predchádzajúce nastavenia. Ak chcete zmenu použiť hneď, pozastavte citlivé činnosti, kliknite na @4 a znova pripojte VPN.
+Po odpojení VPN otvorte @5 a potom @32. V časti @33 odstráňte rozsah, ktorý obsahuje adresu VPN, zvyčajne ten najväčší, alebo ho nahraďte iba potrebnými adresami. Potom znova pripojte VPN.
+Pripojte sa k inej sieti Wi-Fi alebo k mobilnému hotspotu a skúste to znova. Ak sa hlásenie opäť zobrazí, zastavte kontajnery a virtuálne počítače: ich sieť možno používa rovnakú adresu.
+Ak túto ochranu potrebujete, odpojte VPN. V časti @33 vyberte @52 alebo delené tunelovanie vypnite a potom znova pripojte VPN.
+Kliknite na @24 a vyberte iný server. Ak potrebujete P2P, obnovte umiestnenia neskôr.
+Otvorte prehliadač a potvrďte prístup na prihlasovacej stránke siete. Ak sa stránka nezobrazí, odpojte a znova pripojte Wi-Fi alebo sieťový kábel. Potom to vo FuzeVPN skúste znova.
+Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.

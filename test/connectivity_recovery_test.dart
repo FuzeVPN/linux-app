@@ -1144,6 +1144,157 @@ void main() {
       );
     }
 
+    // The network cut that silenced the OpenVPN server, or a filtering
+    // network, silences the API too: everywhere, or for the certificate only.
+    for (final (step, unanswered) in [
+      ('à rien', {'subscription', 'devices', 'renew', 'create'}),
+      ('pas au renouvellement', {'renew', 'create'}),
+    ]) {
+      for (final attached in [false, true]) {
+        testWidgets(
+          'un certificat non confirmé est rejoué par le cache natif '
+          'quand l’API ne répond $step '
+          '(${attached ? 'tunnel rattaché, date inconnue' : 'date connue'})',
+          (tester) async {
+            final clock = _Clock();
+            final window = _ConnectivityWindow();
+            final api = _RecoveryApi(clock: clock)
+              ..storedNotAfter = clock.value.add(const Duration(days: 60));
+            final openVpn = _RecoveryOpenVpn();
+            final AppController controller;
+            if (attached) {
+              api.storedCsr = 'csr-not-logged';
+              openVpn
+                ..server = api
+                ..available = true
+                ..connected = true
+                ..protectionActive = true;
+              controller = AppController(
+                api: api,
+                store: _RecoveryStore(protocol: 'openvpn'),
+                wireguard: _RecoveryWireGuard(),
+                openVpn: openVpn,
+                window: window,
+                now: clock.call,
+              );
+              await controller.initialize();
+              expect(controller.vpnStatus, VpnStatus.connected);
+            } else {
+              controller = await connectOpenVpn(
+                clock,
+                api,
+                openVpn,
+                killSwitch: true,
+                window: window,
+              );
+            }
+            final guard = _RestingGuard(controller);
+            final imports = openVpn.importedNotAfter.length;
+            clock.advance(const Duration(days: 1));
+            api.unanswered.addAll(unanswered);
+            openVpn
+              ..connected = false
+              ..reconnectFailureCode = 'openvpn_client_certificate_unconfirmed';
+
+            await window.emit(WindowsConnectivityEvent.systemResumed);
+            await tester.pump(const Duration(seconds: 2));
+            await pumpNativeRecovery(tester);
+            expect(openVpn.reconnectCalls, 1);
+            expect(controller.vpnStatus, VpnStatus.blocked);
+
+            // The OpenVPN server answers again, the API still does not.
+            openVpn.reconnectFailureCode = null;
+            for (var second = 0; second < 30; second++) {
+              await tester.pump(const Duration(seconds: 1));
+            }
+            await pumpNativeRecovery(tester);
+
+            guard.expectResting(tester);
+            expect(openVpn.reconnectCalls, 2);
+            expect(openVpn.importedNotAfter, hasLength(imports));
+            expect(controller.vpnStatus, VpnStatus.connected);
+            expect(controller.activeProtocol, VpnProtocol.openVpn);
+            expect(controller.errorMessage, isNull);
+            expect(controller.deviceEnrollmentIssue, isNull);
+            expect(openVpn.disconnectCalls, 0);
+            expect(openVpn.protectionActive, isTrue);
+            controller.dispose();
+          },
+        );
+      }
+    }
+
+    // Nothing is left to replay once the certificate is known to be refused,
+    // expired or replaced, whether or not the API answers.
+    for (final (name, code) in [
+      ('refusé par le serveur', 'openvpn_client_certificate_rejected'),
+      ('expiré', 'openvpn_client_certificate_unconfirmed'),
+      ('remplacé', 'openvpn_client_certificate_unconfirmed'),
+      ('en cours de remplacement', 'openvpn_client_certificate_unconfirmed'),
+    ]) {
+      testWidgets('un certificat $name n’est plus rejoué quand l’API ne répond '
+          'pas', (tester) async {
+        final clock = _Clock();
+        final window = _ConnectivityWindow();
+        final api = _RecoveryApi(clock: clock)
+          ..storedNotAfter = clock.value.add(const Duration(days: 60));
+        final openVpn = _RecoveryOpenVpn();
+        final controller = await connectOpenVpn(
+          clock,
+          api,
+          openVpn,
+          killSwitch: true,
+          window: window,
+        );
+        final guard = _RestingGuard(controller);
+        final replaced = name.contains('remplac');
+        if (replaced) {
+          // The server stored the renewal and applies it, then falls silent.
+          api.renewFailures = [
+            const ApiException(
+              statusCode: 409,
+              errorCode: 'openvpn_operation_pending',
+              retryAfterSeconds: 2,
+              observedHttpStatus: 409,
+            ),
+            const ApiException(statusCode: 408, errorCode: 'request_timeout'),
+          ];
+        } else {
+          api.unanswered.addAll({'subscription', 'devices', 'renew', 'create'});
+        }
+        clock.advance(const Duration(days: 1));
+        openVpn
+          ..connected = false
+          ..reconnectFailureCode = code;
+
+        await window.emit(WindowsConnectivityEvent.systemResumed);
+        await tester.pump(const Duration(seconds: 2));
+        await pumpNativeRecovery(tester);
+        expect(openVpn.reconnectCalls, 1);
+        if (name == 'expiré') clock.advance(const Duration(days: 60));
+        openVpn.reconnectFailureCode = null;
+        // The next attempt, then the one after it.
+        for (var second = 0; second < 30; second++) {
+          // The delay the server gave only passes in one of the cases.
+          if (name == 'remplacé') clock.advance(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await pumpNativeRecovery(tester);
+
+        guard.expectResting(tester);
+        expect(openVpn.reconnectCalls, 1);
+        if (replaced) expect(api.renewCalls, name == 'remplacé' ? 3 : 1);
+        if (name == 'remplacé') {
+          expect(controller.vpnStatus, VpnStatus.connected);
+          expect(openVpn.importedNotAfter.last, api.renewedNotAfter);
+        } else {
+          expect(controller.vpnStatus, VpnStatus.blocked);
+          expect(openVpn.protectionActive, isTrue);
+        }
+        controller.dispose();
+      });
+    }
+
     testWidgets(
       'une réponse perdue est rejouée avec le même CSR après un redémarrage '
       'de l’application',
@@ -1282,7 +1433,14 @@ class _RecoveryStore extends SecureStore with NoStealthStore {
   // The persisted renewal marker: a device id and its pending CSR's SHA-256.
   String? renewalDevice;
   String? renewalCsrSha256;
+  String? storedByServer;
 
+  @override
+  Future<bool> openVpnRenewalStoredByServer() async =>
+      storedByServer != null && storedByServer == renewalCsrSha256;
+  @override
+  Future<void> markOpenVpnRenewalStoredByServer(String csrSha256) async =>
+      storedByServer = csrSha256;
   @override
   Future<String?> openVpnRenewalDeviceId() async => renewalDevice;
   @override
@@ -1363,12 +1521,15 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
     : super(baseUri: Uri.parse('http://localhost/'));
 
   @override
-  Future<Subscription> subscription(String token) async => const Subscription(
-    status: SubscriptionStatus.active,
-    hasAccess: true,
-    renewsAutomatically: false,
-    cancelAtPeriodEnd: false,
-  );
+  Future<Subscription> subscription(String token) async {
+    _reach('subscription');
+    return const Subscription(
+      status: SubscriptionStatus.active,
+      hasAccess: true,
+      renewsAutomatically: false,
+      cancelAtPeriodEnd: false,
+    );
+  }
 
   final List<String>? trace;
   final _Clock? clock;
@@ -1396,6 +1557,8 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
   List<ApiException> renewFailures = [];
   // Answers lost once the server issued the renewal.
   int lostRenewAnswers = 0;
+  // The requests that get no answer: subscription, devices, create, renew.
+  final unanswered = <String>{};
   // The location, hence the node, the device is assigned to. A location
   // migration moves it at once (the migration answers ready).
   Location deviceLocation = location;
@@ -1433,6 +1596,12 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
     return _activation(deviceId);
   }
 
+  void _reach(String request) {
+    if (unanswered.contains(request)) {
+      throw const ApiException(statusCode: 408, errorCode: 'request_timeout');
+    }
+  }
+
   @override
   void invalidateBootstrapCache() {
     bootstrapInvalidations++;
@@ -1446,6 +1615,7 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
   @override
   Future<DeviceList> devices(String token) async {
     trace?.add('api.devices');
+    _reach('devices');
     return DeviceList(
       limit: 2,
       devices: [
@@ -1507,6 +1677,7 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
   }) async {
     createCalls++;
     trace?.add('api.openvpn_profile');
+    _reach('create');
     if (csrPem == storedCsr && _storedValid) return _activation(deviceId);
     countedCreates++;
     if (storedCsr != null) {
@@ -1531,6 +1702,7 @@ class _RecoveryApi extends ApiClient with NoStealthApi {
     renewCalls++;
     renewedCsrs.add(csrPem);
     trace?.add('api.openvpn_renew');
+    _reach('renew');
     if (failRenew) {
       throw const ApiException(
         statusCode: 503,

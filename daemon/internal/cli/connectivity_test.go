@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
@@ -118,6 +119,43 @@ func TestAPITransportFailureTellsOfflineFromBlocked(t *testing.T) {
 	// A refusal of the service that says offline gets the same message.
 	if got := describe(&ipc.Error{Code: "network_unavailable"}); got != offline {
 		t.Errorf("network_unavailable: %q", got)
+	}
+}
+
+// An answer cut on its way is a failure of the network, diagnosed as such. An
+// API that answered 503 first is not unreachable, whatever cut the attempts
+// that followed.
+func TestCutAnswersAndServerFailuresAreToldApart(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		refusedFirst bool
+		want, never  string
+		probes       int
+	}{
+		{"answers cut", false, apiBlockedMessage, "FuzeVPN API error", 1},
+		{"refused, then cut", true, "FuzeVPN API error: HTTP 503 while listing locations, after 3 attempts", "cannot be reached", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, app := startFakeDaemon(t)
+			probe := &portalProbe{}
+			probe.install(d)
+			(&connectivityAnswer{state: "online"}).install(d)
+			var calls atomic.Int32
+			startAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+				w.Header().Set("Connection", "close")
+				if calls.Add(1) == 1 && tc.refusedFirst {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				w.Header().Set("Content-Length", "500")
+				_, _ = w.Write([]byte(`{"locations":[`))
+			})
+			code := app.Run([]string{"locations"})
+			said := errOut(app)
+			if code != 1 || calls.Load() != 3 || !strings.Contains(said, tc.want) || strings.Contains(said, tc.never) || probe.count() != tc.probes {
+				t.Fatalf("exit %d after %d requests and %d probes: %q", code, calls.Load(), probe.count(), said)
+			}
+		})
 	}
 }
 
@@ -250,7 +288,7 @@ func TestStealthPreferenceIsKeptAndRefused(t *testing.T) {
 
 	d, app = startFakeDaemon(t)
 	d.set("access_token", "classic-session")
-	if status := app.Run([]string{"connect", "paris", "--protocol", "stealth"}); status != 1 || !strings.Contains(errOut(app), refusal) {
+	if status := app.Run([]string{"connect", "paris", "--protocol", "stealth"}); status != 2 || !strings.Contains(errOut(app), refusal) {
 		t.Errorf("--protocol stealth: exit %d, %q", status, errOut(app))
 	}
 	if d.called("wireguard.prepareConnection") || d.called("openvpn.isAvailable") {
@@ -275,11 +313,37 @@ func TestStealthPreferenceIsKeptAndRefused(t *testing.T) {
 	if !strings.Contains(out(app), "protocol") || !strings.Contains(out(app), "stealth") {
 		t.Errorf("settings:\n%s", out(app))
 	}
-	if status := app.Run([]string{"set", "protocol", "furtif"}); status != 1 || !strings.Contains(errOut(app), "auto, wireguard, openvpn, stealth or amneziawg") {
+	if status := app.Run([]string{"set", "protocol", "furtif"}); status != 2 || !strings.Contains(errOut(app), "auto, wireguard, openvpn, stealth or amneziawg") {
 		t.Errorf("unknown protocol: exit %d, %q", status, errOut(app))
 	}
 	if !strings.Contains(usage, "--protocol auto|wireguard|openvpn|stealth|amneziawg") || !strings.Contains(usage, "protocol auto|wireguard|openvpn|stealth|amneziawg") {
 		t.Error("usage does not name stealth")
+	}
+}
+
+// Saving a protocol that connect refuses says so, and the refusal of the
+// saved one tells how to connect. An explicit choice needs no such advice.
+func TestUnsupportedSavedProtocolComesWithARemedy(t *testing.T) {
+	const remedy = "Use fuzevpn connect --protocol wireguard, or change the saved protocol with: fuzevpn set protocol auto\n"
+	for protocol, refusal := range map[string]error{"stealth": errStealthUnsupported, "amneziawg": errAmneziaWGUnsupported} {
+		_, app := startFakeDaemon(t)
+		want := "protocol set to " + protocol + ". Only the FuzeVPN app can use it: fuzevpn connect will refuse it. " + remedy
+		if code := app.Run([]string{"set", "protocol", protocol}); code != 0 || out(app) != want {
+			t.Errorf("set %s: exit %d, %q", protocol, code, out(app))
+		}
+		if code := app.Run([]string{"connect", "paris"}); code != 1 || !strings.HasSuffix(errOut(app), "Error: "+refusal.Error()+" This is the saved protocol. "+remedy) {
+			t.Errorf("saved %s: exit %d, %q", protocol, code, errOut(app))
+		}
+		app.Err.(*strings.Builder).Reset()
+		if code := app.Run([]string{"connect", "paris", "--protocol", protocol}); code != 2 || errOut(app) != "Error: "+refusal.Error()+"\n" {
+			t.Errorf("explicit %s: exit %d, %q", protocol, code, errOut(app))
+		}
+	}
+	for _, protocol := range []string{"auto", "wireguard", "openvpn"} {
+		_, app := startFakeDaemon(t)
+		if app.Run([]string{"set", "protocol", protocol}); out(app) != "protocol set to "+protocol+". It applies to the next connection.\n" {
+			t.Errorf("set %s: %q", protocol, out(app))
+		}
 	}
 }
 
@@ -303,7 +367,7 @@ func TestAmneziaWGPreferenceIsKeptAndRefused(t *testing.T) {
 
 	d, app = startFakeDaemon(t)
 	d.set("access_token", "classic-session")
-	if status := app.Run([]string{"connect", "paris", "--protocol", "amneziawg"}); status != 1 || !strings.Contains(errOut(app), refusal) {
+	if status := app.Run([]string{"connect", "paris", "--protocol", "amneziawg"}); status != 2 || !strings.Contains(errOut(app), refusal) {
 		t.Errorf("--protocol amneziawg: exit %d, %q", status, errOut(app))
 	}
 	if d.called("wireguard.prepareConnection") || d.called("openvpn.isAvailable") {

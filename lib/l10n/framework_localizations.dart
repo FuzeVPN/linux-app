@@ -33,11 +33,19 @@ class _AppMaterialLocalizations extends DefaultMaterialLocalizations {
   _AppMaterialLocalizations(Locale locale)
     : strings = AppStrings.forLanguage(AppLanguageLocale.fromLocale(locale)),
       openAppDrawerTooltip = frameworkDrawerLabels[locale.languageCode]!,
+      routes = frameworkRouteLabels[locale.languageCode]!,
       editing = frameworkEditingLabels[locale.languageCode]!;
   final AppStrings strings;
   final List<String> editing;
+  final ({String alert, String popup, String drawer}) routes;
   @override
   final String openAppDrawerTooltip;
+  @override
+  String get alertDialogLabel => routes.alert;
+  @override
+  String get popupMenuLabel => routes.popup;
+  @override
+  String get drawerLabel => routes.drawer;
   @override
   String get cutButtonLabel => editing[0];
   @override

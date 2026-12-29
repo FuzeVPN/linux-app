@@ -219,7 +219,7 @@ class WireGuardBridge {
       throw StateError('Profil AmneziaWG en cours d’activation.');
     }
     return _channel.invokeMethod('connectAmneziaWG', {
-      ..._connectArguments(configuration),
+      ..._connectArguments(configuration.at(profile.locationId)),
       'amneziawg': profile.toDaemonArgs(),
     });
   }
@@ -238,6 +238,7 @@ class WireGuardBridge {
 
   Map<String, Object> _connectArguments(DeviceConfiguration configuration) => {
     'deviceId': configuration.deviceId,
+    'locationId': ?configuration.locationId,
     'address': configuration.address,
     'addresses': configuration.effectiveAddresses,
     'dns': configuration.dns,
@@ -301,6 +302,17 @@ class WireGuardBridge {
     return request;
   }
 
+  /// Whether the service limits a stop to the VPN of this account when asked
+  /// to. An earlier one stops whatever is in place.
+  Future<bool> stopsOwnOnly() async {
+    try {
+      final features = (await _serviceHello())?['features'];
+      return features is List && features.contains('disconnectOwnOnly');
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
 
   /// Stops the Linux service's active or prepared protocol in one request.
@@ -309,6 +321,25 @@ class WireGuardBridge {
   /// Stops the adapter without releasing the prepared WFP policy.
   Future<void> suspendForMigration() =>
       _channel.invokeMethod<void>('suspendForMigration');
+
+  /// Linux: the API may be about to place this device in [locationId]. The
+  /// service then stops counting on a connection made in another city.
+  Future<void> deviceMoved(String locationId) =>
+      _channel.invokeMethod<void>('deviceMoved', {'locationId': locationId});
+
+  /// Linux: hands renewed stealth entries to the service, which keeps those
+  /// of the last connection to bring it back without this window.
+  Future<void> updateStealthEntries({
+    required String accountId,
+    required DeviceConfiguration configuration,
+    required StealthEntries entries,
+  }) => _channel.invokeMethod<void>('updateStealthEntries', {
+    'accountId': accountId,
+    'deviceId': configuration.deviceId,
+    'serverPublicKey': configuration.serverPublicKey,
+    'endpoint': configuration.endpoint,
+    'stealth': entries.toDaemonArgs(),
+  });
 
   /// Stops the local tunnel, removes its restricted configuration, and erases
   /// the native-only WireGuard key pair and its account binding. No key

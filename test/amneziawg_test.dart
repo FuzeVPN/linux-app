@@ -382,6 +382,22 @@ void main() {
       },
     );
 
+    test('connectAmneziaWG envoie le tunnel fractionné', () async {
+      final calls = mock(_wireguard, (call) async => null);
+      final split = SplitTunnelSettings.disabled
+          .copyWith(enabled: true)
+          .withAddedRange('203.0.113.0/24', error: fail)!;
+      final bridge = WireGuardBridge()..configureSplitTunnel(split);
+      await bridge.connectAmneziaWg(_parse(readyProfileJson()));
+      expect(
+        calls.single.arguments,
+        allOf(
+          containsPair('splitTunnelMode', 'exclude'),
+          containsPair('splitTunnelRoutes', ['203.0.113.0/24']),
+        ),
+      );
+    });
+
     test(
       'connectAmneziaWG envoie les arguments de connect et le profil',
       () async {
@@ -397,6 +413,7 @@ void main() {
         expect(calls.single.method, 'connectAmneziaWG');
         expect(Map<String, Object?>.from(calls.single.arguments as Map), {
           'deviceId': 'dev-test-01',
+          'locationId': 'test-01',
           'address': '10.240.0.2/32',
           'addresses': ['10.240.0.2/32'],
           'dns': ['10.240.0.1'],

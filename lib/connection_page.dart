@@ -20,13 +20,19 @@ class _ConnectionPage extends StatelessWidget {
           )
         : subscriptionRequired
         ? _ConnectionState(
-            label: context.tr(controller.deviceEnrollmentIssue!.title),
-            description: context.tr(controller.deviceEnrollmentIssue!.message),
+            label: context.tr(controller.shownRefusal!.title),
+            description: controller.shownRefusal!.localizedMessage(context.tr),
             icon: Icons.workspace_premium_outlined,
             color: AppTheme.warningFor(context),
           )
         : _showsLiveConnectionState(controller)
-        ? _connectionState(controller.vpnStatus, context)
+        ? _connectionState(
+            // The service announces it: nothing runs in this window.
+            controller.connectionPreparedElsewhere
+                ? VpnStatus.preparing
+                : controller.vpnStatus,
+            context,
+          )
         : _ConnectionState(
             label: context.tr('Vérification de la protection…'),
             description: context.tr(
@@ -40,7 +46,11 @@ class _ConnectionPage extends StatelessWidget {
       subtitle:
           controller.isInitialized &&
               !subscriptionRequired &&
-              controller.vpnStatus == VpnStatus.disconnected
+              controller.vpnStatus == VpnStatus.disconnected &&
+              // Linux: a connection prepared elsewhere, or a change of server,
+              // leaves nothing to choose until it ends.
+              !(PlatformFeatures.isLinux &&
+                  controller.requiresExplicitDisconnect)
           ? 'Choisissez un emplacement et activez le VPN.'
           : null,
       maxWidth: 1040,
@@ -59,6 +69,7 @@ class _ConnectionPage extends StatelessWidget {
           ),
           if (controller.isLocationMigrationActive ||
               controller.isLocationMigrationPaused ||
+              controller.moveAwaitsConnection ||
               controller.locationMigrationError != null) ...[
             const SizedBox(height: 12),
             _NoticeCard(
@@ -74,7 +85,9 @@ class _ConnectionPage extends StatelessWidget {
                   controller.localizeMigrationNotice(context.tr) ??
                   context.tr('Le changement de serveur est en cours.'),
               messageLocalized: true,
-              detail: controller.migrationReconnectPending
+              detail:
+                  controller.migrationReconnectPending &&
+                      !controller.isLocationMigrationPaused
                   ? context.tr('Reconnexion automatique')
                   : null,
               actionLabel: controller.canRefreshMigration
@@ -94,49 +107,87 @@ class _ConnectionPage extends StatelessWidget {
                 key: const ValueKey('cancel-migration-reconnect'),
                 icon: const Icon(Icons.cancel_outlined),
                 onPressed: controller.cancelMigrationReconnect,
-                label: Text(context.tr('Annuler la connexion')),
+                label: Text(context.tr('Annuler la reconnexion')),
               ),
           ],
-          if (controller.deviceEnrollmentIssue != null &&
-              !subscriptionRequired) ...[
+          if (controller.shownRefusal != null &&
+              !subscriptionRequired &&
+              // Nothing can be done about it while another account uses the
+              // VPN, which is said instead.
+              !(PlatformFeatures.isLinux &&
+                  controller.runtimeOwnedByAnotherUser)) ...[
             const SizedBox(height: 12),
-            _DeviceEnrollmentIssueCard(
-              controller: controller,
-              issue: controller.deviceEnrollmentIssue!,
-            ),
+            if (controller.shownRefusal!.refusal?.deadline != null)
+              _WaitingRefusalCard(
+                controller: controller,
+                issue: controller.shownRefusal!,
+              )
+            else
+              _DeviceEnrollmentIssueCard(
+                controller: controller,
+                issue: controller.shownRefusal!,
+              ),
+            // The card gives the reason only: what still gets through is said
+            // beside it.
+            if (controller.incompleteProtectionNotice case final notice?
+                when PlatformFeatures.isLinux) ...[
+              const SizedBox(height: 12),
+              _NoticeCard(
+                icon: Icons.shield_outlined,
+                title: 'À vérifier',
+                message: notice,
+              ),
+            ],
           ] else if (!subscriptionRequired &&
-              controller.errorMessage != null &&
-              !controller.migrationShowsConnectionError) ...[
+              controller.errorMessage != null) ...[
+            // The card above already gives the reason of a server change, and
+            // the state above the connection prepared elsewhere.
+            if (!controller.migrationShowsConnectionError &&
+                !controller.connectionPreparedElsewhere &&
+                !(controller.isLocationMigrationPaused &&
+                    _isConnectionProgressMessage(controller))) ...[
+              const SizedBox(height: 12),
+              _NoticeCard(
+                icon: _isConnectionProgressMessage(controller)
+                    ? Icons.info_outline
+                    : Icons.error_outline,
+                title: _isConnectionProgressMessage(controller)
+                    ? 'Information'
+                    : 'À vérifier',
+                message:
+                    _isConnectionProgressMessage(controller) &&
+                        controller.vpnStatus == VpnStatus.blocked
+                    ? 'La préparation continue. Internet reste bloqué jusqu’à la connexion ou à l’arrêt des protections.'
+                    : controller.runtimeVerificationPending &&
+                          controller.runtimeVerificationWindowsError != null
+                    ? '${context.tr(controller.errorMessage!)}\n${context.tr('Code Windows : {code}').replaceAll('{code}', controller.runtimeVerificationWindowsError.toString())}'
+                    : controller.errorMessage!,
+                actionLabel: _isConnectionProgressMessage(controller)
+                    ? null
+                    : _helpLabel,
+                onAction: _isConnectionProgressMessage(controller)
+                    ? null
+                    : () => controller.selectSection(AppSection.help),
+              ),
+            ],
+          ],
+          if (_retriesUnderKillSwitch(controller))
+            TextButton.icon(
+              key: const ValueKey('retry-under-kill-switch'),
+              icon: const Icon(Icons.refresh),
+              onPressed: controller.retryConnection,
+              label: Text(context.tr('Réessayer')),
+            ),
+          if (controller.savedSettingsNotice case final notice?
+              when controller.isInitialized) ...[
             const SizedBox(height: 12),
             _NoticeCard(
-              icon: _isConnectionProgressMessage(controller)
-                  ? Icons.info_outline
-                  : Icons.error_outline,
-              title: _isConnectionProgressMessage(controller)
-                  ? 'Information'
-                  : 'À vérifier',
-              message:
-                  _isConnectionProgressMessage(controller) &&
-                      controller.vpnStatus == VpnStatus.blocked
-                  ? 'La préparation continue. Internet reste bloqué jusqu’à la connexion ou à l’arrêt des protections.'
-                  : controller.runtimeVerificationPending &&
-                        controller.runtimeVerificationWindowsError != null
-                  ? '${context.tr(controller.errorMessage!)}\n${context.tr('Code Windows : {code}').replaceAll('{code}', controller.runtimeVerificationWindowsError.toString())}'
-                  : controller.errorMessage!,
-              actionLabel: _isConnectionProgressMessage(controller)
-                  ? null
-                  : _helpLabel,
-              onAction: _isConnectionProgressMessage(controller)
-                  ? null
-                  : () => controller.selectSection(AppSection.help),
+              icon: Icons.shield_outlined,
+              title: 'À vérifier',
+              message: notice,
+              actionLabel: 'Réglages',
+              onAction: () => controller.selectSection(AppSection.settings),
             ),
-            if (_retriesUnderKillSwitch(controller))
-              TextButton.icon(
-                key: const ValueKey('retry-under-kill-switch'),
-                icon: const Icon(Icons.refresh),
-                onPressed: controller.retryConnection,
-                label: Text(context.tr('Réessayer')),
-              ),
           ],
         ],
       ),
@@ -158,17 +209,27 @@ bool _showsSubscriptionRequiredHero(AppController controller) =>
     !controller.runtimeOwnedByAnotherUser &&
     !controller.requiresExplicitDisconnect &&
     !controller.isConnectionBusy &&
-    controller.deviceEnrollmentIssue?.kind ==
+    controller.shownRefusal?.kind ==
         DeviceEnrollmentIssueKind.subscriptionRequired;
 
-// Under a retained kill switch the main button only disconnects. The notice
+// Under a retained kill switch the main button only disconnects. This one
 // offers the same connection again, the traffic blocked until the tunnel is
 // up: after a service restart that keeps no OpenVPN tunnel, or a failed
-// connection from the command line.
-bool _retriesUnderKillSwitch(AppController controller) =>
-    controller.vpnStatus == VpnStatus.blocked &&
-    !_isConnectionProgressMessage(controller) &&
-    controller.canRetryConnection;
+// connection from the command line. On Linux the state alone decides, never
+// the reason shown with it, and the service also keeps the other protections
+// of a connection made without the kill switch.
+bool _retriesUnderKillSwitch(AppController controller) {
+  if (!controller.canRetryConnection) return false;
+  final issue = controller.shownRefusal;
+  if (PlatformFeatures.isLinux) {
+    return controller.retainsBlockingProtection &&
+        !_DeviceEnrollmentIssueCard.retries(issue?.kind);
+  }
+  return controller.vpnStatus == VpnStatus.blocked &&
+      issue == null &&
+      controller.errorMessage != null &&
+      !_isConnectionProgressMessage(controller);
+}
 
 // These legacy controller messages describe pending work, not a failed action.
 // Do not infer this from `blocked`: an actual failure can also retain protection.
@@ -176,6 +237,7 @@ bool _isConnectionProgressMessage(AppController controller) => const {
   'La préparation OpenVPN continue. Le kill switch bloque le trafic jusqu’à la connexion ou une déconnexion explicite.',
   'Le changement de serveur continue. Le kill switch bloque le trafic jusqu’à la reconnexion ou une déconnexion explicite.',
   'Changement de serveur en cours…',
+  'La préparation continue. Internet reste bloqué jusqu’à la connexion ou à l’arrêt des protections.',
 }.contains(controller.errorMessage);
 
 enum _ConnectionAction {
@@ -211,7 +273,7 @@ _ConnectionAction _connectionAction(AppController controller) {
   return _ConnectionAction.connect;
 }
 
-class _ConnectionHero extends StatelessWidget {
+class _ConnectionHero extends StatefulWidget {
   const _ConnectionHero({
     required this.controller,
     required this.state,
@@ -223,6 +285,38 @@ class _ConnectionHero extends StatelessWidget {
   final bool enabled;
 
   @override
+  State<_ConnectionHero> createState() => _ConnectionHeroState();
+}
+
+class _ConnectionHeroState extends State<_ConnectionHero> {
+  // The main button is replaced when its meaning changes and moves when a
+  // notice appears: the keyboard focus follows it.
+  final _primaryFocus = FocusNode();
+  AppController get controller => widget.controller;
+  _ConnectionState get state => widget.state;
+  bool get enabled => widget.enabled;
+
+  @override
+  void dispose() {
+    _primaryFocus.dispose();
+    super.dispose();
+  }
+
+  // Enter held down on Connect must not go on to press Disconnect.
+  static KeyEventResult _ignoreRepeatedActivation(
+    FocusNode node,
+    KeyEvent event,
+  ) =>
+      event is KeyRepeatEvent &&
+          const [
+            LogicalKeyboardKey.enter,
+            LogicalKeyboardKey.numpadEnter,
+            LogicalKeyboardKey.space,
+          ].contains(event.logicalKey)
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final theme = Theme.of(context);
@@ -232,8 +326,9 @@ class _ConnectionHero extends StatelessWidget {
       final hasNotice =
           controller.isLocationMigrationActive ||
           controller.locationMigrationError != null ||
-          (controller.deviceEnrollmentIssue != null && !subscriptionRequired) ||
-          (controller.errorMessage != null && !subscriptionRequired);
+          (controller.shownRefusal != null && !subscriptionRequired) ||
+          (controller.errorMessage != null && !subscriptionRequired) ||
+          controller.savedSettingsNotice != null;
       final panelPadding = wide && !hasNotice ? 28.0 : 20.0;
       // This panel has a fixed dark surface in both themes. Its status colors
       // therefore follow the dark palette independently of the app theme.
@@ -299,10 +394,11 @@ class _ConnectionHero extends StatelessWidget {
       final intent = _connectionAction(controller);
       // Replacing the gesture recognizer cancels any pointer still down
       // when the button changes meaning.
-      final action = KeyedSubtree(
+      final button = KeyedSubtree(
         key: ValueKey(intent),
         child: FilledButton.icon(
           key: const ValueKey('connection-primary-action'),
+          focusNode: _primaryFocus,
           style: FilledButton.styleFrom(
             backgroundColor: AppTheme.signal,
             foregroundColor: AppTheme.brand,
@@ -342,6 +438,11 @@ class _ConnectionHero extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
         ),
+      );
+      final action = Focus(
+        canRequestFocus: false,
+        onKeyEvent: _ignoreRepeatedActivation,
+        child: _KeepsFocusWhileDisabled(child: button),
       );
       // The runtime state is unknown: retrying stays passive, and this is
       // the explicit stop of whatever may still be running or blocking.
@@ -536,6 +637,76 @@ class _TunnelNetworkPainter extends CustomPainter {
   bool shouldRepaint(_TunnelNetworkPainter oldDelegate) => false;
 }
 
+/// Counts the seconds while the window can be seen. Hidden in the notification
+/// area, the interface does not wake up for values that nobody reads; they
+/// are read again as soon as the window comes back.
+class _VisibleSeconds {
+  _VisibleSeconds(this._onSecond) {
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _timer?.cancel(),
+      onShow: () {
+        _onSecond(1);
+        _count(1);
+      },
+    );
+    if (SchedulerBinding.instance.framesEnabled) _count(0);
+  }
+
+  final void Function(int second) _onSecond;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+
+  void _count(int start) {
+    _timer?.cancel();
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (timer) => _onSecond(start + timer.tick),
+    );
+  }
+
+  void dispose() {
+    _lifecycle.dispose();
+    _timer?.cancel();
+  }
+}
+
+/// The card of a refusal that announces a wait. It counts the wait down, and
+/// leaves with it.
+class _WaitingRefusalCard extends StatefulWidget {
+  const _WaitingRefusalCard({required this.controller, required this.issue});
+
+  final AppController controller;
+  final DeviceEnrollmentIssue issue;
+
+  @override
+  State<_WaitingRefusalCard> createState() => _WaitingRefusalCardState();
+}
+
+class _WaitingRefusalCardState extends State<_WaitingRefusalCard> {
+  late final _VisibleSeconds _seconds;
+
+  @override
+  void initState() {
+    super.initState();
+    _seconds = _VisibleSeconds((_) {
+      setState(() {});
+      widget.controller.forgetEndedRefusal();
+    });
+  }
+
+  @override
+  void dispose() {
+    _seconds.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _DeviceEnrollmentIssueCard(
+    controller: widget.controller,
+    issue: widget.issue,
+  );
+}
+
 class _ConnectionSummary extends StatefulWidget {
   const _ConnectionSummary({
     super.key,
@@ -551,19 +722,18 @@ class _ConnectionSummary extends StatefulWidget {
 }
 
 class _ConnectionSummaryState extends State<_ConnectionSummary> {
-  Timer? _timer;
+  late final _VisibleSeconds _seconds;
   TrafficStatistics? _traffic;
   bool _trafficReading = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
+    _seconds = _VisibleSeconds((second) {
       // Counters are read every 2 seconds, only while this page shows a
       // connected tunnel. The connection time counts in _ConnectionDuration:
       // building this summary again lays out and draws the whole page.
-      if (timer.tick.isOdd) unawaited(_refreshTraffic());
+      if (second.isOdd) unawaited(_refreshTraffic());
     });
   }
 
@@ -604,7 +774,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _seconds.dispose();
     super.dispose();
   }
 
@@ -790,7 +960,7 @@ class _ConnectionDuration extends StatefulWidget {
 }
 
 class _ConnectionDurationState extends State<_ConnectionDuration> {
-  Timer? _timer;
+  late final _VisibleSeconds _seconds;
   late final ValueNotifier<String> _value = ValueNotifier(_read());
 
   String _read() => _formatDuration(widget.controller.connectedDuration);
@@ -798,8 +968,7 @@ class _ConnectionDurationState extends State<_ConnectionDuration> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
+    _seconds = _VisibleSeconds((_) {
       final value = _read();
       // A longer value (the hours appear) needs a larger place.
       if (value.length != _value.value.length) setState(() {});
@@ -809,7 +978,7 @@ class _ConnectionDurationState extends State<_ConnectionDuration> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _seconds.dispose();
     _value.dispose();
     super.dispose();
   }

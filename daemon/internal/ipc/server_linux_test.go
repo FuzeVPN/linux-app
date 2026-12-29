@@ -3,8 +3,14 @@
 package ipc
 
 import (
+	"bufio"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Login accounts of the tests: the usual login.defs range.
@@ -241,4 +247,84 @@ func TestSlotsConcurrentAcquireRelease(t *testing.T) {
 	}
 	wg.Wait()
 	assertNoSlotsHeld(t, s)
+}
+
+// refusedConnection opens a connection to s once the pool of this account is
+// full.
+func refusedConnection(t *testing.T, s *Server) *net.UnixConn {
+	t.Helper()
+	s.isLoginUID = func(uint32) bool { return true }
+	for {
+		release, ok := s.acquire(uint32(os.Getuid()))
+		if !ok {
+			break
+		}
+		t.Cleanup(release)
+	}
+	address := &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s"), Net: "unix"}
+	listener, err := net.ListenUnix("unix", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	client, err := net.DialUnix("unix", nil, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	conn, err := listener.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		s.serveConn(t.Context(), conn)
+	}()
+	t.Cleanup(func() { client.Close(); <-served })
+	return client
+}
+
+func readErrorCode(t *testing.T, conn net.Conn) string {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, err := readLine(bufio.NewReader(conn), MaxMessageBytes)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	var response Response
+	if err := json.Unmarshal(line, &response); err != nil || response.Error == nil {
+		t.Fatalf("answer %q, error %v", line, err)
+	}
+	return response.Error.Code
+}
+
+func TestBusyAnswerReachesASlowClient(t *testing.T) {
+	s := newTestServer()
+	client := refusedConnection(t, s)
+	// Time for an answer sent before the request was read, and for the
+	// connection to be closed under the client.
+	time.Sleep(100 * time.Millisecond)
+	if _, err := client.Write([]byte("{\"v\":1,\"channel\":\"system\",\"method\":\"status\"}\n")); err != nil {
+		t.Fatalf("the request could not be sent: %v", err)
+	}
+	if code := readErrorCode(t, client); code != "broker_busy" {
+		t.Fatalf("code %q, want broker_busy", code)
+	}
+}
+
+func TestBusyAnswersDoNotPileUp(t *testing.T) {
+	s := newTestServer()
+	s.refusals = maxRefusalReads
+	client := refusedConnection(t, s)
+	begun := time.Now()
+	if code := readErrorCode(t, client); code != "broker_busy" {
+		t.Fatalf("code %q, want broker_busy", code)
+	}
+	if elapsed := time.Since(begun); elapsed >= refusalReadTimeout {
+		t.Fatalf("answered after %v although no request may be awaited", elapsed)
+	}
+	if s.refusals != maxRefusalReads {
+		t.Fatalf("%d refusals counted, want %d", s.refusals, maxRefusalReads)
+	}
 }

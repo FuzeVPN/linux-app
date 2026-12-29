@@ -23,6 +23,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ovpn"
+	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
@@ -49,6 +50,11 @@ func main() {
 	// Every mode, the recovery included, refuses to run beside another
 	// instance: it would tear down that instance's tunnels and socket.
 	lock, err := lockInstance(cfg.StateDir)
+	if errors.Is(err, errNoInstance) && (*recover || *earlyBoot) {
+		// The kill switch is applied, and the recovery done, whatever the
+		// state of the disk.
+		err = nil
+	}
 	if err != nil {
 		if errors.Is(err, errAlreadyRunning) {
 			fmt.Fprintf(os.Stderr, "fuzevpnd: %v.\nStop the service first: sudo systemctl stop fuzevpnd\n", err)
@@ -142,7 +148,9 @@ func waitFor(group *sync.WaitGroup, limit time.Duration) bool {
 
 // recoverNetwork is the explicit administrator recovery: it removes the
 // FuzeVPN firewall table, routes, interfaces and resolver changes, and
-// forgets the persisted protection and the connection to resume. The service
+// forgets the persisted protection and the connection to resume. Like an
+// explicit disconnect, it keeps the connection at startup from coming back
+// before the computer restarts. The service
 // must be stopped first: main refuses to get here while it holds the instance
 // lock.
 //
@@ -154,9 +162,14 @@ func recoverNetwork(cfg engine.Config, where rootKind) int {
 	if where == systemRoot {
 		failed = !removeNetworkChanges(cfg)
 	}
-	if err := os.Remove(cfg.StateDir + "/protection.json"); err != nil && !os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, "state:", err)
-		failed = true
+	protection := cfg.StateDir + "/protection.json"
+	// On a read-only file system, removing fails even when there is nothing
+	// to remove.
+	if _, err := os.Lstat(protection); !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(protection); err != nil {
+			fmt.Fprintln(os.Stderr, "state:", err)
+			failed = true
+		}
 	}
 	// The connection the stop of the service just recorded must not come
 	// back, with its kill switch, at the next start.
@@ -164,6 +177,16 @@ func recoverNetwork(cfg engine.Config, where rootKind) int {
 		fmt.Fprintln(os.Stderr, "state:", err)
 		failed = true
 	}
+	// Nor may the connection at startup. Another root directory has no
+	// service in this start of the computer.
+	if where == systemRoot {
+		if err := engine.RecordStop(cfg); err != nil {
+			fmt.Fprintln(os.Stderr, "warning: the connection at startup may come back the next time the service starts:", err)
+		}
+	}
+	// An interrupted write may have left a copy of it, which the removal of
+	// the package would leave behind.
+	vault.RemoveTemporaries(cfg.StateDir)
 	if failed {
 		return 1
 	}
@@ -182,7 +205,7 @@ var removeNetworkChanges = func(cfg engine.Config) bool {
 	ctx := context.Background()
 	failed := false
 	dns := &netconf.DNS{StateDir: cfg.StateDir}
-	if err := dns.RestoreAfterCrash(); err != nil {
+	if err := dns.RestoreAfterCrash(wg.InterfaceName, ovpn.InterfaceName); err != nil {
 		fmt.Fprintln(os.Stderr, "resolver:", err)
 		failed = true
 	}

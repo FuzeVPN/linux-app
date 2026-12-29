@@ -1,0 +1,123 @@
+Yhdistä Wi-Fi-verkkoon uudelleen tai kytke verkkokaapeli takaisin. Tarkista, että saat verkkosivun auki, ja napsauta sitten @1.
+Palauta internetyhteys ja napsauta @2, jos luettelo on edelleen tyhjä.
+Muodosta internetyhteys uudelleen ja napsauta @3.
+Sulje arkaluonteisia tietoja käsittelevät sovellukset. Jos hyväksyt selaamisen ilman VPN-yhteyttä, napsauta @4, avaa selain ja vahvista kirjautuminen verkon sivulla. Muodosta VPN-yhteys uudelleen ennen kuin jatkat.
+Valitse kohdasta @5 vaihtoehto @41, jos se on saatavilla. Jos et vieläkään pääse palveluun, kokeile toista luotettavaa verkkoa.
+Tarkista päivämäärä, kellonaika ja aikavyöhyke Linuxin asetuksista. Ota automaattinen synkronointi käyttöön tai korjaa kellonaika käsin ja yritä sitten muodostaa yhteys uudelleen.
+Jos haluat säilyttää suojauksen, avaa Linuxin päivämäärä- ja kellonaika-asetukset, poista automaattinen kellonajan asetus käytöstä, korjaa kellonaika itse ja yritä muodostaa yhteys uudelleen. Kun yhteys on muodostettu, ota automaattinen asetus takaisin käyttöön. Jos hyväksyt selaamisen hetken aikaa ilman VPN-yhteyttä, napsauta sen sijaan @4, tarkista, että automaattinen asetus on käytössä, odota, että kellonaika synkronoituu, ja muodosta yhteys uudelleen.
+Avaa verkkosivu selaimessa. Jos internetyhteys toimii, kokeile toista luotettavaa verkkoa ja muodosta FuzeVPN-yhteys uudelleen.
+Odota muutama minuutti ja yritä muodostaa yhteys uudelleen. Jos viesti näkyy edelleen, avaa @6.
+Napsauta FuzeVPN-sovelluksessa @7 ja kirjaudu tilillesi ennen kuin jatkat.
+Keskeytä suojausta vaativat toimet. Napsauta @4, kirjaudu haluamallesi tilille ja ota VPN uudelleen käyttöön.
+Tarkista sähköpostiosoite, näppäimistöasettelu sekä isot ja pienet kirjaimet. Vaihda salasana tarvittaessa FuzeVPN-sivustolla salasanan palautustoiminnolla.
+Odota muutama minuutti ja napsauta @1. Jos kirjautuminen jää edelleen kesken, käynnistä FuzeVPN uudelleen.
+Odota, kunnes näytössä näkyvä odotusaika on kulunut, ja yritä sitten vain kerran uudelleen.
+Avaa uusin FuzeVPN-palvelusta saamasi sähköpostiviesti ja napsauta vahvistuslinkkiä. Tarkista roskapostikansio tai napsauta @8 ja kirjaudu sitten uudelleen.
+Tarkista saapuneet viestit ja roskapostikansio. Odota mahdollisen odotusajan päättymistä ennen kuin napsautat @8.
+Kirjaudu uudelleen FuzeVPN-sovellukseen samalla tilillä ja jatka sitten toimintoa.
+Tarkista tallennettu istunto napsauttamalla @1. Avaa FuzeVPN tarvittaessa uudelleen tavallisessa Linux-istunnossasi.
+Napsauta uudelleen @9. Varmista, että kirjautumisnäyttö tulee näkyviin, ennen kuin annat tietokoneen toisen henkilön käyttöön.
+Määritä Linuxissa oletusselain, tarkista, että se avautuu, ja napsauta @10.
+Palaa FuzeVPN-sovellukseen ja valitse kirjautuminen sähköpostiosoitteella ja salasanalla.
+Sulje vanhat kirjautumisvälilehdet. Napsauta FuzeVPN-sovelluksessa @10 ja viimeistele pyyntö uudessa välilehdessä.
+Tarkista, mille tilille olet kirjautunut selaimessa. Aloita kirjautuminen uudelleen FuzeVPN-sovelluksesta ja hyväksy vain oma pyyntösi.
+Avaa @11 ja tarkista sähköpostiosoitteeseesi liitetty tilaus. Uusi tilaus tarvittaessa napsauttamalla @12.
+Avaa @12 ja tarkista maksu. Jos olet jo maksanut laskun, ota yhteyttä tukeen ennen kuin maksat uudelleen.
+Tarkista internetyhteys ja lataa @11 uudelleen. Jos tila ei vieläkään näy, tarkista tilauksesi verkkosivustolta.
+Valitse sijainti ja napsauta @13. Tarkista sitten luettelo kohdasta @14.
+Valitse kohdasta @14 laite, jota et enää käytä, ja napsauta @15. Tarkista nimi ennen vahvistamista ja yhdistä sitten uusi laite uudelleen.
+Avaa @14 ja napsauta @3. Jos viesti näkyy edelleen, tarkista, että olet kirjautunut oikealle tilille.
+Tarkista internetyhteys ja päivitä luettelo. Yritä poistaa laite uudelleen vain, jos se on edelleen luettelossa.
+Avaa FuzeVPN kyseisellä laitteella uudelleen ja varmista, että VPN-yhteys on katkaistu. Jos siivous jää edelleen kesken, ota yhteyttä tukeen.
+Kirjaudu uudelleen alkuperäiselle tilille. Jos haluat käyttää toista tiliä, valitse @16, jos vaihtoehto on saatavilla. Tämä korvaa paikallisen VPN-identiteetin.
+Tarkista, mille tilille olet kirjautunut, ja napsauta tämän tietokoneen kohdalla @16. Muodosta VPN-yhteys uudelleen.
+Kun VPN-yhteys on katkaistu, avaa @5, valitse WireGuard ja käynnistä uusiminen uudelleen.
+Avaa FuzeVPN uudelleen tavallisessa Linux-istunnossasi ja yritä uudelleen. Jos rekisteröinti epäonnistuu edelleen, ota yhteyttä tukeen ennen laitteen poistamista.
+Keskeytä arkaluonteiset toimet. Valitse toinen sijainti, napsauta @13 ja odota, että tilana näkyy @17, ennen kuin jatkat.
+Pidä kill switch käytössä ja yritä muodostaa yhteys uudelleen, jotta suojaus säilyy. Jos haluat käyttää internetiä ilman VPN-yhteyttä, napsauta @4 vain, jos hyväksyt suojauksen poistamisen.
+Pidä FuzeVPN auki, kunnes toiminto on valmis. Jos keskeytät toiminnon valitsemalla @4, myös VPN-suojaus poistuu.
+Keskeytä arkaluonteiset toimet heti. Palauta VPN-yhteys ja odota, että tilana näkyy @17, ennen kuin jatkat. Jos haluat estää kaiken liikenteen seuraavan katkoksen aikana, ota kill switch käyttöön äläkä valitse jaetun tunneloinnin asetukseksi @51. Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.
+Keskeytä arkaluonteiset toimet, napsauta @4 ja odota vahvistusta. Muodosta VPN-yhteys uudelleen ja tarkista, että tilana näkyy @17.
+Pidä arkaluonteiset toimet keskeytettyinä. Tarkista VPN-yhteyden tila uudelleen. Jos tila on edelleen tuntematon, ota yhteyttä tukeen.
+Jos haluat pysäyttää VPN-yhteyden, napsauta @4. Odota vahvistusta ennen kuin lopetat FuzeVPN-sovelluksen.
+Kirjaudu paikallisesti tämän tietokoneen aktiiviseen istuntoon. Pyydä tarvittaessa ylläpitäjää lisäämään sinut ryhmään fuzevpn. Kirjaudu sitten ulos Linuxista ja takaisin sisään.
+Pyydä kirjautunutta käyttäjää katkaisemaan VPN-yhteys omassa istunnossaan. Ylläpitäjä voi tarvittaessa suorittaa komennon @19 ilmoitettuaan asiasta muille käyttäjille. Yhteys katkeaa koko tietokoneelta.
+Ilmoita asiasta muille käyttäjille ja vapauta tietokoneen VPN-yhteys napsauttamalla @4. Muodosta yhteys uudelleen omalla tililläsi.
+Suorita päätteessä @48 ja avaa FuzeVPN uudelleen. Jos verkkoyhteys on edelleen estetty ja hyväksyt suojauksen poistamisen koko tietokoneelta, pysäytä palvelu komennolla @21, suorita @22 ja käynnistä palvelu uudelleen komennolla @20. Muodosta VPN-yhteys uudelleen.
+Odota seuraavaa automaattista yritystä. Jos esto jatkuu, ilmoita asiasta muille käyttäjille ja keskeytä arkaluonteiset toimet. Voit poistaa suojauksen koko tietokoneelta suorittamalla komennot @21, @22 ja @20 tässä järjestyksessä. Muodosta sitten VPN-yhteys uudelleen.
+Sulje FuzeVPN ja avaa se uudelleen. Jos palvelu ei vieläkään ole käytettävissä, pyydä ylläpitäjää suorittamaan komento @20.
+Odota hetki ja tarkista VPN-yhteyden tila sovelluksesta ennen kuin suoritat komennon uudelleen.
+Päivitä FuzeVPN-sovellus ja -palvelu jakelusi paketinhallinnalla ja avaa sovellus uudelleen.
+Avaa FuzeVPN uudelleen tavallisessa Linux-istunnossasi. Jos et vieläkään pääse tallennustilaan, ota yhteyttä tukeen ennen tietojen poistamista.
+Odota, että käynnistys tai meneillään oleva toiminto päättyy. Avaa FuzeVPN-ikkuna uudelleen ilmaisinalueelta, jos mahdollista, ja yritä uudelleen.
+Napsauta @23, valitse @24 ja hae maata tai kaupunkia.
+Tarkista internetyhteys ja napsauta @2. Jos luettelo on edelleen tyhjä, kokeile protokolla-asetusta @25.
+Avaa @26, valitse kaupunki tai palvelin ja napsauta @13.
+Päivitä luettelo kohdassa @26 ja valitse toinen palvelin samasta kaupungista tai lähikaupungista.
+Päivitä sijainnit ja tarkista päänäytössä näkyvä palvelin. Jos tarvitset tietyn maan, odota sen vahvistusta ennen kuin jatkat.
+Valitse toinen protokollaasi tukeva sijainti. Jos haluat säilyttää saman kaupungin, katkaise VPN-yhteys ja valitse kohdasta @5 vaihtoehto @25. Jos @25 on jo valittuna, valitse OpenVPN.
+Päivitä sijainnit. Jos viesti näkyy edelleen, katkaise VPN-yhteys ja valitse kohdasta @5 vaihtoehto @25. Jos @25 on jo valittuna, valitse OpenVPN.
+Valitse toinen sijainti. @25 ei koskaan kokeile OpenVPN-protokollaa: jos haluat säilyttää tämän kaupungin, katkaise VPN-yhteys, valitse kohdasta @5 OpenVPN ja muodosta yhteys uudelleen.
+Valitse toinen protokollaasi tukeva sijainti. Jos haluat säilyttää saman kaupungin, katkaise VPN-yhteys ja valitse kohdasta @5 vaihtoehto @25.
+Pidä sovellus auki, tarkista internetyhteys ja napsauta @27. Odota uuden sijainnin vahvistusta.
+Odota, että meneillään oleva vaihto päättyy. Napsauta @27 ennen kuin valitset toisen kohteen.
+Pidä FuzeVPN auki, kunnes vaihto on valmis, ja tarkista näytössä näkyvä kohde ennen sovelluksen sulkemista.
+Napsauta @2, valitse kohde uudelleen ja yritä uudelleen. Valitse tarvittaessa toinen palvelin.
+Päivitä seuranta. Jos vaihto ei vieläkään etene, ota yhteyttä tukeen ja kerro, minkä kaupungin valitsit ja milloin yritit vaihtoa.
+Odota, että VPN-yhteys katkeaa, avaa @5 ja valitse protokolla. Jos olet epävarma, valitse @25. Muodosta sitten VPN-yhteys uudelleen.
+Kokeile toista sijaintia. Jos ongelma jatkuu, katkaise VPN-yhteys, valitse kohdasta @5 käsin OpenVPN ja muodosta yhteys uudelleen.
+Kokeile toista sijaintia. Jos ongelma jatkuu, katkaise VPN-yhteys, valitse kohdasta @5 vaihtoehto @25 ja muodosta yhteys uudelleen: tämä vaihtoehto kokeilee myös tilaa @41, jos se on saatavilla. Jos @25 on jo valittuna, kokeile toista luotettavaa verkkoa.
+Pidä kill switch käytössä. Tarkista Wi-Fi-yhteys tai verkkokaapeli ja yritä muodostaa VPN-yhteys uudelleen.
+Tarkista internetyhteys. Päivitä sijainnit ja kokeile toista WireGuard-palvelinta.
+Valitse toinen palvelin ja muodosta WireGuard-yhteys uudelleen. Jos yhteys epäonnistuu edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.
+Keskeytä arkaluonteiset toimet. Avaa FuzeVPN uudelleen ja yritä muodostaa yhteys uudelleen. Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.
+Valitse VPN-protokollan asetuksista @25 ja muodosta yhteys uudelleen. Kokeile haluamaasi protokollaa myöhemmin uudelleen.
+Päivitä FuzeVPN jakelusi paketinhallinnalla, avaa sovellus uudelleen ja valitse haluamasi protokolla.
+Yhdistä tämä tietokone toiseen luotettavaan verkkoon ja käynnistä tila @41 uudelleen käyttöoikeuksien uusimiseksi.
+Odota muutama minuutti yrittämättä muodostaa yhteyttä ja yritä sitten kerran uudelleen.
+Kokeile toista sijaintia ja valitse sitten käsin OpenVPN. Jos yhteys epäonnistuu edelleen, kokeile toista luotettavaa verkkoa. Jos mikään verkko ei sovi, suorita päätteessä @42 ja lähetä tulos tukeen.
+Asenna paketista openvpn versio 2.5 tai uudempi. Käytä Debianissa tai Ubuntussa komentoa @29 ja Fedorassa komentoa @30. Muodosta sitten yhteys uudelleen.
+Tarkista, että paketti openvpn on asennettu ja ajan tasalla. Avaa FuzeVPN uudelleen ja yritä uudelleen. Valitse tarvittaessa @25.
+Kirjaudu tilille, johon tämä laite kuuluu, ja napsauta @31.
+Tarkista aktiivinen tili ja napsauta @31, jos vaihtoehto on saatavilla. Jos ongelma jatkuu, ota yhteyttä tukeen.
+Pidä kill switch käytössä, jos haluat säilyttää eston. Yritä muodostaa OpenVPN-yhteys uudelleen. Jos uusiminen epäonnistuu edelleen, ota yhteyttä tukeen.
+Muodosta yhteys uudelleen nykyisellä profiililla. Jos FuzeVPN tarjoaa vaihtoehtoa @31, valitse se.
+Odota hetki ja yritä muodostaa OpenVPN-yhteys uudelleen luomatta uutta laitetta.
+Yritä myöhemmin uudelleen tai valitse VPN-protokollan asetuksista @25.
+Yritä muodostaa OpenVPN-yhteys vielä kerran. Jos varmennetta ei vieläkään ole vahvistettu, ota yhteyttä tukeen.
+Tarkista päivämäärä ja kellonaika Linuxissa. Yritä uudelleen luotettavassa verkossa. Jos varoitus ei poistu, älä pakota yhteyden muodostamista. Ota yhteyttä tukeen.
+Valitse toinen OpenVPN-palvelin. Jos yhteys aikakatkaistaan uudelleen, kokeile toista luotettavaa verkkoa.
+Päivitä OpenVPN ja FuzeVPN ja yritä uudelleen. Voit sillä välin valita kohdasta @5 vaihtoehdon WireGuard.
+Avaa @5 uudelleen, muuta valintaa vielä kerran ja tarkista sovelluksen uudelleenavaamisen jälkeen, että valinta on säilynyt.
+Päivitä sijainnit, valitse palvelin uudelleen ja tarkista suosikkisi tai valintasi avattuasi sovelluksen uudelleen.
+Keskeytä arkaluonteiset toimet, napsauta @4, muuta haluamiasi asetuksia ja muodosta VPN-yhteys uudelleen.
+Kun VPN-yhteys on katkaistu, avaa @5 ja sitten @32. Tarkista jokainen suojaus ja muuta niitä, jotka eivät sovi sinulle: jokainen muutos tallennetaan heti. Jos kaikki sopivat sinulle, muuta yhtä ja palauta se sitten ennalleen, jotta asetukset tallennetaan uudelleen. Muodosta sitten VPN-yhteys uudelleen.
+Yritä uudelleen. Jos viesti tulee takaisin, avaa FuzeVPN uudelleen ja poista tarpeettomat osoitealueet: luettelossa voi olla enintään 16 aluetta. Tarkista myös, ettei levy ole täynnä.
+Päivitä FuzeVPN jakelusi paketinhallinnalla ja avaa sovellus uudelleen. Jos viesti näkyy edelleen ja hyväksyt molempien osoiteluetteloiden tyhjentämisen, suorita päätteessä @43, avaa FuzeVPN uudelleen ja syötä osoitteesi uudelleen kohtaan @33.
+Syötä osoite, kuten @34, tai osoitealue, kuten @35, ilman verkkotunnusta tai porttia.
+Anna haluamasi laitteen tai verkon todellinen osoite. Älä käytä takaisinkytkentäosoitetta, kuten @36.
+Tarkista nykyinen luettelo. Jos osoite tai osoitealue on jo luettelossa, säilytä vain yksi merkintä.
+Poista tarpeeton osoitealue ennen uuden lisäämistä. Varmista, että valittu tila vastaa edelleen tarpeitasi.
+Lisää haluamasi osoite tai osoitealue ja tarkista jaetun tunneloinnin tila ennen kuin muodostat yhteyden uudelleen.
+Tarkista yhteys, avaa @5 uudelleen ja tarkista asetuksen @37 tila. Jos asetus ei vieläkään ole käytettävissä, yritä myöhemmin uudelleen.
+Lue tämän otsikon alla näkyvä viesti ja etsi se tästä ohjeesta. Jos sitä ei löydy, suorita päätteessä @42, avaa @6 ja sitten @40 ja lähetä tulos.
+Odota hetki, sulje sitten FuzeVPN ja avaa se uudelleen. Jos tieto ei muutu, suorita päätteessä @42 ja lähetä tulos tukeen.
+Tarkista internetyhteys ja yritä uudelleen. Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.
+Tarkista Wi-Fi-yhteys tai verkkokaapeli ja yritä uudelleen. Kokeile tarvittaessa toista luotettavaa verkkoa.
+Odota minuutti: viesti katoaa, kun asetukset on palautettu. Jos se ei katoa, suorita päätteessä @44. Jos sivustot eivät vieläkään avaudu, katkaise Wi-Fi-yhteys tai irrota verkkokaapeli ja yhdistä sitten uudelleen.
+Suorita päätteessä @45. Jos näkyviin tulee kirjain @46, poista tiedoston lukitus komennolla @47 ja muodosta VPN-yhteys uudelleen. Tarkista myös, ettei levy ole täynnä. Toinen palvelin tai toinen protokolla epäonnistuisi samalla tavalla.
+Napsauta @49: FuzeVPN lisää tämän tietokoneen tilillesi ja muodostaa yhteyden. Jos laite oli jo tililläsi etkä itse poistanut sitä, tarkista luettelo kohdasta @14 ja nollaa sitten salasanasi FuzeVPN-sivustolla.
+Etsi tämä tietokone kohdasta @14, napsauta @50 ja vahvista. Napsauta sitten @13: FuzeVPN luo uudet avaimet.
+Katso tämän tietokoneen sijainti kohdasta @14. Jos haluat säilyttää sen, valitse se uudelleen kohdasta @26 ja muodosta yhteys uudelleen. Jos haluat vaihtaa sijaintia, päivitä FuzeVPN ja yritä uudelleen. Jos viesti tulee takaisin, napsauta @50 ja vahvista. Valitse sitten uusi sijainti ja napsauta @13.
+Odota, että päätteessä tai toisessa istunnossa aloitettu toisen yhteyden muodostaminen päättyy. Muodosta sitten yhteys uudelleen FuzeVPN-sovelluksessa.
+Odota minuutti: yhteys voi palautua itsestään. Jos se ei palaudu, tarkista Wi-Fi-yhteys tai verkkokaapeli ja napsauta @1. Jos ongelma jatkuu, valitse toinen sijainti ja yritä uudelleen.
+Katkaise muut VPN-yhteydet: sovellukset, Linuxin verkkoasetuksissa olevat VPN-yhteydet ja tietokoneen mukana käynnistyvät palvelut. FuzeVPN palauttaa sitten yhteyden muutamassa sekunnissa. Jos et löydä ohjelmaa, suorita päätteessä @42 ja lähetä tulos tukeen.
+Jos haluat pysyä suojattuna, avaa sivusto toisella laitteella, esimerkiksi puhelimellasi. Muussa tapauksessa keskeytä arkaluonteiset toimet, napsauta @4, avaa sivusto ja muodosta sitten VPN-yhteys uudelleen.
+Päivitä FuzeVPN jakelusi paketinhallinnalla ja käynnistä tietokone uudelleen. Muuta asetusta sen jälkeen.
+Nykyinen yhteys käyttää edelleen aiempia asetuksia. Jos haluat ottaa muutoksen käyttöön nyt, keskeytä arkaluonteiset toimet, napsauta @4 ja muodosta sitten VPN-yhteys uudelleen.
+Kun VPN-yhteys on katkaistu, avaa @5 ja sitten @32. Poista kohdasta @33 osoitealue, joka sisältää VPN:n osoitteen (yleensä laajin alue), tai korvaa se vain tarvitsemillasi osoitteilla. Muodosta sitten VPN-yhteys uudelleen.
+Yhdistä toiseen Wi-Fi-verkkoon tai jaettuun mobiiliyhteyteen ja yritä uudelleen. Jos viesti tulee takaisin, pysäytä kontit ja virtuaalikoneet: niiden verkko saattaa käyttää samaa osoitetta.
+Jos tarvitset tätä suojausta, katkaise VPN-yhteys. Valitse kohdasta @33 vaihtoehto @52 tai poista jaettu tunnelointi käytöstä ja muodosta sitten VPN-yhteys uudelleen.
+Napsauta @24 ja valitse toinen palvelin. Jos tarvitset P2P-liikennettä, päivitä sijainnit myöhemmin.
+Avaa selain ja vahvista kirjautuminen verkon sivulla. Jos sivua ei näy, katkaise Wi-Fi-yhteys tai irrota verkkokaapeli ja yhdistä sitten uudelleen. Yritä sen jälkeen uudelleen FuzeVPN-sovelluksessa.
+Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/browser_auth.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 
@@ -189,13 +190,13 @@ void main() {
     addTearDown(attempt.dispose);
     final uri = attempt.authorizationUri(
       Uri.parse('https://app.fuzevpn.com/windows/connect'),
-      'fuzevpn-windows',
+      BrandConfig.desktopClientId,
     );
     expect(uri.scheme, 'https');
     expect(uri.host, 'app.fuzevpn.com');
     expect(uri.path, '/windows/connect');
     expect(uri.queryParameters, {
-      'client_id': 'fuzevpn-windows',
+      'client_id': BrandConfig.desktopClientId,
       'redirect_uri': attempt.redirectUri.toString(),
       'state': attempt.state,
       'code_challenge': attempt.codeChallenge,
@@ -212,7 +213,7 @@ void main() {
       Uri.parse('https://app.fuzevpn.com/connect#fragment'),
     ]) {
       expect(
-        () => attempt.authorizationUri(endpoint, 'fuzevpn-windows'),
+        () => attempt.authorizationUri(endpoint, BrandConfig.desktopClientId),
         throwsArgumentError,
       );
     }

@@ -129,8 +129,9 @@ var (
 // connectivity checks and, unless a tunnel is up (SetConnectivityAnchor), a
 // verified TLS handshake with the API. The handshake or one expected answer
 // means online; failing both, a redirection or other content means a
-// sign-in page, and no answer at all ConnectivityNoAnswer. A caller whose
-// context ends before the probe gets ConnectivityUnknown.
+// sign-in page, an HTTP error of a check online (something answered), and no
+// answer at all ConnectivityNoAnswer. A caller whose context ends before the
+// probe gets ConnectivityUnknown.
 func CheckConnectivity(ctx context.Context, mark uint32) Connectivity {
 	for {
 		if localNetworkDown() {
@@ -206,49 +207,50 @@ func runConnectivityProbe(ctx context.Context, mark uint32, run *connectivityRun
 // the connectivity by a TLS handshake with it.
 func probeConnectivity(ctx context.Context, mark uint32, host string) Connectivity {
 	lookup, roots := currentLookup(), anchorRoots
-	return probeChecks(ctx, connectivityChecks, func(ctx context.Context, check connectivityCheck) (bool, error) {
+	return probeChecks(ctx, connectivityChecks, func(ctx context.Context, check connectivityCheck) (checkAnswer, error) {
 		return probeCheck(ctx, lookup, mark, check)
 	}, func(ctx context.Context) bool {
 		return probeAnchor(ctx, lookup, roots, mark, host)
 	})
 }
 
-// probeChecks fetches every check at once with probe, which reports a
-// sign-in page or an error when nothing answered, and runs proof beside
+// probeChecks fetches every check at once with probe, which classifies the
+// answer or reports an error when nothing answered, and runs proof beside
 // them, which reports an authenticated answer. The proof or one expected
-// answer is enough: online at once. Otherwise a sign-in page answered one
-// of the checks, or nothing answered at all.
-func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(context.Context, connectivityCheck) (bool, error), proof func(context.Context) bool) Connectivity {
+// answer is enough: online at once. Otherwise a sign-in page that answered
+// one of the checks decides. An HTTP error only counts without one: online,
+// since something answered.
+func probeChecks(ctx context.Context, checks []connectivityCheck, probe func(context.Context, connectivityCheck) (checkAnswer, error), proof func(context.Context) bool) Connectivity {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan Connectivity, len(checks)+1)
+	type outcome struct {
+		answer checkAnswer
+		silent bool
+	}
+	results := make(chan outcome, len(checks)+1)
 	go func() {
 		if proof != nil && proof(ctx) {
-			results <- ConnectivityOnline
+			results <- outcome{answer: checkExpected}
 			return
 		}
-		results <- ConnectivityNoAnswer
+		results <- outcome{silent: true}
 	}()
 	for _, check := range checks {
 		go func() {
-			portal, err := probe(ctx, check)
-			switch {
-			case err != nil:
-				results <- ConnectivityNoAnswer
-			case portal:
-				results <- ConnectivityCaptivePortal
-			default:
-				results <- ConnectivityOnline
-			}
+			answer, err := probe(ctx, check)
+			results <- outcome{answer: answer, silent: err != nil}
 		}()
 	}
 	result := ConnectivityNoAnswer
 	for range len(checks) + 1 {
-		switch <-results {
-		case ConnectivityOnline:
+		switch got := <-results; {
+		case got.silent:
+		case got.answer == checkExpected:
 			return ConnectivityOnline
-		case ConnectivityCaptivePortal:
+		case got.answer == checkPortal:
 			result = ConnectivityCaptivePortal
+		case result == ConnectivityNoAnswer:
+			result = ConnectivityOnline
 		}
 	}
 	return result
@@ -270,12 +272,7 @@ func probeAnchor(ctx context.Context, lookup markedLookup, roots *x509.CertPool,
 	if err != nil {
 		return false
 	}
-	var targets []netip.Addr
-	for _, family := range []func(netip.Addr) bool{netip.Addr.Is4, netip.Addr.Is6} {
-		if i := slices.IndexFunc(addrs, family); i >= 0 {
-			targets = append(targets, addrs[i])
-		}
-	}
+	targets := onePerFamily(addrs)
 	results := make(chan bool, len(targets))
 	for _, target := range targets {
 		go func() {
@@ -301,10 +298,12 @@ func probeAnchor(ctx context.Context, lookup markedLookup, roots *x509.CertPool,
 // that this computer cannot reach the Internet: no link up with a global
 // address apart from the loopback and the FuzeVPN interfaces, or no default
 // route in the main table (where the marked sockets of the daemon go, rule
-// 5260). It reports false when the kernel cannot be asked: the probe
-// decides then.
+// 5260) that leaves by a link up. An address and a default route set by hand
+// outlive the carrier of their link, and a local bridge (docker0) is a link
+// up with a global address: neither makes an unplugged computer online. It
+// reports false when the kernel cannot be asked: the probe decides then.
 func kernelNetworkDown() bool {
-	links, err := dump(netlink.LinkList)
+	links, err := Dump(netlink.LinkList)
 	if err != nil {
 		return false
 	}
@@ -312,7 +311,7 @@ func kernelNetworkDown() bool {
 		return true
 	}
 	for _, family := range activeFamilies() {
-		routes, err := dump(func() ([]netlink.Route, error) {
+		routes, err := Dump(func() ([]netlink.Route, error) {
 			return netlink.RouteListFiltered(family, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
 		})
 		if err != nil {
@@ -322,7 +321,7 @@ func kernelNetworkDown() bool {
 			return false
 		}
 		for _, route := range routes {
-			if route.Type == unix.RTN_UNICAST && ipNetPrefix(route.Dst, family).Bits() == 0 {
+			if route.Type == unix.RTN_UNICAST && ipNetPrefix(route.Dst, family).Bits() == 0 && leavesByLinkUp(route, links) {
 				return false
 			}
 		}
@@ -330,13 +329,35 @@ func kernelNetworkDown() bool {
 	return true
 }
 
+// leavesByLinkUp reports whether route, or one next hop of a multipath route,
+// leaves by a link of links that is up. A next hop whose link is not listed
+// counts: the probe decides.
+func leavesByLinkUp(route netlink.Route, links []netlink.Link) bool {
+	usable := func(index, flags int) bool {
+		if flags&(unix.RTNH_F_LINKDOWN|unix.RTNH_F_DEAD) != 0 {
+			return false
+		}
+		i := slices.IndexFunc(links, func(link netlink.Link) bool { return link.Attrs() != nil && link.Attrs().Index == index })
+		return i < 0 || linkUp(links[i].Attrs())
+	}
+	if len(route.MultiPath) == 0 {
+		return usable(route.LinkIndex, route.Flags)
+	}
+	return slices.ContainsFunc(route.MultiPath, func(hop *netlink.NexthopInfo) bool { return usable(hop.LinkIndex, hop.Flags) })
+}
+
+// linkUp reports a link that is up. Interfaces without carrier detection
+// (tun, ppp) report an unknown operational state.
+func linkUp(attrs *netlink.LinkAttrs) bool {
+	return attrs.Flags&net.FlagUp != 0 && (attrs.OperState == netlink.OperUp || attrs.OperState == netlink.OperUnknown)
+}
+
 // linkCarriesTraffic reports a link that is up and holds a global address,
-// other than the loopback and the interfaces of FuzeVPN. Interfaces without
-// carrier detection (tun, ppp) report an unknown operational state.
+// other than the loopback and the interfaces of FuzeVPN.
 func linkCarriesTraffic(link netlink.Link) bool {
 	attrs := link.Attrs()
 	if attrs == nil || attrs.Name == "lo" || attrs.Flags&net.FlagLoopback != 0 || strings.HasPrefix(attrs.Name, "fuzevpn-") ||
-		attrs.Flags&net.FlagUp == 0 || (attrs.OperState != netlink.OperUp && attrs.OperState != netlink.OperUnknown) {
+		!linkUp(attrs) {
 		return false
 	}
 	addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)

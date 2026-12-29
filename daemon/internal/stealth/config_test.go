@@ -44,7 +44,7 @@ func labConfig(t *testing.T, p plan) []byte {
 			"password":    tr.PublicKey,
 			"shortId":     tr.ShortID,
 		},
-		"sockopt": map[string]any{"mark": p.mark, "tcpCongestion": p.congestion},
+		"sockopt": map[string]any{"mark": p.mark, "tcpCongestion": p.congestion, "tcpUserTimeout": 20000},
 	}
 	if tr.Type == TransportXHTTP {
 		stream["network"] = "xhttp"

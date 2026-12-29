@@ -30,10 +30,24 @@ void main() {
       );
     });
 
-    test('Linux has no in-app update nor diagnostic report upload', () {
+    test('Linux has no in-app update, and one switch for its reports', () {
       PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(
+        () => PlatformFeatures.debugLinuxDiagnosticReportsOverride = null,
+      );
       expect(PlatformFeatures.inAppUpdates, isFalse);
-      expect(PlatformFeatures.diagnosticReports, isFalse);
+      expect(
+        PlatformFeatures.diagnosticReports,
+        PlatformFeatures.linuxDiagnosticReports,
+      );
+      for (final reports in [false, true]) {
+        PlatformFeatures.debugLinuxDiagnosticReportsOverride = reports;
+        expect(PlatformFeatures.diagnosticReports, reports);
+      }
+      // The switch is that of Linux alone.
+      PlatformFeatures.debugLinuxOverride = false;
+      PlatformFeatures.debugLinuxDiagnosticReportsOverride = false;
+      expect(PlatformFeatures.diagnosticReports, isTrue);
     });
   });
 
@@ -118,6 +132,30 @@ void main() {
       await server.close();
       return jsonDecode(line) as Map<String, Object?>;
     }
+
+    test('a connection closed unread is a stable failure', () async {
+      final path = '${directory.path}/daemon.sock';
+      final server = await ServerSocket.bind(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+      addTearDown(server.close);
+      server.listen((socket) async {
+        // The request stays in the socket: the kernel resets the client.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        socket.destroy();
+      });
+      await expectLater(
+        DaemonChannel('wireguard', socketPath: path).invokeMethod('connect'),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'broker_protocol_error',
+          ),
+        ),
+      );
+    }, skip: !unixSockets);
 
     test('sends one versioned request and decodes the result', () async {
       final path = '${directory.path}/daemon.sock';

@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/api"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 )
 
 func TestPendingOpenVPNProfileReportsRetryDelay(t *testing.T) {
@@ -39,12 +41,18 @@ func TestHelpAndUsageErrorsMakeNoRequests(t *testing.T) {
 	for _, args := range []string{
 		"logout extra", "disconnect --bad", "d extra", "status extra", "account extra", "settings extra", "diagnostics extra", "version extra",
 		"login --no-browser extra", "login --email=", "login --email --no-browser", "locations --bad", "connect --bad",
-		"devices remove", "devices remove id extra", "devices remove id/id", "devices remove --bogus",
-		"set lan bad", "set split-mode bad", "set split-tunnel bad", "split add x extra",
+		"devices remove", "devices remove id extra", "devices remove id/id", "devices remove --bogus", "devices foo",
+		"set lan bad", "set split-mode bad", "set split-tunnel bad", "set killswitch bad", "set autoconnect bad", "set protocol bad",
+		"set bad on", "set lan", "split add x extra", "split add", "split add bad", "split remove 0.0.0.0/0", "split reset",
+		"login bad", "connect --protocol bad", "connect --protocol stealth", "connect paris --protocol amneziawg", "connect --protocol=", "bad",
 	} {
-		if rc := app.Run(strings.Fields(args)); rc == 0 {
-			t.Errorf("%s succeeded", args)
+		app.Err.(*strings.Builder).Reset()
+		if rc := app.Run(strings.Fields(args)); rc != 2 || !strings.HasPrefix(errOut(app), "Usage: fuzevpn ") && !strings.HasPrefix(errOut(app), "Error: ") && args != "bad" {
+			t.Errorf("%s: exit %d, %q", args, rc, errOut(app))
 		}
+	}
+	if rc := app.Run([]string{"connect", ""}); rc != 2 {
+		t.Errorf("empty location: exit %d", rc)
 	}
 	if requests := api.seen(); len(requests) > 0 {
 		t.Errorf("API calls %v", requests)
@@ -54,6 +62,89 @@ func TestHelpAndUsageErrorsMakeNoRequests(t *testing.T) {
 	if len(d.calls) > 0 {
 		t.Errorf("service calls %v", d.calls)
 	}
+}
+
+// Failures that happen together are each said, on a line of their own.
+func TestSimultaneousFailuresAreSaidApart(t *testing.T) {
+	const startup, protocol = "Error: the service did not report the connection at startup\n", "Error: unknown saved protocol. Choose one with fuzevpn set protocol\n"
+	const busy = "The FuzeVPN service is busy. Try again.\n"
+	for _, tc := range []struct {
+		command string
+		status  any
+		want    string
+	}{
+		{"settings", map[string]any{"autoConnect": nil}, startup + protocol},
+		{"settings", nil, busy + protocol},
+		{"status", map[string]any{}, "Error: the service did not report the tunnel and protection state\n" + startup},
+	} {
+		d, app := startFakeDaemon(t)
+		d.set("vpn_protocol", "future")
+		d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+			if tc.status == nil {
+				return nil, &ipc.Error{Code: "broker_busy"}
+			}
+			return tc.status, nil
+		})
+		if rc := app.Run([]string{tc.command}); rc != 1 || errOut(app) != tc.want {
+			t.Errorf("%s: exit %d, %q", tc.command, rc, errOut(app))
+		}
+	}
+
+	// The API out of reach and a release that is pending, at the sign-out.
+	d, app := connectingDaemon(t, &portalProbe{})
+	d.set("renewable_session", renewableRecord(t, accessOld, testNow.Add(time.Hour), refreshOld, nil))
+	closedAPI(t)
+	for _, method := range []string{"wireguard.disconnectAll", "system.forgetAccount", "store.delete"} {
+		d.handle(method, func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+	}
+	d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+		return map[string]any{"tunnel": nil, "protection": nil, "releasePending": true}, nil
+	})
+	rc := app.Run([]string{"logout"})
+	lines := strings.Split(strings.TrimSuffix(errOut(app), "\n"), "\n")
+	if rc != 1 || len(lines) < 2 || !strings.HasSuffix(lines[len(lines)-2], "sudo fuzevpnd --recover-network") || !strings.HasPrefix(lines[len(lines)-1], "The FuzeVPN API cannot be reached") {
+		t.Errorf("logout: exit %d, %q", rc, errOut(app))
+	}
+
+	// The same failure twice is said once, and an error that wraps two others
+	// in its own sentence stays whole.
+	unavailable := &ipc.Error{Code: "broker_unavailable"}
+	if got := causes(errors.Join(unavailable, errors.Join(unavailable, errNotLoggedIn))); len(got) != 3 {
+		t.Errorf("nested causes %v", got)
+	}
+	wrapped := deviceUpdateError(errors.New("refused"))
+	if got := causes(wrapped); len(got) != 1 || describe(got[0]) != "Error: could not update the current device: refused" {
+		t.Errorf("wrapped cause %v", got)
+	}
+}
+
+// What the service answers in place of a cause leads to a remedy that can
+// work.
+func TestServiceFailuresNameARemedy(t *testing.T) {
+	stopped := describe(&ipc.Error{Code: "broker_unavailable"})
+	if !strings.Contains(stopped, "sudo systemctl enable --now fuzevpnd") || !strings.Contains(stopped, "sudo systemctl stop fuzevpnd, then sudo fuzevpnd --recover-network") {
+		t.Errorf("service stopped: %q", stopped)
+	}
+	// connect has already checked that OpenVPN is installed.
+	failed := describe(&ipc.Error{Code: "openvpn_adapter_failed", Message: "OpenVPN could not start."})
+	if strings.Contains(failed, "nstall OpenVPN") || !strings.Contains(failed, "journalctl -u fuzevpnd") {
+		t.Errorf("OpenVPN: %q", failed)
+	}
+	if missing := describe(errOpenVPNMissing); !strings.Contains(missing, "install OpenVPN 2.5 or later") {
+		t.Errorf("OpenVPN missing: %q", missing)
+	}
+}
+
+func TestHelpDescribesAutomaticReconnection(t *testing.T) {
+	for _, line := range strings.Split(usage, "\n") {
+		if strings.Contains(line, "auto-reconnect") {
+			if !strings.HasSuffix(line, "Bring a lost connection back automatically") {
+				t.Errorf("got %q", line)
+			}
+			return
+		}
+	}
+	t.Error("no line for auto-reconnect")
 }
 
 func TestLogoutReportsFinalStateAfterStoppingBothProtocols(t *testing.T) {
@@ -109,7 +200,9 @@ func TestLogoutReportsFinalStateAfterStoppingBothProtocols(t *testing.T) {
 			if rc != tc.wantExit || !strings.Contains(out(app), "Signed out") || (tc.wantExit != 0) != strings.Contains(errOut(app), "fuzevpn disconnect") {
 				t.Fatalf("exit %d, stdout %q, stderr %q", rc, out(app), errOut(app))
 			}
-			if d.get("access_token") != "" || !d.called("system.status") || !d.called("openvpn.disconnect") || !d.called("wireguard.disconnect") || !d.called("system.forgetAccount") {
+			// The VPN of another account is not even asked to stop.
+			stopped := tc.name != "other account"
+			if d.get("access_token") != "" || !d.called("system.status") || d.called("openvpn.disconnect") != stopped || d.called("wireguard.disconnect") != stopped || !d.called("system.forgetAccount") {
 				t.Fatal("incomplete sign out")
 			}
 		})
@@ -188,7 +281,7 @@ func TestLANChangesOnlyLAN(t *testing.T) {
 		mode    string
 	}{{false, "exclude"}, {false, "include"}, {true, "include"}, {true, "exclude"}} {
 		_, app := startFakeDaemon(t)
-		want := splitTunnel{Version: 1, Enabled: tc.enabled, Mode: tc.mode, Exclude: []string{"10.1.0.0/16"}, Include: []string{"10.2.0.0/16"}}
+		want := prefs.Split{Version: 1, Enabled: tc.enabled, Mode: tc.mode, Exclude: []string{"10.1.0.0/16"}, Include: []string{"10.2.0.0/16"}}
 		if saved, err := app.saveSplit(context.Background(), nil, want); err != nil || !saved {
 			t.Fatalf("seed settings: saved=%v, error=%v", saved, err)
 		}

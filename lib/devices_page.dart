@@ -9,6 +9,7 @@ class DevicesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final signedIn = controller.profile != null;
+    final sessionKept = controller.savedSessionVerificationPending;
     return _PageLayout(
       title: 'Appareils',
       subtitle: 'Gérez les appareils associés à votre compte.',
@@ -27,13 +28,16 @@ class DevicesPage extends StatelessWidget {
       child: !signedIn
           ? _NoticeCard(
               icon: Icons.lock_outline,
-              title: 'Connectez-vous pour gérer vos appareils',
+              title: sessionKept
+                  ? 'Vérification du compte'
+                  : 'Connectez-vous pour gérer vos appareils',
               message:
                   'Vous pourrez voir les appareils associés à votre compte et retirer un accès perdu.',
-              actionLabel: 'Se connecter',
-              onAction: () {
-                _showSignInDialog(context, controller);
-              },
+              actionLabel: sessionKept ? 'Réessayer' : 'Se connecter',
+              onAction: sessionKept
+                  ? _savedSessionRetry(controller)
+                  : () => _showSignInDialog(context, controller),
+              showDisabledAction: true,
             )
           : controller.isLoadingDevices
           // Its own layer: each turn of the indicator would otherwise draw

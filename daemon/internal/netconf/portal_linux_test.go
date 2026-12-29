@@ -3,11 +3,20 @@
 package netconf
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The portal verdict is the result of the connectivity probe: concurrent
@@ -93,5 +102,147 @@ func TestPortalSuspectedOnlyOnTheVerdictOfTheProbe(t *testing.T) {
 	})
 	if CaptivePortalSuspected(context.Background(), 1) || probes.Load() != 0 {
 		t.Fatalf("portal suspected without link, after %d probes", probes.Load())
+	}
+}
+
+// answerRaw serves each connection of a loopback server with answer, once the
+// request has been read, and returns its address and the requests.
+func answerRaw(t *testing.T, answer string) (string, <-chan string) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("no loopback network: %v", err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	requests := make(chan string, 4)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var request strings.Builder
+			reader := bufio.NewReader(conn)
+			for {
+				line, err := reader.ReadString('\n')
+				request.WriteString(line)
+				if err != nil || line == "\r\n" {
+					break
+				}
+			}
+			requests <- request.String()
+			_, _ = conn.Write([]byte(answer))
+			conn.Close()
+		}
+	}()
+	return listener.Addr().String(), requests
+}
+
+func probeAt(address string, check connectivityCheck) (checkAnswer, error) {
+	return probePortal(context.Background(), portalClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", address)
+	}), check)
+}
+
+// The checks leave outside the tunnel, in clear: nothing in the request tells
+// the local network or the check server that FuzeVPN sent it.
+func TestProbeRequestDoesNotNameTheService(t *testing.T) {
+	address, requests := answerRaw(t, "HTTP/1.1 204 No Content\r\n\r\n")
+	for _, check := range connectivityChecks {
+		if answer, err := probeAt(address, check); err != nil || answer != checkExpected {
+			t.Fatalf("%s: answer=%v err=%v", check.url(), answer, err)
+		}
+		want := "GET " + check.path + " HTTP/1.1\r\nHost: " + check.host + "\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+		if got := <-requests; got != want {
+			t.Errorf("request %q, want %q", got, want)
+		}
+	}
+}
+
+// A redirection or a 511 is a sign-in page even when its body is cut short;
+// the body of a success decides, so a cut one concludes nothing.
+func TestCutAnswerIsClassifiedByItsStatus(t *testing.T) {
+	for _, c := range []struct {
+		status string
+		want   checkAnswer
+		fails  bool
+	}{
+		{"302 Found", checkPortal, false},
+		{"511 Network Authentication Required", checkPortal, false},
+		{"503 Service Unavailable", checkRefused, false},
+		{"200 OK", checkRefused, true},
+	} {
+		address, _ := answerRaw(t, fmt.Sprintf("HTTP/1.1 %s\r\nLocation: http://portal.example/\r\nContent-Length: 200\r\n\r\nshort", c.status))
+		answer, err := probeAt(address, networkManagerCheck)
+		if answer != c.want || (err != nil) != c.fails {
+			t.Errorf("%s: answer=%v err=%v, want %v (error: %v)", c.status, answer, err, c.want, c.fails)
+		}
+	}
+}
+
+// Each check reaches its server by the family the network has: IPv6 as soon
+// as IPv4 has no route, or when IPv4 stays silent; not beside an IPv4 that
+// answers, which a sign-in page may hold alone.
+func TestProbeTriesBothFamilies(t *testing.T) {
+	names := startFakeDNS(t, func(dnsQuestion) dnsReply {
+		return dnsReply{addrs: []netip.Addr{lookupTestV4, lookupTestV6}}
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(portalExpected))
+	}))
+	defer server.Close()
+	portal := httptest.NewServer(http.RedirectHandler("http://portal.example/", http.StatusFound))
+	defer portal.Close()
+	connect := func(server *httptest.Server) func(context.Context) (net.Conn, error) {
+		return func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", strings.TrimPrefix(server.URL, "http://"))
+		}
+	}
+	unreachable := func(context.Context) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: unix.ENETUNREACH}
+	}
+	silent := func(ctx context.Context) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	for _, c := range []struct {
+		name     string
+		ipv4     func(context.Context) (net.Conn, error)
+		ipv6     func(context.Context) (net.Conn, error)
+		want     checkAnswer
+		fails    bool
+		ipv6Used bool
+	}{
+		{"no IPv4 route", unreachable, connect(server), checkExpected, false, true},
+		{"silent IPv4", silent, connect(server), checkExpected, false, true},
+		{"IPv4 held by a sign-in page", connect(portal), connect(server), checkPortal, false, false},
+		{"neither", unreachable, unreachable, checkRefused, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stubLookup(t, lookupPace{try: 3 * time.Second, tries: 1, grace: 2 * time.Second}, nil, names)
+			resolve := dialMarked
+			var ipv6Used atomic.Bool
+			dialMarked = func(ctx context.Context, mark uint32, network, address string) (net.Conn, error) {
+				switch address {
+				case netip.AddrPortFrom(lookupTestV4, 80).String():
+					return c.ipv4(ctx)
+				case netip.AddrPortFrom(lookupTestV6, 80).String():
+					ipv6Used.Store(true)
+					return c.ipv6(ctx)
+				}
+				return resolve(ctx, mark, network, address)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			answer, err := probeCheck(ctx, currentLookup(), 1, networkManagerCheck)
+			if answer != c.want || (err != nil) != c.fails {
+				t.Fatalf("answer=%v err=%v, want %v (error: %v)", answer, err, c.want, c.fails)
+			}
+			if ipv6Used.Load() != c.ipv6Used {
+				t.Fatalf("IPv6 tried: %v, want %v", ipv6Used.Load(), c.ipv6Used)
+			}
+		})
 	}
 }

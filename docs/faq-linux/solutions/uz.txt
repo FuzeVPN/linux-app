@@ -1,0 +1,123 @@
+Wi-Fi tarmogʻiga qayta ulaning yoki tarmoq kabelini qayta ulang. Biror sayt ochilishini tekshirib, @1 tugmasini bosing.
+Internet aloqasini tiklang. Roʻyxat hali ham boʻsh boʻlsa, @2 tugmasini bosing.
+Internetga qayta ulanib, @3 tugmasini bosing.
+Maxfiy maʼlumotlar bilan ishlaydigan ilovalarni yoping. Internetdan VPNsiz foydalanishga rozi boʻlsangiz, @4 tugmasini bosing, brauzerni oching va tarmoq sahifasida tasdiqlashdan oʻting. Ishni davom ettirishdan oldin VPNga qayta ulaning.
+@5 boʻlimida @41 varianti mavjud boʻlsa, uni tanlang. Xizmatdan hali ham foydalanib boʻlmasa, boshqa ishonchli tarmoqni sinab koʻring.
+Linux sozlamalarida sana, vaqt va vaqt mintaqasini tekshiring. Avtomatik sinxronlashni yoqing yoki vaqtni qoʻlda toʻgʻrilang, soʻng qayta ulanib koʻring.
+Himoyani saqlash uchun Linux tizimining sana va vaqt sozlamalarini oching, avtomatik sozlashni oʻchiring, vaqtni oʻzingiz toʻgʻrilang va qayta ulanib koʻring. Ulangach, avtomatik sozlashni qayta yoqing. Internetdan bir muddat VPNsiz foydalanishga rozi boʻlsangiz, buning oʻrniga @4 tugmasini bosing, avtomatik sozlash yoqilganini tekshiring, vaqt sinxronlanishini kuting, soʻng qayta ulaning.
+Brauzerda biror saytni oching. Internet ishlayotgan boʻlsa, boshqa ishonchli tarmoqni sinab koʻring, soʻng FuzeVPN xizmatiga qayta ulaning.
+Bir necha daqiqa kuting, soʻng qayta ulanib koʻring. Xabar yana chiqsa, @6 boʻlimini oching.
+FuzeVPN ilovasida @7 tugmasini bosing va davom etishdan oldin hisobga kirishni yakunlang.
+Himoya talab qiladigan ishlarni vaqtincha toʻxtating. @4 tugmasini bosing, kerakli hisobga kiring va VPNni qayta yoqing.
+Elektron pochta manzili, klaviatura tartibi va bosh harflarni tekshiring. Zarur boʻlsa, FuzeVPN saytida parolingizni tiklang.
+Bir necha daqiqa kuting, soʻng @1 tugmasini bosing. Ulanish hali ham yakunlanmasa, FuzeVPN ilovasini qayta ishga tushiring.
+Koʻrsatilgan vaqt tugashini kuting, soʻng faqat bir marta qayta urinib koʻring.
+FuzeVPN yuborgan oxirgi xatni ochib, tasdiqlash havolasini bosing. Spam jildini tekshiring yoki @8 tugmasini bosing, soʻng hisobga qayta kiring.
+Kiruvchi xatlar va spam jildlarini tekshiring. Kutish vaqti koʻrsatilgan boʻlsa, u tugagach, @8 tugmasini bosing.
+FuzeVPN ilovasiga oʻsha hisob bilan qayta kiring, soʻng amalni davom ettiring.
+Saqlangan seansni tekshirish uchun @1 tugmasini bosing. Zarur boʻlsa, odatdagi Linux seansingizda FuzeVPN ilovasini qayta oching.
+@9 tugmasini yana bosing. Kompyuterni boshqa kishiga berishdan oldin hisobga kirish oynasi chiqqaniga ishonch hosil qiling.
+Linux tizimida standart brauzerni belgilang, uning ochilishini tekshiring va @10 tugmasini bosing.
+FuzeVPN ilovasiga qayting va elektron pochta manzili hamda parol bilan kirishni tanlang.
+Hisobga kirish uchun avval ochilgan varaqlarni yoping. FuzeVPN ilovasida @10 tugmasini bosing va yangi varaqda soʻrovni yakunlang.
+Brauzerda qaysi hisob ochiqligini tekshiring. FuzeVPN ilovasidan kirishni qayta boshlang va faqat oʻz soʻrovingizni tasdiqlang.
+@11 boʻlimini ochib, elektron pochta manzilingizga bogʻlangan obunani tekshiring. Zarur boʻlsa, muddatini uzaytirish uchun @12 tugmasini bosing.
+@12 sahifasini ochib, toʻlovni tekshiring. Hisobni toʻlab boʻlgan boʻlsangiz, qayta toʻlashdan oldin yordam xizmatiga murojaat qiling.
+Internet aloqasini tekshiring va @11 sahifasini qayta yuklang. Holat hali ham koʻrinmasa, obunangizni saytda tekshiring.
+Joylashuvni tanlang va @13 tugmasini bosing. Keyin @14 boʻlimidagi roʻyxatni tekshiring.
+@14 boʻlimida endi ishlatmaydigan qurilmangizni tanlang va @15 tugmasini bosing. Tasdiqlashdan oldin nomini tekshiring, soʻng yangi qurilmani qayta ulang.
+@14 boʻlimini oching va @3 tugmasini bosing. Xabar yana chiqsa, kerakli hisobga kirganingizni tekshiring.
+Internet aloqasini tekshiring va roʻyxatni yangilang. Qurilma hali ham roʻyxatda boʻlsagina uni olib tashlashga qayta urinib koʻring.
+Tegishli qurilmada FuzeVPN ilovasini qayta oching va VPN uzilganini tekshiring. Tozalash toʻliq yakunlanmasa, yordam xizmatiga murojaat qiling.
+Dastlabki hisobga qayta kiring. Boshqa hisobdan foydalanish uchun @16 varianti taklif qilinsa, uni tanlang. Bu amal mahalliy VPN identifikatsiya maʼlumotlarini almashtiradi.
+Qaysi hisobga kirganingizni tekshiring, soʻng shu kompyuter uchun @16 tugmasini bosing. VPNga qayta ulaning.
+VPN uzilgach, @5 boʻlimini oching, «WireGuard» variantini tanlang va yangilashni qayta boshlang.
+Odatdagi Linux seansingizda FuzeVPN ilovasini qayta oching va yana urinib koʻring. Roʻyxatdan oʻtkazish yana amalga oshmasa, qurilmani olib tashlashdan oldin yordam xizmatiga murojaat qiling.
+Maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating. Boshqa joylashuvni tanlang, @13 tugmasini bosing va ishni davom ettirishdan oldin @17 holati chiqishini kuting.
+Himoyani saqlash uchun kill switch funksiyasini yoqilgan holda qoldiring va qayta ulanib koʻring. Internetga VPNsiz chiqish uchun himoyani olib tashlashga rozi boʻlsangizgina @4 tugmasini bosing.
+Amal tugaguncha FuzeVPN ilovasini yopmang. Amalni toʻxtatish uchun @4 tugmasini bossangiz, VPN himoyasi ham oʻchadi.
+Maxfiy maʼlumotlar bilan ishlashni darhol toʻxtatib turing. VPN ulanishini tiklang va ishni davom ettirishdan oldin @17 holati chiqishini kuting. Keyingi uzilishda barcha trafikni bloklash uchun kill switch funksiyasini yoqing va boʻlingan tunnel uchun @51 variantini tanlamang. Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating, @4 tugmasini bosing va tasdiqni kuting. VPNga qayta ulanib, @17 holati koʻrsatilganini tekshiring.
+Maxfiy maʼlumotlar bilan ishlashni hozircha davom ettirmang. VPN holatini qayta tekshiring. Holat hali ham nomaʼlum boʻlsa, yordam xizmatiga murojaat qiling.
+VPNni toʻxtatmoqchi boʻlsangiz, @4 tugmasini bosing. FuzeVPN ilovasidan chiqishdan oldin tasdiqni kuting.
+Shu kompyuterda faol mahalliy seans oching. Zarur boʻlsa, administratordan sizni fuzevpn guruhiga qoʻshishni soʻrang, soʻng Linux seansidan chiqib, qayta kiring.
+Tizimga kirgan foydalanuvchidan oʻz seansida VPNni uzishni soʻrang. Zarur boʻlsa, administrator boshqa foydalanuvchilarni ogohlantirgach, @19 buyrugʻini bajarishi mumkin. VPN butun kompyuterda uziladi.
+Boshqa foydalanuvchilarni ogohlantiring va kompyuterdagi VPNni boʻshatish uchun @4 tugmasini bosing. Uni oʻz hisobingiz bilan qayta ulang.
+Terminalda @48 buyrugʻini bajaring, soʻng FuzeVPN ilovasini qayta oching. Tarmoq hali ham bloklangan boʻlsa va butun kompyuter himoyasini olib tashlashga rozi boʻlsangiz, @21 buyrugʻi bilan xizmatni toʻxtating, @22 buyrugʻini bajaring va @20 buyrugʻi bilan xizmatni qayta ishga tushiring. VPNga qayta ulaning.
+Navbatdagi avtomatik urinishni kuting. Bloklash davom etsa, boshqa foydalanuvchilarni ogohlantiring va maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating. Butun kompyuter himoyasini olib tashlash uchun @21, @22 va @20 buyruqlarini ketma-ket bajaring. Keyin VPNga qayta ulaning.
+FuzeVPN ilovasini yopib, qayta oching. Xizmat hali ham ishlamasa, administratordan @20 buyrugʻini bajarishni soʻrang.
+Buyruqni qayta bajarishdan oldin biroz kuting va ilovada VPN holatini tekshiring.
+Distributivingizning paket menejeri orqali FuzeVPN ilovasi va xizmatini yangilang, soʻng ilovani qayta oching.
+Odatdagi Linux seansingizda FuzeVPN ilovasini qayta oching. Maʼlumotlar omboriga hali ham kirib boʻlmasa, maʼlumotlarni oʻchirishdan oldin yordam xizmatiga murojaat qiling.
+Ishga tushirish yoki joriy amal tugashini kuting. Imkon boʻlsa, tizim panelidan FuzeVPN oynasini qayta oching, soʻng yana urinib koʻring.
+@23 tugmasini bosing, @24 variantini tanlang va mamlakat yoki shaharni qidiring.
+Internet aloqasini tekshiring va @2 tugmasini bosing. Roʻyxat hali ham boʻsh boʻlsa, protokol uchun @25 variantini sinab koʻring.
+@26 boʻlimini oching, shahar yoki serverni tanlang va @13 tugmasini bosing.
+@26 boʻlimida roʻyxatni yangilang va shu shahardagi yoki yaqin shahardagi boshqa serverni tanlang.
+Joylashuvlar roʻyxatini yangilang va asosiy ekranda koʻrsatilgan serverni tekshiring. Muayyan mamlakat kerak boʻlsa, ishni davom ettirishdan oldin shu mamlakat tasdiqlanishini kuting.
+Protokolingizga mos boshqa joylashuvni tanlang. Shu shaharni saqlab qolish uchun VPNni uzing va @5 boʻlimida @25 variantini tanlang. @25 allaqachon tanlangan boʻlsa, «OpenVPN» variantini tanlang.
+Joylashuvlar roʻyxatini yangilang. Xabar yana chiqsa, VPNni uzing va @5 boʻlimida @25 variantini tanlang. @25 allaqachon tanlangan boʻlsa, «OpenVPN» variantini tanlang.
+Boshqa joylashuvni tanlang. @25 varianti hech qachon OpenVPN protokolini sinab koʻrmaydi: shu shaharni saqlab qolish uchun VPNni uzing, @5 boʻlimida «OpenVPN» variantini tanlang, soʻng qayta ulaning.
+Protokolingizga mos boshqa joylashuvni tanlang. Shu shaharni saqlab qolish uchun VPNni uzing va @5 boʻlimida @25 variantini tanlang.
+Ilovani ochiq qoldiring, internet aloqasini tekshiring va @27 tugmasini bosing. Yangi joylashuv tasdiqlanishini kuting.
+Joriy oʻzgartirish tugashini kuting. Boshqa joylashuvni tanlashdan oldin @27 tugmasini bosing.
+Joylashuv oʻzgarishi tugaguncha FuzeVPN ilovasini ochiq qoldiring va ilovani yopishdan oldin koʻrsatilgan joylashuvni tekshiring.
+@2 tugmasini bosing, joylashuvni qayta tanlang va yana urinib koʻring. Zarur boʻlsa, boshqa serverni tanlang.
+Jarayon haqidagi maʼlumotni yangilang. Joylashuvni oʻzgartirish hali ham toʻxtab qolgan boʻlsa, yordam xizmatiga murojaat qilib, soʻralgan shahar va urinish vaqtini koʻrsating.
+VPN uzilishini kuting, @5 boʻlimini oching va protokolni tanlang. Ikkilansangiz, @25 variantini tanlang, soʻng VPNga qayta ulaning.
+Boshqa joylashuvni sinab koʻring. Muammo davom etsa, VPNni uzing va @5 boʻlimida «OpenVPN» variantini qoʻlda tanlang, soʻng qayta ulaning.
+Boshqa joylashuvni sinab koʻring. Muammo davom etsa, VPNni uzing, @5 boʻlimida @25 variantini tanlang, soʻng qayta ulaning: bu variant, @41 rejimi mavjud boʻlsa, uni ham sinab koʻradi. @25 allaqachon tanlangan boʻlsa, boshqa ishonchli tarmoqni sinab koʻring.
+Kill switch funksiyasini yoqilgan holda qoldiring. Wi-Fi yoki tarmoq kabelini tekshiring, soʻng VPNga qayta ulanib koʻring.
+Internet aloqasini tekshiring. Joylashuvlar roʻyxatini yangilang va boshqa WireGuard serverini sinab koʻring.
+Boshqa serverni tanlang va WireGuard orqali qayta ulanib koʻring. Yana ulanib boʻlmasa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating. FuzeVPN ilovasini qayta oching va yana ulanib koʻring. Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+VPN protokoli sozlamalarida @25 variantini tanlang va qayta ulaning. Kerakli protokolni keyinroq yana sinab koʻring.
+Distributivingizning paket menejeri orqali FuzeVPN ilovasini yangilang, soʻng ilovani qayta ochib, kerakli protokolni tanlang.
+Shu kompyuterni boshqa ishonchli tarmoqqa ulang va kirish maʼlumotlarini yangilash uchun @41 rejimini qayta ishga tushiring.
+Bir necha daqiqa davomida qayta ulanishga urinmay kuting, soʻng bir marta qayta urinib koʻring.
+Boshqa joylashuvni sinab koʻring, soʻng «OpenVPN» variantini qoʻlda tanlang. Yana ulanib boʻlmasa, boshqa ishonchli tarmoqni sinab koʻring. Hech bir tarmoq mos kelmasa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+openvpn paketining 2.5 yoki undan keyingi versiyasini oʻrnating. Debian yoki Ubuntu tizimida @29 buyrugʻidan, Fedora tizimida @30 buyrugʻidan foydalaning. Soʻng qayta ulanib koʻring.
+openvpn paketi oʻrnatilganini va yangilanganini tekshiring. FuzeVPN ilovasini qayta ochib, yana urinib koʻring. Zarur boʻlsa, @25 variantini tanlang.
+Ushbu qurilma tegishli boʻlgan hisobga kiring va @31 tugmasini bosing.
+Faol hisobni tekshiring va @31 tugmasi mavjud boʻlsa, uni bosing. Muammo davom etsa, yordam xizmatiga murojaat qiling.
+Bloklashni saqlamoqchi boʻlsangiz, kill switch funksiyasini yoqilgan holda qoldiring. OpenVPN orqali qayta ulanib koʻring. Yangilash yana amalga oshmasa, yordam xizmatiga murojaat qiling.
+Mavjud profil bilan qayta ulaning. FuzeVPN ilovasi @31 variantini taklif qilsa, undan foydalaning.
+Biroz kuting, soʻng yangi qurilma yaratmasdan OpenVPN orqali qayta ulanib koʻring.
+Keyinroq qayta urinib koʻring yoki VPN protokoli sozlamalarida @25 variantini tanlang.
+OpenVPN orqali yana bir marta ulanib koʻring. Sertifikat hali ham tasdiqlanmasa, yordam xizmatiga murojaat qiling.
+Linux tizimidagi sana va vaqtni tekshiring. Ishonchli tarmoqda qayta urinib koʻring. Ogohlantirish yana chiqsa, majburan ulanishga urinmang va yordam xizmatiga murojaat qiling.
+Boshqa OpenVPN serverini tanlang. Kutish vaqti yana tugasa, boshqa ishonchli tarmoqni sinab koʻring.
+OpenVPN va FuzeVPN dasturlarini yangilang, soʻng qayta urinib koʻring. Hozircha @5 boʻlimida «WireGuard» variantini tanlashingiz mumkin.
+@5 boʻlimini qayta oching, tanlovni yana oʻzgartiring va ilovani qayta ochgach, tanlov saqlanganini tekshiring.
+Joylashuvlar roʻyxatini yangilang, serverni qayta tanlang va ilovani qayta ochgach, sevimlilarni yoki tanlovingizni tekshiring.
+Maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating, @4 tugmasini bosing, kerakli sozlamalarni oʻzgartiring va VPNga qayta ulaning.
+VPN uzilgach, @5 boʻlimini, soʻng @32 boʻlimini oching. Har bir himoyani tekshiring va oʻzingizga mos kelmaydiganlarini oʻzgartiring: har bir oʻzgarish darhol saqlanadi. Hammasi mos kelsa, ularni qayta saqlash uchun bittasini oʻzgartiring, soʻng avvalgi holatiga qaytaring. Keyin VPNga qayta ulaning.
+Qayta urinib koʻring. Xabar yana chiqsa, FuzeVPN ilovasini qayta oching va endi kerak boʻlmagan diapazonlarni olib tashlang: roʻyxat 16 ta diapazon bilan cheklangan. Disk toʻlib qolmaganini ham tekshiring.
+Distributivingizning paket menejeri orqali FuzeVPN ilovasini yangilang, soʻng ilovani qayta oching. Xabar yana chiqsa va manzillarning ikkala roʻyxatini ham oʻchirishga rozi boʻlsangiz, terminalda @43 buyrugʻini bajaring, FuzeVPN ilovasini qayta oching va manzillaringizni @33 boʻlimida qayta kiriting.
+Domen nomi va portni koʻrsatmasdan @34 kabi manzil yoki @35 kabi diapazonni kiriting.
+Kerakli qurilma yoki tarmoqning haqiqiy manzilini koʻrsating. @36 kabi mahalliy qaytish manzilidan foydalanmang.
+Mavjud roʻyxatni tekshiring. Manzil yoki diapazon roʻyxatda allaqachon boʻlsa, faqat bitta yozuvni qoldiring.
+Boshqa diapazonni qoʻshishdan oldin keraksiz diapazonni olib tashlang. Tanlangan rejim hali ham ehtiyojingizga mosligini tekshiring.
+Kerakli manzil yoki diapazonni qoʻshing va qayta ulanishdan oldin ajratilgan tunnel rejimini tekshiring.
+Aloqani tekshiring, @5 boʻlimini qayta oching va @37 funksiyasi holatini tekshiring. Sozlama hali ham mavjud boʻlmasa, keyinroq qayta urinib koʻring.
+Shu sarlavha ostida koʻrsatilgan xabarni oʻqing va uni shu yordam sahifasidan qidiring. U bu yerda boʻlmasa, terminalda @42 buyrugʻini bajaring, @6 boʻlimini oching, soʻng @40 tugmasini bosing va natijani yuboring.
+Biroz kuting, soʻng FuzeVPN ilovasini yopib, qayta oching. Koʻrsatkich oʻzgarmasa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Internet aloqasini tekshiring va qayta urinib koʻring. Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Wi-Fi yoki tarmoq kabelini tekshiring, soʻng qayta urinib koʻring. Zarur boʻlsa, boshqa ishonchli tarmoqni sinab koʻring.
+Bir daqiqa kuting: sozlamalar tiklangach, xabar yoʻqoladi. U yoʻqolmasa, terminalda @44 buyrugʻini bajaring. Saytlar hali ham ochilmasa, Wi-Fi yoki tarmoq kabelini uzib, qayta ulang.
+Terminalda @45 buyrugʻini bajaring. @46 harfi chiqsa, @47 buyrugʻi bilan faylni qulfdan chiqaring, soʻng VPNga qayta ulaning. Disk toʻlib qolmaganini ham tekshiring. Boshqa server yoki boshqa protokolda ham xuddi shunday xato yuz beradi.
+@49 tugmasini bosing: FuzeVPN shu kompyuterni hisobingizga qoʻshadi va ulanadi. U avval hisobingizda boʻlgan boʻlsa va uni oʻzingiz olib tashlamagan boʻlsangiz, @14 boʻlimidagi roʻyxatni tekshiring, soʻng FuzeVPN saytida parolingizni tiklang.
+@14 boʻlimida shu kompyuterni toping, @50 tugmasini bosing va tasdiqlang. Keyin @13 tugmasini bosing: FuzeVPN yangi kalitlar yaratadi.
+@14 boʻlimida shu kompyuterning joylashuvini koʻring. Uni saqlab qolish uchun @26 boʻlimida shu joylashuvni yana tanlang va qayta ulaning. Joylashuvni oʻzgartirish uchun FuzeVPN ilovasini yangilang va qayta urinib koʻring. Xabar yana chiqsa, @50 tugmasini bosing va tasdiqlang. Keyin yangi joylashuvni tanlang va @13 tugmasini bosing.
+Terminalda yoki boshqa seansda boshlangan ulanish jarayoni yakunlanishini kuting. Keyin FuzeVPN ilovasida qayta ulanib koʻring.
+Bir daqiqa kuting: ulanish oʻzi tiklanishi mumkin. Aks holda Wi-Fi yoki tarmoq kabelini tekshiring, soʻng @1 tugmasini bosing. Muammo davom etsa, boshqa joylashuvni tanlang va qayta urinib koʻring.
+Boshqa VPNlarni uzing: ilovalar, Linux tarmoq sozlamalaridagi VPN ulanishlari, kompyuter bilan birga ishga tushadigan xizmatlar. Keyin FuzeVPN bir necha soniyada ulanishni tiklaydi. Dasturni topa olmasangiz, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Himoyani saqlash uchun saytni boshqa qurilmada, masalan, telefoningizda oching. Aks holda maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating, @4 tugmasini bosing, saytni oching, soʻng VPNga qayta ulaning.
+Distributivingizning paket menejeri orqali FuzeVPN ilovasini yangilang va kompyuterni qayta ishga tushiring. Keyin sozlamani oʻzgartiring.
+Joriy ulanish avvalgi sozlamalarni saqlaydi. Oʻzgarishni hozir qoʻllash uchun maxfiy maʼlumotlar bilan ishlashni vaqtincha toʻxtating, @4 tugmasini bosing, soʻng VPNga qayta ulaning.
+VPN uzilgach, @5 boʻlimini, soʻng @32 boʻlimini oching. @33 boʻlimida VPN manzili kiradigan diapazonni, odatda eng kengini, olib tashlang yoki uni faqat kerakli manzillar bilan almashtiring. Keyin VPNga qayta ulaning.
+Boshqa Wi-Fi tarmogʻiga yoki mobil hotspotga ulaning, soʻng qayta urinib koʻring. Xabar yana chiqsa, konteynerlar va virtual mashinalarni toʻxtating: ularning tarmogʻi ayni shu manzildan foydalanayotgan boʻlishi mumkin.
+Bu himoya sizga kerak boʻlsa, VPNni uzing. @33 boʻlimida @52 variantini tanlang yoki boʻlingan tunnelni oʻchiring, soʻng VPNga qayta ulaning.
+Boshqa serverni tanlash uchun @24 tugmasini bosing. Sizga P2P kerak boʻlsa, joylashuvlar roʻyxatini keyinroq yangilang.
+Brauzerni oching va tarmoq sahifasida tasdiqlashdan oʻting. Sahifa koʻrinmasa, Wi-Fi yoki tarmoq kabelini uzib, qayta ulang. Soʻng FuzeVPN ilovasida qayta urinib koʻring.
+Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.

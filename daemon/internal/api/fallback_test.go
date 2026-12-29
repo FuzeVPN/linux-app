@@ -193,3 +193,23 @@ func TestClientReportsAHandshakeTimeoutWhenEveryAddressStalls(t *testing.T) {
 		t.Fatalf("got %q, want it to name the address: %q", err, want)
 	}
 }
+
+// The next address may be refused long before the preferred one runs out of
+// time: the failure reported is still that of the preferred address.
+func TestClientReportsTheFailureOfThePreferredAddress(t *testing.T) {
+	stalledAPIStagger(t, 20*time.Millisecond)
+	saved := handshakeTimeout
+	handshakeTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = saved })
+	api := startStalledAPI(t)
+	c := api.client(t, func(context.Context) ([]string, error) {
+		// Nothing listens on the second address.
+		return []string{stalledAPISilent, "127.0.0.3"}, nil
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	_, err := c.Me(ctx)
+	if want := "TLS handshake timeout with " + net.JoinHostPort(stalledAPISilent, api.port); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want it to name the first address: %q", err, want)
+	}
+}

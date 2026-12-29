@@ -11,7 +11,9 @@ IPv6
 TCP
 UDP
 Wi-Fi
+fuzevpn split reset --confirm
 sudo fuzevpn disconnect
-sudo systemctl start fuzevpnd
+sudo systemctl enable --now fuzevpnd
+sudo systemctl restart fuzevpnd
 sudo systemctl stop fuzevpnd
 sudo fuzevpnd --recover-network

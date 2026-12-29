@@ -8,6 +8,7 @@ import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
 
 import 'support/audit_fixtures.dart' as fixture;
@@ -21,6 +22,8 @@ const _bootstrapFailure = ApiException(
 class _Api extends fixture.ProbeApi {
   Object? profileFailure;
   Completer<UserProfile>? profileGate;
+  // The real client, for the answers a fixture cannot represent.
+  ApiClient? transport;
   int loginCalls = 0;
   int deviceCalls = 0;
   int bootstrapInvalidations = 0;
@@ -29,6 +32,7 @@ class _Api extends fixture.ProbeApi {
   Future<UserProfile> me(String token) async {
     meCalls++;
     if (profileFailure case final failure?) throw failure;
+    if (transport case final client?) return client.me(token);
     return await profileGate?.future ?? fixture.account;
   }
 
@@ -257,6 +261,47 @@ void main() {
       expect(api.loginCalls, 0);
     });
   }
+
+  test('an account answer without an identifier verifies nothing', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var body = '{}';
+    server.listen((request) async {
+      request.response.write(body);
+      await request.response.close();
+    });
+    final client = ApiClient(
+      baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+    );
+    addTearDown(client.close);
+    final api = _Api()..transport = client;
+    final store = _Store();
+    final app = _controller(api: api, store: store);
+    addTearDown(app.dispose);
+    await app.initialize();
+    expect(app.profile, isNull);
+    expect(app.savedSessionVerificationPending, isTrue);
+    expect(store.clearTokenCalls, 0);
+    body = '{"user_id":"audit-user","email":"audit@example.invalid"}';
+    await app.retrySavedSessionVerification();
+    expect(app.profile?.userId, 'audit-user');
+    expect(app.savedSessionVerificationPending, isFalse);
+
+    // Another client replaced the session, and the server cannot tell whose
+    // it is: the account shown stays.
+    PlatformFeatures.debugLinuxOverride = true;
+    addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+    store.savedToken = 'synthetic-replaced-session';
+    body = '{}';
+    final checks = api.meCalls;
+    await app.refreshDevices();
+    expect(api.meCalls, greaterThan(checks));
+    expect(app.profile?.userId, 'audit-user');
+    expect(app.profile?.email, 'audit@example.invalid');
+  });
 
   test('confirmed token absence has no pending verification', () async {
     final api = _Api();

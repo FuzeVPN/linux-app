@@ -261,6 +261,9 @@ func (e *Engine) idsFor(args wgConnectArgs) identity.WireGuardStore {
 func (e *Engine) amneziaWGIdentity(ctx context.Context, caller ipc.Caller, method, account string) (any, *ipc.Error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.checkContinuation(ctx); err != nil {
+		return nil, err
+	}
 	current, err := e.awgIDs.Load(caller.UID)
 	if errors.Is(err, vault.ErrAccountUnverified) {
 		slog.Warn("AmneziaWG identity unavailable", "error", err)
@@ -308,7 +311,7 @@ func (e *Engine) amneziaWGIdentity(ctx context.Context, caller ipc.Caller, metho
 // deletes the key); resetIdentity, which every client sends then, does the
 // same on its own (resetWireGuardIdentity).
 func (e *Engine) resetAmneziaWGIdentity(ctx context.Context, caller ipc.Caller) *ipc.Error {
-	e.cancelOperation(caller, false)
+	e.cancelOwnOperations(caller.UID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forgetAmneziaWGLocked(ctx, caller.UID)

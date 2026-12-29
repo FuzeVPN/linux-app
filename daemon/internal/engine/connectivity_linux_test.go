@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ovpn"
+	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
@@ -22,8 +24,14 @@ import (
 // probes to the Internet, and under unshare -n its kernel check would say
 // offline and change the codes the other tests expect. Tests of the check
 // stub it with stubConnectivity.
+//
+// Every uid is an account: the vault refuses the ones that do not resolve,
+// and those of the tests exist on no computer in particular.
 func TestMain(m *testing.M) {
 	checkConnectivity = func(context.Context, uint32) netconf.Connectivity { return netconf.ConnectivityUnknown }
+	vaultOptions = []vault.Option{vault.WithAccountLookup(func(uid uint32) (vault.Account, error) {
+		return vault.Account{Name: fmt.Sprintf("user%d", uid)}, nil
+	})}
 	os.Exit(m.Run())
 }
 

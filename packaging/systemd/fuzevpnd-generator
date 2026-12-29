@@ -20,12 +20,16 @@
 # - A policy loaded: each path that the policy lets systemd mount over, as
 #   it is labeled now. The kernel computes the decision for the context of
 #   PID 1, which does the mount (selinuxfs "access", as security_compute_av
-#   of libselinux does): no audit record, and the same answer in enforcing
-#   and permissive mode, so a path is never added only because permissive
-#   mode would let the mount pass (setenforce can switch modes at any time
-#   without a new run of this generator). The RPM package installs a policy
-#   module that allows these mounts and nothing else
+#   of libselinux does): the question itself leaves no audit record, and the
+#   answer is the same in enforcing and permissive mode, so a path is never
+#   added only because permissive mode would let the mount pass (setenforce
+#   can switch modes at any time without a new run of this generator). The RPM
+#   package installs a policy module that allows these mounts
 #   (/usr/share/selinux/packages/fuzevpnd.cil); without it, nothing is added.
+#   Where the policy gives generators a domain of their own (Fedora 41, EL
+#   10), the module also allows that domain to read these labels and the
+#   context of PID 1, and to ask; without it, these accesses are recorded in
+#   the audit log.
 #
 # A policy changed afterwards is taken into account at the next run: after
 # removing that module by hand, run systemctl daemon-reload before the

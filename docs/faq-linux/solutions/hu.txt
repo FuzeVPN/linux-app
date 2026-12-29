@@ -1,0 +1,123 @@
+Csatlakozzon újra a Wi-Fi-hálózathoz, vagy dugja vissza a hálózati kábelt. Ellenőrizze, hogy meg tud-e nyitni egy weboldalt, majd kattintson a(z) @1 gombra.
+Állítsa helyre az internetkapcsolatot. Ha a lista továbbra is üres, kattintson a(z) @2 gombra.
+Csatlakozzon újra az internethez, majd kattintson a(z) @3 gombra.
+Zárja be az érzékeny adatokat kezelő alkalmazásokat. Ha vállalja a VPN nélküli böngészést, kattintson a(z) @4 gombra, nyissa meg a böngészőt, és erősítse meg a csatlakozást a hálózat belépőoldalán. Mielőtt folytatná a munkát, csatlakozzon újra a VPN-hez.
+A(z) @5 menüben válassza a(z) @41 lehetőséget, ha elérhető. Ha a szolgáltatás továbbra sem érhető el, próbálkozzon másik megbízható hálózaton.
+Ellenőrizze a dátumot, az időt és az időzónát a Linux beállításaiban. Kapcsolja be az automatikus szinkronizálást, vagy állítsa be kézzel az időt, majd próbáljon újra csatlakozni.
+A védelem fenntartásához nyissa meg a Linux dátum- és időbeállításait, kapcsolja ki az automatikus beállítást, állítsa be az időt saját maga, és próbáljon újra csatlakozni. A csatlakozás után kapcsolja vissza az automatikus beállítást. Ha vállalja, hogy egy ideig VPN nélkül böngészik, inkább kattintson a(z) @4 gombra, ellenőrizze, hogy be van-e kapcsolva az automatikus beállítás, várja meg, amíg az idő szinkronizálódik, majd csatlakozzon újra.
+Nyisson meg egy weboldalt a böngészőben. Ha működik az internet, próbáljon ki egy másik megbízható hálózatot, majd csatlakozzon újra a FuzeVPN-hez.
+Várjon néhány percet, majd próbáljon újra csatlakozni. Ha az üzenet továbbra is megjelenik, nyissa meg a(z) @6 menüpontot.
+A FuzeVPN alkalmazásban kattintson a(z) @7 gombra, és a folytatás előtt fejezze be a bejelentkezést a fiókjába.
+Szüneteltesse a védelmet igénylő tevékenységeket. Kattintson a(z) @4 gombra, jelentkezzen be a kívánt fiókba, majd kapcsolja be újra a VPN-t.
+Ellenőrizze az e-mail-címet, a billentyűzetkiosztást és a nagybetűk használatát. Ha szükséges, állítson be új jelszót a FuzeVPN webhelyén.
+Várjon néhány percet, majd kattintson a(z) @1 gombra. Ha a bejelentkezés továbbra sem fejeződik be, indítsa újra a FuzeVPN-t.
+Várja meg a kijelzett idő leteltét, majd csak egyszer próbálkozzon újra.
+Nyissa meg a FuzeVPN legutóbbi e-mailjét, és kattintson a megerősítő hivatkozásra. Ellenőrizze a levélszemét mappát, vagy kattintson a(z) @8 gombra, majd jelentkezzen be újra.
+Ellenőrizze a beérkezett üzeneteket és a levélszemét mappát. Ha várakozási idő jelenik meg, várja meg, amíg letelik, mielőtt a(z) @8 gombra kattint.
+Jelentkezzen be újra ugyanazzal a fiókkal a FuzeVPN alkalmazásban, majd folytassa a műveletet.
+A mentett munkamenet ellenőrzéséhez kattintson a(z) @1 gombra. Ha szükséges, nyissa meg újra a FuzeVPN-t a megszokott Linux-munkamenetében.
+Kattintson ismét a(z) @9 gombra. Mielőtt átadná a számítógépet másnak, győződjön meg róla, hogy megjelent a bejelentkezési képernyő.
+Állítson be alapértelmezett böngészőt a Linuxban, ellenőrizze, hogy megnyílik-e, majd kattintson a(z) @10 gombra.
+Térjen vissza a FuzeVPN alkalmazásba, és válassza az e-mail-címmel és jelszóval történő bejelentkezést.
+Zárja be a korábbi bejelentkezési lapokat. A FuzeVPN alkalmazásban kattintson a(z) @10 gombra, és fejezze be a műveletet az új lapon.
+Ellenőrizze, melyik fiókba jelentkezett be a böngészőben. Indítsa újra a bejelentkezést a FuzeVPN alkalmazásból, és csak a saját kérését hagyja jóvá.
+Nyissa meg a(z) @11 menüpontot, és ellenőrizze az e-mail-címéhez tartozó előfizetést. Ha meg kell újítania, kattintson a(z) @12 gombra.
+Nyissa meg a(z) @12 menüpontot, és ellenőrizze a fizetést. Ha már kiegyenlítette a számlát, újabb fizetés előtt forduljon az ügyfélszolgálathoz.
+Ellenőrizze az internetkapcsolatot, és töltse be újra a(z) @11 oldalt. Ha az állapot továbbra sem érhető el, ellenőrizze az előfizetést a webhelyen.
+Válasszon helyszínt, és kattintson a(z) @13 gombra. Ezután ellenőrizze a listát a(z) @14 menüpontban.
+A(z) @14 menüpontban válasszon ki egy már nem használt eszközt, és kattintson a(z) @15 gombra. Megerősítés előtt ellenőrizze a nevet, majd csatlakoztassa újra az új eszközt.
+Nyissa meg a(z) @14 menüpontot, és kattintson a(z) @3 gombra. Ha az üzenet továbbra is megjelenik, ellenőrizze, hogy a megfelelő fiókba jelentkezett-e be.
+Ellenőrizze az internetkapcsolatot, frissítse a listát, és csak akkor próbálja újra eltávolítani az eszközt, ha még szerepel rajta.
+Nyissa meg újra a FuzeVPN-t az érintett eszközön, és ellenőrizze, hogy megszakadt-e a VPN-kapcsolat. Ha a tisztítás továbbra sem fejeződik be, forduljon az ügyfélszolgálathoz.
+Jelentkezzen be újra az eredeti fiókba. Másik fiók használatához válassza a(z) @16 lehetőséget, ha elérhető. Ezzel lecseréli a helyi VPN-azonosítót.
+Ellenőrizze, melyik fiókba jelentkezett be, majd ennél a számítógépnél kattintson a(z) @16 gombra. Csatlakozzon újra a VPN-hez.
+A VPN-kapcsolat bontása után nyissa meg a(z) @5 menüt, válassza a „WireGuard” lehetőséget, és indítsa újra a megújítást.
+Nyissa meg újra a FuzeVPN-t a megszokott Linux-munkamenetében, és próbálkozzon újra. Ha a regisztráció ismét sikertelen, az eszköz eltávolítása előtt forduljon az ügyfélszolgálathoz.
+Szüneteltesse az érzékeny tevékenységeket. Válasszon másik helyszínt, kattintson a(z) @13 gombra, és a folytatás előtt várja meg, amíg megjelenik a(z) @17 állapot.
+A védelem fenntartásához hagyja bekapcsolva a kill switch funkciót, és próbáljon újra csatlakozni. Ha VPN nélkül szeretne internetezni, csak akkor kattintson a(z) @4 gombra, ha elfogadja a védelem megszűnését.
+Hagyja nyitva a FuzeVPN-t a művelet végéig. Ha a(z) @4 gombbal megszakítja a műveletet, a VPN védelmi funkciói is kikapcsolnak.
+Azonnal szüneteltesse az érzékeny tevékenységeket. Állítsa helyre a VPN-kapcsolatot, és a folytatás előtt várja meg, amíg megjelenik a(z) @17 állapot. Ha azt szeretné, hogy a kapcsolat következő megszakadásakor a teljes forgalom blokkolva legyen, kapcsolja be a kill switch funkciót, és az osztott alagútnál ne a(z) @51 lehetőséget válassza. Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Szüneteltesse az érzékeny tevékenységeket, kattintson a(z) @4 gombra, és várja meg a megerősítést. Csatlakozzon újra a VPN-hez, és ellenőrizze, hogy megjelenik-e a(z) @17 állapot.
+Továbbra is szüneteltesse az érzékeny tevékenységeket. Indítsa újra a VPN állapotának ellenőrzését. Ha az állapot továbbra is ismeretlen, forduljon az ügyfélszolgálathoz.
+Ha le szeretné állítani a VPN-t, kattintson a(z) @4 gombra. Várja meg a megerősítést, mielőtt kilép a FuzeVPN-ből.
+Jelentkezzen be helyben ezen a számítógépen, és tartsa aktívan a munkamenetet. Ha szükséges, kérje meg a rendszergazdát, hogy vegye fel a fuzevpn csoportba, majd jelentkezzen ki a Linuxból, és jelentkezzen be újra.
+Kérje meg a bejelentkezett felhasználót, hogy a saját munkamenetében bontsa a VPN-kapcsolatot. Szükség esetén a rendszergazda a többi felhasználó értesítése után futtathatja a következő parancsot: @19. A kapcsolat az egész számítógépen megszakad.
+Értesítse a többi felhasználót, majd a számítógép VPN-kapcsolatának felszabadításához kattintson a(z) @4 gombra. Csatlakozzon újra a saját fiókjával.
+Futtassa a terminálban a következő parancsot: @48. Nyissa meg újra a FuzeVPN-t. Ha a hálózat továbbra is blokkolva van, és elfogadja a védelem megszűnését az egész számítógépen, állítsa le a szolgáltatást a @21 paranccsal, futtassa a @22 parancsot, majd indítsa újra a szolgáltatást a @20 paranccsal. Csatlakozzon újra a VPN-hez.
+Várja meg az automatikus újrapróbálkozást. Ha a blokkolás fennmarad, értesítse a többi felhasználót, és szüneteltesse az érzékeny tevékenységeket. A védelem kikapcsolásához az egész számítógépen futtassa sorban a @21, @22 és @20 parancsokat. Ezután csatlakozzon újra a VPN-hez.
+Zárja be, majd nyissa meg újra a FuzeVPN-t. Ha a szolgáltatás továbbra sem érhető el, kérjen meg egy rendszergazdát a @20 parancs futtatására.
+Várjon néhány pillanatot, és a parancs újbóli futtatása előtt ellenőrizze a VPN állapotát az alkalmazásban.
+Frissítse a FuzeVPN alkalmazást és szolgáltatást a disztribúció csomagkezelőjével, majd nyissa meg újra az alkalmazást.
+Nyissa meg újra a FuzeVPN-t a megszokott Linux-munkamenetében. Ha a tárhely továbbra sem érhető el, az adatok törlése előtt forduljon az ügyfélszolgálathoz.
+Várja meg, amíg befejeződik az indítás vagy a folyamatban lévő művelet. Ha elérhető a FuzeVPN ikonja az értesítési területen, nyissa meg onnan újra az alkalmazás ablakát, majd próbálkozzon újra.
+Kattintson a(z) @23 gombra, válassza a(z) @24 lehetőséget, és keressen rá az országra vagy a városra.
+Ellenőrizze az internetkapcsolatot, és kattintson a(z) @2 gombra. Ha a lista továbbra is üres, próbálja ki a(z) @25 protokollbeállítást.
+Nyissa meg a(z) @26 menüpontot, válasszon várost vagy kiszolgálót, majd kattintson a(z) @13 gombra.
+A(z) @26 menüpontban frissítse a listát, és válasszon másik kiszolgálót ugyanabban a városban vagy egy közeli városban.
+Frissítse a helyszíneket, és ellenőrizze a főképernyőn megjelenő kiszolgálót. Ha egy adott országra van szüksége, a folytatás előtt várja meg az ország megerősítését.
+Válasszon másik, a protokollal kompatibilis helyszínt. Ha meg szeretné tartani a várost, bontsa a VPN-kapcsolatot, majd a(z) @5 menüben válassza a(z) @25 lehetőséget. Ha már a(z) @25 van kiválasztva, válassza az „OpenVPN” lehetőséget.
+Frissítse a helyszíneket. Ha az üzenet továbbra is megjelenik, bontsa a VPN-kapcsolatot, majd a(z) @5 menüben válassza a(z) @25 lehetőséget. Ha már a(z) @25 van kiválasztva, válassza az „OpenVPN” lehetőséget.
+Válasszon másik helyszínt. A(z) @25 beállítás soha nem próbálja ki az OpenVPN-t: ha meg szeretné tartani ezt a várost, bontsa a VPN-kapcsolatot, válassza az „OpenVPN” lehetőséget a(z) @5 menüben, majd csatlakozzon újra.
+Válasszon másik, a protokollal kompatibilis helyszínt. Ha meg szeretné tartani a várost, bontsa a VPN-kapcsolatot, majd a(z) @5 menüben válassza a(z) @25 lehetőséget.
+Hagyja nyitva az alkalmazást, ellenőrizze az internetkapcsolatot, majd kattintson a(z) @27 gombra. Várja meg az új helyszín megerősítését.
+Várja meg a folyamatban lévő váltás végét. Másik célhely kiválasztása előtt kattintson a(z) @27 gombra.
+Hagyja nyitva a FuzeVPN-t a váltás végéig, és az alkalmazás bezárása előtt ellenőrizze a megjelenített célhelyet.
+Kattintson a(z) @2 gombra, válassza ki újra a célhelyet, és próbálkozzon ismét. Ha szükséges, válasszon másik kiszolgálót.
+Frissítse a követési adatokat. Ha a váltás továbbra sem halad, forduljon az ügyfélszolgálathoz, és adja meg a kért várost és a próbálkozás időpontját.
+Várja meg a VPN-kapcsolat bontását, nyissa meg a(z) @5 menüt, és válasszon protokollt. Ha bizonytalan, válassza a(z) @25 lehetőséget, majd csatlakozzon újra a VPN-hez.
+Próbáljon ki másik helyszínt. Ha a probléma továbbra is fennáll, bontsa a VPN-kapcsolatot, a(z) @5 menüben válassza ki kézzel az „OpenVPN” lehetőséget, majd csatlakozzon újra.
+Próbáljon ki másik helyszínt. Ha a probléma továbbra is fennáll, bontsa a VPN-kapcsolatot, a(z) @5 menüben válassza a(z) @25 lehetőséget, majd csatlakozzon újra: ez a beállítás a(z) @41 módot is kipróbálja, ha elérhető. Ha már a(z) @25 van kiválasztva, próbáljon ki egy másik megbízható hálózatot.
+Hagyja bekapcsolva a kill switch funkciót. Ellenőrizze a Wi-Fi-kapcsolatot vagy a hálózati kábelt, majd próbáljon újra csatlakozni a VPN-hez.
+Ellenőrizze az internetkapcsolatot. Frissítse a helyszíneket, és próbáljon ki egy másik WireGuard-kiszolgálót.
+Válasszon másik szervert, és próbálja újra létrehozni a WireGuard-kapcsolatot. Ha a csatlakozás továbbra is sikertelen, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Szüneteltesse az érzékeny tevékenységeket. Nyissa meg újra a FuzeVPN-t, és próbáljon ismét csatlakozni. Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+A VPN-protokoll beállításainál válassza a(z) @25 lehetőséget, majd csatlakozzon újra. A kívánt protokollal később próbálkozzon újra.
+Frissítse a FuzeVPN-t a disztribúció csomagkezelőjével, majd nyissa meg újra az alkalmazást, és válassza ki a kívánt protokollt.
+Csatlakoztassa a számítógépet egy másik megbízható hálózathoz, és a hozzáférések megújításához indítsa újra a(z) @41 módot.
+Várjon néhány percet anélkül, hogy újra csatlakozna, majd próbálkozzon még egyszer.
+Próbáljon ki másik helyszínt, majd válassza ki kézzel az „OpenVPN” lehetőséget. Ha a csatlakozás továbbra is sikertelen, próbáljon ki egy másik megbízható hálózatot. Ha egyik hálózat sem megfelelő, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Telepítse az openvpn csomag 2.5-ös vagy újabb verzióját. Debian vagy Ubuntu rendszeren használja a @29 parancsot, Fedora rendszeren a @30 parancsot. Ezután próbáljon újra csatlakozni.
+Ellenőrizze, hogy az openvpn csomag telepítve van-e és naprakész-e. Nyissa meg újra a FuzeVPN-t, és próbálkozzon ismét. Ha szükséges, válassza a(z) @25 lehetőséget.
+Jelentkezzen be abba a fiókba, amelyhez ez az eszköz tartozik, majd kattintson a(z) @31 gombra.
+Ellenőrizze az aktív fiókot, majd kattintson a(z) @31 gombra, ha elérhető. Ha a probléma továbbra is fennáll, forduljon az ügyfélszolgálathoz.
+Ha fenn szeretné tartani a blokkolást, hagyja bekapcsolva a kill switch funkciót. Próbálja újra létrehozni az OpenVPN-kapcsolatot. Ha a megújítás ismét sikertelen, forduljon az ügyfélszolgálathoz.
+Csatlakozzon újra a meglévő profillal. Ha a FuzeVPN felkínálja a(z) @31 lehetőséget, használja azt.
+Várjon néhány pillanatot, majd új eszköz létrehozása nélkül próbálja újra létrehozni az OpenVPN-kapcsolatot.
+Próbálkozzon később, vagy válassza a(z) @25 lehetőséget a VPN-protokoll beállításainál.
+Próbálja meg még egyszer létrehozni az OpenVPN-kapcsolatot. Ha a tanúsítvány továbbra sincs megerősítve, forduljon az ügyfélszolgálathoz.
+Ellenőrizze a Linux dátum- és időbeállításait. Próbálkozzon újra megbízható hálózaton. Ha a figyelmeztetés továbbra is megjelenik, ne erőltesse a csatlakozást, és forduljon az ügyfélszolgálathoz.
+Válasszon másik OpenVPN-kiszolgálót. Ha ismét lejár az időkorlát, próbálkozzon másik megbízható hálózaton.
+Frissítse az OpenVPN-t és a FuzeVPN-t, majd próbálkozzon újra. Addig is választhatja a „WireGuard” lehetőséget a(z) @5 menüben.
+Nyissa meg újra a(z) @5 menüt, módosítsa ismét a beállítást, és az alkalmazás újbóli megnyitása után ellenőrizze, hogy megmaradt-e a módosítás.
+Frissítse a helyszíneket, válassza ki újra a kiszolgálót, majd az alkalmazás újbóli megnyitása után ellenőrizze a kedvenceket vagy a kiválasztott kiszolgálót.
+Szüneteltesse az érzékeny tevékenységeket, kattintson a(z) @4 gombra, módosítsa a kívánt beállításokat, majd csatlakozzon újra a VPN-hez.
+A VPN-kapcsolat bontása után nyissa meg a(z) @5 menüt, majd a(z) @32 részt. Ellenőrizze az összes védelmet, és módosítsa azokat, amelyek nem felelnek meg Önnek: az alkalmazás minden módosítást azonnal ment. Ha mindegyik megfelel, módosítson egyet, majd állítsa vissza az előző állapotába, hogy az alkalmazás újra mentse a beállításokat. Ezután csatlakozzon újra a VPN-hez.
+Próbálkozzon újra. Ha az üzenet ismét megjelenik, nyissa meg újra a FuzeVPN-t, és távolítsa el a feleslegessé vált tartományokat: a lista legfeljebb 16 tartományt tartalmazhat. Azt is ellenőrizze, hogy nincs-e tele a lemez.
+Frissítse a FuzeVPN-t a disztribúció csomagkezelőjével, majd nyissa meg újra az alkalmazást. Ha az üzenet továbbra is megjelenik, és vállalja mindkét címlista törlését, futtassa a @43 parancsot egy terminálban, nyissa meg újra a FuzeVPN-t, és adja meg újra a címeit a(z) @33 részben.
+Adjon meg egy címet (például @34) vagy egy címtartományt (például @35) tartománynév és portszám nélkül.
+Adja meg a kívánt eszköz vagy hálózat tényleges címét. Ne használjon visszacsatolási címet, például a következőt: @36.
+Ellenőrizze a meglévő listát. Ha a cím vagy a tartomány már szerepel rajta, csak egy bejegyzést tartson meg.
+Új tartomány hozzáadása előtt távolítson el egy feleslegessé vált tartományt. Ellenőrizze, hogy a kiválasztott mód továbbra is megfelel-e az igényeinek.
+Adja hozzá a kívánt címet vagy tartományt, és újracsatlakozás előtt ellenőrizze az osztott alagútkezelés módját.
+Ellenőrizze a kapcsolatot, nyissa meg újra a(z) @5 menüt, majd ellenőrizze a(z) @37 beállítás állapotát. Ha a beállítás továbbra sem érhető el, próbálkozzon később.
+Olvassa el az e cím alatt megjelenő üzenetet, és keresse meg ebben a súgóban. Ha nem szerepel benne, futtassa a @42 parancsot egy terminálban, nyissa meg a(z) @6 menüpontot, majd kattintson a(z) @40 gombra, és küldje el az eredményt.
+Várjon néhány pillanatot, majd zárja be, és nyissa meg újra a FuzeVPN-t. Ha nem változik semmi, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Ellenőrizze az internetkapcsolatot, és próbálkozzon újra. Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Ellenőrizze a Wi-Fi-kapcsolatot vagy a hálózati kábelt, majd próbálkozzon újra. Ha szükséges, próbáljon ki egy másik megbízható hálózatot.
+Várjon egy percet: az üzenet eltűnik, amint a beállítások helyreálltak. Ha nem tűnik el, futtassa a @44 parancsot egy terminálban. Ha a webhelyek továbbra sem nyílnak meg, bontsa a Wi-Fi-kapcsolatot, vagy húzza ki a hálózati kábelt, majd csatlakozzon újra.
+Futtassa a következő parancsot egy terminálban: @45. Ha megjelenik az @46 betű, oldja fel a fájl zárolását a @47 paranccsal, majd csatlakozzon újra a VPN-hez. Azt is ellenőrizze, hogy nincs-e tele a lemez. Másik szerverrel vagy másik protokollal is ugyanez a hiba jelentkezne.
+Kattintson a(z) @49 gombra: a FuzeVPN hozzáadja ezt a számítógépet a fiókjához, és csatlakozik. Ha korábban már szerepelt a fiókban, és nem Ön távolította el, ellenőrizze a listát a(z) @14 menüpontban, majd állítson be új jelszót a FuzeVPN webhelyén.
+A(z) @14 menüpontban keresse meg ezt a számítógépet, kattintson a(z) @50 gombra, és erősítse meg a műveletet. Ezután kattintson a(z) @13 gombra: a FuzeVPN új kulcsokat hoz létre.
+A(z) @14 menüpontban nézze meg ennek a számítógépnek a helyszínét. Ha meg szeretné tartani, válassza ki újra a(z) @26 menüpontban, és csatlakozzon újra. Ha módosítani szeretné, frissítse a FuzeVPN-t, és próbálkozzon újra. Ha az üzenet ismét megjelenik, kattintson a(z) @50 gombra, és erősítse meg a műveletet. Ezután válassza ki az új helyszínt, és kattintson a(z) @13 gombra.
+Várja meg, amíg befejeződik a másik csatlakozás, amelyet egy terminálban vagy egy másik munkamenetben indítottak el. Ezután próbáljon újra csatlakozni a FuzeVPN alkalmazásban.
+Várjon egy percet: a kapcsolat magától is helyreállhat. Ha nem áll helyre, ellenőrizze a Wi-Fi-kapcsolatot vagy a hálózati kábelt, majd kattintson a(z) @1 gombra. Ha a probléma továbbra is fennáll, válasszon másik helyszínt, és próbálkozzon újra.
+Bontsa a többi VPN-kapcsolatot: ezek lehetnek alkalmazások, a Linux hálózati beállításaiban megadott VPN-kapcsolatok vagy a számítógéppel együtt induló szolgáltatások. A FuzeVPN ezután néhány másodperc alatt helyreállítja a kapcsolatot. Ha nem találja a programot, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Ha védett szeretne maradni, nyissa meg a webhelyet egy másik eszközön, például a telefonján. Ellenkező esetben szüneteltesse az érzékeny tevékenységeket, kattintson a(z) @4 gombra, nyissa meg a webhelyet, majd csatlakozzon újra a VPN-hez.
+Frissítse a FuzeVPN-t a disztribúció csomagkezelőjével, és indítsa újra a számítógépet. Ezután módosítsa a beállítást.
+A jelenlegi kapcsolat megtartja a korábbi beállításokat. Ha azonnal alkalmazni szeretné a módosítást, szüneteltesse az érzékeny tevékenységeket, kattintson a(z) @4 gombra, majd csatlakozzon újra a VPN-hez.
+A VPN-kapcsolat bontása után nyissa meg a(z) @5 menüt, majd a(z) @32 részt. A(z) @33 részben távolítsa el azt a tartományt, amely a VPN címét tartalmazza (általában a legnagyobbat), vagy cserélje le csak a szükséges címekre. Ezután csatlakozzon újra a VPN-hez.
+Csatlakozzon egy másik Wi-Fi-hálózathoz vagy egy mobil hotspothoz, majd próbálkozzon újra. Ha az üzenet ismét megjelenik, állítsa le a konténereket és a virtuális gépeket: lehet, hogy a hálózatuk ugyanazt a címet használja.
+Ha szüksége van erre a védelemre, bontsa a VPN-kapcsolatot. A(z) @33 részben válassza a(z) @52 lehetőséget, vagy kapcsolja ki az osztott alagutat, majd csatlakozzon újra a VPN-hez.
+Másik szerver kiválasztásához kattintson a(z) @24 lehetőségre. Ha P2P-re van szüksége, frissítse később a helyszíneket.
+Nyissa meg a böngészőt, és erősítse meg a csatlakozást a hálózat belépőoldalán. Ha az oldal nem jelenik meg, bontsa a Wi-Fi-kapcsolatot, vagy húzza ki a hálózati kábelt, majd csatlakozzon újra. Ezután próbálkozzon újra a FuzeVPN-ben.
+Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.

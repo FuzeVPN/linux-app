@@ -47,7 +47,7 @@ void _testTray() {
           null,
         ),
       );
-      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       final app = fixtures.makeController()
         ..isInitialized = true
         ..language = AppLanguage.system;
@@ -58,7 +58,11 @@ void _testTray() {
         (const Locale('zh', 'TW'), AppLanguage.traditionalChinese),
         (const Locale('zh', 'CN'), AppLanguage.simplifiedChinese),
       ]) {
-        tester.platformDispatcher.localeTestValue = pair.$1;
+        // The first language is not translated: the menu uses the next one.
+        tester.platformDispatcher.localesTestValue = [
+          const Locale('ca', 'ES'),
+          pair.$1,
+        ];
         if (menus.isEmpty) await controller.initialize();
         await tester.pump();
         expect(menus, isNotEmpty);

@@ -15,6 +15,11 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/sysbus/bustest"
 )
 
+// tunnelOnBus is the API on the bus, for a computer with one link: the tunnel.
+type tunnelOnBus struct{ resolvedBus }
+
+func (tunnelOnBus) linkIndex(string) (int, error) { return 7, nil }
+
 // F-20: systemd-resolved takes a call and never answers it. The
 // configuration of the tunnel and its removal run under the engine lock:
 // they give up after resolvedTimeout, with an error, as when resolved
@@ -53,27 +58,21 @@ func TestResolvedThatDoesNotAnswerIsGivenUp(t *testing.T) {
 	saved := resolvedTimeout
 	resolvedTimeout = 300 * time.Millisecond
 	defer func() { resolvedTimeout = saved }()
-	// The engine already removed the tunnel. Evict cached answers
-	// without asking resolved to revert an index that can be reused.
-	if err := (resolvedBus{}).revert(0); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case method := <-received:
-		if method != "FlushCaches" {
-			t.Fatalf("resolved received %s for a vanished link", method)
-		}
-	default:
-		t.Fatal("cached tunnel answers not flushed")
-	}
+	names := []netip.Addr{netip.MustParseAddr("10.8.0.1")}
+	d := testDNS(t, stubResolvConf, nil)
+	d.resolved = tunnelOnBus{}
 	for _, c := range []struct {
 		name, method string
 		call         func() error
 	}{
 		{"configuration of the tunnel", "SetLinkDNS", func() error {
-			return resolvedBus{}.setTunnel(context.Background(), 7, []netip.Addr{netip.MustParseAddr("10.8.0.1")})
+			d.ifname, d.servers = "fuzevpn-wg", names
+			ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
+			defer cancel()
+			_, err := d.configureResolved(ctx)
+			return err
 		}},
-		{"removal", "RevertLink", func() error { return resolvedBus{}.revert(7) }},
+		{"removal", "RevertLink", d.Revert},
 	} {
 		done := make(chan error, 1)
 		start := time.Now()

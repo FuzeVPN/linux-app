@@ -734,7 +734,9 @@ class DiagnosticsController extends ChangeNotifier {
         httpStatus: error is ApiException ? error.observedHttpStatus : null,
         windowsError: error is ApiException ? error.windowsError : null,
       );
-      if (error is ApiException && error.observedHttpStatus == 401) {
+      // A refusal whose reason was lost is sent again later.
+      final refused = error is ApiException && !error.unreadableBody;
+      if (refused && error.observedHttpStatus == 401) {
         _authPaused = true;
         await _store.updateReport(
           generation: generation,
@@ -743,7 +745,7 @@ class DiagnosticsController extends ChangeNotifier {
         );
       } else {
         final terminal =
-            error is ApiException &&
+            refused &&
             error.observedHttpStatus != null &&
             ((error.statusCode >= 400 &&
                     error.statusCode < 500 &&

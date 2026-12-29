@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
+import 'package:fuzevpn_linux/core/dns_filter.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
@@ -100,9 +101,42 @@ class _Api extends f.ProbeApi {
   Completer<void>? resumeDevices;
   Completer<void>? readStarted;
 
+  /// Called by the request of this name, whose first session is refused.
+  String? refused;
+  void Function()? onRefused;
+
+  void _refuseFirstSession(String request, String token) {
+    if (request != refused || token != 'synthetic-A') return;
+    onRefused?.call();
+    throw const ApiException(
+      statusCode: 401,
+      observedHttpStatus: 401,
+      errorCode: 'unauthorized',
+    );
+  }
+
   @override
-  Future<UserProfile> me(String token) async =>
-      token == 'synthetic-B' ? _other : f.account;
+  Future<UserProfile> me(String token) async {
+    _refuseFirstSession('me', token);
+    return token == 'synthetic-B' ? _other : f.account;
+  }
+
+  @override
+  Future<Subscription> subscription(String token) async {
+    _refuseFirstSession('subscription', token);
+    return const Subscription(
+      hasAccess: true,
+      status: SubscriptionStatus.active,
+      renewsAutomatically: false,
+      cancelAtPeriodEnd: false,
+    );
+  }
+
+  @override
+  Future<DnsFilterSettings> dnsFilter(String token) async {
+    _refuseFirstSession('dns filter', token);
+    throw StateError('unavailable');
+  }
 
   @override
   Future<DeviceList> devices(String token) async {
@@ -131,6 +165,7 @@ class _Api extends f.ProbeApi {
     required String locationId,
     List<IpFamily>? ipFamilies,
   }) async {
+    _refuseFirstSession('register', token);
     final config = await super.registerDevice(
       token: token,
       name: name,
@@ -433,6 +468,30 @@ void main() {
     expect(store.session, 'synthetic-B');
   });
 
+  for (final (request, act) in <(String, Future<void> Function())>[
+    ('subscription', () => app.refreshSubscription()),
+    ('dns filter', () => app.refreshDnsFilter()),
+    ('subscription', () => app.quickConnect()),
+    ('register', () => app.quickConnect()),
+    ('me', () => app.initialize()),
+  ]) {
+    for (final replaced in [true, false]) {
+      test('C05 the 401 of a former session, $request, '
+          'replaced=$replaced', () async {
+        if (request != 'me') await app.initialize();
+        api
+          ..refused = request
+          ..onRefused = () {
+            if (replaced) store.session = 'synthetic-B';
+          };
+        await act();
+        await pumpEventQueue();
+        expect(store.session, replaced ? 'synthetic-B' : isNull);
+        expect(app.profile, replaced ? _other : isNull);
+      });
+    }
+  }
+
   testWidgets('C07 external sign-out offers sign-in instead of sign-out', (
     t,
   ) async {
@@ -481,6 +540,7 @@ void main() {
     api.server = [f.device];
     await app.refreshDevices();
     expect(app.deviceEnrollmentIssue, isNull);
+    expect(app.vpnStatus, isNot(VpnStatus.error));
     expect(api.revoked, false);
     expect(wg.connectCalls, 0);
     app.deviceEnrollmentIssue = const DeviceEnrollmentIssue(

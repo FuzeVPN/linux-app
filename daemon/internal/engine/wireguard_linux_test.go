@@ -19,6 +19,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ovpn"
+	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
 // These tests need no privilege: they check the validation of the
@@ -629,5 +630,63 @@ func TestOpenVPNReconnectQueuedBehindDisconnectDoesNotResume(t *testing.T) {
 				t.Fatalf("state changed: protection %+v, cache %v, process %v", e.prot, e.ovpnReconnect != nil, e.ovpnProc != nil)
 			}
 		})
+	}
+}
+
+// A name may give addresses this network has no route to: the first one it can
+// reach is used, and the first one of all without any route.
+func TestRoutableEndpoint(t *testing.T) {
+	ipv4, ipv6, other := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("2606:4700::10"), netip.MustParseAddr("2606:4700::11")
+	all := []netip.Addr{ipv4, ipv6, other}
+	for name, c := range map[string]struct {
+		routable []netip.Addr
+		want     netip.Addr
+	}{
+		"both families":     {all, ipv4},
+		"IPv4 alone":        {[]netip.Addr{ipv4}, ipv4},
+		"IPv6 alone":        {[]netip.Addr{ipv6, other}, ipv6},
+		"one address alone": {[]netip.Addr{other}, other},
+		"no network":        {nil, ipv4},
+	} {
+		stubStealthRoutes(t, func(to netip.AddrPort) bool {
+			if to.Port() != 51820 {
+				t.Errorf("route looked up for %s", to)
+			}
+			return slices.Contains(c.routable, to.Addr())
+		})
+		if got := routableEndpoint(all, 51820, 0x6675); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+// The split tunnel a client asks for reaches the routes of WireGuard,
+// AmneziaWG and Stealth: excluded ranges stay outside the tunnel, and an
+// inclusion never becomes a full tunnel.
+func TestWireGuardRoutesFollowTheOptions(t *testing.T) {
+	ranges := []string{"203.0.113.0/24", "2001:db8:1::/48"}
+	prefixes := []netip.Prefix{netip.MustParsePrefix(ranges[0]), netip.MustParsePrefix(ranges[1])}
+	plan := wgPlan{tunnelIPv6: true, dns: []netip.Addr{netip.MustParseAddr("10.64.0.1")}, networks: []netip.Prefix{netip.MustParsePrefix("10.64.0.0/24")}}
+	endpoints := []netip.AddrPort{netip.MustParseAddrPort("198.51.100.20:51820")}
+	for name, c := range map[string]struct {
+		opts   Options
+		split  firewall.SplitMode
+		ranges []netip.Prefix
+		lan    bool
+	}{
+		"off":                      {Options{KillSwitch: true}, firewall.SplitOff, nil, false},
+		"exclusion":                {Options{SplitMode: firewall.SplitExclude, SplitRanges: ranges}, firewall.SplitExclude, prefixes, false},
+		"exclusion, LAN reachable": {Options{SplitMode: firewall.SplitExclude, SplitRanges: ranges, SplitLAN: true}, firewall.SplitExclude, prefixes, true},
+		"local network alone":      {Options{SplitMode: firewall.SplitExclude, SplitLAN: true}, firewall.SplitExclude, nil, true},
+		"inclusion":                {Options{SplitMode: firewall.SplitInclude, SplitRanges: ranges}, firewall.SplitInclude, prefixes, false},
+	} {
+		got := wireGuardRoutes(plan, endpoints, c.opts)
+		if got.Split != c.split || !slices.Equal(got.Ranges, c.ranges) || got.AllowLAN != c.lan {
+			t.Errorf("%s: split %q, ranges %v, LAN %v", name, got.Split, got.Ranges, got.AllowLAN)
+		}
+		if got.Interface != wg.InterfaceName || !got.TunnelIPv6 || !slices.Equal(got.DNS, plan.dns) || !slices.Equal(got.Networks, plan.networks) ||
+			!slices.Equal(got.Endpoints, endpoints) {
+			t.Errorf("%s: routes of the tunnel: %+v", name, got)
+		}
 	}
 }

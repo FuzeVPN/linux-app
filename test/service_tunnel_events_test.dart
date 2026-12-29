@@ -287,9 +287,7 @@ void main() {
   });
 
   testWidgets('a tunnel started elsewhere is followed at an unconfirmed '
-      'location, and resumed like a connection of this window', (
-    tester,
-  ) async {
+      'location, and resumed like a connection of this window', (tester) async {
     final window = _ServiceWindow();
     final wg = audit.ProbeWireGuard();
     final controller = audit.makeController(window: window, wg: wg);
@@ -430,12 +428,13 @@ void main() {
       'lifting it (Linux)', (tester) async {
     addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
     PlatformFeatures.debugLinuxOverride = true;
-    // The service restarted under the protection; the startup resume finds
-    // no cache.
+    // The service restarted under the protection, and does not tell whether
+    // it, or the command, is at work: the window only observes.
     final wg = _NoResumeCacheWireGuard()..protectionActive = true;
     final controller = audit.makeController(wg: wg);
     await controller.initialize();
-    expect(wg.reconnectCalls, 1);
+    expect(wg.reconnectCalls, 0);
+    expect(wg.prepareCalls, 0);
     expect(controller.vpnStatus, VpnStatus.blocked);
     // The service lets the owner reach the API under its own protection.
     expect(controller.profile, isNotNull);

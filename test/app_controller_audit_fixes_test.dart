@@ -583,11 +583,22 @@ void main() {
         'openvpn_renewal_csr_sha256',
       });
 
+      // What the server said of another request does not count.
+      await store.markOpenVpnRenewalStoredByServer('b' * 64);
+      expect(await store.openVpnRenewalStoredByServer(), isFalse);
+      await store.markOpenVpnRenewalStoredByServer(pending);
+      expect(await store.openVpnRenewalStoredByServer(), isTrue);
+
       // Migration writes keep the marker and its fingerprint.
       await store.saveLocationMigration(_marker);
       await store.clearLocationMigration();
       expect(await store.locationMigration(), isNull);
       expect(await store.openVpnRenewalCsrSha256(), pending);
+      expect(await store.openVpnRenewalStoredByServer(), isTrue);
+
+      // The next request starts without that answer.
+      await store.saveOpenVpnRenewalDeviceId('device-1', csrSha256: 'b' * 64);
+      expect(await store.openVpnRenewalStoredByServer(), isFalse);
 
       // Clearing the marker drops its fingerprint too.
       await store.clearOpenVpnRenewalDeviceId();

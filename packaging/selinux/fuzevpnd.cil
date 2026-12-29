@@ -15,3 +15,17 @@
 ; to the service only where the loaded policy allows the mount.
 (allow init_t shadow_t (file (mounton)))
 (allow init_t selinux_config_t (dir (mounton)))
+
+; That generator reads the label of the three paths, never their content, and
+; the context of PID 1 (/proc/1/attr/current), then asks the kernel for a
+; decision (selinuxfs "access"). Since Fedora 41 and EL 10, the policy runs
+; generators in a domain of their own, which is not granted these accesses:
+; while it is permissive each one leaves an audit record, and a policy that
+; enforced it would leave the three paths writable.
+; EL 9 has no such domain: a block whose type is unknown is ignored.
+(optional fuzevpnd_generator
+    (allow systemd_generic_generator_t shadow_t (file (getattr)))
+    (allow systemd_generic_generator_t selinux_config_t (dir (getattr)))
+    (allow systemd_generic_generator_t init_t (process (getattr)))
+    (allow systemd_generic_generator_t security_t (file (getattr open read write)))
+    (allow systemd_generic_generator_t security_t (security (compute_av))))

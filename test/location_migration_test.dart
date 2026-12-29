@@ -105,6 +105,61 @@ void main() {
   });
 
   test(
+    'un long délai annoncé ne fait pas perdre un déplacement accepté',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      String? header;
+      var seconds = 2;
+      unawaited(
+        server.forEach((request) async {
+          await request.drain<void>();
+          request.response.headers.set(
+            HttpHeaders.cacheControlHeader,
+            'no-store',
+          );
+          if (header != null) {
+            request.response.headers.set(HttpHeaders.retryAfterHeader, header);
+          }
+          if (request.method == 'POST') {
+            request.response.statusCode = HttpStatus.accepted;
+          }
+          request.response.write(
+            jsonEncode(
+              _migrationJson('draining')..['retry_after_seconds'] = seconds,
+            ),
+          );
+          await request.response.close();
+        }),
+      );
+      final api = _loopbackClient(server);
+      Future<LocationMigration> start() => api.startLocationMigration(
+        token: 'test',
+        deviceId: 'device-1',
+        locationId: 'frankfurt-02',
+      );
+      Future<LocationMigration> follow() => api.getLocationMigration(
+        token: 'test',
+        deviceId: 'device-1',
+        migrationId: 'migration-1',
+      );
+      for (final read in [start, follow]) {
+        header = null;
+        seconds = 300;
+        expect((await read()).retryAfterSeconds, 300);
+        seconds = 1000000;
+        expect((await read()).retryAfterSeconds, Duration.secondsPerDay);
+        seconds = 2;
+        header = '300';
+        expect((await read()).retryAfterSeconds, 300);
+        header = null;
+        seconds = -1;
+        await expectLater(read(), throwsA(isA<ApiException>()));
+      }
+    },
+  );
+
+  test(
     'M5 vérifie encore la commande après renouvellement de session',
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -866,6 +921,11 @@ void main() {
             ? isNull
             : 'Votre connexion Internet fonctionne, mais le service FuzeVPN est injoignable. Il est peut-être bloqué sur ce réseau.',
       );
+      if (!switchesAccount) {
+        // Nothing runs: the error stands alone.
+        expect(controller.locationMigrationMessage, isNull);
+        expect(controller.pendingTargetLocation, isNull);
+      }
       expect(api.pollCalls, 0);
     });
   }
@@ -1033,6 +1093,14 @@ void _migrationRegressions() {
       await showConnection(tester);
       final cancel = find.byKey(const ValueKey('cancel-migration-reconnect'));
       expect(cancel, findsOneWidget);
+      // Not the label of the browser sign-in, which translations word as such.
+      expect(
+        find.descendant(
+          of: cancel,
+          matching: find.text('Annuler la reconnexion'),
+        ),
+        findsOneWidget,
+      );
       await tester.ensureVisible(cancel);
       await tester.tap(cancel);
       await tester.pump();
@@ -1084,8 +1152,12 @@ void _migrationRegressions() {
     await move;
     await stop;
     expect(store.marker, isNotNull);
+    // What the screens were last told, not only what the controller holds.
+    bool? shown;
+    app.addListener(() => shown = app.isLocationMigrationActive);
     await tester.pump(const Duration(seconds: 1));
     expect(store.marker, isNull);
+    expect(shown, isFalse);
     expect(api.startCalls, 1);
     expect(api.pollCalls, 0);
     expect(app.realDeviceLocation, frankfurt2);

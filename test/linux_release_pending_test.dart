@@ -107,13 +107,18 @@ class _OpenVpn extends audit.ProbeOpenVpn {
   }
 }
 
+class _Store extends audit.ProbeStore {
+  @override
+  Future<void> saveVpnProtocol(String value) async {}
+}
+
 AppController _make(
   _WireGuard wireGuard,
   _OpenVpn openVpn, {
   bool autoConnect = false,
 }) => AppController(
   api: audit.ProbeApi(),
-  store: audit.ProbeStore()..autoConnect = autoConnect,
+  store: _Store()..autoConnect = autoConnect,
   window: audit.ProbeWindow(),
   wireguard: wireGuard,
   openVpn: openVpn,
@@ -185,6 +190,23 @@ void main() {
     expect(controller.errorMessage, _releasePending);
 
     // The watchdog removed the table.
+    service.releasePending = false;
+    await controller.checkTunnelHealthNow();
+    expect(controller.vpnStatus, VpnStatus.disconnected);
+    expect(controller.errorMessage, isNull);
+    controller.dispose();
+  });
+
+  testWidgets('another protocol chosen meanwhile changes nothing to the '
+      'notice', (tester) async {
+    service.releasePending = true;
+    final controller = _make(wireGuard, openVpn);
+    await controller.initialize();
+    await controller.setProtocolPreference(VpnProtocolPreference.openVpn);
+    expect(controller.protocolPreference, VpnProtocolPreference.openVpn);
+    expect(controller.vpnStatus, VpnStatus.error);
+    expect(controller.errorMessage, _releasePending);
+
     service.releasePending = false;
     await controller.checkTunnelHealthNow();
     expect(controller.vpnStatus, VpnStatus.disconnected);

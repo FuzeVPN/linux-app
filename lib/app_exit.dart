@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'app_controller.dart';
 import 'app_theme.dart';
 import 'core/models.dart';
+import 'core/platform_features.dart';
 import 'core/window_bridge.dart';
 import 'l10n/app_localizations.dart';
 
@@ -209,7 +210,26 @@ class _ExitDialogState extends State<_ExitDialog> {
       } else if (engaged && controller.retainsBlockingProtection) {
         message =
             controller.incompleteProtectionNotice ??
+            controller.partialProtectionInPlace ??
             'Le kill switch empêche toute fuite. Déconnecter rétablit votre accès Internet.';
+      } else if (PlatformFeatures.isLinux) {
+        // The service that holds the tunnel outlives the interface.
+        message = switch (controller.vpnStatus) {
+          // Another account's VPN: Disconnect is not offered here.
+          _
+              when controller.runtimeOwnedByAnotherUser &&
+                  !controller.runtimeOwnerAway =>
+            'FuzeVPN va se fermer.',
+          VpnStatus.connected when !controller.runtimeVerificationPending =>
+            'FuzeVPN va se fermer. Le VPN reste actif. Pour l’arrêter, déconnectez-le d’abord.',
+          // The service only receives a connection once it is connecting:
+          // until then the interface prepares it, and it ends with it.
+          VpnStatus.preparing || VpnStatus.disconnecting =>
+            'FuzeVPN va se fermer. Une connexion en préparation s’arrête. Si le VPN est déjà actif, il le reste.',
+          _ when engaged || controller.requiresExplicitDisconnect =>
+            'FuzeVPN va se fermer. Si le VPN est actif ou se connecte, il continue. Pour l’arrêter, déconnectez-le d’abord.',
+          _ => 'FuzeVPN va se fermer.',
+        };
       } else {
         message =
             'FuzeVPN va se fermer. Le VPN peut rester actif si le service Windows est installé.';

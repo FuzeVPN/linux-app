@@ -24,6 +24,9 @@ func TestStoreCompareAndSet(t *testing.T) {
 		`{"key":"current_device_id","expected":true,"value":"dev-1"}`,
 		`{"key":"current_device_id","expected":null,"value":{}}`,
 		`{"key":"split_tunnel_settings","expected":null,"value":null}`,
+		`{"key":"security_settings","expected":null,"value":null}`,
+		`{"key":"security_settings","expected":"v3|1|1|1|1","value":null}`,
+		`{"key":"security_settings","value":"v3|1|1|1|1"}`,
 		`{"key":"selected_location","expected":null,"value":null}`,
 		`{"key":"selected_location","value":"paris-01"}`,
 	} {
@@ -40,6 +43,11 @@ func TestStoreCompareAndSet(t *testing.T) {
 		{`{"key":"split_tunnel_settings","expected":null,"value":"b"}`, false},
 		{`{"key":"split_tunnel_settings","expected":"","value":"a"}`, true},
 		{`{"key":"split_tunnel_settings","expected":"","value":"b"}`, false},
+		{`{"key":"security_settings","expected":"","value":"v3|1|1|1|1"}`, false},
+		{`{"key":"security_settings","expected":null,"value":"v3|1|1|1|1"}`, true},
+		{`{"key":"security_settings","expected":null,"value":"v3|0|1|1|1"}`, false},
+		{`{"key":"security_settings","expected":"v3|1|1|1|1","value":"v3|1|1|0|1"}`, true},
+		{`{"key":"security_settings","expected":"v3|1|1|1|1","value":"v3|0|1|1|1"}`, false},
 		{`{"key":"current_device_id","expected":null,"value":"dev-1"}`, true},
 		{`{"key":"current_device_id","expected":"dev-1","value":"dev-2"}`, true},
 		{`{"key":"current_device_id","expected":"dev-1","value":null}`, false},
@@ -51,6 +59,9 @@ func TestStoreCompareAndSet(t *testing.T) {
 	}
 	if v, ok, err := e.store.Read(0, "split_tunnel_settings"); err != nil || !ok || v != "a" {
 		t.Fatalf("stale edit changed the setting: %q, %v, %v", v, ok, err)
+	}
+	if v, ok, err := e.store.Read(0, "security_settings"); err != nil || !ok || v != "v3|1|1|0|1" {
+		t.Fatalf("stale edit changed the security settings: %q, %v, %v", v, ok, err)
 	}
 	if _, ok, err := e.store.Read(0, "current_device_id"); err != nil || ok {
 		t.Fatalf("device still present after conditional delete: %v, %v", ok, err)
@@ -85,7 +96,7 @@ func TestStoreCompareAndSetDeviceAfterStop(t *testing.T) {
 	e := apiTestEngine(t)
 	req := ipc.Request{
 		Channel: "store", Method: "compareAndSet",
-		Args: json.RawMessage(`{"key":"current_device_id","expected":null,"value":"dev-1","stopGeneration":"` + e.stopGeneration() + `"}`),
+		Args: json.RawMessage(`{"key":"current_device_id","expected":null,"value":"dev-1","stopGeneration":"` + e.stopGeneration(0) + `"}`),
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

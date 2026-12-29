@@ -30,7 +30,7 @@ bool _hasPackagedLauncher(String program, String? path) =>
 // (test/flutter_test_config.dart). These run the Linux branches of the
 // interface: the service events read from the service's socket, the
 // installation the Quit confirmation relies on, launch at login, and the
-// entries the Linux build hides (update settings, diagnostic report).
+// entries the Linux build hides (update settings).
 
 /// A FuzeVPN service on a temporary socket that stays up across requests.
 /// Each request gets the next scripted result; once the script is over,
@@ -417,78 +417,80 @@ void main() {
     for (final (label, blocked) in [
       ('partial', false),
       ('unknown', null),
+      ('listed addresses only', false),
       ('confirmed', true),
     ]) {
-      testWidgets(
-        'Quit and the tray respect the $label protection status',
-        (tester) async {
-          final wg = blocked == null
-              ? _PresenceOnlyWireGuard()
-              : (fixtures.ProbeWireGuard()..appliedKillSwitch = blocked);
-          wg.protectionActive = true;
-          final controller = fixtures.makeController(
-            wg: wg,
-            store: _SignedOutStore(),
-          );
-          final tray = TrayController(controller);
-          final messenger = tester.binding.defaultBinaryMessenger;
-          const channel = MethodChannel('tray_manager');
-          const window = MethodChannel('fuzevpn/window');
-          messenger.setMockMethodCallHandler(window, (_) async => null);
-          String? status;
-          messenger.setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'setContextMenu') {
-              final menu = call.arguments['menu'] as Map;
-              status = (menu['items'] as List)[1]['label'] as String;
-            }
-            return null;
-          });
-          try {
-            await controller.initialize();
-            expect(controller.canDisconnectVpn, isTrue);
-            await tray.initialize();
-            await tester.pumpWidget(_host(controller));
-            await tester.pumpAndSettle();
-            await tester.tap(find.text('Open exit confirmation'));
-            await tester.pumpAndSettle();
-            final disconnect = find.byKey(const ValueKey('exit-disconnect'));
-            expect(
-              tester.widget<OutlinedButton>(disconnect).onPressed,
-              isNotNull,
-            );
-            final full = find.text(
-              'The kill switch prevents leaks. Disconnecting restores Internet access.',
-            );
-            if (blocked == true) {
-              expect(controller.vpnStatus, VpnStatus.blocked);
-              expect(status, 'VPN : trafic bloqué');
-              expect(full, findsOneWidget);
-            } else {
-              expect(controller.vpnStatus, VpnStatus.error);
-              expect(full, findsNothing);
-              final message = controller.errorMessage!;
-              expect(
-                message,
-                contains(blocked == null ? 'confirmé' : 'partielles'),
-              );
-              expect(status, message);
-              expect(
-                find.text(
-                  AppStrings.forLanguage(AppLanguage.english).text(message),
-                ),
-                findsOneWidget,
-              );
-            }
-          } finally {
-            await tester.pumpWidget(const SizedBox.shrink());
-            messenger.setMockMethodCallHandler(channel, null);
-            messenger.setMockMethodCallHandler(window, null);
-            tray.dispose();
-            controller.dispose();
+      testWidgets('Quit and the tray respect the $label protection status', (
+        tester,
+      ) async {
+        final inclusion = label == 'listed addresses only';
+        final wg = blocked == null
+            ? _PresenceOnlyWireGuard()
+            : (fixtures.ProbeWireGuard()
+                ..appliedKillSwitch = blocked || inclusion
+                ..appliedSplitTunnel = inclusion ? 'include' : 'off');
+        wg.protectionActive = true;
+        final controller = fixtures.makeController(
+          wg: wg,
+          store: _SignedOutStore(),
+        );
+        final tray = TrayController(controller);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const channel = MethodChannel('tray_manager');
+        const window = MethodChannel('fuzevpn/window');
+        messenger.setMockMethodCallHandler(window, (_) async => null);
+        String? status;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'setContextMenu') {
+            final menu = call.arguments['menu'] as Map;
+            status = (menu['items'] as List)[1]['label'] as String;
           }
-        },
-        skip: !Platform.isLinux && !Platform.isWindows,
-      );
+          return null;
+        });
+        try {
+          await controller.initialize();
+          expect(controller.canDisconnectVpn, isTrue);
+          await tray.initialize();
+          await tester.pumpWidget(_host(controller));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open exit confirmation'));
+          await tester.pumpAndSettle();
+          final disconnect = find.byKey(const ValueKey('exit-disconnect'));
+          expect(
+            tester.widget<OutlinedButton>(disconnect).onPressed,
+            isNotNull,
+          );
+          final full = find.text(
+            'The kill switch prevents leaks. Disconnecting restores Internet access.',
+          );
+          if (blocked == true) {
+            expect(controller.vpnStatus, VpnStatus.blocked);
+            expect(status, 'VPN : trafic bloqué');
+            expect(full, findsOneWidget);
+          } else {
+            expect(controller.vpnStatus, VpnStatus.error);
+            expect(full, findsNothing);
+            final message = controller.errorMessage!;
+            expect(
+              message,
+              contains(blocked == null ? 'confirmé' : 'partielles'),
+            );
+            expect(status, message);
+            expect(
+              find.text(
+                AppStrings.forLanguage(AppLanguage.english).text(message),
+              ),
+              findsOneWidget,
+            );
+          }
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          messenger.setMockMethodCallHandler(channel, null);
+          messenger.setMockMethodCallHandler(window, null);
+          tray.dispose();
+          controller.dispose();
+        }
+      }, skip: !Platform.isLinux && !Platform.isWindows);
     }
 
     test('the package is an installation, never a portable copy', () async {
@@ -625,31 +627,35 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      testWidgets('$mode: diagnostic report ${linux ? 'absent' : 'present'} '
-          'in Help', (tester) async {
-        await mount(tester, linux: linux, section: AppSection.help);
-        expect(
-          find.widgetWithText(SwitchListTile, consent),
-          linux ? findsNothing : findsOneWidget,
-        );
-        expect(
-          find.widgetWithText(FilledButton, 'Diagnostic'),
-          linux ? findsNothing : findsOneWidget,
-        );
-        // Both lead to Web support.
-        expect(find.text('Ouvrir l’assistance Web'), findsWidgets);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
+      for (final reports in linux ? [true, false] : [true]) {
+        testWidgets('$mode: diagnostic report '
+            '${reports ? 'present' : 'absent'} in Help', (tester) async {
+          PlatformFeatures.debugLinuxDiagnosticReportsOverride = reports;
+          addTearDown(
+            () => PlatformFeatures.debugLinuxDiagnosticReportsOverride = null,
+          );
+          await mount(tester, linux: linux, section: AppSection.help);
+          final shown = reports ? findsOneWidget : findsNothing;
+          expect(find.widgetWithText(SwitchListTile, consent), shown);
+          expect(find.widgetWithText(FilledButton, 'Diagnostic'), shown);
+          // Each leads to Web support.
+          expect(find.text('Ouvrir l’assistance Web'), findsWidgets);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
 
-      testWidgets('$mode: sign-in links to updates and the local diagnostic '
-          '${linux ? 'absent' : 'present'}', (tester) async {
+      testWidgets('$mode: sign-in links to the local diagnostic'
+          '${linux ? '' : ' and to updates'}', (tester) async {
         await mount(tester, linux: linux, signedIn: false);
         expect(find.text('Créer un compte sur le Web'), findsOneWidget);
-        for (final label in ['Mises à jour', 'Diagnostic local']) {
+        for (final (label, shown) in [
+          ('Mises à jour', !linux),
+          ('Diagnostic local', true),
+        ]) {
           expect(
             find.widgetWithText(TextButton, label),
-            linux ? findsNothing : findsOneWidget,
+            shown ? findsOneWidget : findsNothing,
             reason: label,
           );
         }

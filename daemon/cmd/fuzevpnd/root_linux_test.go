@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/engine"
@@ -81,10 +82,11 @@ func TestRootOfProcessOnTheRunningSystem(t *testing.T) {
 // recoveryIn runs the recovery on a state directory that holds a protection
 // and a connection to resume, and reports whether the network was reached
 // and which records are left.
-func recoveryIn(t *testing.T, where rootKind) (status int, reached bool, left []string) {
+func recoveryIn(t *testing.T, where rootKind) (status int, reached bool, left []string, stopped bool) {
 	t.Helper()
 	cfg := engine.Config{StateDir: t.TempDir()}
-	records := []string{"protection.json", "resume.json"}
+	// The last one is what an interrupted write of resume.json leaves.
+	records := []string{"protection.json", "resume.json", ".tmp-1234"}
 	for _, name := range records {
 		if err := os.WriteFile(filepath.Join(cfg.StateDir, name), []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
@@ -102,28 +104,37 @@ func recoveryIn(t *testing.T, where rootKind) (status int, reached bool, left []
 			left = append(left, name)
 		}
 	}
-	return status, reached, left
+	data, err := os.ReadFile(filepath.Join(cfg.StateDir, "stopped.json"))
+	stopped = err == nil && strings.Contains(string(data), `"all":true`)
+	return status, reached, left, stopped
 }
 
 func TestRecoveryFromAnotherRootLeavesTheNetworkAlone(t *testing.T) {
 	for _, where := range []rootKind{foreignRoot, bareRoot} {
-		status, reached, left := recoveryIn(t, where)
+		status, reached, left, stopped := recoveryIn(t, where)
 		if reached {
 			t.Errorf("root kind %d: the recovery reached the network of the running system", where)
 		}
 		if status != 0 || len(left) != 0 {
 			t.Errorf("root kind %d: status %d, records left %v", where, status, left)
 		}
+		if stopped {
+			t.Errorf("root kind %d: stop recorded for a service that does not run here", where)
+		}
 	}
 }
 
 func TestRecoveryOnTheRunningSystemRemovesTheNetworkChanges(t *testing.T) {
-	status, reached, left := recoveryIn(t, systemRoot)
+	status, reached, left, stopped := recoveryIn(t, systemRoot)
 	if !reached {
 		t.Error("the recovery did not reach the network")
 	}
 	if status != 0 || len(left) != 0 {
 		t.Errorf("status %d, records left %v", status, left)
+	}
+	// The connection at startup would otherwise come back with the service.
+	if !stopped {
+		t.Error("the stop is not recorded")
 	}
 }
 

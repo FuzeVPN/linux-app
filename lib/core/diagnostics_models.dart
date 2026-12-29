@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'diagnostics_support.dart';
+import 'platform_features.dart';
 
 /// Local complete-report trace references. These do not expand the version-1
 /// error/event catalogue sent outside windows.support.
@@ -23,11 +24,45 @@ const browserAuthTraceCodes = <String>{
 /// [browserAuthTraceCodes], they do not expand the version-1 catalogue.
 const deviceEnrollmentTraceCodes = <String>{'device_location_locked'};
 
-/// Local trace reference for a server that refused this device's OpenVPN
-/// certificate for a reason other than expiry. Reports keep version 1's
-/// existing `certificate_invalid` category (see [diagnosticCode]).
+/// Local trace references for a server that refused this device's OpenVPN
+/// certificate for a reason other than expiry, or stopped answering once it
+/// had it. Reports keep version 1's existing `certificate_invalid` and
+/// `openvpn_connection_timeout` categories (see [diagnosticCode]).
 const openVpnClientCertificateTraceCodes = <String>{
   'openvpn_client_certificate_rejected',
+  'openvpn_client_certificate_unconfirmed',
+};
+
+/// Local trace references for the codes of the Linux service that version 1
+/// does not know. The window sends the user to the local log for some of
+/// them. test/linux_service_codes_test.dart compares them with the service.
+const linuxServiceTraceCodes = <String>{
+  'autoconnect_account_unavailable',
+  'autoconnect_owned_by_another_user',
+  'autoconnect_stealth_unavailable',
+  'autoconnect_unavailable',
+  'boot_connection_superseded',
+  'captive_portal_suspected',
+  'clock_unsynchronized',
+  'connection_misplaced',
+  'device_changed',
+  'internal_error',
+  'not_implemented',
+  'nothing_to_resume',
+  'service_stopping',
+  'stealth_entries_expired',
+  'stealth_entries_failed',
+  'wireguard_dns_configuration_failed',
+};
+
+/// The codes of the Linux service that the registry of the API holds since
+/// its migration 073. A Linux report names them as they are.
+const linuxServiceReportCodes = <String>{
+  ...linuxServiceTraceCodes,
+  ...openVpnClientCertificateTraceCodes,
+  'invalid_argument',
+  'operation_cancelled',
+  'runtime_owned_by_another_user',
 };
 
 /// Version 1 of client-diagnostics-20260916. Never expand this from error text.
@@ -247,10 +282,37 @@ String diagnosticCode(String value) {
     'network_unreachable' => 'network_error',
     'api_resolver_invalid_response' => 'native_operation_failed',
     'openvpn_client_certificate_rejected' => 'certificate_invalid',
+    'openvpn_client_certificate_unconfirmed' => 'openvpn_connection_timeout',
+    'wireguard_dns_configuration_failed' => 'tunnel_failure',
     _ => value,
   };
   return diagnosticCodes.contains(canonical) ? canonical : 'unknown_error';
 }
+
+const _linuxReportCodes = <String>{
+  ...diagnosticCodes,
+  ...linuxServiceReportCodes,
+};
+
+/// Every code a report of this platform may hold. One unknown code makes the
+/// API refuse the whole report.
+Set<String> get diagnosticReportCodes =>
+    PlatformFeatures.isLinux ? _linuxReportCodes : diagnosticCodes;
+
+/// The code under which a report names [value].
+String diagnosticReportCode(String value) =>
+    diagnosticReportCodes.contains(value) ? value : diagnosticCode(value);
+
+/// The platform a report of this build names.
+String get diagnosticPlatform => PlatformFeatures.isLinux ? 'linux' : 'windows';
+
+/// What only a Windows report may hold.
+const _windowsEnvironment = {
+  'windows_build',
+  'installation_mode',
+  'engine_version',
+  'driver_version',
+};
 
 const diagnosticStages = <String>{
   'unknown',
@@ -315,7 +377,7 @@ class DiagnosticError {
     this.httpStatus,
     this.nativeDomain,
     this.nativeCode,
-  }) : code = diagnosticCode(code) {
+  }) : code = diagnosticReportCode(code) {
     _validateError(toJson());
   }
   final String code;
@@ -346,7 +408,7 @@ class DiagnosticEvent {
     this.httpStatus,
     this.spanId,
     this.parentSpanId,
-  }) : code = code == null ? null : diagnosticCode(code) {
+  }) : code = code == null ? null : diagnosticReportCode(code) {
     _validateEvent(toJson(offsetMs: 0));
   }
   final String source;
@@ -377,7 +439,7 @@ class DiagnosticCheck {
     String? code,
     this.durationMs,
     this.ageMs,
-  }) : code = code == null ? null : diagnosticCode(code) {
+  }) : code = code == null ? null : diagnosticReportCode(code) {
     _validateFragments({
       'checks': [toJson()],
     });
@@ -417,7 +479,7 @@ class DiagnosticRepair {
     required this.result,
     String? code,
     this.durationMs,
-  }) : code = code == null ? null : diagnosticCode(code) {
+  }) : code = code == null ? null : diagnosticReportCode(code) {
     _validateFragments({
       'repairs': [toJson()],
     });
@@ -505,7 +567,7 @@ class FrozenDiagnosticReport {
       'schema_version': 1,
       'report_id': reportId ?? newDiagnosticId(),
       'report_type': full ? 'full' : 'simple',
-      'platform': 'windows',
+      'platform': diagnosticPlatform,
       'app_version': appVersion,
       if (appBuild != null) 'app_build': appBuild,
       'created_at': createdAt.toUtc().toIso8601String(),
@@ -648,7 +710,7 @@ void validateDiagnosticReport(Map<String, Object?> value) {
   });
   if (value['schema_version'] != 1 ||
       !isDiagnosticId(value['report_id']) ||
-      value['platform'] != 'windows') {
+      value['platform'] != diagnosticPlatform) {
     _invalid();
   }
   _enum(value, 'report_type', {'simple', 'full'}, required: true);
@@ -713,6 +775,10 @@ void _validateFragments(Map<String, Object?> value) {
       'engine_version',
       'driver_version',
     });
+    if (PlatformFeatures.isLinux &&
+        env.keys.any(_windowsEnvironment.contains)) {
+      _invalid();
+    }
     _enum(env, 'architecture', {'x64', 'x86', 'arm64', 'armv7', 'unknown'});
     _enum(env, 'os_family', {
       'windows',
@@ -837,7 +903,7 @@ void _validateFragments(Map<String, Object?> value) {
       'permissions',
     }, required: true);
     _enum(c, 'result', _results, required: true);
-    _enum(c, 'code', diagnosticCodes);
+    _enum(c, 'code', diagnosticReportCodes);
     _int(c, 'duration_ms', 0, _maxDuration);
     _int(c, 'age_ms', 0, _maxDuration);
   });
@@ -857,10 +923,11 @@ void _validateFragments(Map<String, Object?> value) {
       _enum(r, key, _results, required: true);
     }
     if (r['result'] == 'passed' && r['after'] != 'passed') _invalid();
-    _enum(r, 'code', diagnosticCodes);
+    _enum(r, 'code', diagnosticReportCodes);
     _int(r, 'duration_ms', 0, _maxDuration);
   });
   if (value['windows'] != null) {
+    if (PlatformFeatures.isLinux) _invalid();
     final w = _object(value['windows']);
     _keys(w, {
       'engine_connect_ms',
@@ -905,7 +972,7 @@ void _validateError(Map<String, Object?> e) {
     'client',
     'unknown',
   }, required: true);
-  _enum(e, 'code', diagnosticCodes, required: true);
+  _enum(e, 'code', diagnosticReportCodes, required: true);
   _enum(e, 'operation', {
     'unknown',
     'startup',
@@ -968,7 +1035,7 @@ void _validateEvent(Map<String, Object?> e) {
   }, required: true);
   _int(e, 'offset_ms', 0, 600000, required: true);
   _int(e, 'duration_ms', 0, _maxDuration);
-  _enum(e, 'code', diagnosticCodes);
+  _enum(e, 'code', diagnosticReportCodes);
   _int(e, 'http_status', 100, 599);
   _int(e, 'span_id', 0, 2000);
   _int(e, 'parent_span_id', 0, 2000);
@@ -1069,7 +1136,7 @@ void _mapFragmentCodes(Map<String, Object?> fragments) {
     if (items is List) {
       for (final item in items) {
         if (item is Map && item['code'] is String) {
-          item['code'] = diagnosticCode(item['code'] as String);
+          item['code'] = diagnosticReportCode(item['code'] as String);
         }
       }
     }

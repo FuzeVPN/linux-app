@@ -41,11 +41,13 @@ func loopbackPeerOwnedByCurrentUser(peer netip.AddrPort, serverPort int) bool {
 	return false
 }
 
-// tcpTimeWait is the state of a closed connection the kernel keeps for a
-// while; such an entry has no owner left (it is listed as uid 0).
-const tcpTimeWait = "06"
+// tcpEstablished is the only state in which the entry of a client names its
+// owner for sure. A connection the client has closed (FIN_WAIT, TIME_WAIT...)
+// has none left and is listed as uid 0, root's; a browser waiting for its
+// answer still holds its end open.
+const tcpEstablished = "01"
 
-// loopbackSocketOwner returns the uid owning the socket connected from
+// loopbackSocketOwner returns the uid owning the open socket connected from
 // 127.0.0.1:peerPort to 127.0.0.1:serverPort in the text of a /proc/net/tcp
 // or tcp6 table. Fields are whitespace separated: the local and remote
 // endpoints as hexadecimal ADDRESS:PORT (address words in host byte order,
@@ -54,7 +56,7 @@ func loopbackSocketOwner(table string, peerPort, serverPort int) (int, bool) {
 	lines := strings.Split(table, "\n")
 	for _, line := range lines[1:] {
 		fields := strings.Fields(line)
-		if len(fields) < 8 || fields[3] == tcpTimeWait {
+		if len(fields) < 8 || fields[3] != tcpEstablished {
 			continue
 		}
 		local, ok := loopbackEndpointPort(fields[1])

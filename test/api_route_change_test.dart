@@ -170,4 +170,76 @@ void main() {
       expect(resolutions, 2);
     },
   );
+
+  Future<HttpServer> secureServer() async {
+    final secure = await HttpServer.bindSecure(
+      InternetAddress.loopbackIPv4,
+      0,
+      SecurityContext()
+        ..useCertificateChain('$_fixtureDirectory/certificate.pem')
+        ..usePrivateKey('$_fixtureDirectory/private-key.pem'),
+    );
+    addTearDown(() => secure.close(force: true));
+    secure.listen((request) async {
+      request.response
+        ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..write(jsonEncode({'user_id': 'synthetic-user'}));
+      await request.response.close();
+    });
+    return secure;
+  }
+
+  test('a failed connection leaves another one resolving', () async {
+    final secure = await secureServer();
+    final secondLookup = Completer<void>();
+    final secondAnswer = Completer<List<InternetAddress>>();
+    var lookups = 0;
+    final client = ApiClient(
+      baseUri: Uri.parse('https://api-bootstrap.invalid:${secure.port}'),
+      // No protection: the system resolver is used.
+      resolveApiAddresses: () async => [],
+      lookupApiHost: (host) async {
+        if (++lookups == 1) {
+          // Nothing listens there: refused once the other one resolves.
+          await secondLookup.future;
+          return [InternetAddress('127.0.0.2')];
+        }
+        secondLookup.complete();
+        return secondAnswer.future;
+      },
+      securityContext: SecurityContext(withTrustedRoots: false)
+        ..setTrustedCertificates('$_fixtureDirectory/certificate.pem'),
+    );
+    addTearDown(client.close);
+    final refused = expectLater(
+      client.me('synthetic-token'),
+      throwsA(isA<SocketException>()),
+    );
+    final second = client.me('synthetic-token');
+    await refused.timeout(const Duration(seconds: 5));
+    secondAnswer.complete([InternetAddress.loopbackIPv4]);
+    expect((await second).userId, 'synthetic-user');
+  });
+
+  test('a resolution slower than the connection serves the next one', () async {
+    final secure = await secureServer();
+    final resolution = Completer<List<String>>();
+    var resolutions = 0;
+    final client = ApiClient(
+      baseUri: Uri.parse('https://api-bootstrap.invalid:${secure.port}'),
+      connectionTimeout: const Duration(milliseconds: 200),
+      resolveApiAddresses: () {
+        resolutions++;
+        return resolution.future;
+      },
+      securityContext: SecurityContext(withTrustedRoots: false)
+        ..setTrustedCertificates('$_fixtureDirectory/certificate.pem'),
+    );
+    addTearDown(client.close);
+    await expectLater(client.me('synthetic-token'), throwsA(anything));
+    resolution.complete(['127.0.0.1']);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect((await client.me('synthetic-token')).userId, 'synthetic-user');
+    expect(resolutions, 1);
+  });
 }

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/vishvananda/netlink"
-	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
@@ -42,17 +41,22 @@ var (
 	// another network, or another answer, may lift this one.
 	errNetworkConflict = &ipc.Error{Code: "invalid_configuration", Message: "The configuration received from the VPN service is invalid.",
 		Details: map[string]any{"reason": "network_conflict"}}
+	// errExcludedRange refuses a tunnel address inside a range that the split
+	// tunnel in force excludes: the clients then name the setting.
+	errExcludedRange = &ipc.Error{Code: "invalid_configuration", Message: "The configuration received from the VPN service is invalid.",
+		Details: map[string]any{"reason": "excluded_range"}}
 	errTunnel    = &ipc.Error{Code: "tunnel_failure", Message: "The VPN tunnel could not be started."}
 	errHandshake = &ipc.Error{Code: "tunnel_handshake_timeout", Message: "The VPN server did not confirm the secure connection."}
 	errEndpoint  = &ipc.Error{Code: "endpoint_resolution_failed", Message: "The WireGuard server name could not be resolved."}
 )
 
-const (
-	handshakeTimeout = 8 * time.Second
-	// A peer without a handshake for longer than WireGuard's reject time is
-	// no longer considered connected.
-	handshakeFreshness = 190 * time.Second
-)
+// A peer without a handshake for longer than WireGuard's reject time is no
+// longer considered connected.
+const handshakeFreshness = 190 * time.Second
+
+// handshakeTimeout is how long a new tunnel waits for its first handshake. A
+// variable for the tests.
+var handshakeTimeout = 8 * time.Second
 
 // A peer may answer the handshake but carry no data afterwards. Stop
 // checking as soon as IP traffic comes back, even on an otherwise idle
@@ -80,6 +84,9 @@ type wgConnectArgs struct {
 	// connection by itself once the tunnel is lost (recovery.go). Absent
 	// from a client that predates it, which means on.
 	AutoReconnect *bool `json:"autoReconnect,omitempty"`
+	// LocationID is the city of the configuration (placement.go). Absent
+	// from a client that predates it.
+	LocationID locationID `json:"locationId,omitempty"`
 }
 
 type wgPlan struct {
@@ -289,6 +296,35 @@ func (p wgPlan) servesDNS(addr netip.Addr) bool {
 	return false
 }
 
+// routableEndpoint returns the first of the addresses of an endpoint that
+// packets carrying mark can reach from this network: a network with IPv6 alone
+// has no route to the IPv4 address, which comes first. Without any route the
+// first address stays, as the network may still be coming up.
+func routableEndpoint(addresses []netip.Addr, port uint16, mark uint32) netip.Addr {
+	for _, address := range addresses {
+		if _, ok := stealthRouteSource(netip.AddrPortFrom(address, port), mark); ok {
+			return address
+		}
+	}
+	return addresses[0]
+}
+
+// wireGuardRoutes is the routing of a WireGuard, AmneziaWG or Stealth tunnel
+// of plan under opts. endpoints are the servers its transport reaches
+// directly.
+func wireGuardRoutes(plan wgPlan, endpoints []netip.AddrPort, opts Options) netconf.RouteSpec {
+	return netconf.RouteSpec{
+		Interface:  wg.InterfaceName,
+		TunnelIPv6: plan.tunnelIPv6,
+		Endpoints:  endpoints,
+		DNS:        plan.dns,
+		Networks:   plan.networks, // filtered by applyRoutesLocked
+		Split:      opts.splitMode(),
+		Ranges:     opts.prefixes(),
+		AllowLAN:   opts.SplitLAN,
+	}
+}
+
 // withoutIPv6 is the plan for a computer where IPv6 is disabled by sysctl
 // (net.ipv6.conf.{all,default}.disable_ipv6): the new interface inherits
 // the setting and the kernel refuses its IPv6 addresses, so the tunnel
@@ -379,47 +415,67 @@ func routedNetworks(announced []netip.Prefix, local []netip.Prefix, opts Options
 }
 
 // localSubnets returns the subnets of the addresses of every interface but
-// loopback and the FuzeVPN tunnels, with those of the local bridges.
+// loopback and the FuzeVPN tunnels, with those of the local bridges. When
+// they cannot be read, it returns the last ones known: with an empty list, a
+// tunnel address or an announced network could take a local network over.
 func (e *Engine) localSubnets() []netip.Prefix {
 	result := e.bridgePrefixes()
-	links, err := netlink.LinkList()
+	subnets, err := readLocalSubnets()
 	if err != nil {
-		return result
+		slog.Warn("local networks not read, the last known ones are kept", "error", err)
+		e.state.RLock()
+		defer e.state.RUnlock()
+		return append(result, e.localNets...)
 	}
-	for _, link := range links {
-		attrs := link.Attrs()
-		if attrs.Flags&net.FlagLoopback != 0 || attrs.Name == wg.InterfaceName || attrs.Name == ovpn.InterfaceName {
-			continue
-		}
-		addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			if addr.IPNet == nil {
-				continue
-			}
-			ip, ok := netip.AddrFromSlice(addr.IPNet.IP)
-			if !ok {
-				continue
-			}
-			ip = ip.Unmap()
-			ones, bits := addr.IPNet.Mask.Size()
-			if bits != ip.BitLen() {
-				ones = ip.BitLen()
-			}
-			result = append(result, netip.PrefixFrom(ip, ones).Masked())
-		}
-	}
-	return result
+	return append(result, subnets...)
 }
 
+func readLocalSubnets() ([]netip.Prefix, error) {
+	links, err := netconf.Dump(listLinks)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := allAddresses()
+	if err != nil {
+		return nil, err
+	}
+	local := map[int]bool{}
+	for _, link := range links {
+		attrs := link.Attrs()
+		local[attrs.Index] = attrs.Flags&net.FlagLoopback == 0 && attrs.Name != wg.InterfaceName && attrs.Name != ovpn.InterfaceName
+	}
+	var result []netip.Prefix
+	for _, addr := range addrs {
+		if !local[addr.LinkIndex] || addr.IPNet == nil {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(addr.IPNet.IP)
+		if !ok {
+			continue
+		}
+		ip = ip.Unmap()
+		ones, bits := addr.IPNet.Mask.Size()
+		if bits != ip.BitLen() {
+			ones = ip.BitLen()
+		}
+		result = append(result, netip.PrefixFrom(ip, ones).Masked())
+	}
+	return result, nil
+}
+
+// wgReconnectCache is a WireGuard connection the service can replay. It never
+// changes once it is published: renewing its Stealth entries
+// (updateStealthEntries) puts a copy in its place.
 type wgReconnectCache struct {
 	uid       uint32
 	account   string
 	publicKey string
 	args      wgConnectArgs
 	opts      Options
+	// connection numbers the connection that made the cache
+	// (wireGuardConnectedLocked). A copy with renewed entries keeps it: what
+	// waits to replay this connection compares the number, not the pointer.
+	connection uint64
 }
 
 type accountArgs struct {
@@ -505,6 +561,10 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		return nil, e.connectWireGuard(ctx, caller, args.wgConnectArgs, opts)
 	case "tunnelTransport":
 		return e.tunnelTransport(), nil
+	case "updateStealthEntries":
+		return e.updateStealthEntries(ctx, caller, req.Args)
+	case "deviceMoved":
+		return nil, e.deviceMoved(ctx, caller, req.Args)
 	case "reconnect":
 		return e.reconnectWireGuard(ctx, caller)
 	case "disconnect":
@@ -515,29 +575,6 @@ func (e *Engine) handleWireGuard(ctx context.Context, caller ipc.Caller, req ipc
 		return nil, e.suspend(ctx, caller, WireGuard)
 	}
 	return nil, ipc.Errorf("not_implemented", "unknown method")
-}
-
-// wireGuardConnected reports whether the WireGuard tunnel carries the
-// traffic: protection in its tunnel phase on the WireGuard interface, routes
-// installed, and a handshake younger than handshakeFreshness. The age is
-// measured on a monotonic clock that counts suspend (wg.Stats.HandshakeAge),
-// so neither a change of the system clock nor a suspend keeps a dead tunnel
-// connected, and no change of the system clock ages a healthy one. An
-// interface left without routes or DNS (a failed connection, a switch to
-// OpenVPN) is not connected even if its handshakes go on.
-func (e *Engine) wireGuardConnected() bool {
-	e.state.RLock()
-	tunnel := e.wgTunnel
-	routed := e.prot != nil && e.prot.Phase == firewall.PhaseTunnel && e.iface == wg.InterfaceName && e.route != nil
-	e.state.RUnlock()
-	if tunnel == nil || !routed {
-		return false
-	}
-	stats, err := tunnel.Stats()
-	if err != nil {
-		return false
-	}
-	return stats.HasHandshake && stats.HandshakeAge < handshakeFreshness
 }
 
 // applyWireGuardDNS gives the DNS servers of the tunnel to the resolver of
@@ -650,7 +687,7 @@ func (e *Engine) wireGuardIdentity(ctx context.Context, caller ipc.Caller, metho
 // knows AmneziaWG: the boot connection must not replay a profile of a device
 // that no longer exists.
 func (e *Engine) resetWireGuardIdentity(ctx context.Context, caller ipc.Caller) *ipc.Error {
-	e.cancelOperation(caller, false)
+	e.cancelOwnOperations(caller.UID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forgetWireGuardLocked(ctx, caller.UID)
@@ -689,13 +726,17 @@ func (e *Engine) forgetWireGuardLocked(ctx context.Context, uid uint32) {
 	}
 }
 
-// stopWireGuardLocked removes the WireGuard interface, then the Stealth
-// engine it sent its packets to (routes and DNS are handled by the caller).
+// stopWireGuardLocked restores the DNS, removes the WireGuard interface, then
+// the Stealth engine it sent its packets to (the routes are handled by the
+// caller).
 func (e *Engine) stopWireGuardLocked() {
+	e.revertDNSLocked(wg.InterfaceName)
 	e.state.Lock()
 	tunnel := e.wgTunnel
 	e.wgTunnel = nil
+	e.wgServer = nil
 	e.wgAmnezia = false
+	e.wgConfirmed = false
 	e.state.Unlock()
 	if tunnel != nil {
 		if err := tunnel.Close(); err != nil {
@@ -755,13 +796,13 @@ func (e *Engine) resumeOptions(protocol Protocol, fallback Options) Options {
 }
 
 // armedOptions returns the options of the protection in place, whatever its
-// protocol, or fallback without one. The connection the service makes at
-// startup uses them: the protection in place is the kill switch restored
-// from the previous run, or the one an earlier attempt of the same run
-// armed (a client that arms one stops the run), and it is at least as
-// recent as the options recorded with the last connection, which must
-// never replace it (a kill switch restored and then removed by the service
-// alone).
+// protocol, or fallback without one. The connections the service makes by
+// itself use them: the protection in place is the kill switch restored
+// from the previous run, the one of the tunnel that was lost, or the one an
+// earlier attempt of the same run armed (a client that arms one stops the
+// run), and it is at least as recent as the options recorded with the
+// connection, which must never replace it (a kill switch removed by the
+// service alone).
 func (e *Engine) armedOptions(fallback Options) Options {
 	e.state.RLock()
 	defer e.state.RUnlock()
@@ -782,6 +823,30 @@ func withArmedOptions(ctx context.Context) context.Context {
 func keepsArmedOptions(ctx context.Context) bool {
 	kept, _ := ctx.Value(armedOptionsKey{}).(bool)
 	return kept
+}
+
+// startingOptions returns the options of a connection of protocol, once the
+// engine lock is held and before it changes anything: those of the protection
+// in place for an attempt of the service (armedOptions). A client starts from
+// those of the protection in place, if it has the same protocol, for a
+// reconnection (resumeOptions), and from opts for a new connection, which
+// ends the resumption of a restored one; it never lowers what is in force
+// (keepInForce). current is that of connectWireGuardWith.
+func (e *Engine) startingOptions(ctx context.Context, caller ipc.Caller, protocol Protocol, opts Options, current func() bool) (Options, *ipc.Error) {
+	switch {
+	case current != nil && !current():
+		return opts, errNothingToResume
+	case keepsArmedOptions(ctx):
+		return e.armedOptions(opts), nil
+	case current != nil:
+		opts = e.resumeOptions(protocol, opts)
+	default:
+		if err := e.forgetRestoredResumeFor(caller); err != nil {
+			return opts, err
+		}
+	}
+	opts, _ = e.keepInForce(opts)
+	return opts, nil
 }
 
 // claimProtectionLocked gives the protection to caller before a connection.
@@ -832,7 +897,7 @@ func (e *Engine) connectWireGuardWith(parent context.Context, caller ipc.Caller,
 // connectWireGuardVia is connectWireGuardWith, which also returns the entry
 // and transport that carry the tunnel when args send it through the Stealth
 // engine (nil for a direct tunnel).
-func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, args wgConnectArgs, opts Options, current func() bool) (*stealthResult, *ipc.Error) {
+func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, args wgConnectArgs, opts Options, current func() bool) (_ *stealthResult, ipcErr *ipc.Error) {
 	plan, ok := args.plan()
 	if !ok {
 		return nil, errInvalidConfig
@@ -870,21 +935,18 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		return nil, ipcErr
 	}
 	defer done()
-	if current != nil {
-		if !current() {
-			return nil, errNothingToResume
-		}
-		opts = e.resumeOptions(WireGuard, opts)
-	} else if keepsArmedOptions(parent) {
-		opts = e.armedOptions(opts)
-	} else if err := e.forgetRestoredResumeFor(caller); err != nil {
-		return nil, err
+	defer func() {
+		ipcErr = e.interrupted(ctx, ipcErr)
+		e.announceFailedAttempt(parent, caller, ipcErr)
+	}()
+	if opts, ipcErr = e.startingOptions(parent, caller, WireGuard, opts, current); ipcErr != nil {
+		return nil, ipcErr
 	}
 	// The excluded ranges come with the options: that conflict stays
 	// whatever the network. The local networks change with it.
 	if addressConflict(plan.addresses, nil, opts) {
 		slog.Warn("WireGuard configuration refused: a tunnel address lies in an excluded range")
-		return nil, errInvalidConfig
+		return nil, errExcludedRange
 	}
 	if addressConflict(plan.addresses, e.localSubnets(), Options{}) {
 		// The boot connection reports its attempts itself, once per cause
@@ -901,13 +963,20 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	if ipcErr != nil {
 		return nil, ipcErr
 	}
+	if ipcErr := e.replaceOptionsLocked(ctx, caller, opts); ipcErr != nil {
+		return nil, ipcErr
+	}
 	// Leave OpenVPN and the previous WireGuard tunnel completely (tunnel,
 	// routes, DNS, endpoint exception) before any step that can fail: a
 	// failure must never leave a tunnel up without its routes, which would
 	// keep reporting fresh handshakes while the traffic leaves outside it.
 	e.stopOpenVPNLocked()
 	e.stopWireGuardLocked()
-	if current == nil {
+	if recovering(parent) {
+		// The recovery replays the WireGuard cache: it stays for the next
+		// attempt, and for a reconnection asked by a client.
+		e.forgetReconnectLocked(OpenVPN)
+	} else if current == nil {
 		e.forgetReconnectLocked(WireGuard, OpenVPN)
 	}
 	e.state.Lock()
@@ -942,6 +1011,10 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		return nil, e.offlineOr(ctx, errEndpoint)
 	}
 	endpoint := endpoints[0]
+	if stealthPlan == nil && awgPlan == nil {
+		// The routing of the previous tunnel is gone: this is the network.
+		endpoint = routableEndpoint(endpoints, plan.port, e.cfg.Mark)
+	}
 	if plan.servesDNS(endpoint) {
 		if _, err := netip.ParseAddr(plan.host); err == nil {
 			// Given by address: no other answer will come.
@@ -963,7 +1036,6 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	peer, routeEndpoints, keepalive := server, []netip.AddrPort{server}, 25*time.Second
 	var stealthBase stealth.StartConfig
 	var firstTry *stealthTry
-	var replies []firewall.StealthReply
 	if stealthPlan == nil {
 		e.state.Lock()
 		e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: plan.port, Protocol: "udp"}}
@@ -974,29 +1046,23 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		// routing are gone: through its table, an address family this
 		// network lacks would look routable.
 		*stealthPlan = stealthPlan.usable(e.cfg.Mark)
-		replies = stealthPlan.replies
 		listen, reservation, err := stealthListen()
 		if err != nil {
 			slog.Error("no local port for the stealth engine", "error", err)
 			return nil, fail(errTunnel)
 		}
-		// No endpoint exception or UDP rule for the server. On a strict
-		// IPv4 link only the TCP reply lookup needs a rule at 5261.
-		// The firewall still requires the engine's mark for direct traffic.
+		// No endpoint exception or UDP rule for the server: the engine marks
+		// every packet it sends.
 		peer, routeEndpoints, keepalive = listen, nil, stealthPlan.keepalive
 		stealthBase = stealth.StartConfig{Listen: listen, Destination: server, Mark: e.cfg.Mark, MaxConnections: stealthPlan.maxConnections}
 		e.state.Lock()
-		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation}
-		// lowerToPreparedLocked already attempted to remove all routes.
-		// Never replace a guard while the previous rule may still exist.
-		if len(e.stealthGuards) != 0 && !slices.Equal(e.stealthGuards, replies) {
-			e.state.Unlock()
-			slog.Error("previous Stealth routing not removed")
-			return nil, fail(errTunnel)
-		}
-		e.stealthGuards = replies
+		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation, entries: stealthPlan.entries()}
 		e.state.Unlock()
 	}
+	// Guarded before the interface holds them.
+	e.state.Lock()
+	e.tunnelAddrs = plan.hostAddresses()
+	e.state.Unlock()
 	if err := e.applyFirewall(ctx); err != nil {
 		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
@@ -1047,22 +1113,12 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	}
 	e.state.Lock()
 	e.wgTunnel = tunnel
+	e.wgConfirmed, e.localFaults, e.detoured = false, 0, false
 	e.wgAmnezia = tunnel.Amnezia
 	e.wgOwner = caller.UID
 	e.state.Unlock()
 
-	spec := netconf.RouteSpec{
-		Interface:      wg.InterfaceName,
-		TunnelIPv6:     plan.tunnelIPv6,
-		Endpoints:      routeEndpoints,
-		StealthReplies: replies,
-		DNS:            plan.dns,
-		Networks:       plan.networks, // filtered by applyRoutesLocked
-		Split:          opts.splitMode(),
-		Ranges:         opts.prefixes(),
-		AllowLAN:       opts.SplitLAN,
-	}
-	if err := e.applyRoutesLocked(spec); err != nil {
+	if err := e.applyRoutesLocked(wireGuardRoutes(plan, routeEndpoints, opts)); err != nil {
 		slog.Error("WireGuard routing failed", "error", err)
 		return nil, fail(errTunnel)
 	}
@@ -1071,10 +1127,11 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	}
 	if err := applyWireGuardDNS(e.dns, wg.InterfaceName, plan.dns); err != nil {
 		slog.Error("WireGuard DNS failed", "error", err)
-		return nil, fail(errTunnel)
+		// Its own code: another server or protocol would fail the same way.
+		return nil, fail(&ipc.Error{Code: "wireguard_dns_configuration_failed", Message: "The VPN DNS servers could not be configured."})
 	}
 	confirm := func(ctx context.Context) (bool, error) {
-		return waitInitialTraffic(ctx, tunnel.Kernel, tunnelRX, plan.probeDNS)
+		return waitInitialTraffic(ctx, tunnel.Kernel, initialTrafficReader(tunnel), plan.probeDNS)
 	}
 	var result *stealthResult
 	if stealthPlan == nil {
@@ -1126,7 +1183,16 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		result = &stealthResult{EntryID: attempt.Entry.ID, Transport: attempt.Transport.Type}
 	}
 	public, _ := id.PublicKey()
+	if current != nil || keepsArmedOptions(parent) {
+		args = e.savedEntries(caller.UID, id.AccountID, args)
+	}
 	e.wireGuardConnectedLocked(&wgReconnectCache{uid: caller.UID, account: id.AccountID, publicKey: public, args: args, opts: opts})
+	if current == nil && !keepsArmedOptions(parent) {
+		e.deviceAtLocked(caller.UID, args.LocationID)
+	}
+	if !keepsArmedOptions(parent) {
+		e.clientConnectedLocked()
+	}
 	if err := e.saveLastWireGuard(caller.UID, args, opts); err != nil {
 		slog.Warn("WireGuard resumption state not saved", "error", err)
 	}
@@ -1179,11 +1245,43 @@ func (p wgPlan) probeDNS() bool {
 	return sent
 }
 
-// Read the interface, not the peer's encrypted byte count. The latter
-// includes the handshake and empty keepalives. Linux may also account for
-// a 32-byte keepalive on a kernel WireGuard interface.
+// tunnelTraffic is what a tunnel received. It is read from the interface, not
+// from the peer. On a userspace tunnel the interface only counts IP packets.
+// The interface of kernel WireGuard also counts what WireGuard receives for
+// itself: keepalives (32 bytes) and handshake messages.
 type tunnelTraffic struct {
 	packets, bytes uint64
+	// handshake is the time of the last handshake, for kernel WireGuard
+	// only.
+	handshake time.Time
+}
+
+// Sizes of the messages kernel WireGuard counts in the interface. A packet of
+// data counts dataMessage bytes more than its content, which is padded to a
+// multiple of 16 bytes: no single packet has the size of a handshake message.
+const (
+	dataMessage         = 32 // also the whole of a keepalive
+	handshakeInitiation = 148
+	handshakeResponse   = 92
+)
+
+// initialTrafficReader returns the reader of waitInitialTraffic for tunnel.
+// The handshake is read after the counters: the kernel dates it before it
+// counts the message that completed it, so counters that include the message
+// always come with the new date.
+func initialTrafficReader(tunnel *wg.Tunnel) func() (tunnelTraffic, error) {
+	if !tunnel.Kernel {
+		return tunnelRX
+	}
+	return func() (tunnelTraffic, error) {
+		rx, err := tunnelRX()
+		if err != nil {
+			return tunnelTraffic{}, err
+		}
+		stats, err := tunnelStats(tunnel)
+		rx.handshake = stats.LastHandshake
+		return rx, err
+	}
 }
 
 func tunnelRX() (tunnelTraffic, error) {
@@ -1195,20 +1293,28 @@ func tunnelRX() (tunnelTraffic, error) {
 	if stats == nil {
 		return tunnelTraffic{}, errors.New("tunnel counters unavailable")
 	}
-	return tunnelTraffic{stats.RxPackets, stats.RxBytes}, nil
+	return tunnelTraffic{packets: stats.RxPackets, bytes: stats.RxBytes}, nil
 }
 
 // waitInitialTraffic starts after the handshake. A received IP packet
 // suffices, including a reply to the DNS probes. Only silence after a
 // successful send is a network failure. A missing interface or inability
 // to send or read the counters is a local error, not a blocked transport.
+//
+// Kernel WireGuard makes a new handshake after 15 s without an answer, about
+// when this wait ends. On a network that passes handshakes and drops the
+// data, which this wait is there to find, its message is the only thing that
+// comes in: it is not traffic. What was received up to then becomes the new
+// reference and the wait goes on, long enough for one more probe.
 func waitInitialTraffic(ctx context.Context, kernel bool, read func() (tunnelTraffic, error), probe func() bool) (bool, error) {
 	before, err := read()
 	if err != nil {
 		return false, err
 	}
 	deadline := time.Now().Add(initialTrafficTimeout)
-	var next time.Time
+	// However many handshakes the server makes, the engine lock is held.
+	limit := deadline.Add(time.Second)
+	var next, handshakeMessage time.Time
 	sent := false
 	for ctx.Err() == nil {
 		if !time.Now().Before(next) {
@@ -1225,8 +1331,31 @@ func waitInitialTraffic(ctx context.Context, kernel bool, read func() (tunnelTra
 		if now.packets < before.packets || now.bytes < before.bytes {
 			return false, errors.New("tunnel counters reset")
 		}
-		if now.packets > before.packets && (!kernel || now.bytes-before.bytes > 32*(now.packets-before.packets)) {
+		if now.packets > before.packets && !kernel {
 			return true, nil
+		}
+		if keepalives := dataMessage * (now.packets - before.packets); now.packets > before.packets && now.bytes-before.bytes > keepalives {
+			handshake := !now.handshake.Equal(before.handshake)
+			// A handshake the server starts is only dated once its first
+			// data arrives, which may never come: its message is told by
+			// its size. WireGuard sends one every 5 s at most; more often,
+			// it is a server that does not pad its packets.
+			switch now.bytes - before.bytes - keepalives {
+			case handshakeInitiation - dataMessage, handshakeResponse - dataMessage:
+				if handshakeMessage.IsZero() || time.Since(handshakeMessage) >= 5*time.Second {
+					handshake, handshakeMessage = true, time.Now()
+				}
+			}
+			if !handshake {
+				return true, nil
+			}
+			before, next = now, time.Time{}
+			if last := time.Now().Add(time.Second); last.After(deadline) {
+				deadline = last
+				if deadline.After(limit) {
+					deadline = limit
+				}
+			}
 		}
 		if !time.Now().Before(deadline) {
 			if !sent {
@@ -1246,48 +1375,50 @@ func waitInitialTraffic(ctx context.Context, kernel bool, read func() (tunnelTra
 //
 // Both are read before the engine lock, which a disconnect or another
 // connection may hold: the connection checks again under the lock that the
-// same cache, or the same record still waiting, is to be resumed and that no
-// connection of either protocol succeeded since (connections), so a
+// same connection, or the same record still waiting, is to be resumed and
+// that no connection of either protocol succeeded since (connections), so a
 // reconnection queued behind an explicit disconnect never undoes it, and one
 // queued behind a newer connection never brings back the older server.
 //
-// Stealth entries are only valid for a time, and nothing renews those the
-// service keeps: once they expired, replaying them would answer
-// stealth_entries_expired at every attempt. The cache is forgotten and the
-// answer is false, which tells the client to make a new connection, with
-// the entries it renewed.
+// Stealth entries are only valid for a time, and only the window renews
+// those the service keeps (updateStealthEntries): once they expired,
+// replaying them would answer stealth_entries_expired at every attempt. The
+// cache is forgotten and the answer is false, which tells the client to make
+// a new connection, with the entries it renewed.
 func (e *Engine) reconnectWireGuard(ctx context.Context, caller ipc.Caller) (any, *ipc.Error) {
-	e.state.RLock()
-	cache, seen := e.wgReconnect, e.connections
-	e.state.RUnlock()
-	if cache == nil || cache.uid != caller.UID {
-		last, ok := e.lastWireGuardFor(caller)
-		if !ok || !stealthReplayable(last.Args) {
-			return false, nil
-		}
-		return reconnected(e.connectWireGuardWith(ctx, caller, last.Args, last.Options, func() bool {
-			again, ok := e.lastWireGuardFor(caller)
-			return ok && again.SavedAt.Equal(last.SavedAt) && !e.connectedSince(seen)
-		}))
-	}
-	id, err := e.idsFor(cache.args).Load(caller.UID)
-	if err != nil {
-		return false, nil
-	}
-	public, err := id.PublicKey()
-	if err != nil || id.AccountID != cache.account || public != cache.publicKey || !stealthReplayable(cache.args) {
+	target, state := e.reconnectTarget(e.records(), caller, WireGuard)
+	cache, seen := target.wireGuard, target.seen
+	switch {
+	case state == replayObsolete:
 		e.state.Lock()
+		// The very cache that was read: one renewed since can be replayed.
 		if e.wgReconnect == cache {
 			e.wgReconnect = nil
 		}
 		e.state.Unlock()
 		return false, nil
+	case state != replayReady:
+		target.logFault()
+		return false, nil
+	case cache == nil:
+		last := *target.last
+		return reconnected(e.connectWireGuardWith(ctx, caller, last.Args, last.Options, func() bool {
+			again, ok := e.lastWireGuardFor(caller)
+			return ok && again.SavedAt.Equal(last.SavedAt) && !e.connectedSince(seen)
+		}))
 	}
 	return reconnected(e.connectWireGuardWith(ctx, caller, cache.args, cache.opts, func() bool {
-		e.state.RLock()
-		defer e.state.RUnlock()
-		return e.wgReconnect == cache && e.connections == seen
+		return e.stillReconnects(cache.connection, seen) && e.stillPlaced(caller.UID, cache.args.placement())
 	}))
+}
+
+// stillReconnects reports whether the WireGuard connection numbered
+// connection is still the one to bring back: not forgotten nor replaced, and
+// no connection of either protocol succeeded since seen of them were counted.
+func (e *Engine) stillReconnects(connection, seen uint64) bool {
+	e.state.RLock()
+	defer e.state.RUnlock()
+	return e.wgReconnect != nil && e.wgReconnect.connection == connection && e.connections == seen
 }
 
 // stealthReplayable reports whether the Stealth entries of args, if it has
@@ -1300,17 +1431,26 @@ func stealthReplayable(args wgConnectArgs) bool {
 	return ok && !plan.expired(stealthNow())
 }
 
-// wireGuardConnectedLocked records the reconnection cache of a WireGuard
-// connection that succeeded, ends the resumption of wireguard-last.json and
-// counts the connection.
+// wireGuardConnectedLocked confirms the tunnel of a WireGuard connection that
+// succeeded, records its reconnection cache, ends the resumption of
+// wireguard-last.json and counts the connection.
 func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 	e.state.Lock()
+	e.wgConfirmed, e.localFaults, e.detoured, e.announcedReason = true, 0, false, ""
+	e.connections++
+	cache.connection = e.connections
 	e.wgReconnect = cache
 	e.wgResumeLast = false
 	e.tunnelLost = false
-	e.connections++
-	e.attempts.Add(1)
 	e.state.Unlock()
+}
+
+// clientConnectedLocked follows a connection of either protocol that a client
+// asked for, not one the service made by itself: the earlier commands are
+// superseded, and the last disconnect no longer holds.
+func (e *Engine) clientConnectedLocked() {
+	e.attempts.Add(1)
+	e.forgetStopLocked()
 }
 
 // forgetReconnectLocked drops the reconnection caches of protocols once the
@@ -1390,20 +1530,33 @@ func (e *Engine) forgetRestoredResumeFor(caller ipc.Caller) *ipc.Error {
 // startup is in place and belongs to caller (wgResumeLast: not released,
 // no connection since, no new configuration asked for), and under the checks
 // of the boot connection (identity still bound to the account of the
-// configuration). The record outlives an explicit disconnect, which must not
-// let it come back later. A replaced or reset identity removes it, so it
-// never carries a configuration of an older key.
+// configuration, device and city unchanged). The record outlives an explicit
+// disconnect, which must not let it come back later. A replaced or reset
+// identity removes it, so it never carries a configuration of an older key.
 func (e *Engine) lastWireGuardFor(caller ipc.Caller) (lastWireGuard, bool) {
+	last, ok, err := e.readLastWireGuard(e.records(), caller)
+	if err != nil {
+		slog.Warn("last WireGuard connection unavailable", "error", err)
+	}
+	return last, ok
+}
+
+// readLastWireGuard is lastWireGuardFor through records. The error is that of
+// a record that exists and cannot be used.
+func (e *Engine) readLastWireGuard(records accountRecords, caller ipc.Caller) (lastWireGuard, bool, error) {
 	e.state.RLock()
 	waiting := e.wgResumeLast && e.prot != nil && e.prot.Protocol == WireGuard &&
 		(e.prot.Owner == caller.UID || e.prot.Owner == ownerAnyone)
 	e.state.RUnlock()
 	var last lastWireGuard
 	if !waiting {
-		return last, false
+		return last, false, nil
 	}
-	ready, _ := e.loadBootConnection(caller.UID, &last)
-	return last, ready
+	if ready, _, err := e.readBootConnection(records, caller.UID, &last); !ready {
+		return last, false, err
+	}
+	fault, undecided := e.placementFault(records, caller.UID, last.Args.placement())
+	return last, fault == nil && !undecided, nil
 }
 
 // disconnect is the explicit user request to stop protocol.
@@ -1412,7 +1565,8 @@ func (e *Engine) disconnect(ctx context.Context, caller ipc.Caller, protocol Pro
 	return err
 }
 
-// An empty protocol releases everything in a single critical section. A
+// handleDisconnect answers disconnect and, with an empty protocol,
+// disconnectAll, which releases everything in a single critical section. A
 // switch can also target one protocol conditionally and use the generation
 // returned under the same lock to continue its own connection.
 func (e *Engine) handleDisconnect(ctx context.Context, caller ipc.Caller, protocol Protocol, raw json.RawMessage) (any, *ipc.Error) {
@@ -1422,29 +1576,45 @@ func (e *Engine) handleDisconnect(ctx context.Context, caller ipc.Caller, protoc
 	if len(raw) != 0 && !decode(raw, &args) {
 		return nil, errInvalidConfig
 	}
-	if !e.callerMayRelease(caller) {
-		return nil, errOwnedByAnotherUser
+	stop := explicitStop{caller: caller, conditional: operationGuard(ctx) != nil}
+	if protocol == "" {
+		var err *ipc.Error
+		if stop.own, err = ownOnlyArg(raw); err != nil {
+			return nil, err
+		}
 	}
-	// Only an unconditional user stop interrupts a running activation.
-	// A continuation must wait to see whether that activation supersedes it.
-	conditional := operationGuard(ctx) != nil
-	if !conditional {
-		e.cancelOperation(caller, true)
+	if !stop.conditional && !caller.IsRoot() && e.idle() {
+		stop.own = true
 	}
-	if err := e.lockForRelease(ctx, caller); err != nil {
-		return nil, err
+	if stop.own {
+		if err := e.lockForOwnStop(ctx, caller); err != nil {
+			return nil, err
+		}
+	} else {
+		e.supersedeBoot(caller, "disconnect")
+		if !e.callerMayRelease(caller) {
+			return nil, errOwnedByAnotherUser
+		}
+		// Only an unconditional user stop interrupts a running activation.
+		// A continuation must wait to see whether that activation supersedes it.
+		if !stop.conditional {
+			e.cancelOperation(caller)
+		}
+		if err := e.lockForRelease(ctx, caller); err != nil {
+			return nil, err
+		}
 	}
 	defer e.mu.Unlock()
-	if conditional {
+	if stop.conditional {
 		if err := e.checkContinuation(ctx); err != nil {
 			return nil, err
 		}
 	}
-	if err := e.disconnectLocked(ctx, caller, protocol); err != nil {
+	if err := e.disconnectLocked(ctx, stop, protocol); err != nil {
 		return nil, err
 	}
 	if args.TrackStop {
-		return map[string]any{"stopGeneration": e.stopGeneration()}, nil
+		return map[string]any{"stopGeneration": e.stopGeneration(caller.UID)}, nil
 	}
 	return nil, nil
 }
@@ -1466,9 +1636,9 @@ func (e *Engine) handleDisconnect(ctx context.Context, caller ipc.Caller, protoc
 //
 // Without a protection, only the tunnel of protocol is stopped if the other
 // one is up; otherwise everything is released.
-func (e *Engine) disconnectLocked(ctx context.Context, caller ipc.Caller, protocol Protocol) *ipc.Error {
+func (e *Engine) disconnectLocked(ctx context.Context, stop explicitStop, protocol Protocol) *ipc.Error {
 	if protocol == "" {
-		return e.disconnectAllLocked(ctx, caller)
+		return e.disconnectAllLocked(ctx, stop)
 	}
 	iface := wg.InterfaceName
 	if protocol == OpenVPN {
@@ -1483,7 +1653,7 @@ func (e *Engine) disconnectLocked(ctx context.Context, caller ipc.Caller, protoc
 	otherUp := (protocol == WireGuard && e.ovpnProc != nil) || (protocol == OpenVPN && e.wgTunnel != nil)
 	routed := e.iface == iface
 	e.state.RUnlock()
-	stop := func() {
+	stopTunnel := func() {
 		if protocol == WireGuard {
 			e.stopWireGuardLocked()
 		} else {
@@ -1493,32 +1663,43 @@ func (e *Engine) disconnectLocked(ctx context.Context, caller ipc.Caller, protoc
 	if owner != "" && owner != protocol {
 		// Always called, as before: without a tunnel it still removes a
 		// leftover interface of protocol.
-		stop()
+		stopTunnel()
 		if routed {
 			// Routes and DNS of the stopped tunnel are stale.
 			e.lowerToPreparedLocked(ctx)
 		}
 		if running || routed {
-			e.stops.Add(1)
+			e.countStopLocked(stop, false)
 			slog.Info("tunnel stopped, protection kept for the other protocol", "protocol", string(protocol), "owner", string(owner))
 		}
 		return nil
 	}
 	if owner == "" && otherUp {
 		// Nothing to release: the other tunnel is left alone.
-		stop()
+		stopTunnel()
 		if running {
-			e.stops.Add(1)
+			e.countStopLocked(stop, false)
 		}
 		return nil
 	}
-	return e.disconnectAllLocked(ctx, caller)
+	return e.disconnectAllLocked(ctx, stop)
 }
 
-func (e *Engine) disconnectAllLocked(ctx context.Context, caller ipc.Caller) *ipc.Error {
+func (e *Engine) disconnectAllLocked(ctx context.Context, stop explicitStop) *ipc.Error {
+	e.state.RLock()
+	released := e.prot != nil
+	e.state.RUnlock()
+	// Another account must not take a stop that ended nothing for its own.
+	announce := e.events.publishFor
+	if stop.own && e.idle() {
+		announce = e.events.publishPrivate
+	}
+	if !stop.conditional {
+		e.recordStopLocked(stop)
+	}
 	// A stop during enrollment is effective even without a live tunnel,
 	// including when removing the released protection still needs a retry.
-	e.stops.Add(1)
+	e.countStopLocked(stop, released)
 	if ipcErr := e.releaseLocked(ctx); ipcErr != nil {
 		// The tunnels are stopped and the protection is gone even so: only
 		// the removal of the table or of the routing failed (a table left
@@ -1527,11 +1708,11 @@ func (e *Engine) disconnectAllLocked(ctx context.Context, caller ipc.Caller) *ip
 		// explicit stop for an interruption and arm the protection again to
 		// reconnect.
 		slog.Info("disconnected, release incomplete")
-		e.events.publishFor("tunnelDisconnected", caller)
+		announce("tunnelDisconnected", stop.caller)
 		return ipcErr
 	}
 	slog.Info("disconnected")
-	e.events.publishFor("tunnelDisconnected", caller)
+	announce("tunnelDisconnected", stop.caller)
 	return nil
 }
 
@@ -1560,6 +1741,13 @@ func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protoc
 	if wrongSource {
 		return errCancelled
 	}
+	source := e.prepared.Load()
+	if source != nil && source.uid == caller.UID {
+		opts, _ := e.keepInForce(source.opts)
+		if err := e.replaceOptionsLocked(ctx, caller, opts); err != nil {
+			return err
+		}
+	}
 	if protocol == WireGuard {
 		if err := e.setWireGuardResumeLocked(false); err != nil {
 			return err
@@ -1570,7 +1758,13 @@ func (e *Engine) suspend(ctx context.Context, caller ipc.Caller, protocol Protoc
 	}
 	e.forgetReconnectLocked(protocol)
 	e.lowerToPreparedLocked(ctx)
-	e.prepared.Store(nil)
+	if source != nil {
+		// The command goes on with its connection, but does not suspend
+		// again.
+		suspended := *source
+		suspended.suspended = true
+		e.prepared.Store(&suspended)
+	}
 	e.events.publishFor("statusChanged", caller)
 	return nil
 }

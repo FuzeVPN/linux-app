@@ -7,7 +7,9 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,6 +84,44 @@ func TestConnIsSharedAndReopened(t *testing.T) {
 		t.Fatalf("after the connection closed: %p, %v, want a new one", next, err)
 	}
 	busID(t, next)
+}
+
+// A computer without a bus is told from a bus that fails, wherever the bus is
+// looked for.
+func TestNoBus(t *testing.T) {
+	address := bustest.Start(t)
+	_, socket, _ := strings.Cut(address, "path=")
+	socket, _, _ = strings.Cut(socket, ",")
+	none := filepath.Join(t.TempDir(), "none")
+	// A bus that stopped without removing its socket.
+	left := filepath.Join(t.TempDir(), "left")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: left, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	listener.Close()
+	saved := sockets
+	t.Cleanup(func() { sockets = saved })
+	for _, tc := range []struct {
+		name, address string
+		sockets       []string
+		want          error
+	}{
+		{"no socket", "", []string{none, none}, ErrNoBus},
+		{"no socket at the address given", "unix:path=" + none, []string{socket}, ErrNoBus},
+		{"socket nothing listens on", "", []string{none, left}, syscall.ECONNREFUSED},
+		{"first place", "", []string{socket, left}, nil},
+		{"second place", "", []string{none, socket}, nil},
+	} {
+		t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", tc.address)
+		fresh(t, 5*time.Second)
+		sockets = tc.sockets
+		_, err := Conn(context.Background())
+		if !errors.Is(err, tc.want) || tc.want != ErrNoBus && errors.Is(err, ErrNoBus) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+	}
 }
 
 // F-20: a bus that accepts the connection and never answers the

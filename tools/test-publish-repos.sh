@@ -3,12 +3,13 @@
 #
 # Tests tools/publish-repos.sh with small generated packages, throwaway
 # signing keys, the real reprepro, createrepo_c, rpm and gpg, and an rclone
-# stub that records the uploads. Nothing leaves a temporary directory.
+# stub that records the uploads, and does them in a directory where a test
+# needs a storage. Nothing leaves a temporary directory.
 #
 #   tools/test-publish-repos.sh
 #
 # Requirements: reprepro, dpkg-deb, apt-get, createrepo_c, rpm (rpmbuild, rpmsign,
-# rpmkeys, rpmdb), gpg, gpgv.
+# rpmkeys, rpmdb), gpg, gpgv, python3.
 set -uo pipefail
 # The sort order the expected lists are written in, and the messages of the
 # tools in the language they are matched in.
@@ -18,7 +19,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 # The agent gpg starts for the throwaway keyring is stopped with it, so that
 # no daemon outlives the test.
-trap 'gpgconf --homedir "$T/gnupg" --kill all 2>/dev/null; rm -rf "$T"' EXIT
+trap 'for home in "$T"/gnupg*; do gpgconf --homedir "$home" --kill all 2>/dev/null; done; rm -rf "$T"' EXIT
 failures=0
 
 check() {
@@ -49,9 +50,60 @@ gpg --batch --armor --comment "project copy" --export "$GPG_KEY_ID" > "$PROJECT_
 # A second key of this user, which the project file does not hold.
 gpg --batch --quiet --passphrase '' --quick-gen-key "other key" rsa3072 sign 1d 2>/dev/null
 other=$(gpg --batch --list-secret-keys --with-colons 2>/dev/null | awk -F: '/^fpr/ {print $10}' | grep -v "$GPG_KEY_ID" | head -1)
+# With RCLONE_TREE, the directory that stands for r2:bucket, the stub does
+# what rclone would there: copy (with --exclude and --filter), copyto, sync.
+# With RCLONE_STOP_AFTER=N, the connection is lost after N commands.
 cat > "$T/bin/rclone" <<'EOF'
-#!/bin/sh
-echo "$*" >> "$RCLONE_LOG"
+#!/usr/bin/env python3
+import os, re, shutil, sys
+
+with open(os.environ["RCLONE_LOG"], "a+") as log:
+    log.seek(0)
+    if len(log.readlines()) >= int(os.environ.get("RCLONE_STOP_AFTER", "99")):
+        sys.exit("rclone stub: connection lost")
+    log.write(" ".join(sys.argv[1:]) + "\n")
+storage = os.environ.get("RCLONE_TREE")
+if not storage:
+    sys.exit(0)
+command, source, target = sys.argv[1:4]
+target = storage + target[len("r2:bucket"):]
+rules, options = [], iter(sys.argv[4:])
+for option in options:
+    if option == "--exclude":
+        rules.append(("-", next(options)))
+    elif option == "--filter":
+        rules.append(tuple(next(options).split(" ", 1)))
+    elif option == "--header-upload":
+        next(options)
+    elif option != "--checksum":
+        sys.exit("rclone stub: unknown option " + option)
+
+def wanted(path):
+    for sign, glob in rules:
+        text = "".join({"**": ".*", "*": "[^/]*"}.get(part, re.escape(part))
+                       for part in re.split(r"(\*\*|\*)", glob.lstrip("/")))
+        if re.search(("^" if glob.startswith("/") else "(^|/)") + text + "$", path):
+            return sign == "+"
+    return True
+
+def files(tree):
+    return {os.path.relpath(os.path.join(at, name), tree) for at, _, names in os.walk(tree) for name in names}
+
+def put(origin, copy):
+    os.makedirs(os.path.dirname(copy), exist_ok=True)
+    shutil.copy2(origin, copy)
+
+if command == "copyto":
+    put(source, target)
+elif command in ("copy", "sync"):
+    for path in sorted(files(source)):
+        if wanted(path):
+            put(os.path.join(source, path), os.path.join(target, path))
+    if command == "sync":
+        for path in files(target) - files(source):
+            os.remove(os.path.join(target, path))
+else:
+    sys.exit("rclone stub: unknown command " + command)
 EOF
 chmod +x "$T/bin/rclone"
 export PATH="$T/bin:$PATH" RCLONE_LOG="$T/rclone.log"
@@ -83,7 +135,8 @@ make_packages() {
             make_deb "$out" "$mark" "$name" "$version" "$arch" || return 1
         done
         for rpm_arch in x86_64 aarch64; do
-            local top="$T/rpm-$mark-$name-$rpm_arch"
+            local top="$T/rpm-$mark-$name-$rpm_arch" requires=''
+            [[ "$name" != fuzevpn ]] || requires="Requires: fuzevpn-core = $version-1"
             mkdir -p "$top/SPECS"
             cat > "$top/SPECS/test.spec" <<EOF
 Name: $name
@@ -91,6 +144,7 @@ Version: $version
 Release: 1
 Summary: publication test
 License: MPL-2.0
+$requires
 %description
 publication test ($mark)
 %files
@@ -132,6 +186,12 @@ rpmdb "${rpm_private[@]}" --initdb
 rpmkeys "${rpm_private[@]}" --import "$PROJECT_KEY"
 rpm_signed() { rpmkeys "${rpm_private[@]}" --checksig "$1" 2>&1 | grep -q 'signatures OK'; }
 pool_of() { (cd "$1/apt/pool" && find . -type f -printf '%f\n' | sort | tr '\n' ' '); }
+indexed_debs() { sed -n 's|^Filename: .*/||p' "$1"/apt/dists/stable/main/binary-*/Packages | sort | tr '\n' ' '; }
+indexed_rpms() { zcat "$1/rpm/$2"/repodata/*-primary.xml.gz | sed -n 's/.*<location href="\([^"]*\)".*/\1/p' | sort | tr '\n' ' '; }
+pair_101="fuzevpn-core_1.0.1-1_amd64.deb fuzevpn-core_1.0.1-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_arm64.deb "
+pair_102=${pair_101//1.0.1/1.0.2}
+pool_101_102=$(tr ' ' '\n' <<< "$pair_101$pair_102" | sed '/^$/d' | sort | tr '\n' ' ')
+pool_100_101="fuzevpn-core_1.0.0-1_amd64.deb fuzevpn-core_1.0.0-1_arm64.deb fuzevpn-core_1.0.1-1_amd64.deb fuzevpn-core_1.0.1-1_arm64.deb fuzevpn_1.0.0-1_amd64.deb fuzevpn_1.0.0-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_arm64.deb "
 no_reprepro_state() { [[ ! -e "$1/apt/db" && ! -e "$1/apt/conf" ]]; }
 
 # signed_tree REPO DEB...: REPO with an APT tree of those packages signed by
@@ -156,6 +216,7 @@ built=1
 make_packages "$T/pkgs" first || built=0
 make_packages "$T/rebuilt" second || built=0
 make_packages "$T/next" third 1.0.1 || built=0
+make_packages "$T/after" fourth 1.0.2 || built=0
 # What a third party would publish as the next version.
 make_packages "$T/forged" forged 1.0.1 || built=0
 if [[ "$built" = 0 ]]; then
@@ -211,8 +272,8 @@ cp -a "$T/repo" "$T/repo-next"
 publish "$T/out-next" "$T/next" "$T/repo-next" RELEASE_DIR="$T/release-next"
 status=$?
 check "publication succeeds" test "$status" = 0 || tail -40 "$T/out-next"
-check "the APT pool holds the new version only" test "$(pool_of "$T/repo-next")" = \
-    "fuzevpn-core_1.0.1-1_amd64.deb fuzevpn-core_1.0.1-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_arm64.deb "
+check "the APT indexes name the new version only" test "$(indexed_debs "$T/repo-next")" = "$pair_101"
+check "the APT pool also holds the version before" test "$(pool_of "$T/repo-next")" = "$pool_100_101"
 check "the DNF tree keeps the earlier version" test "$(find "$T/repo-next/rpm" -name '*.rpm' | wc -l)" = 8
 check "the DNF metadata names both versions" \
     test "$(zcat "$T/repo-next"/rpm/x86_64/repodata/*-primary.xml.gz | grep -c '<package type="rpm">')" = 4
@@ -262,8 +323,10 @@ cp -a "$T/repo" "$T/repo-one"
 publish "$T/out-one" "$T/pair-one" "$T/repo-one" RELEASE_DIR="$T/release-one"
 status=$?
 check "publication succeeds" test "$status" = 0 || tail -20 "$T/out-one"
-check "the unchanged architecture stays in the pool" test "$(pool_of "$T/repo-one")" = \
+check "the unchanged architecture stays in the indexes" test "$(indexed_debs "$T/repo-one")" = \
     "fuzevpn-core_1.0.0-1_arm64.deb fuzevpn-core_1.0.1-1_amd64.deb fuzevpn_1.0.0-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb "
+check "and the pool keeps the version before of the other one" test "$(pool_of "$T/repo-one")" = \
+    "fuzevpn-core_1.0.0-1_amd64.deb fuzevpn-core_1.0.0-1_arm64.deb fuzevpn-core_1.0.1-1_amd64.deb fuzevpn_1.0.0-1_amd64.deb fuzevpn_1.0.0-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb "
 check "only the requested pair is released" test "$(awk '{print $2}' "$T/release-one/SHA256SUMS" | tr '\n' ' ')" = \
     "fuzevpn-core_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_amd64.deb "
 
@@ -319,8 +382,8 @@ publish "$T/out-interrupted" "$T/next" "$T/repo-interrupted"
 status=$?
 check "publication succeeds" test "$status" = 0 || tail -40 "$T/out-interrupted"
 check "the packages of the interrupted run are named" output_has "$T/out-interrupted" "an interrupted upload"
-check "the APT pool holds the new version only" test "$(pool_of "$T/repo-interrupted")" = \
-    "fuzevpn-core_1.0.1-1_amd64.deb fuzevpn-core_1.0.1-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_arm64.deb "
+check "the APT indexes name the new version only" test "$(indexed_debs "$T/repo-interrupted")" = "$pair_101"
+check "the APT pool also holds the version before" test "$(pool_of "$T/repo-interrupted")" = "$pool_100_101"
 check "the usual upload" test "$(uploads)" = "copy copy copyto copyto copyto copyto copyto copyto copyto sync "
 
 echo "== a first publication interrupted after the packages, then the same publication"
@@ -339,10 +402,191 @@ cp "$T/next/fuzevpn-core_1.0.1-1_amd64.deb" "$T/repo-blank/$pool/fuzevpn-core_1.
 publish "$T/out-blank" "$T/next" "$T/repo-blank"
 status=$?
 check "publication succeeds" test "$status" = 0 || tail -40 "$T/out-blank"
-check "the APT pool holds the new version only" test "$(pool_of "$T/repo-blank")" = \
-    "fuzevpn-core_1.0.1-1_amd64.deb fuzevpn-core_1.0.1-1_arm64.deb fuzevpn_1.0.1-1_amd64.deb fuzevpn_1.0.1-1_arm64.deb "
+check "the APT indexes name the new version only" test "$(indexed_debs "$T/repo-blank")" = "$pair_101"
+check "the APT pool also holds the version before" test "$(pool_of "$T/repo-blank")" = "$pool_100_101"
+
+# new_storage NAME [PACKAGES...]: an empty storage, then the publication of
+# each directory of packages. to_storage OUTPUT PACKAGES [VAR=value...]: the
+# publication as the workflow does it, from a download of the storage.
+new_storage() {
+    storage="$T/storage-$1"
+    shift
+    mkdir "$storage"
+    local packages
+    for packages in "$@"; do
+        to_storage "$T/out-storage" "$packages" || { tail -20 "$T/out-storage"; return 1; }
+    done
+}
+to_storage() {
+    local output=$1 packages=$2
+    shift 2
+    rm -rf "$T/download"
+    cp -a "$storage" "$T/download"
+    publish "$output" "$packages" "$T/download" RCLONE_TREE="$storage" "$@"
+}
+stops() { # stops NAME MESSAGE COMMAND...
+    local name=$1 message=$2
+    shift 2
+    "$@"
+    check "$name" test "$?" != 0
+    check "with \"$message\"" output_has "$2" "$message" || tail -15 "$2"
+    check "nothing uploaded" nothing_uploaded
+}
+
+# client NAME APT_ARGUMENT...: apt-get for an empty installation of its own
+# whose only source is the storage.
+client() {
+    local work="$T/client-$1"
+    shift
+    mkdir -p "$work/lists/partial" "$work/cache/archives/partial" "$work/empty"
+    [[ -e "$work/status" ]] || : > "$work/status"
+    echo "deb [arch=amd64 signed-by=$T/keyring.gpg] copy:$storage/apt stable main" > "$work/storage.list"
+    apt-get -qq -o Dir::Etc::sourcelist="$work/storage.list" -o Dir::Etc::sourceparts="$work/empty" \
+        -o Dir::State::status="$work/status" -o Dir::State::lists="$work/lists" -o Dir::Cache="$work/cache" \
+        -o Dir::Etc::main="$work/empty/none" -o Dir::Etc::parts="$work/empty" \
+        -o APT::Architecture=amd64 -o APT::Architectures::=amd64 -o APT::Sandbox::User= \
+        -o Debug::NoLocking=1 "$@" > "$work/log" 2>&1
+}
+fetches() { # fetches CLIENT VERSION: a new download gives this version.
+    rm -f "$T/client-$1"/cache/archives/*.deb
+    client "$1" -y --download-only install fuzevpn || { cat "$T/client-$1/log"; return 1; }
+    [[ "$(cd "$T/client-$1/cache/archives" && echo *.deb)" == "fuzevpn-core_$2-1_amd64.deb fuzevpn_$2-1_amd64.deb" ]]
+}
+
+# The packaged source on a system where i386 is enabled as well. The second
+# client, without the Architectures line, shows that APT has a notice to give.
+echo "== the packaged APT source on a system with a second architecture"
+new_storage architectures "$T/pkgs"
+notice="doesn't support architecture 'i386'"
+for lines in all without; do
+    work="$T/client-source-$lines"
+    mkdir -p "$work/lists/partial" "$work/cache" "$work/sources" "$work/empty"
+    : > "$work/status"
+    sed "s|@REPO_URL@|copy:$storage|; s|@PKG_ARCH@|amd64|; s|^Signed-By: .*|Signed-By: $T/keyring.gpg|" \
+        "$ROOT/packaging/repo/fuzevpn.sources.in" > "$work/sources/fuzevpn.sources"
+    [[ "$lines" = all ]] || sed -i '/^Architectures:/d' "$work/sources/fuzevpn.sources"
+    apt-get -o quiet=0 -o Dir::Etc::sourcelist="$work/empty/none" -o Dir::Etc::sourceparts="$work/sources" \
+        -o Dir::State::status="$work/status" -o Dir::State::lists="$work/lists" -o Dir::Cache="$work/cache" \
+        -o Dir::Etc::main="$work/empty/none" -o Dir::Etc::parts="$work/empty" \
+        -o APT::Architecture=amd64 -o APT::Architectures::=amd64 -o APT::Architectures::=i386 \
+        -o APT::Sandbox::User= -o Debug::NoLocking=1 update > "$work/log" 2>&1
+    check "the lists are read ($lines lines)" test "$?" = 0 || cat "$work/log"
+done
+check "APT has nothing to say about i386" bash -c '! grep -Fq "$1" "$2"' _ "$notice" "$T/client-source-all/log"
+check "and would without the Architectures line" grep -Fq "$notice" "$T/client-source-without/log"
+
+echo "== a client whose lists name the version before"
+new_storage client "$T/pkgs"
+check "the client reads the lists of 1.0.0" client old update || cat "$T/client-old/log"
+to_storage "$T/out-client" "$T/next"
+check "publication of 1.0.1 succeeds" test "$?" = 0 || tail -40 "$T/out-client"
+check "the client still downloads 1.0.0" fetches old 1.0.0
+check "another one reads the lists of 1.0.1" client new update
+check "and downloads 1.0.1" fetches new 1.0.1
+check "the storage is the published tree" diff -r "$storage" "$T/download"
+to_storage "$T/out-client" "$T/next"
+check "the same publication again succeeds" test "$?" = 0 || tail -40 "$T/out-client"
+check "and keeps the version before" test "$(pool_of "$storage")" = "$pool_100_101"
+to_storage "$T/out-client" "$T/rpm-only"
+check "a publication without .deb succeeds" test "$?" = 0 || tail -40 "$T/out-client"
+check "and leaves the APT pool alone" test "$(pool_of "$storage")" = "$pool_100_101"
+to_storage "$T/out-client" "$T/after"
+check "publication of 1.0.2 succeeds" test "$?" = 0 || tail -40 "$T/out-client"
+check "the version before the last is gone" test "$(pool_of "$storage")" = "$pool_101_102"
+check "a client that read the lists of 1.0.1 still downloads it" fetches new 1.0.1
+
+# At each step of the upload, the same publication can start again: at once,
+# or once the APT tree is removed where the indexes were half sent
+# (docs/distribution.md).
+new_storage complete "$T/pkgs" "$T/next"
+for sent in 1 2 3 5 6 9; do
+    echo "== an upload interrupted after $sent command(s), then the same publication"
+    storage="$T/storage-stopped-$sent"
+    cp -a "$T/storage-complete" "$storage"
+    to_storage "$T/out-stopped" "$T/after" RCLONE_STOP_AFTER="$sent"
+    check "the publication fails" test "$?" != 0
+    case "$sent" in
+        2|3)
+            # InRelease is not the one of the indexes, or Release not the
+            # one of InRelease.
+            stops "the next one refuses the half-sent indexes" "InRelease signs" \
+                to_storage "$T/out-stopped" "$T/after"
+            rm -rf "$storage/apt"
+            wanted="$pair_102"
+            ;;
+        *) wanted="$pool_101_102" ;;
+    esac
+    to_storage "$T/out-stopped" "$T/after"
+    check "the same publication again succeeds" test "$?" = 0 || tail -40 "$T/out-stopped"
+    check "the pool is the one of a complete upload" test "$(pool_of "$storage")" = "$wanted"
+    check "the storage is the published tree" diff -r "$storage" "$T/download"
+done
+
+echo "== an upload interrupted after the packages, of a version then abandoned"
+new_storage abandoned "$T/pkgs"
+to_storage "$T/out-abandoned" "$T/next" RCLONE_STOP_AFTER=1
+check "the publication fails" test "$?" != 0
+stops "the next version refuses the .deb files of the abandoned one" "is not the one of the signed indexes" \
+    to_storage "$T/out-abandoned" "$T/after"
+check "and names them" output_has "$T/out-abandoned" "> .*pool/main/f/fuzevpn/fuzevpn_1.0.1-1_amd64.deb"
+rm "$storage"/apt/pool/main/f/*/*_1.0.1-1_*.deb
+stops "then it refuses the RPM files" "are in no index and are not packages of this run" \
+    to_storage "$T/out-abandoned" "$T/after"
+check "and names them" output_has "$T/out-abandoned" "^fuzevpn-core-1.0.1-1.*.rpm$"
+cp -a "$storage" "$T/storage-resumed"
+rm "$storage"/rpm/*/*-1.0.1-1.*.rpm
+to_storage "$T/out-abandoned" "$T/after"
+check "once both are deleted, the next version is published" test "$?" = 0 || tail -40 "$T/out-abandoned"
+check "without the abandoned one" test "$(indexed_rpms "$storage" x86_64)" = \
+    "fuzevpn-1.0.0-1.x86_64.rpm fuzevpn-1.0.2-1.x86_64.rpm fuzevpn-core-1.0.0-1.x86_64.rpm fuzevpn-core-1.0.2-1.x86_64.rpm "
+storage="$T/storage-resumed"
+to_storage "$T/out-abandoned" "$T/next"
+check "the abandoned version itself can still be published" test "$?" = 0 || tail -40 "$T/out-abandoned"
+
+cp -a "$T/repo-next" "$T/repo-no-metadata"
+rm -r "$T/repo-no-metadata/rpm/x86_64/repodata"
+refused "packages in a DNF tree without metadata" "$T/after" "$T/repo-no-metadata" "are in no index"
+
+echo "== DNF: the interface and the service it needs"
+for arch in x86_64 aarch64; do
+    mkdir "$T/core-rpm-$arch" "$T/gui-rpm-$arch"
+    cp "$T/next/fuzevpn-core-1.0.1-1.$arch.rpm" "$T/core-rpm-$arch/"
+    cp "$T/next/fuzevpn-1.0.1-1.$arch.rpm" "$T/gui-rpm-$arch/"
+    cp -a "$T/repo" "$T/rpm-paired-$arch"
+    refused "an update of the service alone would not install beside the interface ($arch)" \
+        "$T/core-rpm-$arch" "$T/rpm-paired-$arch" "fuzevpn ($arch) needs an exact fuzevpn-core dependency"
+    check "the old DNF tree is intact ($arch)" diff -r "$T/repo/rpm" "$T/rpm-paired-$arch/rpm"
+    refused "an interface without its service ($arch)" "$T/gui-rpm-$arch" "$T/rpm-paired-$arch" \
+        "fuzevpn ($arch) needs an exact fuzevpn-core dependency"
+    publish "$T/out-server-rpm" "$T/core-rpm-$arch" "$T/server-rpm-$arch"
+    check "a repository of the service alone is accepted ($arch)" test "$?" = 0 || tail -20 "$T/out-server-rpm"
+done
 
 # A right to write to the storage must not be worth a signature.
+
+# The list of the kept packages opens the pool to the files it names: only
+# with the signature of the project, for these very contents.
+kept="apt/kept-packages.asc"
+cp -a "$T/repo-next" "$T/repo-kept-altered"
+cp "$T/rebuilt/fuzevpn-core_1.0.0-1_amd64.deb" "$T/repo-kept-altered/apt/pool/main/f/fuzevpn-core/"
+refused "a kept package replaced in the pool" "$T/after" "$T/repo-kept-altered" "is not the one of the signed indexes"
+
+cp -a "$T/repo-next" "$T/repo-kept-forged"
+cp "$T/after/fuzevpn-core_1.0.2-1_amd64.deb" "$T/repo-kept-forged/apt/pool/main/f/fuzevpn-core/"
+{
+    gpgv --keyring "$T/keyring.gpg" --output - "$T/repo-next/$kept" 2>/dev/null
+    (cd "$T/repo-kept-forged/apt" && sha256sum pool/main/f/fuzevpn-core/fuzevpn-core_1.0.2-1_amd64.deb)
+} > "$T/kept.txt"
+gpg --batch --yes --local-user "$other" --clearsign --output "$T/repo-kept-forged/$kept" "$T/kept.txt"
+refused "a list of kept packages signed by another key" "$T/rpm-only" "$T/repo-kept-forged" "bad signature"
+
+cp -a "$T/repo-next" "$T/repo-kept-other"
+cp "$T/repo-next/apt/dists/stable/InRelease" "$T/repo-kept-other/$kept"
+refused "another signed text in the place of the list" "$T/rpm-only" "$T/repo-kept-other" "is not a list of kept packages"
+
+cp -a "$T/repo-next" "$T/repo-kept-lost"
+rm "$T/repo-kept-lost/$kept"
+refused "kept packages without their list" "$T/rpm-only" "$T/repo-kept-lost" "is not the one of the signed indexes"
 
 cp -a "$T/repo" "$T/repo-planted"
 cp "$T/forged/fuzevpn-core_1.0.1-1_amd64.deb" "$T/repo-planted/$pool/"
@@ -496,7 +740,25 @@ gpg --batch --armor --export "$expired" > "$PROJECT_KEY"
 gpg --batch --quiet --quick-set-expire "$expired" 1d 2>/dev/null
 refused "a project copy of the signing key that has expired" "$T/pkgs" "$T/repo-expired" "bad signature" \
     GPG_KEY_ID="$expired"
-check "the expiry is announced" output_has "$T/refused.out" "has expired or expires within 60 days"
+check "the expiry is announced" output_has "$T/refused.out" "has expired or expires within 18 months"
+
+# The key has been extended, in the project file as well, but the publication
+# still has the private key exported before.
+gpg --batch --quiet --passphrase '' --faked-system-time 20200101T000000 \
+    --quick-gen-key "extended key" rsa3072 sign 1d 2>/dev/null
+extended=$(gpg --batch --list-secret-keys --with-colons "extended key" 2>/dev/null | awk -F: '/^fpr/ {print $10; exit}')
+mkdir -m 700 "$T/gnupg-secret"
+gpg --batch --pinentry-mode loopback --passphrase '' --export-secret-keys "$extended" 2>/dev/null |
+    gpg --homedir "$T/gnupg-secret" --batch --quiet --import 2>/dev/null
+gpg --batch --quiet --quick-set-expire "$extended" 5y 2>/dev/null
+gpg --batch --armor --export "$extended" > "$PROJECT_KEY"
+refused "the private key exported before its extension" "$T/pkgs" "$T/repo-extended" "REPO_SIGNING_KEY" \
+    GPG_KEY_ID="$extended" GNUPGHOME="$T/gnupg-secret"
+check "nothing was written" test ! -e "$T/repo-extended/apt"
+publish "$T/out-extended" "$T/pkgs" "$T/repo-extended" GPG_KEY_ID="$extended"
+check "the one exported after it signs" test "$?" = 0 || tail -20 "$T/out-extended"
+check "an expiry in five years is not announced" bash -c "! grep -q 'has expired or expires' '$T/out-extended'"
+gpgconf --homedir "$T/gnupg-secret" --kill all 2>/dev/null
 cp "$T/first-key.asc" "$PROJECT_KEY"
 
 # A rotation of the repository key (docs/distribution.md): a version ships

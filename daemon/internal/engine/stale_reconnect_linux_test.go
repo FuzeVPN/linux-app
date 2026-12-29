@@ -16,7 +16,7 @@ import (
 )
 
 // F-09: the service keeps the Stealth entries of the connection, which are
-// only valid for a time and which nothing renews there. Once they expired,
+// only valid for a time and which only the window renews. Once they expired,
 // a reconnection must not answer stealth_entries_expired at every attempt:
 // it answers false, which tells the client to make a new connection, and
 // forgets the cache.
@@ -90,8 +90,8 @@ func TestOpenVPNReconnectAfterTheIdentityChangedAsksForANewConnection(t *testing
 	reconnectTestGuard(t)
 	e := openVPNTestEngine(t)
 	current := openVPNFailureTestArgs(t, e, "198.51.100.20")
-	if !e.openVPNReplayable(disconnectTestUser, current) {
-		t.Fatal("the activation of the identity in place is not replayable")
+	if err := e.openVPNReplayable(e.vault, disconnectTestUser, current); err != nil {
+		t.Fatalf("the activation of the identity in place is not replayable: %+v", err)
 	}
 	// An activation whose certificate belongs to other keys.
 	stale := openVPNFailureTestArgs(t, openVPNTestEngine(t), "198.51.100.20")

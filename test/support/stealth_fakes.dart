@@ -34,8 +34,10 @@ mixin NoStealthStore on SecureStore {
   @override
   Future<bool> compareAndSetSelectedLocation(
     String? expected,
-    String value,
+    String? value,
   ) async {
+    // An earlier service removes no choice.
+    if (value == null) throw PlatformException(code: 'invalid_argument');
     if (await selectedLocation() != expected) return false;
     await saveSelectedLocation(value);
     return true;
@@ -53,6 +55,15 @@ mixin NoStealthStore on SecureStore {
       await saveCurrentDeviceId(value);
     }
     return true;
+  }
+
+  @override
+  Future<SecuritySettings> updateSecuritySettings(
+    SecuritySettings Function(SecuritySettings saved) change,
+  ) async {
+    final next = change(await securitySettings());
+    await saveSecuritySettings(next);
+    return next;
   }
 
   @override
@@ -98,6 +109,16 @@ mixin NoStealthStore on SecureStore {
 
   @override
   Future<void> clearAmneziaWgDeviceId() async {}
+
+  // This computer was never removed from the account.
+  @override
+  Future<String?> deviceRemoved() async => null;
+
+  @override
+  Future<void> saveDeviceRemoved(String userId) async {}
+
+  @override
+  Future<void> clearDeviceRemoved() async {}
 }
 
 mixin NoStealthWireGuard on WireGuardBridge {
@@ -107,6 +128,10 @@ mixin NoStealthWireGuard on WireGuardBridge {
     required bool amneziaWg,
     required String? deviceId,
   }) async => throw PlatformException(code: 'not_implemented');
+
+  // The announced cities are not a connection step of these doubles.
+  @override
+  Future<void> deviceMoved(String locationId) async {}
 
   @override
   Future<StealthEngineInfo?> stealthEngine() async => null;
