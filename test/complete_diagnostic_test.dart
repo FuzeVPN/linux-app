@@ -72,7 +72,7 @@ class _Bridge extends DiagnosticsBridge {
 }
 
 class _Delivery extends DiagnosticsController {
-  _Delivery({this.consent = true});
+  _Delivery({this.consent = true}) : super(appVersion: BrandConfig.appVersion);
   final sent = <FrozenDiagnosticReport>[];
   bool consent;
   bool receive = true;
