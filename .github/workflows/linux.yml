@@ -470,7 +470,9 @@ jobs:
       - name: Removing the interface alone leaves the protection and says so
         run: |
           if command -v apt-get >/dev/null; then
-            apt-get remove -y fuzevpn 2>&1 | tee /tmp/removal
+            # apt runs dpkg in a terminal of its own, which ends each line
+            # with a carriage return.
+            apt-get remove -y fuzevpn 2>&1 | tr -d '\r' | tee /tmp/removal
             grep -q 'sudo apt remove fuzevpn-core$' /tmp/removal
           else
             rpm -e fuzevpn 2>&1 | tee /tmp/removal
