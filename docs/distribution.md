@@ -9,19 +9,37 @@
 
 Formats : `.deb` (Debian 12+, Ubuntu 22.04+ et dérivées) et `.rpm` (Fedora,
 RHEL/Alma/Rocky 9 avec EPEL), pour `amd64`/`x86_64` et `arm64`/`aarch64`.
-Debian 11 n'est pas pris en charge : l'interface est compilée sur Ubuntu
-22.04 et demande glibc 2.34 (Debian 11 a la 2.31). openSUSE non plus : zypper
+Debian 11 n'est pas pris en charge : l'interface est compilée dans une image
+Ubuntu 22.04 et demande glibc 2.34 (Debian 11 a la 2.31). openSUSE non plus : zypper
 ne lit pas `/etc/yum.repos.d`, les mises à jour n'y arriveraient pas.
 RHEL, AlmaLinux et Rocky 10 ne sont pas encore testés (pas dans la matrice
 d'installation de la CI).
 
-Dépendances : `nftables` ; recommandées : `openvpn`, `xdg-utils` ; suggérée
-pour DCO : `openvpn-dco-dkms` (Ubuntu 24.04 « universe », Debian
-bookworm-backports). L'interface dépend de glibc 2.34 et de la libstdc++ de
-GCC 11 au moins (le plancher de RHEL 9), de GTK 3 et
-d'`libayatana-appindicator3` (pas de l'ancienne `libappindicator3`, qui est
-une autre bibliothèque). nfpm ne calcule pas ces dépendances :
-`packaging/check-bundle.sh` vérifie à chaque construction que le bundle ne lie
+Dépendances déclarées :
+
+| Paquet | Lien | DEB | RPM |
+| --- | --- | --- | --- |
+| `fuzevpn-core` | obligatoire | `nftables`, `ca-certificates` | `nftables`, `ca-certificates`, `systemd`, `shadow-utils`, `coreutils`, `grep`, `/bin/sh` |
+| `fuzevpn-core` | recommandé | `openvpn`, `xdg-utils`, `polkitd` ou `policykit-1` | `openvpn`, `xdg-utils`, `polkit` |
+| `fuzevpn-core` | suggéré | `openvpn-dco-dkms` (DCO ; Ubuntu 24.04 « universe », Debian bookworm-backports) | |
+| `fuzevpn` | obligatoire | `fuzevpn-core` de même version, `libc6`, `libstdc++6`, `libgtk-3-0` ou `libgtk-3-0t64`, `libayatana-appindicator3-1`, `libegl1`, `libgles2` | `fuzevpn-core` de même version, `libc.so.6`, `libstdc++.so.6`, `libgtk-3.so.0`, `libayatana-appindicator3.so.1`, `libEGL.so.1`, `libGLESv2.so.2` |
+| `fuzevpn` | recommandé | `xdg-utils` | `xdg-utils` |
+
+Sans les paquets recommandés (`--no-install-recommends`,
+`install_weak_deps=False`) : sans polkit, l'utilisateur de la session de bureau
+n'a plus le droit de piloter le VPN, qui reste à root et au groupe `fuzevpn` ;
+sans `openvpn`, ce protocole manque ; sans `xdg-utils`, la connexion au compte
+n'ouvre pas le navigateur. `ca-certificates` contient les autorités avec
+lesquelles la commande et l'interface vérifient l'API, et APT le dépôt. Côté
+RPM, les cinq dernières dépendances obligatoires de `fuzevpn-core` sont les
+outils de son script d'installation : rpm ordonne une transaction selon les
+seules dépendances déclarées, et lancerait sinon ce script avant eux dans une
+image construite en une fois.
+
+L'interface demande glibc 2.34 et la libstdc++ de GCC 11 au moins (le plancher
+de RHEL 9). La bibliothèque de l'icône est `libayatana-appindicator3` (pas
+l'ancienne `libappindicator3`, qui est une autre bibliothèque). nfpm ne calcule
+pas ces dépendances : `packaging/check-bundle.sh` vérifie à chaque construction que le bundle ne lie
 aucune bibliothèque non déclarée et ne demande aucune version de symbole
 au-dessus de ce plancher. Il vérifie aussi le durcissement des binaires du
 bundle : code indépendant de la position (exécutable compris), pile non
@@ -82,16 +100,28 @@ démarrage, installer systemd puis exécuter
 en tant que root. Supprimer le marqueur s'il existe après cette activation
 manuelle ou pour annuler l'essai différé.
 
+Sous Fedora et EL, la construction d'une image (mkosi) ou le premier
+démarrage d'une image sans `machine-id` applique les préréglages de systemd,
+qui désactivent toute unité qu'aucun préréglage ne nomme. Le paquet RPM livre
+donc `/usr/lib/systemd/system-preset/80-fuzevpn.preset`, qui active les deux
+unités. Pour les garder désactivées dans une image, y placer un fichier du
+même nom dans `/etc/systemd/system-preset`. Debian et Ubuntu activent les
+unités par défaut : leur paquet n'a pas ce fichier.
+
 ### Mise à jour et reprise du tunnel
 
 Sur un poste avec interface graphique, mettre à jour ensemble `fuzevpn`
 et `fuzevpn-core` (service et CLI). Sur un serveur sans interface, seul
 `fuzevpn-core` est nécessaire. Si l'ancien service tourne encore, les
-clients peuvent refuser de modifier les plages du tunnel fractionné ou la
-liaison d'un appareil, faute de pouvoir vérifier la valeur à remplacer.
+clients peuvent refuser de modifier les réglages de protection, les plages
+du tunnel fractionné ou la liaison d'un appareil, faute de pouvoir vérifier
+la valeur à remplacer.
 
-Une mise à jour redémarre le service s'il était en cours d'exécution. Une
-unité désactivée par l'administrateur le reste. Le redémarrage interrompt
+Une mise à jour redémarre le service s'il était en cours d'exécution. Elle
+démarre aussi un service activé que systemd ne relançait plus après des
+échecs répétés (`systemctl is-failed`), pour que la nouvelle version soit
+essayée. Un service arrêté reste arrêté et une unité désactivée par
+l'administrateur le reste. Le redémarrage interrompt
 le tunnel et conserve le kill switch s'il était armé. La reprise dépend du
 protocole et peut prendre plus de quelques secondes.
 
@@ -103,10 +133,10 @@ protocole et peut prendre plus de quelques secondes.
   reste manuel. Le service ne reprend pas ce tunnel seul. Pour qu'une
   reconnexion automatique soit tentée, laisser l'interface en cours
   d'exécution avec « Reconnexion automatique » activée. La reconnexion
-  nécessite un compte chargé et l'accès à l'API. Si le kill switch est
-  resté armé, l'interface doit aussi pouvoir confirmer que le serveur
-  sélectionné est celui du tunnel interrompu et qu'aucune migration
-  n'est en cours. Si l'interface a été quittée, si l'option
+  nécessite un compte chargé et l'accès à l'API. L'interface doit aussi
+  pouvoir confirmer que le serveur sélectionné est celui du tunnel
+  interrompu et qu'aucune migration n'est en cours, avec ou sans kill
+  switch. Si l'interface a été quittée, si l'option
   est désactivée ou si seule la commande est utilisée, vérifier
   `fuzevpn status` et relancer au besoin `fuzevpn connect --protocol openvpn`.
 
@@ -125,10 +155,27 @@ démarrage pour distinguer la reprise du tunnel d'une nouvelle connexion.
 
 ### Désinstallation et comptes système
 
-La désinstallation arrête le service si systemd tourne, désactive les unités
-et retire les règles réseau. Un échec de l'arrêt, de la désactivation ou du
-rechargement de systemd affiche la commande et son diagnostic, sans interrompre
-le retrait. Le refus explicite de `policy-rc.d` est respecté.
+Retirer les deux paquets :
+
+```sh
+sudo apt remove fuzevpn fuzevpn-core    # Debian, Ubuntu
+sudo dnf remove fuzevpn fuzevpn-core    # Fedora, EL
+```
+
+Seul le retrait de `fuzevpn-core` rétablit le réseau : il arrête le service
+si systemd tourne, désactive les unités et retire les règles réseau. Retirer
+`fuzevpn` seul (l'interface) laisse le service, un tunnel ouvert et un kill
+switch armé, qui revient au démarrage suivant de l'ordinateur. Quand les deux
+paquets ont été installés depuis leurs fichiers, `apt remove fuzevpn` et
+`dnf remove fuzevpn` gardent `fuzevpn-core`. Le script de retrait de
+l'interface le dit si le service est encore là, avec la commande qui libère
+le réseau (`fuzevpn disconnect`) et celle qui retire le service ; il ne lève
+pas la protection lui-même. Une logithèque graphique peut ne pas afficher ce
+message.
+
+Un échec de l'arrêt, de la désactivation ou du rechargement de systemd
+affiche la commande et son diagnostic, sans interrompre le retrait. Le refus
+explicite de `policy-rc.d` est respecté.
 Dans un chroot ou sur une autre racine (`dpkg --root`,
 `dnf --installroot`, construction d'image), les règles réseau sont celles du
 système en marche : le retrait n'y touche pas et efface seulement la
@@ -138,13 +185,16 @@ Le paquet crée aussi le compte système `fuzevpn-openvpn` (sans répertoire
 personnel, sans shell, dans aucun groupe que le sien), avant de démarrer ou
 de redémarrer le service : OpenVPN tourne sous ce compte, avec
 `CAP_NET_ADMIN` pour seule capacité, et non plus en root. Si le compte ne
-peut pas être créé, l'installation réussit quand même et le service lance
-OpenVPN en root comme avant, en le disant dans son journal (`journalctl -u
+peut pas être créé, l'installation réussit quand même en le signalant, avec la
+commande qui le crée, et le service lance OpenVPN en root comme avant, en le
+disant dans son journal (`journalctl -u
 fuzevpnd | grep 'OpenVPN is not confined'`). Rien ne change pour qui
 utilise le VPN ; `ps` montre seulement `openvpn` sous ce compte. Ce compte
-ne doit servir à rien d'autre : le service tue tous les processus qui
-tournent sous lui avant et après chaque connexion OpenVPN, pour que rien
-d'une session ne survive jusqu'à la suivante.
+ne doit servir à rien d'autre : le service tue tous les processus qu'il a
+lancés sous lui avant et après chaque connexion OpenVPN, pour que rien
+d'une session ne survive jusqu'à la suivante. Il les reconnaît à leur groupe de
+contrôle (cgroup), et ne touche pas au programme d'un conteneur qui aurait
+le même numéro d'uid.
 
 `fuzevpnd.service` tourne en root dans un bac à sable systemd, qui vaut aussi
 pour OpenVPN, `nft` et `modprobe` qu'il lance : capacités limitées à
@@ -157,7 +207,10 @@ dans `/etc`, ce qui donne root à qui l'écrit est en lecture seule :
 `modprobe.d`, `ssh`, sources APT et DNF... ; sous SELinux, `shadow`,
 `gshadow` et `selinux` ne le sont qu'avec le module SELinux du paquet RPM,
 voir plus bas), `/var/lib/fuzevpn`
-et `/run/fuzevpn`, seul périphérique `/dev/net/tun`, familles de sockets
+et `/run/fuzevpn`, répertoires personnels visibles en lecture seule (le
+service lit la date de création de celui d'un compte local pour reconnaître
+un compte recréé, et rien de ce qu'il contient), seul périphérique
+`/dev/net/tun`, familles de sockets
 UNIX, IPv4, IPv6 et netlink, filtre d'appels système `@system-service
 @module` plus `adjtimex` (lecture de l'état de synchronisation de l'horloge ;
 sans `CAP_SYS_TIME`, toute modification est refusée), `NoNewPrivileges`. Chaque directive est justifiée dans l'unité
@@ -184,23 +237,32 @@ qui vous confieriez l'administration du réseau.
 Sous SELinux (Fedora, EL), le paquet RPM installe aussi le module SELinux
 `fuzevpnd` (`semodule -X 200 -i /usr/share/selinux/packages/fuzevpnd.cil`,
 quelques secondes à la première installation et quand le module change).
-Il permet seulement à systemd de monter `/etc/shadow`, `/etc/gshadow` et
+Il permet à systemd de monter `/etc/shadow`, `/etc/gshadow` et
 `/etc/selinux` en lecture seule dans le bac à sable du service, ce que la
-politique d'origine refuse. Le générateur de l'unité
+politique d'origine refuse, et au générateur de l'unité de lire l'étiquette
+de ces chemins et le contexte du PID 1 et d'interroger la politique, là où
+elle donne aux générateurs un domaine à eux (Fedora 41 et suivantes, EL 10).
+Le générateur de l'unité
 (`/usr/lib/systemd/system-generators/fuzevpnd-generator`) n'ajoute ces
 chemins que là où la politique chargée le permet : `systemctl show -p
 DropInPaths fuzevpnd` nomme alors `50-security-files.conf`, et
 `semodule -l | grep -x fuzevpnd` dit si le module est installé. Si le
 module manque (`semodule` absent ou en échec, ce que l'installation
 signale), le service démarre quand même, ces trois chemins en écriture.
+Dans une image construite en une seule transaction, `fuzevpn-core` peut être
+configuré avant `selinux-policy` : sans `/etc/selinux/config`, l'installation
+ne tente rien et ne signale rien. Lancer alors dans l'image
+`semodule -n -X 200 -i /usr/share/selinux/packages/fuzevpnd.cil`.
 Pour retirer le module à la main : `sudo semodule -X 200 -r fuzevpnd && sudo
 systemctl daemon-reload` ; sans le `daemon-reload`, le prochain redémarrage
 du service échoue (`226/NAMESPACE`). La désinstallation du paquet le retire.
 
-`tools/unit-sandbox-test.sh` relance sur une machine donnée les essais du
-confinement d'OpenVPN et de `/etc` dans des unités transitoires qui portent
-les directives de l'unité ; à faire sur chaque distribution visée avant une
-version (il n'est pas lancé par la CI).
+`tools/unit-sandbox-test.sh` lance un binaire de test du service (confinement
+d'OpenVPN, compte recréé) dans des unités transitoires qui portent les
+directives de l'unité, puis y vérifie chaque chemin que le service lit ou
+écrit. La CI le lance à chaque changement sur Ubuntu 24.04, et un échec
+l'arrête ; le lancer aussi sur chaque autre distribution visée avant une
+version. Un chemin que le code nomme doit figurer dans la liste du script.
 
 Ce qui reste après la désinstallation :
 
@@ -210,14 +272,28 @@ Ce qui reste après la désinstallation :
   `sudo userdel fuzevpn-openvpn; sudo groupdel fuzevpn`.
 - `apt remove` garde la source APT et sa clé (`apt update` continue donc de
   fonctionner) ainsi que `/var/lib/fuzevpn` ; `apt purge` efface la source,
-  la clé et tout `/var/lib/fuzevpn`.
+  la clé et tout `/var/lib/fuzevpn`. Une réinstallation réactive les unités
+  et démarre le service, que ce répertoire ait été gardé ou effacé à la main.
 - `dnf remove` (ou `rpm -e`) retire la source, la clé et le module SELinux
   `fuzevpnd`, et efface les
   données de tous les comptes sous `/var/lib/fuzevpn/users`, dont les
   sessions, les clés privées WireGuard, AmneziaWG et OpenVPN, les profils
   en cache, les entrées furtives et la mémoire du réseau. Il garde les
-  réglages de la machine (`settings.json`). Pour tout effacer, utiliser
-  `sudo rm -rf /var/lib/fuzevpn`.
+  réglages de la machine (`settings.json`). Pour effacer aussi le reste de
+  l'état du service, utiliser `sudo rm -rf /var/lib/fuzevpn`.
+- dans le répertoire personnel de chaque compte qui a utilisé l'interface,
+  qu'aucun script de paquet ne touche : le journal de diagnostic
+  (`~/.local/state/fuzevpn/`) et, si le lancement à l'ouverture de session
+  était activé, `~/.config/autostart/com.fuzevpn.FuzeVPN.desktop`, qui relance
+  l'interface après une réinstallation. Chaque compte les retire avec :
+
+  ```sh
+  rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/fuzevpn" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/com.fuzevpn.FuzeVPN.desktop"
+  ```
+
+Une réinstallation rend aux anciens membres du groupe `fuzevpn`, s'il est
+resté, le droit de piloter le VPN.
 
 ## Dépôts
 
@@ -226,7 +302,8 @@ Arborescence publiée (exemple d'URL : `https://repo.fuzevpn.com`, à choisir) :
 ```text
 fuzevpn-archive-keyring.asc         clé publique
 apt/dists/stable/InRelease          index signés (reprepro)
-apt/pool/main/f/...                 paquets .deb
+apt/pool/main/f/...                 paquets .deb (dernière version et précédente)
+apt/kept-packages.asc               liste signée des .deb hors des index
 rpm/x86_64/repodata/repomd.xml.asc  index signés (createrepo_c + gpg)
 rpm/x86_64/*.rpm                    paquets signés (rpmsign)
 rpm/aarch64/...
@@ -245,7 +322,9 @@ identique à l'octet près, ligne de commentaire comprise : sinon dpkg pose une
 question sur ce fichier de configuration à l'installation, et une
 installation non interactive échoue (« end of file on stdin at conffile
 prompt »). `packaging/tests/run.sh` vérifie que le texte ci-dessous reste
-celui de `packaging/repo/fuzevpn.sources.in`.
+celui de `packaging/repo/fuzevpn.sources.in`. `Architectures` nomme
+l'architecture du paquet : sans cette ligne, un poste où `i386` est activée
+aussi affiche un avis à chaque `apt update`.
 
 Debian/Ubuntu :
 
@@ -254,12 +333,13 @@ sudo install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://repo.fuzevpn.com/fuzevpn-archive-keyring.asc \
   | sudo gpg --batch --yes --dearmor -o /etc/apt/keyrings/fuzevpn-archive-keyring.gpg
 sudo chmod 0644 /etc/apt/keyrings/fuzevpn-archive-keyring.gpg
-sudo tee /etc/apt/sources.list.d/fuzevpn.sources >/dev/null <<'EOF'
+sudo tee /etc/apt/sources.list.d/fuzevpn.sources >/dev/null <<EOF
 # FuzeVPN updates. Installed by the fuzevpn-core package.
 Types: deb
 URIs: https://repo.fuzevpn.com/apt
 Suites: stable
 Components: main
+Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/fuzevpn-archive-keyring.gpg
 EOF
 sudo apt update && sudo apt install fuzevpn
@@ -290,6 +370,11 @@ clé de signature est une des clés de ce fichier (il n'en contient qu'une hors
 trousseau APT qu'il installe : une clé de même empreinte mais exportée
 autrement (signatures différentes) donnerait un trousseau différent, et dpkg
 poserait de nouveau sa question sur `/etc/apt/keyrings/...`.
+
+Les instructions de 1.0.1 à 1.0.7 écrivaient la source APT sans la ligne
+`Architectures`. Si le paquet n'a encore jamais été installé, son `preinst`
+ajoute cette ligne au fichier resté identique à ces instructions, et dpkg ne
+pose pas de question. S'il l'a été, dpkg remplace lui-même le fichier.
 
 ### Mise à jour depuis 1.0.0
 
@@ -349,13 +434,26 @@ gpg --armor --export-secret-keys <empreinte> > /chemin/hors/projet/fuzevpn-repo-
   automatique, la placer dans le secret GitHub `REPO_SIGNING_KEY` de
   l'environnement `release`, et en garder une copie de secours hors ligne.
 - Une perte de la clé privée oblige à diffuser une nouvelle clé par une
-  version installée à la main. Avant l'expiration (5 ans ci-dessus),
-  prolonger la clé et republier la clé publique dans une version : c'est la
-  copie livrée dans les paquets qui compte, et APT refuse un dépôt signé par
-  une clé qu'elle donne pour expirée. `tools/publish-repos.sh` avertit
-  60 jours avant l'expiration de la copie du projet, et refuse de publier
-  une arborescence signée par une clé que cette copie donne pour expirée ou
-  révoquée.
+  version installée à la main.
+- La clé expire (5 ans ci-dessus). Commencer une [rotation](#rotation-de-la-clé)
+  vers une nouvelle clé au moins un an avant : les postes restés sur une
+  version antérieure ont ce délai pour recevoir la nouvelle clé.
+  `tools/publish-repos.sh` avertit 18 mois avant l'expiration de la copie du
+  projet, et refuse de publier une arborescence signée par une clé que cette
+  copie donne pour expirée ou révoquée.
+- Prolonger la même clé ne remplace pas la rotation. Sous APT, la copie livrée
+  dans les paquets compte seule, et une version qui livre la clé prolongée
+  suffit. dnf 4 (RHEL, AlmaLinux et Rocky) garde la première copie qu'il a
+  importée dans le trousseau du dépôt : il passe une clé dont il connaît déjà
+  l'identifiant, et refuse les index à l'échéance d'origine, avec toute
+  commande dnf qui les lit. La base de rpm garde aussi la première copie.
+  C'est ce que dit le code de libdnf et de rpm ; ni dnf 4 ni dnf 5 n'ont été
+  essayés avec une clé prolongée.
+- Après une prolongation, l'export précédent de la clé privée porte encore
+  l'ancienne échéance : exporter de nouveau la clé privée, remplacer le secret
+  `REPO_SIGNING_KEY` et la copie hors ligne. Sinon, une fois cette échéance
+  passée, le job `publish` ne peut plus signer et s'arrête avant d'avoir rien
+  écrit, avec un message qui nomme ce secret.
 
 ### Rotation de la clé
 
@@ -395,8 +493,8 @@ des clés du fichier. Une rotation prend donc trois versions :
    (`gpg --armor --export <nouvelle> > ...`). Les RPM signés par l'ancienne
    clé ne sont alors plus vérifiables : les supprimer du bucket avant de
    publier (`rclone delete r2:<bucket>/rpm/<arch>/<fichier>`), sinon la
-   publication s'arrête sur « bad or missing signature ». Le dépôt APT ne
-   garde que la dernière version et n'a rien à nettoyer.
+   publication s'arrête sur « bad or missing signature ». Le dépôt APT n'a
+   rien à nettoyer : seuls ses index sont signés, à chaque publication.
 
 Sur les postes, l'ancienne clé disparaît du trousseau APT avec la mise à jour
 vers N+k. Côté RPM, elle reste dans la base de rpm, où elle vaut pour tous les
@@ -495,12 +593,15 @@ n'est pas celle qui a été signée :
 
 - APT : signature d'`InRelease` (seul le texte que couvre la signature est
   lu), index comparés aux sommes qu'il signe, puis chaque fichier de `pool/`
-  comparé aux sommes de ces index. Un fichier en trop (sauf un paquet du
-  job identique octet pour octet, écarté avec un avertissement), manquant ou
-  modifié arrête la publication ;
+  comparé aux sommes de ces index et de la liste signée
+  `apt/kept-packages.asc` (« Version précédente sous APT »). Un fichier en
+  trop (sauf un paquet du job identique octet pour octet, écarté avec un
+  avertissement), manquant dans les index ou modifié arrête la publication ;
 - DNF : chaque RPM est signé par la clé du dépôt et porte le nom que lui
   donne son en-tête (nom, version, release, architecture), et `rpm/` ne
-  contient que ces paquets et `repodata/`, sous `x86_64` et `aarch64` ;
+  contient que ces paquets et `repodata/`, sous `x86_64` et `aarch64`. Quand
+  le job contient des RPM, chaque RPM trouvé doit aussi être nommé par les
+  index trouvés avec lui, ou être un paquet du job ;
 - dans les deux dépôts, seuls `fuzevpn-core` et `fuzevpn` sont admis, sans
   époque dans la version. La liste est `PUBLISHED_PACKAGES` dans le script :
   y ajouter tout nouveau paquet avant sa première publication ; un nom n'en
@@ -510,8 +611,8 @@ n'est pas celle qui a été signée :
 
 Rien d'autre n'est repris du bucket. La base reprepro est reconstruite à
 partir du pool vérifié et les index DNF à partir des paquets vérifiés ; un
-`apt/db`, un `apt/conf` ou un `repodata/` trouvés dans l'arborescence ne sont
-pas lus, et `apt/db` et `apt/conf`, que les publications précédentes
+`apt/db` ou un `apt/conf` trouvés dans l'arborescence ne sont pas lus, un
+`repodata/` ne sert qu'à refuser des RPM qu'il ne nomme pas, et `apt/db` et `apt/conf`, que les publications précédentes
 laissaient dans le bucket, en sont retirés. À la fin, chaque paquet des index
 APT est soit un paquet déjà signé, soit un paquet du job, et chaque paquet du
 job est bien la version que l'index contient (le script s'arrête si l'index
@@ -519,26 +620,27 @@ en contient déjà une plus récente).
 
 Un refus (« is not the one of the signed indexes », « are not the ones
 InRelease signs », « is not the text InRelease signs », « unexpected ... »,
-« is not named after its header ») signale un bucket qui n'est plus celui de
+« is not named after its header », « are in no index ») signale un bucket qui n'est plus celui de
 la dernière publication : chercher d'où vient l'écart avant de le corriger.
 Deux causes ne sont pas une intrusion :
 
-- **un envoi interrompu.** Si seuls les paquets étaient partis, relancer le
-  job `publish` seul (« Re-run failed jobs », qui reprend les mêmes
-  artefacts) suffit, même pour une première publication : le script écarte
-  du pool les fichiers identiques, octet pour octet, aux paquets du job.
-  Sinon l'erreur liste (lignes `>`) les fichiers du pool que les index ne
-  nomment pas : ceux de la version précédente, à comparer aux `SHA256SUMS`
-  de sa release, ou ceux de la publication interrompue, qui n'a pas de
-  release (l'étape « GitHub release » suit l'envoi dans le même job) et se
-  comparent aux `SHA256SUMS-amd64` et `SHA256SUMS-arm64` des artefacts
-  `packages-*` de son exécution. Les supprimer
-  (`rclone delete r2:<bucket>/apt/<chemin>`), puis relancer. Si ce sont les
-  index que le script refuse (« are not the ones InRelease signs », « is not
+- **un envoi interrompu.** Si seuls les paquets étaient partis, ou s'il ne
+  restait que les suppressions, relancer le job `publish` seul (« Re-run
+  failed jobs », qui reprend les mêmes artefacts) suffit, même pour une
+  première publication : le script écarte du pool les fichiers identiques,
+  octet pour octet, aux paquets du job. Si cette version est abandonnée au
+  profit d'une autre, la publication suivante refuse les paquets qu'elle a
+  laissés, d'abord les `.deb` (lignes `>`), puis les RPM (« are in no
+  index »). Cette version n'a pas de release (l'étape « GitHub release » suit
+  l'envoi dans le même job) : comparer les `.deb` aux `SHA256SUMS-amd64` et
+  `SHA256SUMS-arm64` des artefacts `packages-*` de son exécution. Supprimer
+  ses fichiers des deux dépôts (`rclone delete r2:<bucket>/apt/<chemin>`,
+  puis `rclone delete r2:<bucket>/rpm/<arch>/<fichier>` pour `x86_64` et
+  `aarch64`), puis relancer. Si ce sont les index que le script refuse (« are not the ones InRelease signs », « is not
   the text InRelease signs », « bad signature », ou « InRelease is missing »
   sur un bucket qui n'avait pas encore d'index APT), supprimer `apt/` du
-  bucket juste avant de relancer (`rclone purge r2:<bucket>/apt`) : le dépôt
-  APT ne garde que la dernière version et se reconstruit avec les paquets du
+  bucket juste avant de relancer (`rclone purge r2:<bucket>/apt`) : les index APT ne
+  nomment que la dernière version et se reconstruisent avec les paquets du
   job, mais les clients APT voient des erreurs entre-temps. Une ligne `<`
   (fichier signé manquant ou modifié) ou tout autre écart que ceux-ci n'est
   pas un envoi interrompu ;
@@ -558,6 +660,23 @@ d'un contenu légitime, et la marche à suivre est celle d'une
 [clé compromise](#clé-compromise). Avant la première publication avec ce
 script, comparer les fichiers de `apt/pool` et de `rpm/` du bucket aux
 `SHA256SUMS` signés des releases GitHub.
+
+### Version précédente sous APT
+
+Les index APT ne nomment que la dernière version de chaque paquet. Le bucket
+garde aussi les `.deb` de la précédente jusqu'à la publication suivante : un
+poste dont les listes datent d'avant une publication peut encore télécharger
+ce qu'elles nomment. Avec des listes plus anciennes, `apt install` et
+`apt upgrade` s'arrêtent sur un fichier introuvable ; `sudo apt update` les
+remet à jour. Côté DNF, toutes les versions restent dans les index.
+
+`apt/kept-packages.asc`, signé par la clé du dépôt, donne le chemin et la
+somme SHA-256 des fichiers que les index ne nomment plus et que le bucket peut
+encore contenir : ceux que cette publication garde, et ceux qu'elle supprime
+à la fin de son envoi. Il part avec les paquets, avant les index, et couvre
+donc le pool à chaque étape de l'envoi. Une liste absente ou altérée, comme un
+fichier gardé modifié, arrête la publication suivante. Ne pas ajouter ni
+remettre de `.deb` à la main dans le bucket.
 
 ### Cache des index
 
@@ -582,9 +701,10 @@ publication refuse plusieurs fichiers d'un même paquet pour une même
 architecture et un même format. Il refuse aussi un `.deb` plus ancien
 que la version de l'index (« did not enter the APT index »).
 
-Pour chaque architecture APT qui propose l'interface, le dépôt final doit
-contenir la version exacte de `fuzevpn-core` demandée par `fuzevpn`. Publier
-les deux paquets ensemble quand cette version change. Un dépôt qui ne
+Pour chaque architecture qui propose l'interface, sous APT comme sous DNF, la
+version la plus récente de `fuzevpn` dans le dépôt final doit demander
+exactement la version la plus récente de `fuzevpn-core`. Publier les deux
+paquets ensemble quand cette version change. Un dépôt qui ne
 propose que le service accepte toujours les lots du service seul. En cas
 d'incompatibilité, le script s'arrête avant le remplacement de l'index et
 avant tout envoi.
@@ -614,11 +734,23 @@ protections (« Publication »).
 
 Pour chaque version :
 
-1. Passer la version dans `pubspec.yaml` (`X.Y.Z+N`, `N` augmenté de 1) et
+1. Chercher les correctifs de sécurité parus depuis la version précédente :
+   - Go : <https://go.dev/doc/devel/release>. Porter la ligne `toolchain` de
+     `daemon/go.mod` à la dernière version de la série : la CI compile avec
+     elle, et sa bibliothèque standard entre dans les deux binaires.
+   - modules Go : lancer le workflow « Advisories » (`gh workflow run
+     advisories.yml`), ou, dans `daemon/`, `go run
+     golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/fuzevpnd ./cmd/fuzevpn`.
+     Lire aussi les avis de Xray-core, dont le dépôt porte une copie.
+   - Flutter et Dart : <https://github.com/dart-lang/sdk/security/advisories>
+     et <https://github.com/flutter/flutter/security/advisories>. Seule la
+     dernière série stable reçoit des correctifs. Un changement de série se
+     vérifie avec la CI entière et les parcours manuels de l'interface.
+2. Passer la version dans `pubspec.yaml` (`X.Y.Z+N`, `N` augmenté de 1) et
    dans `lib/brand_config.dart`, sur `main`.
-2. Vérifier les protections (commandes de « Publication »).
-3. Pousser l'étiquette annotée `vX.Y.Z` sur ce commit.
-4. Faire les [parcours manuels](developpement.md#ce-que-les-tests-ne-couvrent-pas)
+3. Vérifier les protections (commandes de « Publication »).
+4. Pousser l'étiquette annotée `vX.Y.Z` sur ce commit.
+5. Faire les [parcours manuels](developpement.md#ce-que-les-tests-ne-couvrent-pas)
    sur les paquets de cette étiquette (machine réelle ou VM, avec un compte
    de test).
-5. Approuver ensuite le job `publish` de l'environnement `release`.
+6. Approuver ensuite le job `publish` de l'environnement `release`.

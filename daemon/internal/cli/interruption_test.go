@@ -10,6 +10,7 @@ import (
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/api"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
+	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 )
 
 // Bench I1, H5 and I3: the tunnel is lost while no window is open, and the
@@ -42,6 +43,18 @@ func TestStatusTellsWhatHappensAfterALostConnection(t *testing.T) {
 			map[string]any{"protection": blocked, "tunnel": nil, "autoConnect": false, "reconnecting": false, "connectionLost": true},
 			[]string{"Connection:", "lost and not reconnected by the service", "run fuzevpn connect to reconnect", "fuzevpn disconnect to restore the normal connection"},
 			[]string{"reconnecting by itself"},
+		},
+		{
+			"lost, and another connection being prepared",
+			map[string]any{"protection": blocked, "tunnel": nil, "autoConnect": false, "reconnecting": false, "connectionLost": true, "preparing": true},
+			[]string{"Connecting"},
+			[]string{"Connection:", "fuzevpn connect"},
+		},
+		{
+			"lost, and the next tunnel starting",
+			map[string]any{"protection": blocked, "tunnel": map[string]any{"protocol": "wireguard", "connected": false}, "autoConnect": false, "reconnecting": false, "connectionLost": true},
+			[]string{"Connecting"},
+			[]string{"Connection:", "fuzevpn connect"},
 		},
 		{
 			"connected again",
@@ -86,8 +99,8 @@ func TestStatusTellsWhatHappensAfterALostConnection(t *testing.T) {
 // wants it: every connection carries the automatic reconnection setting.
 func TestConnectionCarriesTheAutomaticReconnectionSetting(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		sec := security{KillSwitch: true, DNSProtection: true, WebRTCProtection: true, AutoReconnect: enabled}
-		args := protectionArgs(sec, splitTunnel{Version: 1})
+		sec := prefs.Security{KillSwitch: true, DNSProtection: true, WebRTCProtection: true, AutoReconnect: enabled}
+		args := protectionArgs(sec, prefs.Split{Version: 1})
 		if got, ok := args["autoReconnect"].(bool); !ok || got != enabled {
 			t.Errorf("autoReconnect = %v (%v), want %v", args["autoReconnect"], ok, enabled)
 		}

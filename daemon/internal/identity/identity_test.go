@@ -17,7 +17,12 @@ import (
 )
 
 func TestWireGuardIdentityBinding(t *testing.T) {
-	v, _ := vault.New(t.TempDir())
+	v, err := vault.New(t.TempDir(), vault.WithAccountLookup(func(uint32) (vault.Account, error) {
+		return vault.Account{Name: "alice", Local: true}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := WireGuardStore{Vault: v}
 	created, err := store.Create(1000, "account-1")
 	if err != nil {

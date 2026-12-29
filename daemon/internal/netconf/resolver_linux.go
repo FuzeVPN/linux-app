@@ -314,17 +314,14 @@ func (l markedLookup) lookup(ctx context.Context, host string, mark uint32, keep
 func lookupServer(ctx context.Context, pace lookupPace, dial markedDial, host string, mark uint32, server string, keep func(netip.Addr) bool) ([]netip.Addr, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dial(ctx, mark, network, server)
-		},
+	exchange := func(ctx context.Context, network string) (net.Conn, error) {
+		return dial(ctx, mark, network, server)
 	}
 	families := []string{"ip4", "ip6"}
 	answers := make(chan lookupAnswer, len(families))
 	for _, family := range families {
 		go func() {
-			addrs, err := lookupFamily(ctx, pace, resolver, family, host)
+			addrs, err := lookupFamily(ctx, pace, exchange, family, host)
 			answers <- lookupAnswer{addrs, err}
 		}()
 	}
@@ -363,11 +360,20 @@ func lookupServer(ctx context.Context, pace lookupPace, dial markedDial, host st
 	return result, nil
 }
 
-// lookupFamily asks for one family and sends the query again when no answer
-// came in time. An answer, even a negative one, is never asked again.
-func lookupFamily(ctx context.Context, pace lookupPace, resolver *net.Resolver, family, host string) ([]netip.Addr, error) {
+// lookupFamily asks for one family, through the connections dial opens to one
+// server, and sends the query again when no answer came in time. An answer,
+// even a negative one, is never asked again (serverExchange).
+//
+// The resolver of Go follows /etc/resolv.conf, its search list included: the
+// final dot keeps to the name asked for. A wildcard in the domain of the
+// network would otherwise answer for a name its server refused.
+func lookupFamily(ctx context.Context, pace lookupPace, dial func(ctx context.Context, network string) (net.Conn, error), family, host string) ([]netip.Addr, error) {
+	if !strings.HasSuffix(host, ".") {
+		host += "."
+	}
 	var err error
 	for try := 0; try < pace.tries; try++ {
+		resolver := &net.Resolver{PreferGo: true, Dial: (&serverExchange{dial: dial}).connect}
 		attempt, cancel := context.WithTimeout(ctx, pace.try)
 		var addrs []netip.Addr
 		addrs, err = resolver.LookupNetIP(attempt, family, host)
@@ -384,4 +390,49 @@ func lookupFamily(ctx context.Context, pace lookupPace, resolver *net.Resolver, 
 		}
 	}
 	return nil, err
+}
+
+// serverExchange opens the connections of one query for the resolver of Go,
+// all to the same server. After a SERVFAIL that resolver asks again for each
+// server and each attempt of /etc/resolv.conf: once this server has answered,
+// it gets no other connection. Used by one lookup at a time.
+type serverExchange struct {
+	dial     func(ctx context.Context, network string) (net.Conn, error)
+	network  string // of the last connection
+	answered bool   // the server answered on it
+}
+
+func (e *serverExchange) connect(ctx context.Context, network, _ string) (net.Conn, error) {
+	// Only a truncated datagram is asked again, over TCP.
+	if e.answered && !(e.network == "udp" && network == "tcp") {
+		return nil, errors.New("the DNS server gave no usable answer")
+	}
+	e.network, e.answered = network, false
+	conn, err := e.dial(ctx, network)
+	if err != nil {
+		return nil, err
+	}
+	noted := answerConn{conn, &e.answered}
+	// The resolver frames its messages after the type of the connection.
+	if packets, ok := conn.(net.PacketConn); ok {
+		return struct {
+			answerConn
+			net.PacketConn
+		}{noted, packets}, nil
+	}
+	return noted, nil
+}
+
+// answerConn notes that something was read from its connection.
+type answerConn struct {
+	net.Conn
+	answered *bool
+}
+
+func (c answerConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err == nil {
+		*c.answered = true
+	}
+	return n, err
 }

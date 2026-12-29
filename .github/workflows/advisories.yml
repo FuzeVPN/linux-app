@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# Known vulnerabilities of the Go code compiled into the service and the
+# command: the standard library of the toolchain line of daemon/go.mod and the
+# modules of daemon/go.sum. Separate from linux.yml: an advisory published
+# today must not fail an unrelated change, nor hold back a corrected release.
+#
+# The actions are pinned as in linux.yml.
+name: Advisories
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOVULNCHECK_VERSION: v1.11.0
+
+jobs:
+  go:
+    name: Go standard library and modules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: govulncheck
+        working-directory: daemon
+        run: |
+          go version
+          GOTOOLCHAIN=auto go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"
+          "$(go env GOPATH)/bin/govulncheck" ./cmd/fuzevpnd ./cmd/fuzevpn

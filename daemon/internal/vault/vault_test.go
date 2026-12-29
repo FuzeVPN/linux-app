@@ -109,8 +109,9 @@ func TestJudge(t *testing.T) {
 		{"directory-service account unreachable", carol, false, true, owner{}, unverified},
 		{"directory-service uid reused", carol, false, true, owner{Name: "dave"}, erase},
 		{"account moved to a directory service", alice, false, true, owner{Name: "alice"}, record},
-		{"uid without account then created", none, false, true, owner{Name: "bob", Local: true}, erase},
-		{"uid without account", none, false, true, owner{}, keep},
+		{"nameless record, local account created", none, false, true, owner{Name: "bob", Local: true}, erase},
+		{"nameless record, still no account", none, false, true, owner{}, unverified},
+		{"nameless record, directory service back", none, false, true, owner{Name: "carol"}, record},
 		{"damaged owner record", nil, true, true, owner{Name: "alice", Local: true}, erase},
 	}
 	for _, c := range cases {
@@ -194,9 +195,17 @@ func TestStartupPurgesRemovedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A uid that never had an account used the vault (empty owner name).
-	if err := v.WriteJSON(1008, storeRecord, map[string]string{"theme_mode": "dark"}); err != nil {
-		t.Fatal(err)
+	// The empty directory of a uid without account, and records an earlier
+	// version accepted while their account did not resolve (empty name).
+	for _, uid := range []uint32{1008, 1009} {
+		if err := os.MkdirAll(filepath.Join(root, strconv.FormatUint(uint64(uid), 10)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{ownerRecord: `{"name":""}`, storeRecord: `{"access_token":"t"}`} {
+		if err := os.WriteFile(userPath(root, 1009, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// While the service was stopped: alice removed, carol's directory
@@ -224,6 +233,7 @@ func TestStartupPurgesRemovedAccounts(t *testing.T) {
 		1005: "legacy directory of an existing account",
 		1006: "failed lookup",
 		1007: "existing account",
+		1009: "records of an account that did not resolve",
 	}
 	for uid, why := range kept {
 		if !exists(t, userPath(root, uid, storeRecord)) {
@@ -309,16 +319,127 @@ func TestLegacyDirectoryOfUnresolvedAccount(t *testing.T) {
 	}
 }
 
-// TestUIDWithoutAccountUsesVault: a process running under a uid that no
-// account has (containers, sudo -u '#5000') still gets its own directory.
-func TestUIDWithoutAccountUsesVault(t *testing.T) {
+// TestUnresolvedUIDGetsNoDirectory: the first access of an account while its
+// directory service answers "no such account" is refused, not recorded under
+// no name: what it stored would be erased once the account resolves again.
+func TestUnresolvedUIDGetsNoDirectory(t *testing.T) {
+	root := t.TempDir()
 	accounts := newFakeAccounts()
-	s := NewStore(newTestVault(t, t.TempDir(), accounts))
-	if err := s.Write(5000, "theme_mode", "dark"); err != nil {
+	s := NewStore(newTestVault(t, root, accounts))
+	const uid = 70001
+	directory := filepath.Join(root, strconv.Itoa(uid))
+	refused := func(when string) {
+		t.Helper()
+		if err := s.Write(uid, "access_token", "session"); !errors.Is(err, ErrAccountUnverified) {
+			t.Fatalf("%s: write: %v", when, err)
+		}
+		if _, _, err := s.Read(uid, "access_token"); !errors.Is(err, ErrAccountUnverified) {
+			t.Fatalf("%s: read: %v", when, err)
+		}
+	}
+	refused("no directory")
+	if exists(t, directory) {
+		t.Fatal("a directory was left for a uid that does not resolve")
+	}
+
+	accounts.set(uid, "carol", false)
+	if err := s.Write(uid, "access_token", "session"); err != nil {
 		t.Fatal(err)
 	}
-	if value, ok, err := s.Read(5000, "theme_mode"); err != nil || !ok || value != "dark" {
+	if value, ok, err := s.Read(uid, "access_token"); err != nil || !ok || value != "session" {
 		t.Fatalf("got %q %v %v", value, ok, err)
+	}
+
+	// Records an earlier version accepted under no name come back too.
+	if err := os.WriteFile(userPath(root, uid, ownerRecord), []byte(`{"name":""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accounts.remove(uid)
+	refused("nameless record")
+	accounts.set(uid, "carol", false)
+	if value, ok, err := s.Read(uid, "access_token"); err != nil || !ok || value != "session" {
+		t.Fatalf("records under no name: %q %v %v", value, ok, err)
+	}
+
+	// An owner record that cannot be read leaves nothing under no name either.
+	if err := os.WriteFile(userPath(root, uid, ownerRecord), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accounts.remove(uid)
+	refused("damaged owner record")
+	if exists(t, directory) {
+		t.Fatal("a directory was left after the damaged one was erased")
+	}
+}
+
+// TestAccountResolvedAfterStartupIsServed: at boot, getent answers "no such
+// account" for the accounts of a directory service that does not run yet. The
+// records are served soon after it does, not when a positive answer expires.
+func TestAccountResolvedAfterStartupIsServed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the getent stub is a shell script")
+	}
+	dir, root := t.TempDir(), t.TempDir()
+	passwd := filepath.Join(dir, "passwd")
+	if err := os.WriteFile(passwd, []byte(passwdFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// getent appends a line to calls, then answers for carol once ready exists.
+	calls, ready := filepath.Join(dir, "calls"), filepath.Join(dir, "ready")
+	getent := filepath.Join(dir, "getent")
+	if err := os.WriteFile(getent, []byte("#!/bin/sh\necho >> '"+calls+"'\n"+
+		"[ -e '"+ready+"' ] || exit 2\necho carol:x:70001:70001::/home/carol:/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() int {
+		data, _ := os.ReadFile(calls)
+		return strings.Count(string(data), "\n")
+	}
+	accounts := newSystemAccounts()
+	accounts.passwd, accounts.getent = passwd, getent
+	if accounts.absentTTL > 2*time.Second {
+		t.Fatalf("\"no such account\" is believed for %v", accounts.absentTTL)
+	}
+	// Waiting would only slow the test down: the entry is made older instead.
+	age := func(by time.Duration) {
+		accounts.mu.Lock()
+		defer accounts.mu.Unlock()
+		entry := accounts.cache[70001]
+		entry.at = entry.at.Add(-by)
+		accounts.cache[70001] = entry
+	}
+	v, err := New(root, WithAccountLookup(accounts.lookup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "70001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{ownerRecord: `{"name":"carol"}`, storeRecord: `{"access_token":"session"}`} {
+		if err := os.WriteFile(userPath(root, 70001, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v.PurgeRemovedAccounts()
+	s := NewStore(v)
+	if _, _, err := s.Read(70001, "access_token"); !errors.Is(err, ErrAccountUnverified) {
+		t.Fatalf("got %v", err)
+	}
+	if n := asked(); n != 1 {
+		t.Fatalf("getent ran %d times for two lookups in a row", n)
+	}
+
+	if err := os.WriteFile(ready, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	age(accounts.absentTTL)
+	if value, ok, err := s.Read(70001, "access_token"); err != nil || !ok || value != "session" {
+		t.Fatalf("the account resolves: %q %v %v", value, ok, err)
+	}
+	// A positive answer is kept for longer.
+	age(accounts.absentTTL)
+	if _, _, err := s.Read(70001, "access_token"); err != nil || asked() != 2 {
+		t.Fatalf("%v, getent ran %d times, want 2", err, asked())
 	}
 }
 

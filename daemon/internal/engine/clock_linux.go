@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,10 +85,44 @@ var procRoot = "/proc"
 
 // timeDaemonNames are the process names (comm, at most 15 characters) of
 // the daemons that clear STA_UNSYNC once they have synchronized the clock:
-// systemd-timesyncd, chrony, and ntpd (ntp, NTPsec, OpenNTPD, BusyBox).
-var timeDaemonNames = map[string]bool{"systemd-timesyn": true, "chronyd": true, "ntpd": true}
+// systemd-timesyncd, chrony, ntpd (ntp, NTPsec, OpenNTPD, BusyBox) and
+// ntpd-rs.
+var timeDaemonNames = map[string]bool{"systemd-timesyn": true, "chronyd": true, "ntpd": true, "ntp-daemon": true}
 
-// timeDaemonRunning reports whether a time daemon runs. Without one (many
+// processOwner returns the account that the process of a /proc directory
+// runs as: the higher of its real and effective uids. A setuid program such as
+// su is root by its effective uid alone, its real one is the user who started
+// it. The owner of the directory only tells the effective one.
+func processOwner(dir string) (uint32, bool) {
+	status, err := os.ReadFile(filepath.Join(dir, "status"))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(status), "\n") {
+		// Real, effective, saved and file system uids.
+		uids, found := strings.CutPrefix(line, "Uid:")
+		if !found {
+			continue
+		}
+		fields := strings.Fields(uids)
+		if len(fields) < 2 {
+			return 0, false
+		}
+		real, realErr := strconv.ParseUint(fields[0], 10, 32)
+		effective, effectiveErr := strconv.ParseUint(fields[1], 10, 32)
+		if realErr != nil || effectiveErr != nil {
+			return 0, false
+		}
+		return uint32(max(real, effective)), true
+	}
+	return 0, false
+}
+
+// timeDaemonRunning reports whether a time daemon runs, as root or as a
+// system account: any program may take its name (a symbolic link is enough).
+// This leaves out what a user starts, setuid programs included as long as
+// they keep the real uid of the user; one that also gives it up before it
+// waits for the user would still pass. Without a time daemon (many
 // virtual machines and containers, a system set by hand), STA_UNSYNC stays
 // set forever and says nothing about the clock: taking it as a sign would
 // blame the clock for every handshake that times out, and keep the clients
@@ -107,7 +142,11 @@ func timeDaemonRunning() bool {
 		if err != nil {
 			continue
 		}
-		if timeDaemonNames[strings.TrimSpace(string(comm))] {
+		if !timeDaemonNames[strings.TrimSpace(string(comm))] {
+			continue
+		}
+		uidMin, _ := loginUIDRange()
+		if uid, ok := processOwner(filepath.Join(procRoot, name)); ok && uid < uidMin {
 			return true
 		}
 	}
@@ -150,6 +189,7 @@ func (e *Engine) clockSuspect(uid uint32) string {
 // network_unavailable when this computer is offline, then fallback
 // (tunnel_handshake_timeout).
 func (e *Engine) handshakeFailure(ctx context.Context, uid uint32, fallback *ipc.Error) *ipc.Error {
+	logForeignUplink()
 	if portal := e.portalOr(ctx, nil); portal != nil {
 		return portal
 	}
@@ -168,9 +208,11 @@ func (e *Engine) handshakeFailure(ctx context.Context, uid uint32, fallback *ipc
 // phase. A server certificate that the local verification refused for its
 // dates (not yet valid, or expired) points at the clock of this computer, so
 // it gets the code of contract C8. A server that never answered, a
-// connection that timed out and a TLS negotiation that failed are what a
-// sign-in page holding the network looks like: the portal probe decides
-// first (contract C7), as for a WireGuard handshake that timed out. log is
+// connection that timed out, wherever it was, and a TLS negotiation that
+// failed are what a sign-in page holding the network looks like: the portal probe decides
+// first (contract C7), as for a WireGuard handshake that timed out. A server
+// that fell silent once it had the certificate of this device is not
+// suspected of refusing it while this computer is offline. log is
 // the output of that OpenVPN process (ovpn.Process.RecentLog).
 func (e *Engine) openVPNFailure(ctx context.Context, code string, log []string) *ipc.Error {
 	if code == "openvpn_certificate_validation_failed" && ovpn.CertificateDateRefused(log) {
@@ -178,10 +220,15 @@ func (e *Engine) openVPNFailure(ctx context.Context, code string, log []string) 
 		return errClockUnsynchronized
 	}
 	switch code {
-	case "openvpn_no_server_response", "openvpn_connection_timeout", "openvpn_tls_handshake_failed":
+	case "openvpn_no_server_response", "openvpn_connection_timeout", "openvpn_client_certificate_unconfirmed", "openvpn_tls_handshake_failed":
+		logForeignUplink()
 		if portal := e.portalOr(ctx, nil); portal != nil {
 			return portal
 		}
 	}
-	return &ipc.Error{Code: code, Message: "The OpenVPN connection failed."}
+	failure := &ipc.Error{Code: code, Message: "The OpenVPN connection failed."}
+	if code == "openvpn_client_certificate_unconfirmed" {
+		return e.offlineOr(ctx, failure)
+	}
+	return failure
 }

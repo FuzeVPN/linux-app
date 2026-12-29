@@ -59,8 +59,7 @@ const tempPrefix = ".tmp-"
 // damagedSuffix follows the record name of a damaged record set aside.
 const damagedSuffix = ".damaged-"
 
-// owner is the content of ownerRecord. An empty Name records a uid that no
-// account had when the directory was created.
+// owner is the content of ownerRecord.
 //
 // Pending marks a directory created before owners were recorded whose uid
 // did not resolve when it was first checked: its account may be a removed
@@ -68,7 +67,8 @@ const damagedSuffix = ".damaged-"
 // getent reports every account of SSSD, LDAP or systemd-homed as missing
 // until their daemon runs). It is kept but not served; a local account that
 // gets the uid (useradd) has it erased, an account of a directory service
-// adopts it.
+// adopts it. An empty Name, which earlier versions recorded for a uid that
+// did not resolve at its first access, is the same case.
 //
 // Home and Since tell a local account from a later one of the same name and
 // uid: Home is the home directory the account had at Since (Unix
@@ -94,6 +94,8 @@ type homeMark struct {
 type Vault struct {
 	root   string
 	lookup AccountLookup
+	// known is lookup without any wait (Known).
+	known AccountLookup
 	// home returns the mark of a home directory, false when it cannot tell.
 	home func(path string) (homeMark, bool)
 	mu   sync.Mutex
@@ -104,7 +106,7 @@ type Option func(*Vault)
 
 // WithAccountLookup replaces the system account lookup (tests).
 func WithAccountLookup(lookup AccountLookup) Option {
-	return func(v *Vault) { v.lookup = lookup }
+	return func(v *Vault) { v.lookup, v.known = lookup, lookup }
 }
 
 // New returns a vault rooted at dir (normally /var/lib/fuzevpn/users). It
@@ -116,15 +118,24 @@ func New(root string, opts ...Option) (*Vault, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(root, 0o700); err != nil {
+	info, err := os.Stat(root)
+	if err != nil {
 		return nil, err
 	}
-	v := &Vault{root: root, lookup: newSystemAccounts().lookup, home: (&homeProbe{stat: statHome}).mark}
+	// Nothing is written when nothing changes: on a file system mounted
+	// read-only, the early-boot kill switch must still be applied.
+	if info.Mode().Perm() != 0o700 {
+		if err := os.Chmod(root, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	accounts := newSystemAccounts()
+	v := &Vault{root: root, lookup: accounts.lookup, known: accounts.known, home: (&homeProbe{stat: statHome}).mark}
 	for _, opt := range opts {
 		opt(v)
 	}
 	for _, uid := range v.uids() {
-		removeTemporaries(v.dir(uid))
+		RemoveTemporaries(v.dir(uid))
 	}
 	return v, nil
 }
@@ -183,9 +194,10 @@ func (v *Vault) purgeLocked(uid uint32, current owner) {
 	}
 	verdict := judge(recorded, err != nil, holdsRecords(dir), current)
 	switch {
-	case verdict == erase || ((verdict == keep || verdict == record) && current.Name == ""):
+	case verdict == erase || (verdict == record && current.Name == ""):
 		// Nothing may outlive the account: its records go, and a later
-		// account with the same uid starts from an empty directory.
+		// account with the same uid starts from an empty directory. So does
+		// an empty directory that belongs to nobody.
 		if err := os.RemoveAll(dir); err != nil {
 			slog.Error("records of a removed account not erased", "uid", uid, "error", err)
 		} else {
@@ -214,23 +226,29 @@ func previousName(recorded *owner) string {
 // identify returns the owner a directory of uid must record now, or an error
 // when the system cannot tell.
 func (v *Vault) identify(uid uint32) (owner, error) {
-	account, err := v.lookup(uid)
-	if errors.Is(err, ErrNoAccount) {
-		return owner{}, nil
-	}
-	if err != nil {
-		return owner{}, fmt.Errorf("%w: %w", ErrAccountUnverified, err)
-	}
-	if account.Name == "" {
-		return owner{}, fmt.Errorf("%w: account without a name", ErrAccountUnverified)
-	}
-	current := owner{Name: account.Name, Local: account.Local}
-	if account.Local && strings.HasPrefix(account.Home, "/") {
-		if mark, ok := v.home(account.Home); ok {
+	current, home, err := identifyWith(v.lookup, uid)
+	if err == nil && current.Local && strings.HasPrefix(home, "/") {
+		if mark, ok := v.home(home); ok {
 			current.Home, current.Since = &mark, time.Now().UnixNano()
 		}
 	}
-	return current, nil
+	return current, err
+}
+
+// identifyWith returns the owner lookup names for uid, without its home
+// directory mark, and the path of that directory.
+func identifyWith(lookup AccountLookup, uid uint32) (current owner, home string, err error) {
+	account, err := lookup(uid)
+	if errors.Is(err, ErrNoAccount) {
+		return owner{}, "", nil
+	}
+	if err != nil {
+		return owner{}, "", fmt.Errorf("%w: %w", ErrAccountUnverified, err)
+	}
+	if account.Name == "" {
+		return owner{}, "", fmt.Errorf("%w: account without a name", ErrAccountUnverified)
+	}
+	return owner{Name: account.Name, Local: account.Local}, account.Home, nil
 }
 
 // recreated reports whether current, which has the name and the uid of
@@ -269,7 +287,7 @@ func judge(recorded *owner, damaged, filled bool, current owner) verdict {
 	case recorded == nil:
 		// A new directory, or one created before owners were recorded.
 		return record
-	case recorded.Pending:
+	case recorded.Pending || recorded.Name == "":
 		switch {
 		case current.Name == "":
 			return unverified
@@ -344,7 +362,9 @@ func writeOwner(dir string, o owner) error {
 // userDir returns the directory of uid after checking that it belongs to the
 // current account of uid; current comes from identify, called before v.mu
 // was taken. A directory of another or a removed account is erased and
-// recreated empty. v.mu must be held.
+// recreated empty. A uid that does not resolve gets none: its account may be
+// one of a directory service that does not answer, and what it stored could
+// not be told from the records of another account later. v.mu must be held.
 func (v *Vault) userDir(uid uint32, current owner) (string, error) {
 	dir := v.dir(uid)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -354,24 +374,32 @@ func (v *Vault) userDir(uid uint32, current owner) (string, error) {
 	if err != nil && !errors.Is(err, ErrDamaged) {
 		return "", err
 	}
+	unresolved := fmt.Errorf("%w: uid %d does not resolve", ErrAccountUnverified, uid)
 	switch judge(recorded, err != nil, holdsRecords(dir), current) {
 	case keep:
 		return dir, nil
 	case unverified:
-		return "", fmt.Errorf("%w: uid %d does not resolve", ErrAccountUnverified, uid)
+		return "", unresolved
 	case pend:
 		if err := writeOwner(dir, owner{Pending: true}); err != nil {
 			return "", err
 		}
-		return "", fmt.Errorf("%w: uid %d does not resolve", ErrAccountUnverified, uid)
+		return "", unresolved
 	case erase:
 		if err := os.RemoveAll(dir); err != nil {
 			return "", err
 		}
 		slog.Warn("records of a previous account with the same uid erased", "uid", uid, "previous", previousName(recorded), "account", current.Name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+	}
+	if current.Name == "" {
+		// A directory just created, or erased above.
+		if err := os.RemoveAll(dir); err != nil {
 			return "", err
 		}
+		return "", unresolved
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
 	}
 	if err := writeOwner(dir, current); err != nil {
 		return "", err
@@ -383,8 +411,8 @@ func (v *Vault) userDir(uid uint32, current owner) (string, error) {
 // checked directory. The lookup may take a while (directory services): it
 // runs before the lock. On success the caller must unlock v.mu.
 func (v *Vault) open(uid uint32, name string) (string, error) {
-	if name == "" || name == ownerRecord || strings.ContainsRune(name, '/') || strings.HasPrefix(name, ".") {
-		return "", fmt.Errorf("invalid record name %q", name)
+	if err := checkName(name); err != nil {
+		return "", err
 	}
 	current, err := v.identify(uid)
 	if err != nil {
@@ -407,6 +435,10 @@ func (v *Vault) ReadJSON(uid uint32, name string, out any) error {
 		return err
 	}
 	defer v.mu.Unlock()
+	return readRecord(dir, name, out)
+}
+
+func readRecord(dir, name string, out any) error {
 	data, err := os.ReadFile(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrNotFound
@@ -418,6 +450,58 @@ func (v *Vault) ReadJSON(uid uint32, name string, out any) error {
 		return fmt.Errorf("%w %s: %w", ErrDamaged, name, err)
 	}
 	return nil
+}
+
+// checkName refuses a record name that is not a plain file of the directory.
+func checkName(name string) error {
+	if name == "" || name == ownerRecord || strings.ContainsRune(name, '/') || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("invalid record name %q", name)
+	}
+	return nil
+}
+
+// Reader reads the records of the accounts, as Vault.ReadJSON does.
+type Reader interface {
+	ReadJSON(uid uint32, name string, out any) error
+}
+
+// Known returns the records of v for a reader that must answer at once, such
+// as a status: it never starts getent nor reads a home directory. An account
+// is the one of /etc/passwd or the last one the name service gave for its
+// uid, whatever the age of that answer; without any, its records are
+// unverified (ErrAccountUnverified). Nothing is written or erased.
+func (v *Vault) Known() Reader { return knownRecords{v} }
+
+type knownRecords struct{ vault *Vault }
+
+func (k knownRecords) ReadJSON(uid uint32, name string, out any) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	v := k.vault
+	current, _, err := identifyWith(v.known, uid)
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	dir := v.dir(uid)
+	recorded, err := readOwner(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNotFound
+	}
+	if err != nil && !errors.Is(err, ErrDamaged) {
+		return err
+	}
+	verdict := judge(recorded, err != nil, holdsRecords(dir), current)
+	switch {
+	case verdict == erase:
+		// Of another account: the next access erases them.
+		return ErrNotFound
+	case verdict == unverified || verdict == pend || current.Name == "":
+		return fmt.Errorf("%w: uid %d does not resolve", ErrAccountUnverified, uid)
+	}
+	return readRecord(dir, name, out)
 }
 
 // WriteJSON atomically replaces the named record of uid.
@@ -443,7 +527,7 @@ func (v *Vault) Delete(uid uint32, name string) error {
 		return err
 	}
 	defer v.mu.Unlock()
-	removeTemporaries(dir)
+	RemoveTemporaries(dir)
 	err = os.Remove(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -451,21 +535,27 @@ func (v *Vault) Delete(uid uint32, name string) error {
 	return err
 }
 
-// SetAside renames a damaged record of uid to <name>.damaged-<UTC time>
-// (root only, 0600) so the account can start again from an empty record,
-// and returns the new name. Only the latest copy set aside is kept: older
-// ones, which may hold secrets too, are removed.
+// SetAside sets a damaged record of uid aside (SetFileAside), so the account
+// can start again from an empty record, and returns its new name.
 func (v *Vault) SetAside(uid uint32, name string) (string, error) {
 	dir, err := v.open(uid, name)
 	if err != nil {
 		return "", err
 	}
 	defer v.mu.Unlock()
-	path := filepath.Join(dir, name)
+	aside, err := SetFileAside(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", ErrNotFound
+	}
+	return aside, err
+}
+
+// SetFileAside renames the damaged record at path to <name>.damaged-<UTC time>
+// (root only, 0600), and returns the new name. Only the latest copy set aside
+// is kept: older ones, which may hold secrets too, are removed.
+func SetFileAside(path string) (string, error) {
+	dir, name := filepath.Split(path)
 	if err := os.Chmod(path, 0o600); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", ErrNotFound
-		}
 		return "", err
 	}
 	if entries, err := os.ReadDir(dir); err == nil {
@@ -483,11 +573,12 @@ func (v *Vault) SetAside(uid uint32, name string) (string, error) {
 	return aside, nil
 }
 
-// removeTemporaries removes what WriteFileAtomic leaves behind when the
-// process dies between creating its temporary file and renaming it (SIGKILL,
-// power loss). Writes into the vault are serialized by v.mu, and New runs
-// before any write, so none of these files belongs to a write in progress.
-func removeTemporaries(dir string) {
+// RemoveTemporaries removes from dir what WriteFileAtomic leaves behind when
+// the process dies between creating its temporary file and renaming it
+// (SIGKILL, power loss), which may hold a copy of a secret. No write to dir
+// may be in progress: writes into the vault are serialized by v.mu, and New
+// runs before any write.
+func RemoveTemporaries(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

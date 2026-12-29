@@ -20,8 +20,27 @@ cd "$work"
 echo fixture > packaging/repo/fuzevpn-archive-keyring.asc
 unset REPO_PUBLIC_KEY REPO_URL MAINTAINER
 
+# Two modules: one with a licence at its root alone, one with code taken from
+# elsewhere under its own licence, two directories below the root.
+mkdir -p modules/plain/sub "modules/with nested/vendored/inner"
+echo plain-licence > modules/plain/LICENSE
+echo root-licence > "modules/with nested/LICENSE"
+echo nested-licence > "modules/with nested/vendored/LICENSE.txt"
+echo 'toolchain go1.27.5' > daemon/go.mod
+export MODULES="$work/modules" GO_VERSION=go1.27.5
+
 uname() { echo "$MACHINE"; }
-go() { :; }
+go() {
+    case "$1 $2" in
+        'env GOVERSION') echo "$GO_VERSION" ;;
+        'list -deps')
+            printf '%s\t%s\t%s\n' \
+                example.org/plain "$MODULES/plain" "$MODULES/plain/sub" \
+                example.org/nested "$MODULES/with nested" "$MODULES/with nested" \
+                example.org/nested "$MODULES/with nested" "$MODULES/with nested/vendored/inner"
+            ;;
+    esac
+}
 gpg() { :; }
 flutter() {
     if [[ "$1" == build ]]; then
@@ -56,6 +75,16 @@ for RELEASE_DATE in 2026-13-41 2026-02-29 2100-02-29 2026-04-31 2026-1-1 0000-01
     fi
 done
 
+# A Go that ignores the toolchain line of go.mod would put a standard library
+# without the last security fixes in the packages.
+RELEASE_DATE=2024-02-29
+for GO_VERSION in go1.27.4 go1.26.12 ""; do
+    if bash tools/build-packages.sh >log 2>&1 || ! grep -Fq 'is older than the 1.27.5 of daemon/go.mod' log; then
+        echo "build-packages.sh did not refuse Go '$GO_VERSION'" >&2
+        exit 1
+    fi
+done
+
 # A64. Check the exact paths and the hashes in the latest manifest, even
 # when dist/ already holds a longer version, other release or graphical UI.
 build_and_check() {
@@ -80,9 +109,30 @@ build_and_check() {
         grep -Fq "<release version=\"$VERSION\" date=\"$RELEASE_DATE\"/>" "$xml"
     fi
 }
-RELEASE_DATE=2024-02-29
+GO_VERSION=go1.27.5
 build_and_check amd64
+# Every licence of the code compiled in, also the one of a directory of a
+# module, under its path in the module.
+(
+    cd build/pkg/licenses
+    find . -type f | sort > "$work/actual"
+)
+printf './%s\n' example.org_nested/LICENSE example.org_nested/vendored/LICENSE.txt example.org_plain/LICENSE > expected
+diff -u expected actual
+grep -qx nested-licence build/pkg/licenses/example.org_nested/vendored/LICENSE.txt
+# The APT source names the architecture of the package, and so does the
+# preinst that writes it.
+grep -qx 'Architectures: amd64' build/pkg/repo/fuzevpn.sources
+grep -qx 'Architectures: amd64' build/pkg/core-preinstall.sh
+mv modules/plain/LICENSE "$work/moved"
+if bash tools/build-packages.sh >log 2>&1 || ! grep -Fxq 'no licence file for example.org/plain' log; then
+    echo "build-packages.sh accepted a module without licence" >&2
+    exit 1
+fi
+mv "$work/moved" modules/plain/LICENSE
+GO_VERSION=go1.28.0
 MACHINE=aarch64 VERSION=1.0.10 RELEASE_DATE=2026-01-01 build_and_check arm64
+grep -qx 'Architectures: arm64' build/pkg/repo/fuzevpn.sources
 RELEASE=2 build_and_check amd64
 RELEASE_DATE=2026-01-02 build_and_check amd64 --core-only
 # Pre-existing outputs of other builds still belong to their callers.

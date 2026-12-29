@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -41,8 +42,9 @@ type ovpnActivationArgs struct {
 	ServerName          string   `json:"serverName"`
 	RemoteCertTLSServer bool     `json:"remoteCertTlsServer"`
 	Ciphers             []string `json:"ciphers"`
-	// AutoReconnect: as for WireGuard (wgConnectArgs).
-	AutoReconnect *bool `json:"autoReconnect,omitempty"`
+	// AutoReconnect and LocationID: as for WireGuard (wgConnectArgs).
+	AutoReconnect *bool      `json:"autoReconnect,omitempty"`
+	LocationID    locationID `json:"locationId,omitempty"`
 }
 
 type ovpnReconnectCache struct {
@@ -53,9 +55,18 @@ type ovpnReconnectCache struct {
 
 // Indirections the tests replace.
 var (
-	ovpnSupported  = ovpn.Supported
-	ovpnStart      = ovpn.Start
+	ovpnSupported = ovpn.Supported
+	ovpnStart     = func(ctx context.Context, runDir, config, management string) (openVPNProcess, error) {
+		proc, err := ovpn.Start(ctx, runDir, config, management)
+		if err != nil {
+			return nil, err
+		}
+		return proc, nil
+	}
 	ovpnLoadModule = ovpn.LoadDCOModule
+	// The network namespace of the tests shares the resolver configuration
+	// of the host.
+	applyOpenVPNDNS = (*netconf.DNS).Apply
 )
 
 const errProfileRejected = "openvpn_profile_rejected"
@@ -63,6 +74,16 @@ const errProfileRejected = "openvpn_profile_rejected"
 func profileRejected() *ipc.Error {
 	return &ipc.Error{Code: errProfileRejected, Message: "The OpenVPN profile is invalid."}
 }
+
+// errOpenVPNNetworkConflict refuses an activation because of a local network
+// of this computer, as errNetworkConflict does for WireGuard: another network
+// may accept it.
+var errOpenVPNNetworkConflict = &ipc.Error{Code: errProfileRejected, Message: "The OpenVPN profile is invalid.",
+	Details: map[string]any{"reason": "network_conflict"}}
+
+// errOpenVPNExcludedRange is errExcludedRange for OpenVPN.
+var errOpenVPNExcludedRange = &ipc.Error{Code: errProfileRejected, Message: "The OpenVPN profile is invalid.",
+	Details: map[string]any{"reason": "excluded_range"}}
 
 // validate mirrors ConnectLocked of the Windows client. A DNS server must
 // also be an address a host can have (usableHost), as for WireGuard: not
@@ -97,7 +118,7 @@ func (a ovpnActivationArgs) validate() (endpoint netip.Addr, address netip.Prefi
 			return
 		}
 		v6, err := netip.ParsePrefix(a.Addresses[1])
-		if err != nil || !v6.Addr().Is6() || !v6.Addr().IsPrivate() || v6.Bits() != 128 {
+		if err != nil || !v6.Addr().Is6() || v6.Addr().Is4In6() || !v6.Addr().IsPrivate() || v6.Bits() != 128 {
 			return
 		}
 	} else if len(a.Addresses) != 1 || len(a.AllowedIPs) > 1 || (len(a.AllowedIPs) == 1 && a.AllowedIPs[0] != "0.0.0.0/0") {
@@ -117,10 +138,7 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 	case "isAvailable":
 		return ovpn.Supported(), nil
 	case "isConnected":
-		e.state.RLock()
-		proc := e.ovpnProc
-		e.state.RUnlock()
-		return proc != nil && proc.Connected(), nil
+		return e.openVPNConnected(), nil
 	case "isNetworkProtectionActive":
 		return e.statusFor(ctx, caller, OpenVPN)["active"], nil
 	case "networkProtectionStatus":
@@ -143,31 +161,27 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 		}
 		return nil, e.connectOpenVPN(ctx, caller, args, opts)
 	case "reconnect":
-		e.state.RLock()
-		cache, seen := e.ovpnReconnect, e.connections
-		e.state.RUnlock()
-		if cache == nil || cache.uid != caller.UID {
-			return false, nil
-		}
-		// The activation is replayed with the identity that exists now. If
-		// it was replaced since (another account, new keys), the replay
-		// would fail the same way at every attempt: the cache is forgotten
-		// and false tells the client to make a new connection.
-		if !e.openVPNReplayable(caller, cache.args) {
+		target, state := e.reconnectTarget(e.records(), caller, OpenVPN)
+		cache, seen := target.openVPN, target.seen
+		if state == replayObsolete {
 			e.state.Lock()
 			if e.ovpnReconnect == cache {
 				e.ovpnReconnect = nil
 			}
 			e.state.Unlock()
+		}
+		if state != replayReady {
+			target.logFault()
 			return false, nil
 		}
 		// Checked again under the engine lock, as for WireGuard
-		// (reconnectWireGuard): the same cache, and no connection of
-		// either protocol since.
+		// (reconnectWireGuard): the same cache, no connection of either
+		// protocol since, and the device still there.
 		return reconnected(e.connectOpenVPNWith(ctx, caller, cache.args, cache.opts, func() bool {
 			e.state.RLock()
-			defer e.state.RUnlock()
-			return e.ovpnReconnect == cache && e.connections == seen
+			same := e.ovpnReconnect == cache && e.connections == seen
+			e.state.RUnlock()
+			return same && e.stillPlaced(caller.UID, cache.args.placement())
 		}))
 	case "disconnect":
 		return e.handleDisconnect(ctx, caller, OpenVPN, req.Args)
@@ -177,7 +191,7 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 		// A conditional cleanup follows enrollment. It must not abort a
 		// newer operation while waiting to validate its device and generation.
 		if operationGuard(ctx) == nil {
-			e.cancelOperation(caller, false)
+			e.cancelOwnOperations(caller.UID)
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -195,7 +209,7 @@ func (e *Engine) handleOpenVPN(ctx context.Context, caller ipc.Caller, req ipc.R
 				return nil, errStorage
 			}
 			if err == nil && id.DeviceID != *release.Expected {
-				return nil, errCancelled
+				return nil, errDeviceChanged
 			}
 		}
 		e.stopOpenVPNOwnedLocked(ctx, caller.UID)
@@ -247,6 +261,12 @@ func (e *Engine) openVPNCSR(ctx context.Context, caller ipc.Caller, args csrArgs
 	}
 	failed := &ipc.Error{Code: "openvpn_local_identity_failed", Message: "The OpenVPN identity is unavailable."}
 	current, err := e.ovpnIDs.Load(caller.UID)
+	if errors.Is(err, vault.ErrAccountUnverified) {
+		// Not damaged: the account cannot be checked now. A new key would
+		// lose the certificate of this one (wireGuardIdentity).
+		slog.Warn("OpenVPN identity unavailable", "error", err)
+		return nil, errStorage
+	}
 	exists := err == nil
 	if err != nil && !errors.Is(err, vault.ErrNotFound) {
 		slog.Warn("damaged OpenVPN identity replaced", "error", err)
@@ -284,11 +304,16 @@ func (e *Engine) openVPNCSR(ctx context.Context, caller ipc.Caller, args csrArgs
 	return key.CSRPEM, nil
 }
 
+// stopOpenVPNLocked restores the DNS, then stops OpenVPN and its interface
+// (the routes are handled by the caller).
 func (e *Engine) stopOpenVPNLocked() {
+	e.revertDNSLocked(ovpn.InterfaceName)
 	e.state.Lock()
 	proc := e.ovpnProc
 	e.ovpnProc = nil
+	e.ovpnServer = nil
 	e.ovpnDCO = false
+	e.ovpnConfirmed = false
 	e.state.Unlock()
 	if proc != nil {
 		if err := proc.Stop(5 * time.Second); err != nil {
@@ -313,18 +338,18 @@ func (e *Engine) connectOpenVPN(parent context.Context, caller ipc.Caller, args 
 	return e.connectOpenVPNWith(parent, caller, args, opts, nil)
 }
 
-// openVPNConnectedLocked records the reconnection cache and the DCO state
-// of an OpenVPN connection that succeeded, ends the resumption of
-// wireguard-last.json and counts the connection, as
+// openVPNConnectedLocked confirms the tunnel of an OpenVPN connection that
+// succeeded, records its reconnection cache and DCO state, ends the
+// resumption of wireguard-last.json and counts the connection, as
 // wireGuardConnectedLocked does for WireGuard.
 func (e *Engine) openVPNConnectedLocked(cache *ovpnReconnectCache, dco bool) {
 	e.state.Lock()
+	e.ovpnConfirmed, e.localFaults, e.detoured, e.announcedReason = true, 0, false, ""
 	e.ovpnDCO = dco
 	e.ovpnReconnect = cache
 	e.wgResumeLast = false
 	e.tunnelLost = false
 	e.connections++
-	e.attempts.Add(1)
 	e.state.Unlock()
 }
 
@@ -343,9 +368,9 @@ func openVPNRunPaths(runtimeDir string) (dir, management string) {
 // connectOpenVPNWith connects with args. A reconnection passes current, as
 // for WireGuard (connectWireGuardWith): when it says, under the engine lock,
 // that the cache it read is no longer the one to resume, nothing changes and
-// the result is errNothingToResume. The options of an OpenVPN protection in
-// place then win over opts (resumeOptions).
-func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, args ovpnActivationArgs, opts Options, current func() bool) *ipc.Error {
+// the result is errNothingToResume. The options in place then win over opts
+// (startingOptions).
+func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, args ovpnActivationArgs, opts Options, current func() bool) (ipcErr *ipc.Error) {
 	endpoint, address, dns, ok := args.validate()
 	if !ok {
 		return profileRejected()
@@ -358,13 +383,12 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 		return ipcErr
 	}
 	defer done()
-	if current != nil {
-		if !current() {
-			return errNothingToResume
-		}
-		opts = e.resumeOptions(OpenVPN, opts)
-	} else if err := e.forgetRestoredResumeFor(caller); err != nil {
-		return err
+	defer func() {
+		ipcErr = e.interrupted(ctx, ipcErr)
+		e.announceFailedAttempt(parent, caller, ipcErr)
+	}()
+	if opts, ipcErr = e.startingOptions(parent, caller, OpenVPN, opts, current); ipcErr != nil {
+		return ipcErr
 	}
 
 	// A dual-stack activation on a computer where IPv6 is disabled connects
@@ -381,8 +405,14 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 		expected.IPv6 = netip.MustParsePrefix(args.Addresses[1]).Addr()
 	}
 	// Before anything is stopped, as for WireGuard (connectWireGuardVia).
-	if e.openVPNAddressConflict(expected, opts) {
-		return profileRejected()
+	// The reconnections of the service report their failures themselves, once
+	// per cause (runBoot).
+	report := slog.Warn
+	if keepsArmedOptions(parent) {
+		report = slog.Debug
+	}
+	if ipcErr := e.openVPNAddressConflict(expected, opts, report); ipcErr != nil {
+		return ipcErr
 	}
 
 	identityFailed := &ipc.Error{Code: "openvpn_local_identity_failed", Message: "The OpenVPN identity is unavailable."}
@@ -421,6 +451,9 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 		return profileRejected()
 	}
 
+	if ipcErr := e.replaceOptionsLocked(ctx, caller, opts); ipcErr != nil {
+		return ipcErr
+	}
 	// Leave WireGuard and the previous OpenVPN tunnel completely (tunnel,
 	// routes, DNS) before any step that can fail, as for WireGuard. The
 	// protection then belongs to caller, whose identity the tunnel uses
@@ -445,6 +478,7 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 	}
 	e.state.Lock()
 	e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: ovpn.Port, Protocol: "udp"}}
+	e.tunnelAddrs = expected.list() // guarded before the interface holds them
 	e.state.Unlock()
 	if err := e.applyFirewall(ctx); err != nil {
 		return fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
@@ -462,6 +496,7 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 	}
 	e.state.Lock()
 	e.ovpnProc = proc
+	e.ovpnConfirmed, e.localFaults, e.detoured = false, 0, false
 	e.ovpnOwner = caller.UID
 	e.state.Unlock()
 
@@ -497,7 +532,7 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 	if err := e.promoteLocked(ctx, ovpn.InterfaceName, expected.list(), ipv6); err != nil {
 		return fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
 	}
-	if err := e.dns.Apply(ovpn.InterfaceName, dns); err != nil {
+	if err := applyOpenVPNDNS(e.dns, ovpn.InterfaceName, dns); err != nil {
 		slog.Error("OpenVPN DNS failed", "error", err)
 		return fail(&ipc.Error{Code: "openvpn_dns_configuration_failed", Message: "The VPN DNS servers could not be configured."})
 	}
@@ -515,35 +550,50 @@ func (e *Engine) connectOpenVPNWith(parent context.Context, caller ipc.Caller, a
 		slog.Warn("OpenVPN identity not updated", "error", err)
 	}
 	e.openVPNConnectedLocked(&ovpnReconnectCache{uid: caller.UID, args: args, opts: opts}, dco)
+	if current == nil && !keepsArmedOptions(parent) {
+		e.deviceAtLocked(caller.UID, args.LocationID)
+	}
+	if !keepsArmedOptions(parent) {
+		e.clientConnectedLocked()
+	}
 	slog.Info("OpenVPN connected", "dco", dco, "dco_module", module, "interface_kind", kind, "ipv6", ipv6)
 	e.announceConnected(ctx, caller)
 	go e.superviseOpenVPN(ovpnSession{proc: proc, expected: expected, dns: dns}, connected.Connections)
 	return nil
 }
 
-// openVPNReplayable reports whether the identity of caller still is the one
-// args was issued for: an identity of the account bound to the WireGuard
-// one, holding the key of the certificate (the checks of
-// connectOpenVPNWith).
-func (e *Engine) openVPNReplayable(caller ipc.Caller, args ovpnActivationArgs) bool {
-	id, err := e.ovpnIDs.Load(caller.UID)
+// openVPNReplayable checks that the identity of caller still is the one args
+// was issued for: an identity of the account bound to the WireGuard one,
+// holding the key of the certificate (the checks of connectOpenVPNWith). It
+// returns errStorage when the account cannot be verified now, which tells
+// nothing of the identity, and profileRejected when the activation can no
+// longer be used.
+func (e *Engine) openVPNReplayable(records vault.Reader, caller ipc.Caller, args ovpnActivationArgs) *ipc.Error {
+	id, err := e.ovpnIDs.LoadFrom(records, caller.UID)
+	if errors.Is(err, vault.ErrAccountUnverified) {
+		return errStorage
+	}
 	if err != nil {
-		return false
+		return profileRejected()
 	}
-	if bound := e.wgIDs.BoundAccount(caller.UID); bound != "" && bound != id.AccountID {
-		return false
+	if bound, err := e.wgIDs.LoadFrom(records, caller.UID); err == nil && bound.AccountID != id.AccountID {
+		return profileRejected()
 	}
-	return id.Active.MatchesCertificate(args.CertificatePEM) ||
-		(id.Pending != nil && id.Pending.MatchesCertificate(args.CertificatePEM))
+	if id.Active.MatchesCertificate(args.CertificatePEM) ||
+		(id.Pending != nil && id.Pending.MatchesCertificate(args.CertificatePEM)) {
+		return nil
+	}
+	return profileRejected()
 }
 
-// openVPNAddressConflict reports whether an address the activation gives
-// the tunnel lies in a network of this computer or in a range the user
-// excluded from the tunnel (addressConflict, as for WireGuard). The service
-// installs that address on the tunnel interface: there, it would hide the
-// host of that network with the same address (its gateway, for instance)
-// from every account, and this computer would answer ARP for it.
-func (e *Engine) openVPNAddressConflict(expected ovpnExpected, opts Options) bool {
+// openVPNAddressConflict refuses an activation whose tunnel address lies in a
+// range the user excluded from the tunnel (errOpenVPNExcludedRange) or in a network
+// of this computer (errOpenVPNNetworkConflict, which report logs), as
+// addressConflict for WireGuard. The service installs that address on the
+// tunnel interface: there, it would hide the host of that network with the
+// same address (its gateway, for instance) from every account, and this
+// computer would answer ARP for it.
+func (e *Engine) openVPNAddressConflict(expected ovpnExpected, opts Options, report func(string, ...any)) *ipc.Error {
 	var hosts []netip.Prefix
 	for _, a := range expected.list() {
 		hosts = append(hosts, netip.PrefixFrom(a, a.BitLen()))
@@ -551,12 +601,12 @@ func (e *Engine) openVPNAddressConflict(expected ovpnExpected, opts Options) boo
 	switch {
 	case addressConflict(hosts, nil, opts):
 		slog.Warn("OpenVPN activation refused: a tunnel address lies in an excluded range")
+		return errOpenVPNExcludedRange
 	case addressConflict(hosts, e.localSubnets(), Options{}):
-		slog.Warn("OpenVPN activation refused: a tunnel address lies in a local network")
-	default:
-		return false
+		report("OpenVPN activation refused: a tunnel address lies in a local network")
+		return errOpenVPNNetworkConflict
 	}
-	return true
+	return nil
 }
 
 // openVPNRoutes is the routing of an OpenVPN tunnel to endpoint, whose
@@ -667,13 +717,14 @@ func (x ovpnExpected) next(status ovpn.Status, configured uint64) ovpnAction {
 
 // ovpnSession is a connected OpenVPN tunnel under supervision.
 type ovpnSession struct {
-	proc     *ovpn.Process
+	proc     openVPNProcess
 	expected ovpnExpected
 	dns      []netip.Addr
 }
 
 // superviseOpenVPN follows a connected OpenVPN client until it exits or is
-// replaced (see ovpnExpected.next). The watchdog removes the tunnel of a
+// replaced (see ovpnExpected.next), and tells the clients when it loses its
+// server and when it is connected again. The watchdog removes the tunnel of a
 // client that exited.
 func (e *Engine) superviseOpenVPN(s ovpnSession, configured uint64) {
 	defer logPanic("OpenVPN supervision")
@@ -686,6 +737,7 @@ func (e *Engine) superviseOpenVPN(s ovpnSession, configured uint64) {
 			}
 			continue
 		}
+		e.announceTunnelChange()
 		select {
 		case <-status.Changed:
 		case <-s.proc.Done():
@@ -702,7 +754,6 @@ func (e *Engine) reviseOpenVPN(s ovpnSession, configured uint64) (uint64, bool) 
 	defer e.mu.Unlock()
 	e.state.RLock()
 	current := e.ovpnProc == s.proc
-	route := e.route
 	e.state.RUnlock()
 	if !current || !s.proc.Alive() {
 		return configured, false
@@ -712,43 +763,67 @@ func (e *Engine) reviseOpenVPN(s ovpnSession, configured uint64) (uint64, bool) 
 	// Decided again under the lock: OpenVPN may have moved on meanwhile.
 	status := s.proc.Snapshot()
 	action := s.expected.next(status, configured)
-	// No tunnelDisconnected: the interface takes it for an explicit stop
-	// and would not reconnect. Its tunnel monitor sees this loss as the
-	// interruption it is.
-	stop := func(reason string, args ...any) (uint64, bool) {
-		slog.Warn("OpenVPN tunnel removed, protection kept: "+reason, args...)
-		e.stopOpenVPNLocked()
-		e.lowerToPreparedLocked(ctx)
-		// Not replayed by the service: the same activation would end the
-		// same way. The status tells that the connection was lost.
-		e.state.Lock()
-		e.tunnelLost = true
-		e.state.Unlock()
-		return configured, false
-	}
 	switch action {
 	case ovpnStop:
+		cause := fmt.Errorf("OpenVPN cannot reconnect: %s", status.Failure)
 		if status.Connected {
-			return stop("the server assigned unexpected addresses on reconnection",
-				"ipv4", status.Addresses.IPv4, "ipv6", status.Addresses.IPv6)
+			cause = fmt.Errorf("the server assigned unexpected addresses on reconnection: %+v", status.Addresses)
 		}
-		return stop("OpenVPN cannot reconnect", "code", status.Failure)
+		// Replayed only when OpenVPN could not set up its interface, a
+		// failure of this computer that may pass. A refusal of the server
+		// is not: the same activation would end the same way, and the
+		// status tells that the connection was lost.
+		local := !status.Connected && (status.Failure == "openvpn_adapter_failed" || status.Failure == "openvpn_network_configuration_failed")
+		e.removeTunnelLocked(ctx, e.currentTunnel(), local, cause)
+		return configured, false
 	case ovpnReconfigure:
-		if err := ovpn.ConfigureInterface(s.expected.list()); err != nil {
-			return stop("the interface could not be configured again", "error", err)
-		}
-		// Only while this tunnel carries the traffic: routes and DNS
-		// belong to the tunnel phase.
-		if route != nil && route.Interface == ovpn.InterfaceName {
-			if _, err := e.routing.Repair(*route); err != nil {
-				slog.Error("OpenVPN routing not restored after reconnection", "error", err)
-			}
-			if err := e.dns.Apply(ovpn.InterfaceName, s.dns); err != nil {
-				slog.Error("OpenVPN DNS not restored after reconnection", "error", err)
-			}
+		if err := e.reconfigureOpenVPNLocked(ctx, s); err != nil {
+			// Something on this computer broke the interface: the activation
+			// is still good.
+			e.removeTunnelLocked(ctx, e.currentTunnel(), true, fmt.Errorf("the interface could not be configured again: %w", err))
+			return configured, false
 		}
 		slog.Info("OpenVPN reconnected", "connection", status.Connections)
 		return status.Connections, true
 	}
 	return configured, true
+}
+
+// reconfigureOpenVPNLocked gives the interface its addresses back after a
+// reconnection of OpenVPN, then the routes and the DNS. IPv6 may have been
+// disabled on the interface since the connection (dropIPv6Locked): the tunnel
+// then goes on with IPv4 only, although the server still assigns both
+// addresses.
+func (e *Engine) reconfigureOpenVPNLocked(ctx context.Context, s ovpnSession) error {
+	e.dropIPv6Locked(ctx)
+	addrs := s.expected.list()
+	e.state.RLock()
+	if !e.tunnelIPv6 {
+		addrs = ipv4Only(addrs)
+	}
+	// Only while this tunnel carries the traffic: routes and DNS belong to
+	// the tunnel phase.
+	carries := e.route != nil && e.route.Interface == ovpn.InterfaceName
+	e.state.RUnlock()
+	if err := ovpn.ConfigureInterface(addrs); err != nil || !carries {
+		return err
+	}
+	err := e.dropIPv6RoutesLocked()
+	if err == nil {
+		e.state.RLock()
+		route := e.route
+		e.state.RUnlock()
+		_, err = e.routing.Repair(*route)
+	}
+	if err != nil {
+		slog.Error("OpenVPN routing not restored after reconnection", "error", err)
+	} else {
+		e.state.Lock()
+		e.localFaults = 0
+		e.state.Unlock()
+	}
+	if err := applyOpenVPNDNS(e.dns, ovpn.InterfaceName, s.dns); err != nil {
+		slog.Error("OpenVPN DNS not restored after reconnection", "error", err)
+	}
+	return nil
 }

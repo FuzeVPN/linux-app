@@ -55,6 +55,9 @@ type Engine struct {
 	onDial   func(error)
 	logger   *slog.Logger
 	closed   atomic.Bool
+	// ctx is the one of everything the instance does, until stop.
+	ctx  context.Context
+	stop context.CancelFunc
 
 	connsMu sync.Mutex
 	// conns are the connections to the entry that something still uses,
@@ -81,9 +84,12 @@ var dialTimeout = 4 * time.Second
 // congestionControls lists the TCP congestion controls the kernel offers.
 var congestionControls = "/proc/sys/net/ipv4/tcp_available_congestion_control"
 
+// engineKey is the key, in the context of a dial, of the engine that makes it.
+type engineKey struct{}
+
 var (
 	// startMu serializes Start and Close; current is the running engine,
-	// which the process-global dial hook and log handler serve.
+	// which the process-global log handler serves.
 	startMu  sync.Mutex
 	current  atomic.Pointer[Engine]
 	hookOnce sync.Once
@@ -154,9 +160,10 @@ func Start(ctx context.Context, cfg StartConfig) (*Engine, error) {
 		listen: listen, entry: p.entry, mark: cfg.Mark, onDial: cfg.OnDial,
 		logger: logger.With("entry", entry.ID, "transport", transport.Type),
 	}
-	// Current before core.New: its log handler serves this engine.
+	e.ctx, e.stop = context.WithCancel(context.WithValue(context.Background(), engineKey{}, e))
+	// Current before the instance: its log handler serves this engine.
 	current.Store(e)
-	instance, err := core.New(config)
+	instance, err := core.NewWithContext(e.ctx, config)
 	if err == nil {
 		e.instance = instance
 		if err = instance.Start(); err != nil {
@@ -165,6 +172,7 @@ func Start(ctx context.Context, cfg StartConfig) (*Engine, error) {
 	}
 	if err != nil {
 		e.closed.Store(true)
+		e.stop()
 		current.Store(nil)
 		return nil, fmt.Errorf("stealth engine not started: %w", err)
 	}
@@ -182,6 +190,8 @@ func (e *Engine) Close() error {
 		defer startMu.Unlock()
 		// No report of a dial after this point: a later attempt may run.
 		e.closed.Store(true)
+		// The sessions of the instance outlive it otherwise.
+		e.stop()
 		e.closeErr = e.instance.Close()
 		// XHTTP keeps idle connections in a global pool for minutes after
 		// the instance is gone: close them, so that a failover never
@@ -202,6 +212,66 @@ func (e *Engine) Close() error {
 		e.logger.Info("stealth engine stopped")
 	})
 	return e.closeErr
+}
+
+// DropStale closes the connections to the entry that left from an address this
+// computer no longer uses to reach it, and returns their number. The network
+// changed: nothing can come back on them, and the next packet of WireGuard
+// opens another one at once instead of waiting for TCP to give up.
+//
+// Without a route to the entry nothing is closed: the same network may come
+// back. A connection is also kept when its address still belongs to the
+// interface the route leaves by, which holds several (the temporary addresses
+// of IPv6 follow one another without a cut).
+func (e *Engine) DropStale() int {
+	source, routed := routeSource(e.entry, e.mark)
+	if !routed {
+		return 0
+	}
+	owner := addressOwners()
+	stale := func(conn net.Conn) bool {
+		local, ok := conn.LocalAddr().(*net.TCPAddr)
+		if !ok {
+			return false
+		}
+		from := local.AddrPort().Addr().Unmap()
+		iface, held := owner[from]
+		return from != source && !(held && iface == owner[source])
+	}
+	e.connsMu.Lock()
+	var dead []net.Conn
+	e.conns = slices.DeleteFunc(e.conns, func(ref weak.Pointer[net.TCPConn]) bool {
+		conn := ref.Value()
+		if conn == nil || !stale(conn) {
+			return conn == nil
+		}
+		dead = append(dead, conn)
+		return true
+	})
+	e.connsMu.Unlock()
+	for _, conn := range dead {
+		conn.Close()
+	}
+	return len(dead)
+}
+
+// routeSource is RouteSource, replaced by tests.
+var routeSource = RouteSource
+
+// addressOwners returns the index of the interface that holds each address of
+// this computer.
+func addressOwners() map[netip.Addr]int {
+	owners := map[netip.Addr]int{}
+	ifaces, _ := net.Interfaces()
+	for _, iface := range ifaces {
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			if prefix, err := netip.ParsePrefix(addr.String()); err == nil {
+				owners[prefix.Addr().Unmap()] = iface.Index
+			}
+		}
+	}
+	return owners
 }
 
 func (e *Engine) report(err error) {
@@ -228,16 +298,18 @@ func (e *Engine) track(conn net.Conn) bool {
 	return true
 }
 
-// errNotEntry refuses a dial that is not to the entry of the running engine.
+// errNotEntry refuses a dial that no running engine makes to its entry.
 var errNotEntry = errors.New("stealth engine: connection refused, not to the current entry")
 
 // dialHook replaces Xray's system dialer for the whole process: it bounds
-// the connect, enforces the mark and reports each connect to the running
-// engine, so that an unreachable entry fails its attempt in seconds.
+// the connect, enforces the mark and reports each connect to the engine that
+// makes it, so that an unreachable entry fails its attempt in seconds.
 type dialHook struct{}
 
 func (dialHook) Dial(ctx context.Context, src xnet.Address, dest xnet.Destination, sockopt *internet.SocketConfig) (net.Conn, error) {
-	e := current.Load()
+	// Not the running engine: a closed one may still try again, and the next
+	// one may have the same entry.
+	e, _ := ctx.Value(engineKey{}).(*Engine)
 	// The only outbound is the entry: anything else (a closed engine, a
 	// stray destination) never leaves the computer.
 	if e == nil || e.closed.Load() || !e.isEntry(dest) {
@@ -253,6 +325,8 @@ func (dialHook) Dial(ctx context.Context, src xnet.Address, dest xnet.Destinatio
 	}
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
+	// XHTTP dials with the values of the context alone: Close ends that too.
+	defer context.AfterFunc(e.ctx, cancel)()
 	conn, err := (&internet.DefaultSystemDialer{}).Dial(ctx, src, dest, sockopt)
 	if err == nil && e.mark != 0 {
 		// Xray only logs a failed SO_MARK: an unmarked connection would be

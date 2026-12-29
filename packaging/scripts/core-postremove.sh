@@ -29,7 +29,8 @@ if [ ! -e "$root/usr/share/selinux/packages/fuzevpnd.cil" ] && [ -f "$root/etc/s
         {
             echo "fuzevpn-core warning - the SELinux module fuzevpnd could not be removed (semodule exit $status)."
             [ -z "$output" ] || printf '%s\n' "$output"
-            echo "It only lets systemd mount over /etc/shadow, /etc/gshadow and /etc/selinux. To retry: semodule -X 200 -r fuzevpnd"
+            echo "It only lets systemd mount over /etc/shadow, /etc/gshadow and /etc/selinux, and systemd generators read their labels and the context of PID 1 and query the policy."
+            echo "To retry: semodule -X 200 -r fuzevpnd"
         } >&2
     fi
 fi

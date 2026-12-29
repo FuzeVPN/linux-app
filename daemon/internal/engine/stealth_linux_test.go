@@ -215,66 +215,61 @@ func TestStealthPlanTriesEachFamilyOfATransport(t *testing.T) {
 	}
 }
 
-func TestStealthReversePathLimitedToStrictIPv4(t *testing.T) {
-	oldRoute, oldStrict := stealthRouteSource, stealthStrictRPF
-	t.Cleanup(func() { stealthRouteSource, stealthStrictRPF = oldRoute, oldStrict })
-	src := netip.MustParseAddr("192.0.2.19")
-	dst := netip.MustParseAddr("198.51.100.10")
-	stealthRouteSource = func(addr netip.AddrPort, mark uint32) (netip.Addr, bool) {
-		if addr.Addr().Is6() {
-			return netip.MustParseAddr("2001:db8::1"), true
-		}
-		return src, addr.Addr() == dst
-	}
-	checked := 0
-	stealthStrictRPF = func(ip netip.Addr) bool {
-		checked++
-		return ip == src
-	}
+// Every address an attempt may connect to reaches the policy, once: the
+// answers of an IPv6 one must pass the reverse path filter of the system.
+func TestStealthEntriesReachThePolicy(t *testing.T) {
 	args := stealthTestStealth(t)
-	args.Entries[0].Address, args.Entries[0].AddressIPv6 = dst.String(), "2001:db8::10"
+	args.Entries[0].Address, args.Entries[0].AddressIPv6 = "198.51.100.10", "2001:db8::10"
 	plan, ok := args.plan()
 	if !ok {
 		t.Fatal("invalid configuration")
 	}
-	usable := plan.usable(0x6675)
-	want := firewall.StealthReply{Source: src, Entry: netip.AddrPortFrom(dst, uint16(args.Entries[0].Port))}
-	if checked != 1 || len(usable.replies) != 1 || usable.replies[0] != want || len(usable.attempts) != 4 {
-		t.Fatalf("unexpected replies for two transports and two families: %v", usable.replies)
+	port := uint16(args.Entries[0].Port)
+	want := []netip.AddrPort{
+		netip.AddrPortFrom(netip.MustParseAddr("198.51.100.10"), port),
+		netip.AddrPortFrom(netip.MustParseAddr("2001:db8::10"), port),
+		netip.MustParseAddrPort("203.0.113.25:8443"),
 	}
-	stealthStrictRPF = func(netip.Addr) bool { return false }
-	if len(usable.usable(0x6675).replies) != 0 {
-		t.Fatal("reverse path rule kept on a non-strict network")
+	e := wgTestEngine(t)
+	e.prot = &protection{Owner: 1000, Protocol: WireGuard, Phase: firewall.PhasePrepared}
+	e.wgStealth = &stealthTunnel{listen: netip.MustParseAddrPort("127.0.0.1:40123"), entries: plan.entries()}
+	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthEntries, want) {
+		t.Fatalf("entries of the policy: %v, want %v", p.StealthEntries, want)
 	}
 }
 
-func TestStealthReplyGuardDuringTeardown(t *testing.T) {
+// The guard of the return rules outlives everything but their removal.
+func TestReturnGuardDuringTeardown(t *testing.T) {
 	e := wgTestEngine(t)
 	e.prot = &protection{Owner: 1000, Protocol: WireGuard, Phase: firewall.PhasePrepared}
-	replies := []firewall.StealthReply{{
-		Source: netip.MustParseAddr("192.0.2.19"),
-		Entry:  netip.MustParseAddrPort("198.51.100.10:443"),
-	}}
-	e.wgStealth = &stealthTunnel{listen: netip.MustParseAddrPort("127.0.0.1:40123")}
-	e.stealthGuards = replies
-	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || len(p.Endpoints) != 0 {
-		t.Fatal("guard must precede the rule without opening an endpoint")
-	}
-	e.stopStealthLocked()
-	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || p.StealthPort != 0 {
-		t.Fatal("guard removed after partial routing installation")
-	}
-	e.route = &netconf.RouteSpec{StealthReplies: replies}
-	if _, p := e.firewallPolicy(); !slices.Equal(p.StealthReplies, replies) || p.StealthPort != 0 {
-		t.Fatal("guard removed before routing")
-	}
+	guard := firewall.ReturnGuard{Sources: []netip.Addr{netip.MustParseAddr("192.0.2.19")}}
+	e.returnGuard = guard
+	e.route = &netconf.RouteSpec{ReturnSources: guard.Sources}
+	e.recordRouteRefresh(errors.New("no route")) // while this tunnel was up
 	e.forgetRoutes(errors.New("routing cleanup failed"))
-	if _, p := e.firewallPolicy(); e.route != nil || !slices.Equal(p.StealthReplies, replies) {
+	if _, p := e.firewallPolicy(); e.route != nil || e.routesDirty || e.routesFault != "" || !p.ReturnGuard.Equal(guard) {
 		t.Fatal("failed cleanup must stop route repair while preserving the guard")
 	}
 	e.forgetRoutes(nil)
-	if _, p := e.firewallPolicy(); len(p.StealthReplies) != 0 {
+	if _, p := e.firewallPolicy(); len(p.ReturnGuard.Sources) != 0 {
 		t.Fatal("guard persisted after teardown")
+	}
+}
+
+// The connections of the Stealth transport are checked at every change of the
+// network, also one that leaves the local networks as they were: the route to
+// the entry may have moved to another address.
+func TestStealthConnectionsCheckedAtEveryNetworkChange(t *testing.T) {
+	e := wgTestEngine(t)
+	transport := &stealthFakeEngine{}
+	e.wgStealth = &stealthTunnel{engine: transport}
+	e.onLocalNetworksChanged(context.Background())
+	e.onLocalNetworksChanged(context.Background())
+	if n := transport.checked.Load(); n != 2 {
+		t.Fatalf("connections checked %d times after 2 changes", n)
+	}
+	if !e.waitBackground(10 * time.Second) {
+		t.Fatal("the change of network is still being applied")
 	}
 }
 
@@ -498,9 +493,15 @@ type stealthFake struct {
 }
 
 type stealthFakeEngine struct {
+	checked atomic.Int32 // calls of DropStale
 	attempt stealth.Attempt
 	closed  atomic.Bool
 	onClose func(stealth.Attempt)
+}
+
+func (f *stealthFakeEngine) DropStale() int {
+	f.checked.Add(1)
+	return 0
 }
 
 func (f *stealthFakeEngine) Close() error {
@@ -1155,16 +1156,22 @@ func TestBootAbandonsExpiredStealthEntries(t *testing.T) {
 	for _, kind := range []bootKind{bootAutoConnect, bootResume} {
 		t.Run(string(kind), func(t *testing.T) {
 			attempts := bootTestDelays(t, time.Millisecond, time.Millisecond)
+			start := time.Now()
+			stubClock(t, start, false, true)
+			setNow := startupTestNow(t, start)
+			args := startupTestStealth(t, start.Add(time.Hour))
 			var calls atomic.Int32
 			saved := bootConnect
 			bootConnect = func(*Engine, context.Context, ipc.Caller, wgConnectArgs, Options) *ipc.Error {
 				calls.Add(1)
+				// They expire while the attempt goes through them.
+				setNow(start.Add(2 * time.Hour))
 				return errStealthExpired
 			}
 			// Restored after the engine's cleanup, which waits for the run.
 			t.Cleanup(func() { bootConnect = saved })
 			e := bootTestEngine(t)
-			run := &bootRun{kind: kind, uid: 1000, args: stealthTestArgs(t), opts: bootTestOptions}
+			run := &bootRun{kind: kind, uid: 1000, args: args, opts: bootTestOptions}
 			e.launchBoot(context.Background(), run)
 			select {
 			case err := <-attempts:

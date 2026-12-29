@@ -9,13 +9,21 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 )
 
-// guardDevice binds an enrollment step to the device the client observed
-// before making its API request. An explicit empty ID means the first
-// registration. Older clients omit the field.
+// errDeviceChanged refuses an operation prepared for another device than the
+// one of this computer. It is not a stop: the client may try again.
+var errDeviceChanged = &ipc.Error{Code: "device_changed", Message: "The device of this computer changed during the operation."}
+
+// guardDevice binds an enrollment step or a connection to the device the
+// client observed before making its API request. An explicit empty ID means
+// the first registration. Older clients omit the field. The guard already in
+// ctx comes first: a stop wins over a change of device. The location of a
+// connection is refused here when it is malformed, before the request has any
+// effect.
 func (e *Engine) guardDevice(ctx context.Context, caller ipc.Caller, raw json.RawMessage) (context.Context, *ipc.Error) {
 	var args struct {
-		Expected *string `json:"expectedDeviceId"`
-		DeviceID string  `json:"deviceId"`
+		Expected   *string    `json:"expectedDeviceId"`
+		DeviceID   string     `json:"deviceId"`
+		LocationID locationID `json:"locationId"`
 	}
 	if len(raw) != 0 && !decode(raw, &args) {
 		return nil, errInvalidConfig
@@ -24,7 +32,7 @@ func (e *Engine) guardDevice(ctx context.Context, caller ipc.Caller, raw json.Ra
 		return ctx, nil
 	}
 	if args.DeviceID != "" && args.DeviceID != *args.Expected {
-		return nil, errCancelled
+		return nil, errDeviceChanged
 	}
 	previous := operationGuard(ctx)
 	check := func() *ipc.Error {
@@ -38,7 +46,7 @@ func (e *Engine) guardDevice(ctx context.Context, caller ipc.Caller, raw json.Ra
 			return errStorage
 		}
 		if current != *args.Expected {
-			return errCancelled
+			return errDeviceChanged
 		}
 		return nil
 	}

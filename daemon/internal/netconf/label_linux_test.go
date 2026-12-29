@@ -23,7 +23,7 @@ func stubLabels(t *testing.T, d *DNS, failure error) *[]string {
 	oldGet, oldFile, oldLink := fileLabel, setFileLabel, setLinkLabel
 	t.Cleanup(func() { fileLabel, setFileLabel, setLinkLabel = oldGet, oldFile, oldLink })
 	fileLabel = func(path string) []byte {
-		if path == d.resolvPath {
+		if path == d.resolvPath && exists(path) {
 			return []byte(netConfLabel + "\x00")
 		}
 		return nil
@@ -149,8 +149,99 @@ func TestFileReplacementKeepsTheContextOnThisSystem(t *testing.T) {
 		t.Fatal("Maintain did not put the VPN servers back")
 	}
 	check("maintained")
+	if err := os.Remove(d.resolvPath); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Maintain() {
+		t.Fatal("Maintain did not write the deleted file again")
+	}
+	check("deleted and written again")
 	if err := d.Revert(); err != nil {
 		t.Fatal(err)
 	}
 	check("restored")
+}
+
+// A deleted resolv.conf has no context left to read: the last one is used,
+// also by the next run of the service.
+func TestDeletedFileGetsItsSELinuxContextBack(t *testing.T) {
+	const file, link = "file " + netConfLabel, "link " + netConfLabel
+	remove := func(t *testing.T, d *DNS) {
+		t.Helper()
+		if err := os.Remove(d.resolvPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	symlink := func(t *testing.T, d *DNS) {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), "resolvconf.conf")
+		write(t, target, networkA)
+		remove(t, d)
+		if err := os.Symlink(target, d.resolvPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		before  func(t *testing.T, d *DNS)
+		content string
+		during  func(t *testing.T, d *DNS) *DNS
+		want    []string
+	}{
+		{"content", nil, networkA, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			d.Maintain()
+			return d
+		}, []string{file, file, file}},
+		{"link", symlink, networkA, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			d.Maintain()
+			return d
+		}, []string{file, file, link}},
+		{"deleted before the end", symlink, networkA, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			return d
+		}, []string{file, link}},
+		{"stub", nil, stubResolvConf, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			d.Maintain()
+			return d
+		}, []string{file, file}},
+		{"next run", nil, networkA, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			return restarted(d, newFakeResolved())
+		}, []string{file, file}},
+		{"connection of the next run", nil, networkA, func(t *testing.T, d *DNS) *DNS {
+			remove(t, d)
+			d = restarted(d, newFakeResolved())
+			if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}, []string{file, file, file}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := testDNS(t, c.content, tunnelAndLinks())
+			if c.before != nil {
+				c.before(t, d)
+			}
+			set := stubLabels(t, d, nil)
+			if err := d.Apply("fuzevpn-wg", testServers); err != nil {
+				t.Fatal(err)
+			}
+			if d = c.during(t, d); d.Interface() == "" {
+				if err := d.RestoreAfterCrash(); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := d.Revert(); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(*set, c.want) {
+				t.Fatalf("contexts set: %q, want %q", *set, c.want)
+			}
+			if got := readFile(t, d.resolvPath); got != c.content {
+				t.Fatalf("restored %q", got)
+			}
+		})
+	}
 }

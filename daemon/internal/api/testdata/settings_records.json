@@ -1,0 +1,71 @@
+{
+  "security_settings": {
+    "readable": [
+      {"value": "v3|1|1|1|1", "killSwitch": true, "dnsProtection": true, "webRtcProtection": true, "autoReconnect": true, "written": "v3|1|1|1|1"},
+      {"value": "v3|0|1|0|1", "killSwitch": false, "dnsProtection": true, "webRtcProtection": false, "autoReconnect": true, "written": "v3|0|1|0|1"},
+      {"value": "v3|1|0|1|0", "killSwitch": true, "dnsProtection": false, "webRtcProtection": true, "autoReconnect": false, "written": "v3|1|0|1|0"},
+      {"value": "v2|1|0|1|0|1", "killSwitch": true, "dnsProtection": false, "webRtcProtection": false, "autoReconnect": true, "written": "v3|1|0|0|1"},
+      {"value": "v2|0|1|0|1|0", "killSwitch": false, "dnsProtection": true, "webRtcProtection": true, "autoReconnect": false, "written": "v3|0|1|1|0"},
+      {"value": "v1|0|1|0|0", "killSwitch": false, "dnsProtection": true, "webRtcProtection": true, "autoReconnect": false, "written": "v3|0|1|1|0"},
+      {"value": "v1|1|0|1|1", "killSwitch": true, "dnsProtection": false, "webRtcProtection": true, "autoReconnect": true, "written": "v3|1|0|1|1"}
+    ],
+    "unreadable": [
+      "",
+      "v3",
+      "1|1|1|1",
+      "v3|1|1|1",
+      "v3|1|1|1|1|1",
+      "v3|1|1|1|2",
+      "v3|1|1|1|true",
+      "v3|1|1|1|",
+      "v2|1|1|1|1",
+      "v2|1|1|x|1|1",
+      "v1|1|1||1",
+      "v4|1|1|1|1",
+      "V3|1|1|1|1",
+      " v3|1|1|1|1",
+      "v3|1|1|1|1\n"
+    ]
+  },
+  "split_tunnel_settings": {
+    "readable": [
+      {"value": "{\"v\":1,\"enabled\":false,\"mode\":\"exclude\",\"exclude\":[],\"include\":[],\"lan\":false}", "splitTunnelMode": "off", "splitTunnelRoutes": [], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":false,\"mode\":\"exclude\",\"exclude\":[],\"include\":[],\"lan\":false}"},
+      {"value": "{\"v\":1,\"enabled\":false,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[\"203.0.113.0/24\"],\"lan\":true}", "splitTunnelMode": "off", "splitTunnelRoutes": [], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":false,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[\"203.0.113.0/24\"],\"lan\":true}"},
+      {"value": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\",\"2001:db8::/32\"],\"include\":[\"203.0.113.0/24\"],\"lan\":true}", "splitTunnelMode": "exclude", "splitTunnelRoutes": ["10.0.0.0/8", "2001:db8::/32"], "splitTunnelLan": true, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\",\"2001:db8::/32\"],\"include\":[\"203.0.113.0/24\"],\"lan\":true}"},
+      {"value": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[],\"include\":[],\"lan\":true}", "splitTunnelMode": "exclude", "splitTunnelRoutes": [], "splitTunnelLan": true, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[],\"include\":[],\"lan\":true}"},
+      {"value": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[],\"include\":[\"203.0.113.0/24\"],\"lan\":false}", "splitTunnelMode": "off", "splitTunnelRoutes": [], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[],\"include\":[\"203.0.113.0/24\"],\"lan\":false}"},
+      {"value": "{\"v\":1,\"enabled\":true,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[\"203.0.113.7/32\"],\"lan\":true}", "splitTunnelMode": "include", "splitTunnelRoutes": ["203.0.113.7/32"], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[\"203.0.113.7/32\"],\"lan\":true}"},
+      {"value": "{\"v\":1,\"enabled\":true,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":true}", "splitTunnelMode": "off", "splitTunnelRoutes": [], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"include\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":true}"},
+      {"value": "{ \"lan\": false, \"include\": [], \"exclude\": [\"192.0.2.7\", \"10.1.2.3/24\", \"2001:DB8:0::1\"], \"mode\": \"exclude\", \"enabled\": true, \"v\": 1 }", "splitTunnelMode": "exclude", "splitTunnelRoutes": ["192.0.2.7/32", "10.1.2.0/24", "2001:db8::1/128"], "splitTunnelLan": false, "written": "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"192.0.2.7/32\",\"10.1.2.0/24\",\"2001:db8::1/128\"],\"include\":[],\"lan\":false}"}
+    ],
+    "unreadable": [
+      "",
+      "null",
+      "[]",
+      "{}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}x",
+      "{\"v\":2,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":\"1\",\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1.0,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[]}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":null}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":\"false\"}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false,\"note\":\"\"}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"LAN\":false}",
+      "{\"v\":1,\"enabled\":1,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"off\",\"exclude\":[\"10.0.0.0/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\"],\"include\":null,\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":\"10.0.0.0/8\",\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\",null],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/8\",\"10.1.2.3/8\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"example.com\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/33\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"fe80::1%eth0\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"0.0.0.0/0\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"127.0.0.1\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"239.1.2.3\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"::ffff:192.0.2.1\"],\"include\":[],\"lan\":false}",
+      "{\"v\":1,\"enabled\":true,\"mode\":\"exclude\",\"exclude\":[\"10.0.0.0/16\",\"10.1.0.0/16\",\"10.2.0.0/16\",\"10.3.0.0/16\",\"10.4.0.0/16\",\"10.5.0.0/16\",\"10.6.0.0/16\",\"10.7.0.0/16\",\"10.8.0.0/16\",\"10.9.0.0/16\",\"10.10.0.0/16\",\"10.11.0.0/16\",\"10.12.0.0/16\",\"10.13.0.0/16\",\"10.14.0.0/16\",\"10.15.0.0/16\",\"10.16.0.0/16\"],\"include\":[],\"lan\":false}"
+    ]
+  }
+}

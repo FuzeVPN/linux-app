@@ -19,7 +19,7 @@
   <launchable type="desktop-id">com.fuzevpn.FuzeVPN.desktop</launchable>
   <url type="homepage">https://fuzevpn.com</url>
   <url type="help">https://fuzevpn.com/fr/support</url>
-  <url type="vcs-browser">https://github.com/FuzeVPN</url>
+  <url type="vcs-browser">https://github.com/FuzeVPN/linux-app</url>
   <developer id="com.fuzevpn">
     <name>FuzeVPN</name>
   </developer>

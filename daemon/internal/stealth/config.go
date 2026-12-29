@@ -41,6 +41,10 @@ const (
 // Xray's default is 4 KiB on arm64 and 512 KiB on amd64.
 const connectionBuffer = 512 << 10
 
+// tcpUserTimeout is how long, in milliseconds, data sent to the entry may stay
+// without an acknowledgement before the connection is given up.
+const tcpUserTimeout = 20_000
+
 // DefaultMaxConnections is the XHTTP connection limit when the API gives
 // none (policy.max_parallel_connections), and its maximum.
 const DefaultMaxConnections = 3
@@ -96,6 +100,10 @@ func (p plan) config() (*core.Config, error) {
 		// offers it.
 		SocketSettings: &internet.SocketConfig{
 			Mark: int32(p.mark), TcpCongestion: p.congestion,
+			// A network that takes everything and answers nothing would
+			// otherwise hold the single connection of the raw transport for a
+			// quarter of an hour, the retransmissions of TCP.
+			TcpUserTimeout: tcpUserTimeout,
 			// conf.SocketConfig.Build default (used for domain targets only).
 			HappyEyeballs: &internet.HappyEyeballsConfig{Interleave: 1, MaxConcurrentTry: 4},
 		},

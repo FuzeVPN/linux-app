@@ -15,6 +15,23 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
+)
+
+// Delays of the network watch and readings of the kernel, replaced by the
+// tests.
+var (
+	// The network is read again watchQuiet after the last link or address
+	// event, and at most watchLimit after the first one.
+	watchQuiet = 2 * time.Second
+	watchLimit = 5 * time.Second
+	// watchRestart is the pause before a new subscription.
+	watchRestart = 5 * time.Second
+
+	listLinks  = netlink.LinkList
+	listAddrs  = netlink.AddrList
+	listRoutes = netlink.RouteListFiltered
 )
 
 // RunNetworkWatch publishes "networkAvailable" when a physical interface
@@ -23,36 +40,46 @@ import (
 // It also keeps the list of local container and VM bridges current.
 func (e *Engine) RunNetworkWatch(ctx context.Context) {
 	go e.watchSleep(ctx)
+	// Kept from one subscription to the next: what came back in between is
+	// announced too.
+	var known networkState
 	for ctx.Err() == nil {
 		func() {
 			defer logPanic("network watch")
-			e.watchNetlink(ctx)
+			e.watchNetlink(ctx, &known)
 		}()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(watchRestart):
 		}
 	}
 }
 
-// virtualLink reports links whose changes are not a change of network for
-// this computer: FuzeVPN tunnels, loopback, containers and bridges.
-func virtualLink(link netlink.Link) bool {
+// tunnelLink reports links that are never the way of this computer to the
+// physical network, even with a default route: loopback, the tunnels of
+// FuzeVPN and of other programs, and links without any network behind them.
+func tunnelLink(link netlink.Link) bool {
 	attrs := link.Attrs()
-	if attrs == nil {
-		return true
-	}
-	name := attrs.Name
-	if name == "lo" || strings.HasPrefix(name, "fuzevpn-") {
+	if attrs == nil || attrs.Name == "lo" || strings.HasPrefix(attrs.Name, "fuzevpn-") {
 		return true
 	}
 	switch link.Type() {
-	case "veth", "bridge", "dummy", "tun", "tuntap", "wireguard", "vxlan", "macvtap", "ipip", "gre", "sit":
+	case "dummy", "ifb", "tun", "tuntap", "wireguard", "amneziawg", "ovpn", "ovpn-dco", "xfrm", "vti", "vti6",
+		"ipip", "ip6tnl", "sit", "gre", "ip6gre", "gretap", "ip6gretap", "vxlan", "geneve":
 		return true
 	}
-	return strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "virbr") ||
-		strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "vnet")
+	return false
+}
+
+// hardwareLink reports the interface of a device of this computer (Ethernet,
+// Wi-Fi, modem): the kernel gives it no kind and names its parent device.
+// Containers, virtual machines and VPNs keep adding kinds of links, and the
+// adapters of VirtualBox and VMware have neither kind nor parent: all of
+// them, like a bridge, a bond, a VLAN or PPP, count only as the link of the
+// default route (readNetworkState).
+func hardwareLink(link netlink.Link) bool {
+	return link.Type() == "device" && link.Attrs().ParentDev != ""
 }
 
 type addrKey struct {
@@ -62,10 +89,15 @@ type addrKey struct {
 
 // networkState is the part of the network whose changes matter: which
 // physical links are up and which global addresses they hold. An address
-// maps to true when it is preferred, false when it is deprecated.
+// maps to true when it is preferred, false when it is deprecated. The zero
+// value is a network never read.
 type networkState struct {
-	up    map[int]bool
-	addrs map[addrKey]bool
+	// uplink is the index of the link of the default route
+	// (physicalDefaultRoute), the last one while there is none: losing the
+	// route briefly does not make its return a new network.
+	uplink int
+	up     map[int]bool
+	addrs  map[addrKey]bool
 }
 
 // stableAddress returns the address of a global address that may signal a
@@ -88,34 +120,56 @@ func stableAddress(ip net.IP, flags int) (addr netip.Addr, preferred, ok bool) {
 	return addr, flags&unix.IFA_F_DEPRECATED == 0, true
 }
 
-func readNetworkState() networkState {
-	state := networkState{up: map[int]bool{}, addrs: map[addrKey]bool{}}
-	links, err := netlink.LinkList()
+// readNetworkState reads the interfaces of the devices of this computer and
+// the link that carries its default route, whatever its kind: on a host of
+// virtual machines, a bridge holds the address of the network card. previous
+// is the state before. An error means that nothing is known of the network,
+// not that it is gone.
+func readNetworkState(previous networkState) (networkState, error) {
+	links, err := netconf.Dump(listLinks)
 	if err != nil {
-		return state
+		return networkState{}, err
 	}
+	routes, err := mainRoutes()
+	if err != nil {
+		return networkState{}, err
+	}
+	addrs, err := allAddresses()
+	if err != nil {
+		return networkState{}, err
+	}
+	state := networkState{uplink: previous.uplink, up: map[int]bool{}, addrs: map[addrKey]bool{}}
+	if link, _ := physicalDefaultRoute(links, routes); link != nil {
+		state.uplink = link.Index
+	}
+	physical := map[int]bool{}
 	for _, link := range links {
-		if virtualLink(link) {
+		if tunnelLink(link) {
 			continue
 		}
 		attrs := link.Attrs()
+		if !hardwareLink(link) && attrs.Index != state.uplink {
+			continue
+		}
+		physical[attrs.Index] = true
 		if attrs.OperState == netlink.OperUp {
 			state.up[attrs.Index] = true
 		}
-		addrs, err := netlink.AddrList(link, unix.AF_UNSPEC)
-		if err != nil {
+	}
+	for _, a := range addrs {
+		if !physical[a.LinkIndex] || a.IPNet == nil {
 			continue
 		}
-		for _, a := range addrs {
-			if a.IPNet == nil {
-				continue
-			}
-			if ip, preferred, ok := stableAddress(a.IP, a.Flags); ok {
-				state.addrs[addrKey{attrs.Index, ip}] = preferred
-			}
+		if ip, preferred, ok := stableAddress(a.IP, a.Flags); ok {
+			state.addrs[addrKey{a.LinkIndex, ip}] = preferred
 		}
 	}
-	return state
+	return state, nil
+}
+
+// allAddresses lists the addresses of every interface.
+func allAddresses() ([]netlink.Addr, error) {
+	return netconf.Dump(func() ([]netlink.Addr, error) { return listAddrs(nil, unix.AF_UNSPEC) })
 }
 
 // gained reports whether next has a physical link up or a preferred global
@@ -136,7 +190,34 @@ func (previous networkState) gained(next networkState) bool {
 	return false
 }
 
-func (e *Engine) watchNetlink(ctx context.Context) {
+// followNetwork reads the network and publishes "networkAvailable" when it
+// has something that known, brought up to date, did not have. It returns
+// false, and leaves known as it is, when the network could not be read.
+func (e *Engine) followNetwork(known *networkState) bool {
+	next, err := readNetworkState(*known)
+	if err != nil {
+		slog.Warn("network interfaces not read", "error", err)
+		return false
+	}
+	if known.up != nil && known.gained(next) {
+		e.events.publish("networkAvailable")
+	}
+	*known = next
+	return true
+}
+
+// discard empties a subscription that nobody reads any more, until the
+// library closes it: its goroutine sends without watching done, and would
+// stay blocked on a full channel.
+func discard[T any](updates <-chan T) {
+	for range updates {
+	}
+}
+
+// watchNetlink follows the interfaces, addresses and routes until ctx ends
+// or a subscription is lost (its queue overflows when a burst of events
+// comes during a slow firewall apply). known is the network read last.
+func (e *Engine) watchNetlink(ctx context.Context, known *networkState) {
 	done := make(chan struct{})
 	defer close(done)
 	links := make(chan netlink.LinkUpdate, 64)
@@ -145,56 +226,70 @@ func (e *Engine) watchNetlink(ctx context.Context) {
 		slog.Warn("link watch unavailable", "error", err)
 		return
 	}
+	defer func() { go discard(links) }()
 	if err := netlink.AddrSubscribe(addrs, done); err != nil {
 		slog.Warn("address watch unavailable", "error", err)
 		return
 	}
-	// A route decides whether a bridge is local (netconf.LocalBridges), and
+	defer func() { go discard(addrs) }()
+	// A route decides whether a bridge is local (netconf.Bridges), and
 	// it may come without any link or address change. Without this watch,
 	// the watchdog still reads the bridges again every minute.
 	routes := make(chan netlink.RouteUpdate, 64)
 	if err := netlink.RouteSubscribe(routes, done); err != nil {
 		slog.Warn("route watch unavailable", "error", err)
 		routes = nil
+	} else {
+		defer func() { go discard(routes) }()
 	}
-	known := readNetworkState()
+	// settled fires once the network can be read again, and oldest is the
+	// time of the first event since the last reading: events that never
+	// stop (containers restarting in a loop) must not put it off for good.
+	var settled <-chan time.Time
+	var oldest time.Time
+	settle := func() {
+		now := time.Now()
+		if settled == nil {
+			oldest = now
+		}
+		settled = time.After(min(watchQuiet, oldest.Add(watchLimit).Sub(now)))
+	}
+	if !e.followNetwork(known) {
+		settle()
+	}
 	// What changed between Restore and the subscriptions above raised no
 	// event: read the bridges and local networks once more.
 	e.onLocalNetworksChanged(ctx)
 	e.observeAutomaticNetwork(ctx)
-	var debounce <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case _, ok := <-routes:
 			if !ok {
-				routes = nil
-				continue
+				return
 			}
-			if debounce == nil {
-				debounce = time.After(2 * time.Second)
+			if settled == nil {
+				settle()
 			}
 		case _, ok := <-links:
 			if !ok {
 				return
 			}
-			debounce = time.After(2 * time.Second)
+			settle()
 		case _, ok := <-addrs:
 			if !ok {
 				return
 			}
-			debounce = time.After(2 * time.Second)
-		case <-debounce:
-			debounce = nil
+			settle()
+		case <-settled:
+			settled = nil
 			// Container and VM bridges may have appeared or gone.
 			e.onLocalNetworksChanged(ctx)
 			e.observeAutomaticNetwork(ctx)
-			next := readNetworkState()
-			if known.gained(next) {
-				e.events.publish("networkAvailable")
+			if !e.followNetwork(known) {
+				settle()
 			}
-			known = next
 		}
 	}
 }

@@ -8,13 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
-	"os"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/sysbus"
 )
 
@@ -26,12 +26,11 @@ func physicalNetworkID(ctx context.Context) string {
 	if ctx.Err() != nil {
 		return ""
 	}
-	links, err := netlink.LinkList()
+	links, err := netconf.Dump(listLinks)
 	if err != nil {
 		return ""
 	}
-	routes, err := netlink.RouteListFiltered(unix.AF_UNSPEC,
-		&netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
+	routes, err := mainRoutes()
 	if err != nil {
 		return ""
 	}
@@ -40,6 +39,13 @@ func physicalNetworkID(ctx context.Context) string {
 		return ""
 	}
 	return routeNetworkID(ctx, link, route)
+}
+
+// mainRoutes lists the routes of the main table.
+func mainRoutes() ([]netlink.Route, error) {
+	return netconf.Dump(func() ([]netlink.Route, error) {
+		return listRoutes(unix.AF_UNSPEC, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
+	})
 }
 
 func routeNetworkID(ctx context.Context, link *netlink.LinkAttrs, route netlink.Route) string {
@@ -58,15 +64,20 @@ func routeNetworkID(ctx context.Context, link *netlink.LinkAttrs, route netlink.
 	}
 
 	// On unmanaged links, two routers can both use 192.168.1.1. Read the
-	// next hop's existing ARP/NDP entry when available. Do not depend on
-	// the local DHCP lease or the client's rotating IPv6 privacy address.
+	// next hop's existing ARP/NDP entry. Do not depend on the local DHCP
+	// lease or the client's rotating IPv6 privacy address.
 	var neighbors []netlink.Neigh
 	if route.Gw != nil {
-		neighbors, _ = netlink.NeighList(link.Index, route.Family)
+		neighbors, _ = netconf.Dump(func() ([]netlink.Neigh, error) { return netlink.NeighList(link.Index, route.Family) })
 	}
 	return unmanagedNetworkID(link, route, neighbors)
 }
 
+// unmanagedNetworkID returns "" for an incomplete observation: a next hop
+// that the link resolves (ARP, NDP) and whose hardware address is not known
+// at the moment, just after the link came up or while the router does not
+// answer. Leaving the address out would look like another network. A link
+// without address resolution (a modem) is identified without it.
 func unmanagedNetworkID(link *netlink.LinkAttrs, route netlink.Route, neighbors []netlink.Neigh) string {
 	if route.Gw == nil {
 		// A point-to-point mobile link may have neither a next hop nor a
@@ -77,10 +88,15 @@ func unmanagedNetworkID(link *netlink.LinkAttrs, route netlink.Route, neighbors 
 		return networkDigest("direct", link.Name, link.HardwareAddr.String(), route.Src.String())
 	}
 	var router net.HardwareAddr
-	for _, neighbor := range neighbors {
-		if neighbor.IP.Equal(route.Gw) && neighbor.State&(unix.NUD_FAILED|unix.NUD_INCOMPLETE) == 0 {
-			router = neighbor.HardwareAddr
-			break
+	if link.RawFlags&unix.IFF_NOARP == 0 {
+		for _, neighbor := range neighbors {
+			if neighbor.IP.Equal(route.Gw) && neighbor.State&(unix.NUD_FAILED|unix.NUD_INCOMPLETE) == 0 {
+				router = neighbor.HardwareAddr
+				break
+			}
+		}
+		if len(router) == 0 && len(link.HardwareAddr) != 0 {
+			return ""
 		}
 	}
 	return networkDigest("route", link.Name, link.HardwareAddr.String(), route.Gw.String(), router.String())
@@ -97,11 +113,13 @@ func networkDigest(kind string, values ...string) string {
 }
 
 // Prefer IPv4 (the node and entry endpoints), then IPv6. Within each family
-// the lowest metric wins. Ignore routes on disconnected links.
+// the lowest metric wins. Ignore routes on disconnected links and on tunnels,
+// whose default route is not the physical network. Any other kind of link can
+// carry it, such as the bridge of a host of virtual machines.
 func physicalDefaultRoute(links []netlink.Link, routes []netlink.Route) (*netlink.LinkAttrs, netlink.Route) {
 	active := make(map[int]*netlink.LinkAttrs)
 	for _, link := range links {
-		if virtualLink(link) {
+		if tunnelLink(link) {
 			continue
 		}
 		a := link.Attrs()
@@ -147,7 +165,7 @@ func networkManagerProfile(ctx context.Context, iface string) (profile string, u
 	defer cancel()
 	conn, err := sysbus.Conn(ctx)
 	if err != nil {
-		return "", errors.Is(err, os.ErrNotExist)
+		return "", errors.Is(err, sysbus.ErrNoBus)
 	}
 	var device dbus.ObjectPath
 	if err := conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".GetDeviceByIpIface",

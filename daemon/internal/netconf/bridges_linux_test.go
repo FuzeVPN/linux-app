@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/vishvananda/netlink"
@@ -172,7 +173,7 @@ func TestLocalBridgesLeaveOutUplinksAndPublicSubnets(t *testing.T) {
 		t.Fatalf("default route without a gateway: %v", err)
 	}
 
-	bridges, err := LocalBridges()
+	bridges, uplinks, err := Bridges()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,5 +196,22 @@ func TestLocalBridgesLeaveOutUplinksAndPublicSubnets(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("local bridges = %v, want %v", got, want)
+	}
+	// Every other bridge is an uplink, with the address its hosts send this
+	// computer their packets to.
+	var names []string
+	for _, b := range uplinks {
+		names = append(names, b.Name)
+		link, err := netlink.LinkByName(b.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.MAC == "" || b.MAC != link.Attrs().HardwareAddr.String() {
+			t.Errorf("%s: address %q, want %s", b.Name, b.MAC, link.Attrs().HardwareAddr)
+		}
+	}
+	slices.Sort(names)
+	if wanted := []string{"br-mp1", "br-mp2", "br-onlink", "br-routed", "br-tabled", "br-uplink", "br-v6"}; !slices.Equal(names, wanted) {
+		t.Errorf("uplink bridges = %v, want %v", names, wanted)
 	}
 }

@@ -57,23 +57,25 @@ func TestNameserversPreferAPlainResolvConf(t *testing.T) {
 
 func TestPortalResponses(t *testing.T) {
 	cases := []struct {
-		name      string
-		status    int
-		body      string
-		suspected bool
+		name   string
+		status int
+		body   string
+		want   checkAnswer
 	}{
-		{"online", http.StatusOK, portalExpected + "\n", false},
-		{"no content", http.StatusNoContent, "", false},
-		{"redirect", http.StatusFound, "", true},
-		{"temporary redirect", http.StatusTemporaryRedirect, "", true},
-		{"authentication required", http.StatusNetworkAuthenticationRequired, "<html>sign in</html>", true},
-		{"login page", http.StatusOK, "<html><form action=/login></form></html>", true},
-		{"check server error", http.StatusServiceUnavailable, "", false},
+		{"online", http.StatusOK, portalExpected + "\n", checkExpected},
+		{"no content", http.StatusNoContent, "", checkExpected},
+		{"redirect", http.StatusFound, "", checkPortal},
+		{"temporary redirect", http.StatusTemporaryRedirect, "", checkPortal},
+		{"authentication required", http.StatusNetworkAuthenticationRequired, "<html>sign in</html>", checkPortal},
+		{"login page", http.StatusOK, "<html><form action=/login></form></html>", checkPortal},
+		{"check server error", http.StatusServiceUnavailable, "", checkRefused},
+		{"filtered", http.StatusForbidden, "<html>blocked</html>", checkRefused},
+		{"proxy authentication", http.StatusProxyAuthRequired, "", checkRefused},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := networkManagerCheck.portal(c.status, []byte(c.body)); got != c.suspected {
-				t.Fatalf("portal(%d, %q) = %v", c.status, c.body, got)
+			if got := networkManagerCheck.classify(c.status, []byte(c.body)); got != c.want {
+				t.Fatalf("classify(%d, %q) = %v, want %v", c.status, c.body, got, c.want)
 			}
 		})
 	}
@@ -110,22 +112,22 @@ func TestProbePortalAgainstLocalServers(t *testing.T) {
 		}
 	}
 	check := networkManagerCheck
-	suspected, err := probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(portal.URL, "http://"))), check)
-	if err != nil || !suspected {
-		t.Fatalf("portal: suspected=%v err=%v", suspected, err)
+	answer, err := probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(portal.URL, "http://"))), check)
+	if err != nil || answer != checkPortal {
+		t.Fatalf("portal: answer=%v err=%v", answer, err)
 	}
 	if got := <-requests; got != (seen{host: portalHost}) || len(requests) != 0 {
 		t.Fatalf("unexpected probe request: %+v (%d more)", got, len(requests))
 	}
-	suspected, err = probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(online.URL, "http://"))), check)
-	if err != nil || suspected {
-		t.Fatalf("online: suspected=%v err=%v", suspected, err)
+	answer, err = probePortal(context.Background(), portalClient(dialTo(strings.TrimPrefix(online.URL, "http://"))), check)
+	if err != nil || answer != checkExpected {
+		t.Fatalf("online: answer=%v err=%v", answer, err)
 	}
 	// Nothing answers: inconclusive, never a portal.
 	closed := httptest.NewServer(http.NotFoundHandler())
 	address := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
-	if suspected, err := probePortal(context.Background(), portalClient(dialTo(address)), check); err == nil || suspected {
-		t.Fatalf("closed: suspected=%v err=%v", suspected, err)
+	if answer, err := probePortal(context.Background(), portalClient(dialTo(address)), check); err == nil {
+		t.Fatalf("closed: answer=%v err=%v", answer, err)
 	}
 }

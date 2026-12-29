@@ -282,6 +282,61 @@ func TestDialEnforcesMark(t *testing.T) {
 	}
 }
 
+// Xray goes on trying for seconds the connection of a session whose engine is
+// closed. The next engine, often to the same address, neither makes that
+// connection nor hears of it.
+func TestLateDialsOfAClosedEngineStayWithIt(t *testing.T) {
+	for _, tr := range []Transport{testRaw, testXHTTP} {
+		t.Run(tr.Type, func(t *testing.T) {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := l.Addr().(*net.TCPAddr).AddrPort()
+			l.Close()
+			first := make(chan error, 16)
+			closed := startTest(t, StartConfig{
+				Listen: netip.MustParseAddrPort("127.0.0.1:0"), Destination: testDestination,
+				Attempt: testAttempt(tr, entry), OnDial: func(err error) { first <- err },
+			})
+			sendHandshake(t, closed.Listen())
+			if err := dialResult(t, first); err == nil {
+				t.Fatal("connect to a closed port reported as a success")
+			}
+			closed.Close()
+
+			// The entry answers from now on.
+			if l, err = net.Listen("tcp", entry.String()); err != nil {
+				t.Skipf("the port was taken meanwhile: %v", err)
+			}
+			defer l.Close()
+			accepted := make(chan struct{}, 16)
+			go func() {
+				for {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					conn.Close()
+					accepted <- struct{}{}
+				}
+			}()
+			second := make(chan error, 16)
+			startTest(t, StartConfig{
+				Listen: closed.Listen(), Destination: testDestination,
+				Attempt: testAttempt(testXHTTP, entry), OnDial: func(err error) { second <- err },
+			})
+			select {
+			case err := <-second:
+				t.Fatalf("no packet was sent to the second engine, and it is told of a connection: %v", err)
+			case <-accepted:
+				t.Fatal("the closed engine connected to the entry")
+			case <-time.After(2500 * time.Millisecond): // the attempts of Xray last 2 s
+			}
+		})
+	}
+}
+
 // The hook only ever connects to the entry of the running engine.
 func TestHookRefusesOtherDestinations(t *testing.T) {
 	entry, _ := fakeEntry(t)
@@ -303,7 +358,7 @@ func TestHookRefusesOtherDestinations(t *testing.T) {
 		dest(netip.AddrPortFrom(entry.Addr(), entry.Port()+1), xnet.Network_TCP),
 		{Network: xnet.Network_TCP, Address: xnet.DomainAddress("localhost"), Port: xnet.Port(entry.Port())},
 	} {
-		if conn, err := (dialHook{}).Dial(context.Background(), nil, d, nil); !errors.Is(err, errNotEntry) {
+		if conn, err := (dialHook{}).Dial(e.ctx, nil, d, nil); !errors.Is(err, errNotEntry) {
 			if conn != nil {
 				conn.Close()
 			}
@@ -317,7 +372,10 @@ func TestHookRefusesOtherDestinations(t *testing.T) {
 		t.Fatalf("refused dial reported: %v", err)
 	default:
 	}
-	conn, err := (dialHook{}).Dial(context.Background(), nil, dest(entry, xnet.Network_TCP), nil)
+	if _, err := (dialHook{}).Dial(context.Background(), nil, dest(entry, xnet.Network_TCP), nil); !errors.Is(err, errNotEntry) {
+		t.Fatalf("dial that no engine makes: %v", err)
+	}
+	conn, err := (dialHook{}).Dial(e.ctx, nil, dest(entry, xnet.Network_TCP), nil)
 	if err != nil {
 		t.Fatalf("dial to the entry: %v", err)
 	}
@@ -331,7 +389,7 @@ func TestHookRefusesOtherDestinations(t *testing.T) {
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("connection to the entry left open: %v", err)
 	}
-	if _, err := (dialHook{}).Dial(context.Background(), nil, dest(entry, xnet.Network_TCP), nil); !errors.Is(err, errNotEntry) {
+	if _, err := (dialHook{}).Dial(e.ctx, nil, dest(entry, xnet.Network_TCP), nil); !errors.Is(err, errNotEntry) {
 		t.Fatalf("dial after close: %v", err)
 	}
 	select {
@@ -418,7 +476,7 @@ func TestEngineLetsGoOfAbandonedConnections(t *testing.T) {
 	})
 	dest := xnet.Destination{Network: xnet.Network_TCP, Address: xnet.IPAddress(entry.Addr().AsSlice()), Port: xnet.Port(entry.Port())}
 	dial := func() net.Conn {
-		conn, err := (dialHook{}).Dial(context.Background(), nil, dest, nil)
+		conn, err := (dialHook{}).Dial(e.ctx, nil, dest, nil)
 		if err != nil {
 			t.Fatalf("dial to the entry: %v", err)
 		}

@@ -729,3 +729,135 @@ func TestConfinedClientConnectsInOneNamespace(t *testing.T) {
 		t.Fatal("the interface of OpenVPN is still there after Stop")
 	}
 }
+
+// TestServerRefusingTheClientCertificate connects to a real server that does
+// not accept the authority of the client certificate: it drops the session
+// during the negotiation, without a word to the client. Server and client
+// share the network namespace of the test, and the client is not confined.
+func TestServerRefusingTheClientCertificate(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, in a network namespace of its own (unshare -n)")
+	}
+	if !ownNetworkNamespace() {
+		t.Skip("refusing to change the host network: run in a network namespace of its own (unshare -n)")
+	}
+	binary, err := Binary()
+	if err != nil || !Supported() {
+		t.Skip("OpenVPN 2.5 or later is not installed")
+	}
+	if _, err := exec.LookPath("ip"); err != nil {
+		t.Skip("ip is not installed")
+	}
+	if _, err := os.Stat("/dev/net/tun"); err != nil {
+		t.Skip("no tun driver")
+	}
+	previous := confinement
+	confinement = func() (*Account, string) { return nil, "test" }
+	t.Cleanup(func() { confinement = previous })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+		}
+	}
+	run("ip", "link", "set", "lo", "up")
+	run("ip", "link", "add", "fvt-r", "type", "dummy")
+	t.Cleanup(func() { _ = netconf.DeleteLink("fvt-r") })
+	run("ip", "addr", "add", "203.0.113.20/32", "dev", "fvt-r")
+	run("ip", "link", "set", "fvt-r", "up")
+
+	pki := newTestPKI(t, dir)
+	other := t.TempDir()
+	unknown := newTestPKI(t, other)
+	serverTLSCrypt := filepath.Join(dir, "tls-crypt-v2-server.key")
+	clientTLSCrypt := filepath.Join(dir, "tls-crypt-v2-client.key")
+	run(binary, "--genkey", "tls-crypt-v2-server", serverTLSCrypt)
+	run(binary, "--tls-crypt-v2", serverTLSCrypt, "--genkey", "tls-crypt-v2-client", clientTLSCrypt)
+	clientKey, err := os.ReadFile(clientTLSCrypt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := Profile{
+		Endpoint:         netip.MustParseAddr("203.0.113.20"),
+		ServerName:       "node-01.openvpn.test",
+		Ciphers:          []string{"AES-256-GCM", "CHACHA20-POLY1305"},
+		CACertificates:   pki.caPEM,
+		Certificate:      pki.clientCertPEM,
+		PrivateKey:       pki.clientKeyPEM,
+		TLSCryptV2Key:    string(clientKey),
+		ManagementSocket: "/run/fuzevpn/openvpn/management.sock",
+		Mark:             0x6675,
+	}.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(dir, "client")
+	socket := filepath.Join(runDir, "management.sock")
+	config = strings.Replace(config, "management /run/fuzevpn/openvpn/management.sock unix", "management "+socket+" unix", 1)
+
+	for _, c := range []struct {
+		name, authority, tlsMax string
+		timeout                 time.Duration
+		want                    string
+	}{
+		{"accepted", pki.caPath, "1.3", 40 * time.Second, ""},
+		{"refused with TLS 1.3", unknown.caPath, "1.3", 6 * time.Second, "openvpn_client_certificate_unconfirmed"},
+		{"refused with TLS 1.2", unknown.caPath, "1.2", 6 * time.Second, "openvpn_client_certificate_unconfirmed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			serverConfig := filepath.Join(dir, "server.conf")
+			if err := os.WriteFile(serverConfig, []byte(strings.Join([]string{
+				"dev fvt-srv", "dev-type tun", "proto udp4", "local 203.0.113.20", "port 1194",
+				"topology subnet", "server 10.8.0.0 255.255.255.0",
+				"keepalive 1 5", "dh none", "data-ciphers AES-256-GCM:CHACHA20-POLY1305",
+				"ca " + c.authority, "cert " + pki.serverCertPath, "key " + pki.serverKeyPath,
+				"tls-version-max " + c.tlsMax, "tls-crypt-v2 " + serverTLSCrypt, "verb 3", "",
+			}, "\n")), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			logPath := filepath.Join(t.TempDir(), "server.log")
+			serverLog, err := os.Create(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer serverLog.Close()
+			server := exec.Command(binary, "--config", serverConfig)
+			server.Stdout, server.Stderr = serverLog, serverLog
+			if err := server.Start(); err != nil {
+				t.Fatalf("server: %v", err)
+			}
+			defer func() {
+				_ = server.Process.Kill()
+				_ = server.Wait()
+				_ = netconf.DeleteLink("fvt-srv")
+				if t.Failed() {
+					log, _ := os.ReadFile(logPath)
+					t.Logf("server log:\n%s", log)
+				}
+			}()
+			proc, err := Start(ctx, runDir, config, socket)
+			if err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			defer func() {
+				if t.Failed() {
+					t.Logf("client log:\n%s", strings.Join(proc.RecentLog(), "\n"))
+				}
+				_ = proc.Stop(5 * time.Second)
+			}()
+			_, err = proc.WaitConnected(ctx, c.timeout)
+			var failure *Failure
+			switch {
+			case c.want == "":
+				if err != nil {
+					t.Fatalf("connection: %v", err)
+				}
+			case !errors.As(err, &failure) || failure.Code != c.want:
+				t.Fatalf("got %v, want %s", err, c.want)
+			}
+		})
+	}
+}

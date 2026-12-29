@@ -43,6 +43,8 @@ var (
 	latest  *Process
 )
 
+var errNotInstalled = errors.New("openvpn not installed")
+
 // Binary returns the OpenVPN executable path.
 func Binary() (string, error) {
 	for _, path := range openvpnPaths {
@@ -50,7 +52,7 @@ func Binary() (string, error) {
 			return path, nil
 		}
 	}
-	return "", errors.New("openvpn not installed")
+	return "", errNotInstalled
 }
 
 var versionPattern = regexp.MustCompile(`OpenVPN (\d+)\.(\d+)\.(\d+)`)
@@ -79,27 +81,51 @@ func Version() (major, minor, patch int, dcoBuild bool, err error) {
 var versionCache struct {
 	sync.Mutex
 	at                  time.Time
+	keep                time.Duration
 	major, minor, patch int
 	dcoBuild            bool
 	err                 error
 }
 
-// CachedVersion is Version, run at most once a minute.
+// How long CachedVersion keeps the version of an OpenVPN the service can use,
+// and any other answer: the user may be installing or updating it, and tries
+// again at once.
+const (
+	versionKeep         = time.Minute
+	versionKeepUnusable = 2 * time.Second
+)
+
+// CachedVersion is Version, whose answer is kept for a while (versionKeep). A
+// missing binary, which takes no process to find out, is looked for again at
+// each call.
 func CachedVersion() (major, minor, patch int, dcoBuild bool, err error) {
-	versionCache.Lock()
-	defer versionCache.Unlock()
-	if versionCache.at.IsZero() || time.Since(versionCache.at) > time.Minute {
-		versionCache.major, versionCache.minor, versionCache.patch, versionCache.dcoBuild, versionCache.err = Version()
-		versionCache.at = time.Now()
+	c := &versionCache
+	c.Lock()
+	defer c.Unlock()
+	if c.at.IsZero() || time.Since(c.at) >= c.keep {
+		c.major, c.minor, c.patch, c.dcoBuild, c.err = Version()
+		c.at = time.Now()
+		switch {
+		case errors.Is(c.err, errNotInstalled):
+			c.keep = 0
+		case c.err != nil || !supported(c.major, c.minor):
+			c.keep = versionKeepUnusable
+		default:
+			c.keep = versionKeep
+		}
 	}
-	return versionCache.major, versionCache.minor, versionCache.patch, versionCache.dcoBuild, versionCache.err
+	return c.major, c.minor, c.patch, c.dcoBuild, c.err
 }
 
+// supported reports whether a version of OpenVPN can use the product profile
+// (tls-crypt-v2 and data-ciphers need 2.5 or later).
+func supported(major, minor int) bool { return major > 2 || major == 2 && minor >= 5 }
+
 // Supported reports whether the installed OpenVPN can use the product
-// profile (tls-crypt-v2 and data-ciphers need 2.5 or later).
+// profile.
 func Supported() bool {
 	major, minor, _, _, err := CachedVersion()
-	return err == nil && (major > 2 || major == 2 && minor >= 5)
+	return err == nil && supported(major, minor)
 }
 
 // LoadDCOModule tries to load a DCO kernel module, unless one is loaded
@@ -171,6 +197,11 @@ type Process struct {
 	haveCounters bool
 	failure      string
 	serverSeen   bool
+	// unconfirmed: the certificate of the server was accepted and the server
+	// has not confirmed the negotiation since. A server that refuses the
+	// certificate of this client during the negotiation leaves it there: it
+	// drops the session and sends nothing.
+	unconfirmed  bool
 	connectedAt  time.Time
 	stateChanged chan struct{}
 	log          []string
@@ -375,6 +406,9 @@ func (p *Process) appendLog(line string) {
 	}
 }
 
+// maxOutputLine is how much of one line of OpenVPN's output is kept.
+const maxOutputLine = 4096
+
 // drainOutput reads OpenVPN's output until EOF. Overlong lines are
 // truncated, never left unread: a blocked pipe would stall OpenVPN. Every
 // line also goes to the service log, where an administrator finds the cause
@@ -386,8 +420,25 @@ func (p *Process) drainOutput(r io.Reader) {
 	if p.cmd != nil && p.cmd.Process != nil {
 		pid = p.cmd.Process.Pid
 	}
+	// OpenVPN can print one line without end: tens of thousands a second when
+	// another program deleted its interface. The service log takes the first
+	// of a series, then how many followed.
+	last, repeated := "", 0
+	flush := func() {
+		if repeated > 0 {
+			slog.Info("openvpn: last line repeated", "pid", pid, "times", repeated)
+			repeated = 0
+		}
+	}
+	defer flush()
 	output := func(text string) {
-		slog.Info("openvpn", "pid", pid, "line", text)
+		if message := withoutTime(text); message == last {
+			repeated++
+		} else {
+			flush()
+			last = message
+			slog.Info("openvpn", "pid", pid, "line", text)
+		}
 		p.appendLog(text)
 		p.classifyLog(text)
 	}
@@ -395,8 +446,8 @@ func (p *Process) drainOutput(r io.Reader) {
 	var line []byte
 	for {
 		chunk, isPrefix, err := reader.ReadLine()
-		if len(line) < 4096 {
-			line = append(line, chunk...)
+		if room := maxOutputLine - len(line); room > 0 {
+			line = append(line, chunk[:min(len(chunk), room)]...)
 		}
 		if err != nil {
 			if len(line) > 0 {
@@ -413,6 +464,17 @@ func (p *Process) drainOutput(r io.Reader) {
 	}
 }
 
+// withoutTime returns a line of OpenVPN without the date it starts with.
+func withoutTime(line string) string {
+	const layout = time.DateTime + " "
+	if len(line) >= len(layout) {
+		if _, err := time.Parse(layout, line[:len(layout)]); err == nil {
+			return line[len(layout):]
+		}
+	}
+	return line
+}
+
 // classifyLog derives a failure code from OpenVPN messages. Only the first
 // meaningful failure since the last CONNECTED state is kept, except that a
 // final failure replaces a recorded one that is not: a TLS error or an
@@ -423,13 +485,16 @@ func (p *Process) drainOutput(r io.Reader) {
 // failure: OpenVPN ignores the option and goes on to CONNECTED. Errors in the
 // profile itself make OpenVPN exit before its management socket answers,
 // which Start reports.
+//
+// Nor is a refusal the server announces as temporary ("AUTH_FAILED,TEMP",
+// OpenVPN 2.6): OpenVPN tries again by itself, with the same certificate.
 func (p *Process) classifyLog(line string) {
 	if strings.Contains(line, "dco_get_peer_stats") && strings.Contains(line, "object not found") {
 		p.offloadPeerGone()
 	}
 	code := ""
 	switch {
-	case strings.Contains(line, "[PUSH-OPTIONS]"):
+	case strings.Contains(line, "[PUSH-OPTIONS]") || strings.Contains(line, "AUTH_FAILED,TEMP"):
 	case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "VERIFY X509NAME ERROR") ||
 		strings.Contains(line, "certificate verify failed"):
 		code = "openvpn_certificate_validation_failed"
@@ -457,9 +522,14 @@ func (p *Process) classifyLog(line string) {
 		strings.Contains(line, "Linux can't set mtu"):
 		code = "openvpn_network_configuration_failed"
 	}
-	if strings.Contains(line, "Peer Connection Initiated") || strings.Contains(line, "TLS: Initial packet from") {
+	switch {
+	case strings.Contains(line, "Peer Connection Initiated") || strings.Contains(line, "TLS: Initial packet from"):
 		p.mu.Lock()
-		p.serverSeen = true
+		p.serverSeen, p.unconfirmed = true, false
+		p.mu.Unlock()
+	case strings.Contains(line, "VERIFY OK: depth=0"):
+		p.mu.Lock()
+		p.unconfirmed = true
 		p.mu.Unlock()
 	}
 	if code == "" {
@@ -672,13 +742,18 @@ func (p *Process) classifyExit() error {
 // WaitConnected blocks until OpenVPN reports CONNECTED and returns the
 // status of that connection, with the assigned addresses, or a classified
 // failure.
+//
+// openvpn_client_certificate_unconfirmed is a timeout after the server was
+// sent the certificate of this client: it may have refused it, which it tells
+// nobody but its own log, or the network was cut at that instant. It is no
+// proof, so it is not a FinalFailure and never ends an established tunnel.
 func (p *Process) WaitConnected(ctx context.Context, timeout time.Duration) (Status, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	for {
 		status := p.Snapshot()
 		p.mu.Lock()
-		seen := p.serverSeen
+		seen, unconfirmed := p.serverSeen, p.unconfirmed
 		p.mu.Unlock()
 		if status.Connected {
 			return status, nil
@@ -700,6 +775,8 @@ func (p *Process) WaitConnected(ctx context.Context, timeout time.Duration) (Sta
 				return Status{}, &Failure{Code: status.Failure}
 			case !seen:
 				return Status{}, &Failure{Code: "openvpn_no_server_response"}
+			case unconfirmed:
+				return Status{}, &Failure{Code: "openvpn_client_certificate_unconfirmed"}
 			default:
 				return Status{}, &Failure{Code: "openvpn_connection_timeout"}
 			}

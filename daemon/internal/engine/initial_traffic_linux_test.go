@@ -5,13 +5,17 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
 	"github.com/FuzeVPN/linux-app/daemon/internal/stealth"
+	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
 func TestInitialTrafficAfterHandshake(t *testing.T) {
@@ -67,13 +71,76 @@ func TestInitialTrafficOnUserspaceTunnel(t *testing.T) {
 		ok, err := waitInitialTraffic(t.Context(), false, func() (tunnelTraffic, error) {
 			return traffic, nil
 		}, func() bool {
-			traffic = tunnelTraffic{1, 32}
+			traffic = tunnelTraffic{packets: 1, bytes: 32}
 			return true
 		})
 		if !ok || err != nil {
 			t.Fatalf("32-byte packet on TUN rejected: %v", err)
 		}
 	})
+}
+
+// Kernel WireGuard makes a new handshake when nothing came back for 15 s, and
+// counts its messages in the interface. On a network that drops the data and
+// passes the handshakes, that is all the tunnel receives: it is not connected.
+// Real traffic after such a handshake is still seen, and the handshakes of
+// the server cannot hold the check for longer than one more probe.
+func TestInitialTrafficIgnoresHandshakeMessages(t *testing.T) {
+	const answer = dataMessage + 48
+	type message struct {
+		at        time.Duration
+		bytes     uint64
+		handshake bool // a new handshake is complete with this message
+	}
+	renewals := func(period time.Duration, bytes uint64) (list []message) {
+		for at := period; at < time.Minute; at += period {
+			list = append(list, message{at, bytes, true})
+		}
+		return list
+	}
+	for _, tc := range []struct {
+		name     string
+		messages []message
+		delay    time.Duration
+		ok       bool
+	}{
+		{"response alone, just before the end", []message{{14900 * time.Millisecond, handshakeResponse, true}}, 16 * time.Second, false},
+		{"response, then an answer", []message{{14900 * time.Millisecond, handshakeResponse, true}, {15100 * time.Millisecond, answer, false}}, 15200 * time.Millisecond, true},
+		{"response and an answer together, then an answer", []message{{4900 * time.Millisecond, handshakeResponse + answer, true}, {5300 * time.Millisecond, answer, false}}, 5400 * time.Millisecond, true},
+		{"handshakes without end", renewals(150*time.Millisecond, handshakeResponse), 16 * time.Second, false},
+		{"handshake of the server, whose data never comes", []message{{3 * time.Second, handshakeInitiation, false}}, 15 * time.Second, false},
+		{"handshake of the server and its keepalive, then an answer", []message{{3 * time.Second, handshakeInitiation, false}, {3 * time.Second, dataMessage, true}, {7 * time.Second, answer, false}}, 7 * time.Second, true},
+		{"answers of the size of a handshake message", []message{{time.Second, handshakeResponse, false}, {2 * time.Second, handshakeResponse, false}}, 2 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				read := func() (tunnelTraffic, error) {
+					rx := tunnelTraffic{packets: 1, bytes: handshakeResponse, handshake: start}
+					for _, m := range tc.messages {
+						if at := start.Add(m.at); !time.Now().Before(at) {
+							rx.packets, rx.bytes = rx.packets+1, rx.bytes+m.bytes
+							if m.handshake {
+								rx.handshake = at
+							}
+						}
+					}
+					return rx, nil
+				}
+				var last time.Time
+				ok, err := waitInitialTraffic(t.Context(), true, read, func() bool {
+					last = time.Now()
+					return true
+				})
+				if err != nil || ok != tc.ok || time.Since(start) != tc.delay {
+					t.Fatalf("ready = %v, %v in %v, want %v after %v", ok, err, time.Since(start), tc.ok, tc.delay)
+				}
+				if tc.delay > initialTrafficTimeout && last.Sub(start) < 15*time.Second {
+					t.Fatalf("last probe after %v, want one after the last handshake", last.Sub(start))
+				}
+			})
+		})
+	}
 }
 
 func TestInitialTrafficLocalFailuresAndStop(t *testing.T) {
@@ -92,7 +159,7 @@ func TestInitialTrafficLocalFailuresAndStop(t *testing.T) {
 							return tunnelTraffic{}, nil
 						}
 					}
-					return tunnelTraffic{1, 200}, nil
+					return tunnelTraffic{packets: 1, bytes: 200}, nil
 				}
 				ok, err := waitInitialTraffic(ctx, true, read, func() bool {
 					if reason == "stop" {
@@ -252,8 +319,29 @@ func TestRootDirectTunnelStallsAfterHandshake(t *testing.T) {
 	frozen := args
 	frozen.Address = "10.66.0.3/32"
 	frozen.Addresses = []string{frozen.Address}
+	// The clients read the status all along: a tunnel whose traffic is
+	// still being checked is connecting, whatever its handshake.
+	stop, reasons := make(chan struct{}), make(chan map[string]int)
+	go func() {
+		seen := map[string]int{}
+		for {
+			if tunnel, _ := e.status(t.Context(), disconnectTestUser)["tunnel"].(map[string]any); tunnel != nil {
+				seen[fmt.Sprint(tunnel["connected"], " ", tunnel["reason"])]++
+			}
+			select {
+			case <-stop:
+				reasons <- seen
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
 	start := time.Now()
 	_, fail := stealthTestCall(t, e, "connect", stealthTestRequest(t, frozen))
+	close(stop)
+	if seen := <-reasons; len(seen) != 1 || seen["false connecting"] < 10 {
+		t.Fatalf("states of the tunnel during the check: %v, want only a connection in progress", seen)
+	}
 	if fail != errHandshake || e.wireGuardConnected() {
 		t.Fatalf("frozen direct tunnel, want a transport failure, got %v", fail)
 	}
@@ -265,4 +353,50 @@ func TestRootDirectTunnelStallsAfterHandshake(t *testing.T) {
 		t.Fatalf("working direct tunnel failed, got %v", err)
 	}
 	disconnectTestStop(t, e, WireGuard)
+}
+
+// A network that passes the handshakes and drops every packet of data, with
+// kernel WireGuard on both sides. The kernel makes a second handshake 15 s
+// after the first unanswered packet, and its response arrives while the
+// traffic is still being checked: the check lasts a little longer than usual
+// here, so that it always does. It must not pass for traffic.
+func TestRootSecondHandshakeIsNotTraffic(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	args := stealthRootArgs(t, stealthRootPeerUp(t, e))
+	args.Stealth = nil
+	calls := 0
+	stubPortal(t, false, &calls)
+	stubClock(t, time.Now(), false, false)
+	stubConnectivity(t, netconf.ConnectivityOnline, nil)
+	saved := initialTrafficTimeout
+	initialTrafficTimeout = 17 * time.Second
+	t.Cleanup(func() { initialTrafficTimeout = saved })
+	// Type 4 is the only WireGuard message that carries data.
+	nft := exec.Command("nft", "-f", "-")
+	nft.Stdin = strings.NewReader("table inet fzvtest_data {\n\tchain input {\n\t\ttype filter hook input priority 0;\n\t\tmeta l4proto udp @th,64,8 4 counter drop\n\t}\n}\n")
+	if out, err := nft.CombinedOutput(); err != nil {
+		t.Fatalf("nft: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "fzvtest_data").Run() })
+
+	handshakes := map[int64]bool{}
+	stats := tunnelStats
+	t.Cleanup(func() { tunnelStats = stats })
+	tunnelStats = func(tunnel *wg.Tunnel) (wg.Stats, error) {
+		s, err := stats(tunnel)
+		if err == nil && !s.LastHandshake.IsZero() {
+			handshakes[s.LastHandshake.UnixNano()] = true
+		}
+		return s, err
+	}
+	_, fail := stealthTestCall(t, e, "connect", stealthTestRequest(t, args))
+	if len(handshakes) < 2 {
+		t.Skipf("%d handshake: no kernel WireGuard, or a kernel that renews it later", len(handshakes))
+	}
+	if fail != errHandshake || e.wireGuardConnected() {
+		t.Fatalf("tunnel that never received data: %v, want a transport failure", fail)
+	}
+	disconnectTestAssertProtected(t, e, WireGuard)
 }

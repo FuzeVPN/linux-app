@@ -2,8 +2,12 @@
 Description=FuzeVPN kill switch before the network starts
 Documentation=https://fuzevpn.com
 DefaultDependencies=no
+# network-pre.target is what puts this before every network service. Never
+# before basic.target or sysinit.target: nftables.service of Fedora and EL
+# starts after them, and systemd would break the ordering cycle by dropping
+# this unit or the firewall of the administrator.
 After=local-fs.target nftables.service
-Before=network-pre.target basic.target fuzevpnd.service
+Before=network-pre.target fuzevpnd.service
 Wants=network-pre.target
 ConditionPathExists=/var/lib/fuzevpn/protection.json
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -200,6 +201,10 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 			_, _ = w.Write([]byte("<html>sign in</html>"))
 		case "/login-page":
 			_, _ = w.Write([]byte("<html><form action=/login></form></html>"))
+		case "/forbidden":
+			w.WriteHeader(http.StatusForbidden)
+		case "/unavailable":
+			w.WriteHeader(http.StatusServiceUnavailable)
 		case "/hang":
 			<-r.Context().Done()
 		default:
@@ -211,7 +216,7 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 	closedAddress := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
 
-	probe := func(ctx context.Context, check connectivityCheck) (bool, error) {
+	probe := func(ctx context.Context, check connectivityCheck) (checkAnswer, error) {
 		address := strings.TrimPrefix(server.URL, "http://")
 		if check.host == "closed.test" {
 			address = closedAddress
@@ -244,6 +249,13 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 		{"other content", []connectivityCheck{gnome("/login-page"), noAnswer}, ConnectivityCaptivePortal},
 		{"content where none is expected", []connectivityCheck{noAnswer, ubuntu("/login-page")}, ConnectivityCaptivePortal},
 		{"nothing answers", []connectivityCheck{noAnswer, noAnswer}, ConnectivityNoAnswer},
+		// An HTTP error proves that something answers, and does not hide the
+		// sign-in page that holds the other check.
+		{"redirection and a refusal", []connectivityCheck{gnome("/redirect"), ubuntu("/forbidden")}, ConnectivityCaptivePortal},
+		{"redirection and a server error", []connectivityCheck{gnome("/redirect"), ubuntu("/unavailable")}, ConnectivityCaptivePortal},
+		{"both refused", []connectivityCheck{gnome("/forbidden"), ubuntu("/forbidden")}, ConnectivityOnline},
+		{"one refused, one does not answer", []connectivityCheck{noAnswer, ubuntu("/unavailable")}, ConnectivityOnline},
+		{"one refused, one answers", []connectivityCheck{gnome("/forbidden"), ubuntu("/no-content")}, ConnectivityOnline},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -311,20 +323,22 @@ func TestConnectivityChecks(t *testing.T) {
 	for _, c := range []struct {
 		status int
 		body   string
-		portal bool
+		want   checkAnswer
 	}{
-		{http.StatusNoContent, "", false},
-		{http.StatusOK, "", false},
-		{http.StatusOK, "<html>sign in</html>", true},
-		{http.StatusFound, "", true},
-		{http.StatusServiceUnavailable, "", false},
+		{http.StatusNoContent, "", checkExpected},
+		{http.StatusOK, "", checkExpected},
+		{http.StatusOK, "<html>sign in</html>", checkPortal},
+		{http.StatusFound, "", checkPortal},
+		{http.StatusForbidden, "", checkRefused},
+		{http.StatusProxyAuthRequired, "", checkRefused},
+		{http.StatusServiceUnavailable, "", checkRefused},
 	} {
-		if got := ubuntu.portal(c.status, []byte(c.body)); got != c.portal {
-			t.Errorf("portal(%d, %q) = %v", c.status, c.body, got)
+		if got := ubuntu.classify(c.status, []byte(c.body)); got != c.want {
+			t.Errorf("classify(%d, %q) = %v, want %v", c.status, c.body, got, c.want)
 		}
 	}
 	// The NetworkManager check keeps wanting its text.
-	if !networkManagerCheck.portal(http.StatusOK, nil) {
+	if networkManagerCheck.classify(http.StatusOK, nil) != checkPortal {
 		t.Error("an empty answer to the NetworkManager check is not a sign-in page")
 	}
 }
@@ -457,4 +471,100 @@ func TestKernelNetworkDown(t *testing.T) {
 	if !kernelNetworkDown() {
 		t.Fatal("online with the link down")
 	}
+}
+
+// An unplugged cable is offline whatever else is up: an address and a default
+// route set by hand stay on a link that lost its carrier, and a local bridge
+// with a running container is a link up with a global address.
+func TestKernelNetworkDownWithoutCarrier(t *testing.T) {
+	enterTestNetns(t)
+	// The end of a veth pair loses its carrier when the other end goes down,
+	// as a card does with its cable.
+	pair := func(name, peer string) (netlink.Link, netlink.Link) {
+		t.Helper()
+		if err := netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: name}, PeerName: peer}); err != nil {
+			t.Skipf("no veth pair: %v", err)
+		}
+		var ends [2]netlink.Link
+		for i, end := range []string{name, peer} {
+			link, err := netlink.LinkByName(end)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := netlink.LinkSetUp(link); err != nil {
+				t.Fatal(err)
+			}
+			ends[i] = link
+		}
+		return ends[0], ends[1]
+	}
+	expect := func(step string, want bool) {
+		t.Helper()
+		// The operational state follows the carrier in a kernel worker.
+		deadline := time.Now().Add(5 * time.Second)
+		for kernelNetworkDown() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: offline = %v, want %v", step, !want, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	card, cable := pair("fztest-eth", "fztest-cable")
+	if err := AddAddresses("fztest-eth", []netip.Prefix{netip.MustParsePrefix("192.0.2.2/24")}); err != nil {
+		t.Fatal(err)
+	}
+	gateway := net.IPv4(192, 0, 2, 1)
+	defaultRoute := prefixToIPNet(netip.MustParsePrefix("0.0.0.0/0"))
+	// AddAddresses adds no route to the network of the address.
+	const onlink = int(netlink.FLAG_ONLINK)
+	if err := netlink.RouteAdd(&netlink.Route{LinkIndex: card.Attrs().Index, Gw: gateway, Dst: defaultRoute, Table: unix.RT_TABLE_MAIN, Flags: onlink}); err != nil {
+		t.Fatal(err)
+	}
+	expect("cable in", false)
+
+	// docker0, with a container attached.
+	const bridge = "fztest-docker"
+	if err := netlink.LinkAdd(&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: bridge}}); err != nil {
+		t.Skipf("no bridge: %v", err)
+	}
+	docker, err := netlink.LinkByName(bridge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddAddresses(bridge, []netip.Prefix{netip.MustParsePrefix("172.17.0.1/16")}); err != nil {
+		t.Fatal(err)
+	}
+	port, _ := pair("fztest-port", "fztest-guest")
+	if err := netlink.LinkSetMaster(port, docker); err != nil {
+		t.Fatal(err)
+	}
+	if err := netlink.LinkSetUp(docker); err != nil {
+		t.Fatal(err)
+	}
+	expect("cable in, with a container", false)
+
+	if err := netlink.LinkSetDown(cable); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := netlink.RouteListFiltered(unix.AF_INET, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(routes, func(route netlink.Route) bool { return route.Gw.Equal(gateway) }) {
+		t.Fatal("the kernel did not keep the default route: nothing is tested")
+	}
+	expect("cable out, with a container", true)
+
+	// One next hop left is enough.
+	if err := netlink.RouteReplace(&netlink.Route{Dst: defaultRoute, Table: unix.RT_TABLE_MAIN, MultiPath: []*netlink.NexthopInfo{
+		{LinkIndex: card.Attrs().Index, Gw: gateway, Flags: onlink},
+		{LinkIndex: docker.Attrs().Index, Gw: net.IPv4(172, 17, 0, 2), Flags: onlink},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	expect("one next hop with a carrier", false)
+	if err := netlink.LinkSetDown(docker); err != nil {
+		t.Fatal(err)
+	}
+	expect("no next hop with a carrier", true)
 }

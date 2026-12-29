@@ -29,10 +29,12 @@ UMask=0077
 # rules and nftables over netlink, replace /etc/resolv.conf (temporary file
 # in /etc, then rename), keep their state in /var/lib/fuzevpn and their
 # socket and transient OpenVPN profile in /run/fuzevpn, load the wireguard
-# and ovpn modules, open /dev/net/tun (OpenVPN, embedded WireGuard), talk to
+# and ovpn modules, open /dev/net/tun (tunnels, DNS restore), talk to
 # polkit, logind and systemd-resolved on the system bus and read
-# /proc/<pid>/stat|status of the clients of the socket. They never read home
-# directories and never write anywhere else.
+# /proc/<pid>/stat|status of the clients of the socket. Of a home directory
+# they only read the inode and the creation time (see ProtectHome), and they
+# never write anywhere else. tools/unit-sandbox-test.sh holds the list of
+# these paths and checks each one under the directives below.
 
 # Capabilities kept (all others, CAP_SYS_ADMIN, CAP_SYS_PTRACE,
 # CAP_SYS_RAWIO, CAP_SYS_BOOT, CAP_MKNOD, CAP_BPF... are dropped for the
@@ -93,7 +95,12 @@ ReadOnlyPaths=-/etc/apt -/etc/dpkg -/etc/yum.repos.d -/etc/dnf -/etc/rpm
 ReadOnlyPaths=-/etc/alternatives -/etc/ld.so.cache -/etc/sudo.conf -/etc/tmpfiles.d -/etc/binfmt.d -/etc/sysusers.d -/etc/fstab -/etc/crypttab
 ReadOnlyPaths=-/etc/default -/etc/sysconfig -/etc/update-motd.d -/etc/logrotate.d -/etc/rc.local -/etc/NetworkManager -/etc/network -/etc/netplan -/etc/dhcp
 ReadOnlyPaths=-/etc/kernel -/etc/grub.d -/etc/dracut.conf.d -/etc/initramfs-tools -/etc/apparmor.d
-ProtectHome=yes
+# Home directories stay visible, read-only: the service recognizes a local
+# account removed then created again with the same name and uid by the
+# creation time of its home directory, and erases the session and the keys of
+# the old one. With "yes" or "tmpfs" it would see no home directory and hand
+# them to the new account.
+ProtectHome=read-only
 PrivateTmp=yes
 # Only /dev/net/tun and the pseudo devices (/dev/null, /dev/zero, /dev/full,
 # /dev/random, /dev/urandom). The node exists before the tun module is

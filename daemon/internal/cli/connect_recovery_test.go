@@ -231,7 +231,13 @@ func TestRegistrationRefusalIsNotRetriedWithOpenVPN(t *testing.T) {
 			if tc.status == 503 && (failure.RetryAfter != 90*time.Second || !strings.Contains(describe(err), "Retry in 90 s.")) {
 				t.Fatalf("lost delay: %s", describe(err))
 			}
-			if posts.Load() != 1 || d.called("openvpn.prepareConnection") || d.called("wireguard.connect") {
+			// The registration replays the same key: an answer cut on its way
+			// is asked for again, as a connection cut before it.
+			want := int32(1)
+			if tc.status == 201 && tc.short {
+				want = 3
+			}
+			if posts.Load() != want || d.called("openvpn.prepareConnection") || d.called("wireguard.connect") {
 				t.Fatalf("refused registration replayed or used, posts=%d", posts.Load())
 			}
 		})
@@ -295,6 +301,43 @@ func TestAccountRefusalReleasesOnlyTheProtectionTheCommandArmed(t *testing.T) {
 			}
 			if kept := strings.Contains(errOut(app), "The kill switch keeps blocking"); kept == tc.released {
 				t.Fatalf("protection message after the failure: %q", errOut(app))
+			}
+		})
+	}
+}
+
+// The renewal of a certificate the VPN server refused is a request to the API
+// that follows a tunnel: a refusal of the account then keeps the protection,
+// even one this command armed.
+func TestAccountRefusalAfterATunnelKeepsTheProtection(t *testing.T) {
+	for code, cause := range map[string]string{
+		"subscription_required":       "An active subscription is required.",
+		"email_verification_required": "Verify your e-mail address before using the VPN.",
+	} {
+		t.Run(code, func(t *testing.T) {
+			b := newAccountBench(t)
+			b.d.handle("openvpn.prepareConnection", func(json.RawMessage) (any, *ipc.Error) {
+				return map[string]any{"stopGeneration": "g1", "armed": true}, nil
+			})
+			b.d.handle("openvpn.renewCsr", func(json.RawMessage) (any, *ipc.Error) { return "csr-2", nil })
+			b.d.handle("openvpn.importAndConnect", func(json.RawMessage) (any, *ipc.Error) {
+				return nil, &ipc.Error{Code: "openvpn_client_certificate_rejected"}
+			})
+			b.d.handle("wireguard.disconnectAll", func(json.RawMessage) (any, *ipc.Error) {
+				b.d.handle("system.status", statusWith(nil, nil))
+				return nil, nil
+			})
+			b.refusals["POST /v1/devices/dev-1/profiles/openvpn/renew"] = refusal(http.StatusForbidden, code)
+			status, _, said := b.run("connect", "paris", "--protocol", "openvpn")
+			if status != 1 || !b.d.called("openvpn.importAndConnect") || !b.d.called("openvpn.renewCsr") {
+				t.Fatalf("exit %d without a tunnel then a renewal: %s", status, said)
+			}
+			if b.d.called("wireguard.disconnectAll") {
+				t.Error("the protection was lifted after a tunnel was tried")
+			}
+			lines := strings.Split(strings.TrimSpace(said), "\n")
+			if len(lines) != 2 || !strings.HasPrefix(lines[0], "The kill switch keeps blocking") || !strings.HasPrefix(lines[1], cause) {
+				t.Errorf("said %q", lines)
 			}
 		})
 	}

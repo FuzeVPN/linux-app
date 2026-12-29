@@ -11,9 +11,9 @@ account and an eligible subscription.
 | Feature | Details |
 | --- | --- |
 | Protocols | WireGuard (kernel or embedded implementation), AmneziaWG 3.1, OpenVPN 2.5+ with [DCO where available](packaging/README.Linux.md#openvpn-data-channel-offload-dco), Stealth (WireGuard through the built-in Xray-core engine) |
-| Kill switch | nftables, also enforced while connecting, while reconnecting and from boot, containers and virtual machines included; only an explicit disconnect releases it; the services of the computer (SSH...) stay reachable |
-| Leak protection | DNS (53/853 outside the tunnel), WebRTC (UDP outside the tunnel), IPv6 blocked when the server does not provide it |
-| DNS | VPN DNS servers through systemd-resolved, or `/etc/resolv.conf` restored on disconnect (even after a crash) |
+| Kill switch | nftables, also enforced while connecting, while reconnecting and from boot, containers and virtual machines included; only an explicit disconnect releases it; the services of the computer (SSH...) stay reachable; a UDP service listening on every address must be bound to the address of the computer (`multihome` for an OpenVPN server), or its replies go through the VPN; the IPv4 Internet access must not itself go through another VPN or `clatd` |
+| Leak protection | DNS (53/853 outside the tunnel), WebRTC (UDP outside the tunnel; not with a split tunneling inclusion list), IPv6 blocked when the server does not provide it |
+| DNS | VPN DNS servers in systemd-resolved and `/etc/resolv.conf`, both restored on disconnect (even after a crash) |
 | Split tunneling | separate inclusion and exclusion lists of up to 16 IPv4 or IPv6 addresses or ranges each, optional local network access in exclusion mode |
 | Account | browser sign-in (PKCE) or e-mail and password, device management, subscription |
 | Comfort | notification-area icon, notifications, launch at login, reconnection after network changes or suspend, connection at boot (`fuzevpn set autoconnect on`) |
@@ -40,15 +40,16 @@ the service checks for incoming traffic through the tunnel. After 15
 seconds without a response, it considers the connection stalled.
 
 The app remembers blocked steps on the current network for that server.
-It starts over when the network changes or after 24 hours. Selecting
+It still tries them if the others fail. It starts over when the network changes or after 24 hours. Selecting
 Stealth directly runs only step 3. Every Stealth connection starts at the
 first entry, even if a relay worked last time.
 
 ## One device, multiple protocols
 
-When the API is reachable, the app prepares and caches WireGuard and
-AmneziaWG profiles for the same device where supported. **All profiles
-share one device slot.** Use `fuzevpn devices` to check the account limit.
+When the API is reachable, the app prepares and caches the device's
+WireGuard profile. It adds the AmneziaWG profile only when you connect
+with that protocol. **All profiles share one device slot.** Use
+`fuzevpn devices` to check the account limit.
 
 The app registers a new device in the background only if you have saved
 a location, a slot is available and the app can identify the device
@@ -59,9 +60,12 @@ entries for that device and server. It refreshes them on the API's
 schedule, even when the VPN is disconnected. If the API becomes
 unreachable, cached entries remain usable until they expire.
 
-If the server declines a location change for a device with an AmneziaWG
-profile, reconnect at the original location. The client keeps your
-profiles and keys.
+If you change servers and the new one declines your device, the app brings
+back the previous connection and shows the reason. The server does not move
+a device that has an AmneziaWG profile, so the app and `fuzevpn connect`
+remove that profile before the change. The kill switch stays on meanwhile.
+The app adds a new AmneziaWG profile the next time you connect with that
+protocol.
 
 ## Installation
 
@@ -95,6 +99,20 @@ of the local session has this right automatically.
 
 You can also [install directly from the repository](docs/distribution.md#installation-depuis-le-dépôt).
 
+### Uninstalling
+
+Remove both packages:
+
+```sh
+sudo apt remove fuzevpn fuzevpn-core    # Debian, Ubuntu
+sudo dnf remove fuzevpn fuzevpn-core    # Fedora, RHEL, AlmaLinux, Rocky
+```
+
+Only the removal of `fuzevpn-core` stops the service and restores the
+network. If you remove `fuzevpn` alone, the service keeps running: an open
+tunnel stays up, and a kill switch that is on keeps blocking the network,
+even after a restart. `fuzevpn disconnect` releases it.
+
 ## Command line
 
 Sign in once, either in the browser or with `fuzevpn login --email me@example.com`.
@@ -118,19 +136,34 @@ selection with `fuzevpn set protocol auto`. In the app, press **Ctrl+F**
 and enter a server identifier from `fuzevpn locations` to find the same server.
 
 The app and CLI control the same connection. `fuzevpn disconnect` also
-cancels a pending connection. To disconnect and sign out, use `fuzevpn logout`.
+cancels a pending connection. To disconnect and sign out, use `fuzevpn logout`:
+it never stops the VPN of another account of the computer.
+A protection you turn off while the VPN is in place stays on until
+`fuzevpn disconnect`.
+If the VPN server no longer answers, `fuzevpn status` says so. Run
+`fuzevpn connect` again: the protection stays in place meanwhile.
+If the computer is offline, that command leaves the tunnel in place: it
+recovers by itself once the network is back.
+If another VPN or program takes the traffic of the computer, `fuzevpn status`
+says so too. Stop it: the tunnel resumes by itself.
 If the service omits the tunnel state, protection state or boot setting,
 `fuzevpn status` reports `unknown` for the affected status and exits with a
 nonzero code.
-Use `fuzevpn diagnostics` to display local information for support.
+Use `fuzevpn diagnostics` to display local information for support. The app
+also keeps a local log in `~/.local/state/fuzevpn/diagnostic.log` (in
+`$XDG_STATE_HOME` if it is set); its Help page shows the path.
 
 ### Connect at boot
 
 After a successful WireGuard connection, run `fuzevpn set autoconnect on`.
-The service uses the account's last saved WireGuard configuration when the
-computer starts, even before you sign in. Use `fuzevpn set autoconnect off`
-to disable it. The app has separate settings for launching at login and
-connecting when the app opens.
+The service uses the account's last saved WireGuard configuration, with its
+current security and split-tunnel settings, when the computer starts, even
+before you sign in. If the device or its location has changed since,
+`fuzevpn status` asks for a new WireGuard connection first. After a
+disconnect, it connects again only when the computer restarts, even if the
+service restarts before. Use `fuzevpn set autoconnect off` to disable it. The
+app has separate settings for launching at login and connecting when the app
+opens.
 
 ## Documentation
 

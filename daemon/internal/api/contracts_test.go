@@ -213,10 +213,18 @@ func TestReadRoutesAcceptEmptyCollections(t *testing.T) {
 	}
 }
 
-func TestOpenVPNReleaseNeedsConfirmation(t *testing.T) {
+func TestReleaseOfAProfileNeedsConfirmation(t *testing.T) {
+	for protocol, release := range map[string]func(*Client, context.Context, string) error{
+		"openvpn": (*Client).RevokeOpenVPNProfile, "amneziawg": (*Client).RevokeAmneziaWGProfile,
+	} {
+		t.Run(protocol, func(t *testing.T) { releaseNeedsConfirmation(t, protocol, release) })
+	}
+}
+
+func releaseNeedsConfirmation(t *testing.T, protocol string, release func(*Client, context.Context, string) error) {
 	for _, status := range []int{200, 202, 204, 404, 429, 503} {
 		c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodDelete || r.URL.Path != "/v1/devices/dev-1/profiles/openvpn" {
+			if r.Method != http.MethodDelete || r.URL.Path != "/v1/devices/dev-1/profiles/"+protocol {
 				t.Errorf("unexpected request %s %s", r.Method, r.URL)
 			}
 			w.WriteHeader(status)
@@ -224,7 +232,7 @@ func TestOpenVPNReleaseNeedsConfirmation(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":"reported"}`)
 			}
 		})
-		err := c.RevokeOpenVPNProfile(context.Background(), "dev-1")
+		err := release(c, context.Background(), "dev-1")
 		if status == http.StatusNoContent {
 			if err != nil {
 				t.Errorf("204: %v", err)

@@ -32,9 +32,8 @@ import (
 
 // Like the other root tests, these need root and a network namespace of
 // their own, and are skipped otherwise. The Stealth engine is replaced by a
-// UDP relay on its loopback port: Xray refuses, in this process, any
-// connection but the one to the entry of its running engine, so no local
-// server pair can run beside it. Everything else is real: kernel WireGuard to
+// UDP relay on its loopback port: the tests of package stealth run the real
+// one, up to a real entry. Everything else is real: kernel WireGuard to
 // the loopback, the firewall with the guard of the port, the routing without
 // the endpoint rule, and the WireGuard server, a peer interface in a
 // second private namespace whose UDP transport stays on this loopback.
@@ -61,6 +60,8 @@ type stealthRelay struct {
 	mu       sync.Mutex
 	payloads []string
 }
+
+func (r *stealthRelay) DropStale() int { return 0 }
 
 func (r *stealthRelay) Close() error {
 	r.closed.Store(true)

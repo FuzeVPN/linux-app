@@ -10,8 +10,9 @@ import (
 )
 
 // F039: only a socket of the account running the command may deliver the
-// browser's return. Another account's callback is refused before its state
-// is read, whatever it carries, and never ends the attempt.
+// browser's return. Another account's callback is refused whatever it
+// carries, and never ends the attempt. It is reported only with the exact
+// state.
 func TestBrowserCallbackComesOnlyFromASocketOfThisAccount(t *testing.T) {
 	const state = "state-of-this-attempt"
 	const serverPort = 41000
@@ -25,7 +26,8 @@ func TestBrowserCallbackComesOnlyFromASocketOfThisAccount(t *testing.T) {
 		return peer == owner
 	}
 	results := make(chan callbackOutcome, 1)
-	handler := callbackHandler(state, serverPort, owned, results)
+	foreign := make(chan struct{}, 1)
+	handler := callbackHandler(state, serverPort, owned, results, foreign)
 	call := func(remote, query string) int {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:41000/auth/callback?"+query, nil)
 		r.RemoteAddr = remote
@@ -50,6 +52,14 @@ func TestBrowserCallbackComesOnlyFromASocketOfThisAccount(t *testing.T) {
 		if pending() {
 			t.Fatalf("another account's callback ended the attempt (%s)", query)
 		}
+		select {
+		case <-foreign:
+		default:
+			t.Errorf("refusal not reported (%s)", query)
+		}
+	}
+	if status := call("127.0.0.1:50002", "state=guess&code=x"); status != http.StatusForbidden || len(foreign) != 0 {
+		t.Errorf("another account without the state: status %d, %d reports", status, len(foreign))
 	}
 	// A peer address that does not parse is refused without asking.
 	before := len(asked)

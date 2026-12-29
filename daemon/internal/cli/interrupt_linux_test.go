@@ -36,16 +36,7 @@ func TestInterruptedConnectReportsRemainingProtection(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInterruptedConnectReportsRemainingProtection$")
-	cmd.Env = append(os.Environ(), "FUZEVPN_TEST_INTERRUPT_SOCKET="+app.daemon.Path, "FUZEVPN_TEST_INTERRUPT_API="+apiBaseURL)
-	var output strings.Builder
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	cmd, output, done := startConnecting(t, ctx, app.daemon.Path, "")
 	select {
 	case err := <-done:
 		t.Fatalf("child exited before interrupt: %v\n%s", err, output.String())
@@ -62,5 +53,59 @@ func TestInterruptedConnectReportsRemainingProtection(t *testing.T) {
 	}
 	if d.called("openvpn.prepareConnection") || !d.called("system.status") || !strings.Contains(output.String(), "kill switch keeps blocking") || !strings.Contains(output.String(), "fuzevpn disconnect") {
 		t.Fatalf("missing final check or attempted fallback:\n%s", output.String())
+	}
+}
+
+// startConnecting runs `fuzevpn connect paris` in a child that starts with the
+// signals of ignored ignored, as nohup does.
+func startConnecting(t *testing.T, ctx context.Context, socket, ignored string) (*exec.Cmd, *strings.Builder, <-chan error) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `[ -z "$0" ] || trap "" $0; exec "$@"`, ignored,
+		os.Args[0], "-test.run=^TestInterruptedConnectReportsRemainingProtection$")
+	cmd.Env = append(os.Environ(), "FUZEVPN_TEST_INTERRUPT_SOCKET="+socket, "FUZEVPN_TEST_INTERRUPT_API="+apiBaseURL)
+	var output strings.Builder
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return cmd, &output, done
+}
+
+// A signal the command was started to ignore does not interrupt the
+// connection: `nohup fuzevpn connect` outlives its terminal.
+func TestIgnoredSignalsDoNotInterruptConnect(t *testing.T) {
+	b := newAccountBench(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	prepare := b.d.handlers["wireguard.prepareIdentityForAccount"]
+	b.d.handle("wireguard.prepareIdentityForAccount", func(raw json.RawMessage) (any, *ipc.Error) {
+		close(entered)
+		<-release
+		return prepare(raw)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd, output, done := startConnecting(t, ctx, b.daemon.Path, "HUP INT")
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("child exited before the signals: %v\n%s", err, output)
+	case <-entered:
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		if err := cmd.Process.Signal(sig); err != nil {
+			t.Error(err)
+		}
+	}
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("interrupted: %v\n%s", err, output)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil || !strings.Contains(output.String(), "Connected to Paris.") {
+		t.Fatalf("child: %v\n%s", err, output)
 	}
 }

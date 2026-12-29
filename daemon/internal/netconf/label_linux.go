@@ -21,7 +21,8 @@ var labelAttr = "security.selinux"
 // net_conf_t, and NetworkManager may only replace a resolv.conf of that
 // type. Once FuzeVPN had written it, NetworkManager could no longer apply
 // the DNS servers of a new network, even after the disconnection. So each
-// replacement of resolv.conf takes the context of the file it replaces.
+// replacement of resolv.conf takes the context of the file it replaces, or
+// the last one read when that file was deleted.
 // Without SELinux there is no such attribute and nothing is done. Tests
 // replace these functions.
 var (
@@ -51,11 +52,10 @@ func lgetLabel(path string) []byte {
 	}
 }
 
-// replaceResolvConf writes data over path, with the SELinux context of the
-// file it replaces. A context that cannot be kept is logged: the DNS of the
-// tunnel still has to be applied.
-func replaceResolvConf(path string, data []byte) error {
-	label := fileLabel(path)
+// replaceResolvConf writes data over path, with the SELinux context label. A
+// context that cannot be kept is logged: the DNS of the tunnel still has to
+// be applied.
+func replaceResolvConf(path string, data, label []byte) error {
 	return vault.WriteFileAtomicPrepared(path, data, 0o644, func(f *os.File) {
 		if label == nil {
 			return
@@ -66,13 +66,13 @@ func replaceResolvConf(path string, data []byte) error {
 	})
 }
 
-// labelLike gives the symbolic link at link the SELinux context of path.
-func labelLike(link, path string) {
-	label := fileLabel(path)
+// labelLink gives the symbolic link that will replace resolv.conf the SELinux
+// context label.
+func labelLink(link string, label []byte) {
 	if label == nil {
 		return
 	}
 	if err := setLinkLabel(link, label); err != nil {
-		slog.Warn("the SELinux context of resolv.conf could not be kept", "path", path, "error", err)
+		slog.Warn("the SELinux context of resolv.conf could not be kept", "link", link, "error", err)
 	}
 }

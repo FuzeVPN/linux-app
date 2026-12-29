@@ -25,7 +25,7 @@ func TestProfilePreparationPreservesTheCurrentTunnel(t *testing.T) {
 	for _, amnezia := range []bool{false, true} {
 		e := apiTestEngine(t)
 		caller := ipc.Caller{}
-		initial := e.stopGeneration()
+		initial := e.stopGeneration(0)
 		get := func(amnezia bool, device string) string {
 			t.Helper()
 			result, err := e.Handle(t.Context(), caller, preparationKeyRequest(amnezia, device))
@@ -53,7 +53,7 @@ func TestProfilePreparationPreservesTheCurrentTunnel(t *testing.T) {
 		if second == first || get(amnezia, "device-1") != first || get(!amnezia, "device-1") != second {
 			t.Fatal("key pairs are not distinct and stable")
 		}
-		if e.wgTunnel != tunnel || e.wgReconnect != cache || e.prot != p || e.stopGeneration() != initial {
+		if e.wgTunnel != tunnel || e.wgReconnect != cache || e.prot != p || e.stopGeneration(0) != initial {
 			t.Fatal("enrollment changed the active connection")
 		}
 		var saved lastWireGuard
@@ -119,10 +119,10 @@ func TestProfilePreparationRequiresTheSameDeviceUnderLock(t *testing.T) {
 	if err := e.store.Write(caller.UID, "current_device_id", "different"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.handleWireGuard(ctx, caller, req); err != errCancelled {
+	if _, err := e.handleWireGuard(ctx, caller, req); err != errDeviceChanged {
 		t.Fatalf("changed binding during wait: %v", err)
 	}
-	if _, err := e.Handle(t.Context(), caller, req); err != errCancelled {
+	if _, err := e.Handle(t.Context(), caller, req); err != errDeviceChanged {
 		t.Fatalf("stale device: %v", err)
 	}
 	req = preparationKeyRequest(false, "different")

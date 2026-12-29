@@ -59,10 +59,11 @@ func execNft(ctx context.Context, script string, args ...string) (string, error)
 
 // Apply atomically installs p. If the system refuses the arp table (kernel
 // without ARP support in nf_tables), the marking of incoming connections
-// (older kernel or nft) or the clamping of the TCP maximum segment size
-// (kernel or nft unable to rewrite TCP options), the protection is installed
-// without what it refuses. When the transaction as a whole is too large,
-// leave out MSS clamping before sacrificing the ARP guard or reply marking.
+// (older kernel or nft), the clamping of the TCP maximum segment size
+// (kernel or nft unable to rewrite TCP options) or the answers to refused IPv6
+// (kernel without reject), the protection is installed without what it
+// refuses. When the transaction as a whole is too large, leave out MSS
+// clamping and those answers before sacrificing the ARP guard or reply marking.
 // The full policy is tried again at every apply.
 func Apply(ctx context.Context, p Policy) error {
 	script, err := p.Render()
@@ -95,6 +96,9 @@ func Apply(ctx context.Context, p Policy) error {
 		if reduced.WithoutMSSClamp != p.WithoutMSSClamp {
 			missing |= reducedMSSClamp
 		}
+		if reduced.WithoutReject != p.WithoutReject {
+			missing |= reducedReject
+		}
 		reportReduced(missing, err)
 		return nil
 	}
@@ -107,6 +111,9 @@ func reducedPolicies(p Policy) []Policy {
 	var drops []func(*Policy)
 	if !p.WithoutMSSClamp {
 		drops = append(drops, func(q *Policy) { q.WithoutMSSClamp = true })
+	}
+	if !p.WithoutReject && p.refusesIPv6() {
+		drops = append(drops, func(q *Policy) { q.WithoutReject = true })
 	}
 	if !p.WithoutARP {
 		drops = append(drops, func(q *Policy) { q.WithoutARP = true })
@@ -136,6 +143,7 @@ const (
 	reducedARP uint32 = 1 << iota
 	reducedMarking
 	reducedMSSClamp
+	reducedReject
 )
 
 // reduced is what the last policy applied went without: the table is
@@ -161,6 +169,10 @@ func reportReduced(missing uint32, cause error) {
 	if missing&reducedARP != 0 {
 		parts = append(parts, "the arp table")
 		effects = append(effects, "a host of the local network can find the IPv4 address of the tunnel by ARP")
+	}
+	if missing&reducedReject != 0 {
+		parts = append(parts, "the answer to refused IPv6")
+		effects = append(effects, "a program that tries IPv6 waits instead of going on with IPv4 at once")
 	}
 	message := "protection applied without " + strings.Join(parts, " and without ")
 	if len(effects) > 0 {

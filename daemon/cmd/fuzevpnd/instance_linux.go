@@ -20,6 +20,11 @@ const instanceLockName = "fuzevpnd.lock"
 // errAlreadyRunning is returned when another fuzevpnd holds the lock.
 var errAlreadyRunning = errors.New("another fuzevpnd is running")
 
+// errNoInstance is returned when the lock file does not exist and cannot be
+// created, because the state directory is on a read-only file system: no
+// fuzevpnd holds it.
+var errNoInstance = errors.New("the state directory is read-only and no fuzevpnd has used it")
+
 // instanceLock keeps the lock file open, and so the lock held, for the life
 // of the process. A file nobody references may be closed by the garbage
 // collector, which would release the lock.
@@ -31,12 +36,23 @@ var instanceLock *os.File
 // other one, and the recovery mode undoes what a running service would put
 // back within seconds. The kernel releases the lock when the process ends,
 // however it ends.
+//
+// On a file system mounted read-only (a disk error, a root that was not
+// remounted), the file is locked as it is, which excludes the same
+// instances: the kill switch and its recovery must not depend on the disk.
 func lockInstance(stateDir string) (*os.File, error) {
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		return nil, err
-	}
 	path := filepath.Join(stateDir, instanceLockName)
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	err := os.MkdirAll(stateDir, 0o755)
+	var f *os.File
+	if err == nil {
+		f, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	}
+	if errors.Is(err, unix.EROFS) {
+		f, err = os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			err = errNoInstance
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

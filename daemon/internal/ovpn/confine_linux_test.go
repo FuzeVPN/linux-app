@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -640,6 +641,116 @@ func TestRunsAs(t *testing.T) {
 	_ = cmd.Wait()
 	if runsAs(cmd.Process.Pid, own) {
 		t.Error("a process that is gone counts as running")
+	}
+}
+
+// The uid of the account may also be that of a program in a container: only the
+// processes in the control group of the service, where it starts OpenVPN, are
+// those of a session.
+func TestOnlyTheProcessesOfTheServiceAreOfTheAccount(t *testing.T) {
+	previous := procDir
+	t.Cleanup(func() { procDir = previous })
+	const unit = "/system.slice/fuzevpnd.service"
+	others := map[string]string{
+		"10": unit,
+		"11": unit + "/below",
+		"12": "/system.slice/docker-0123.scope",
+		"13": unit + "-other",
+		"14": "/",
+		"15": "/../../docker/0123",
+	}
+	for _, c := range []struct {
+		name    string
+		service string // its cgroup file, "" without one
+		line    string // that of the others, for a path
+		want    []int
+	}{
+		{"unified", "0::" + unit + "\n", "0::%s\n", []int{10, 11}},
+		{"version 1", "12:pids:/elsewhere\n1:name=systemd:" + unit + "\n0::/\n", "12:pids:/elsewhere\n1:name=systemd:%s\n0::/\n", []int{10, 11}},
+		{"own control group namespace", "0::/\n", "0::%s\n", []int{10, 11, 12, 13, 14}},
+		{"control group of the service unknown", "", "0::%s\n", []int{10, 11, 12, 13, 14, 15}},
+	} {
+		procDir = t.TempDir()
+		write := func(pid, name, content string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Join(procDir, pid), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(procDir, pid, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.service != "" {
+			write("self", "cgroup", c.service)
+		}
+		for pid, path := range others {
+			write(pid, "status", fmt.Sprintf("Name:\tx\nState:\tS\nUid:\t%[1]d\t%[1]d\t%[1]d\t%[1]d\n", testAccount.UID))
+			write(pid, "cgroup", fmt.Sprintf(c.line, path))
+		}
+		// Another account of the service itself.
+		write("20", "status", "Name:\tx\nState:\tS\nUid:\t0\t0\t0\t0\n")
+		write("20", "cgroup", fmt.Sprintf(c.line, unit))
+		got, err := accountProcesses(testAccount.UID)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+// The same with real processes, where the test may create a control group.
+func TestSweepSparesTheProcessesOfOtherControlGroups(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: the processes run under another account")
+	}
+	own, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil || !strings.HasPrefix(string(own), "0::") {
+		t.Skipf("no unified control groups: %v, %q", err, own)
+	}
+	group := cgroupPath(string(own))
+	if group == "/" {
+		t.Skip("the test runs in the root control group, which holds all the others")
+	}
+	// Beside the group of the test.
+	dir := filepath.Join("/sys/fs/cgroup", filepath.Dir(group), fmt.Sprintf("fuzevpn-test-%d", os.Getpid()))
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("no control group of its own: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(dir) })
+	start := func() (*exec.Cmd, <-chan struct{}) {
+		cmd := exec.Command("sleep", "300")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: testAccount.UID, Gid: testAccount.GID}}
+		if err := cmd.Start(); err != nil {
+			t.Skipf("no process under another account: %v", err)
+		}
+		ended := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(ended)
+		}()
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			<-ended
+		})
+		return cmd, ended
+	}
+	outside, outsideEnded := start()
+	if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(fmt.Sprint(outside.Process.Pid)), 0o644); err != nil {
+		t.Skipf("process not moved: %v", err)
+	}
+	_, insideEnded := start()
+	if err := testAccount.sweep(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-insideEnded:
+	case <-time.After(5 * time.Second):
+		t.Error("a process of the service was not killed")
+	}
+	select {
+	case <-outsideEnded:
+		t.Error("a process of another control group was killed")
+	default:
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -304,7 +305,9 @@ func TestLegacyLocationLockNeverRemovesAmneziaWG(t *testing.T) {
 			for _, request := range fake.seen()[2:] {
 				requests = append(requests, strings.TrimSuffix(request, " Bearer classic-session"))
 			}
-			if !reflect.DeepEqual(requests, tc.want) || d.called("wireguard.resetAmneziaWGIdentity") || d.called("store.delete") ||
+			if !reflect.DeepEqual(requests, tc.want) || d.called("wireguard.resetAmneziaWGIdentity") ||
+				// Only the local records of a device the account no longer has.
+				d.called("store.delete") != (tc.metadata == "missing") ||
 				d.called("openvpn.deleteProfile") != (len(tc.want) == 4) || d.called("openvpn.prepareConnection") {
 				t.Fatalf("requests %v, want %v", requests, tc.want)
 			}
@@ -497,6 +500,13 @@ func TestStatusNamesTheRemainingProtectionAndItsRemedy(t *testing.T) {
 			"Disconnected, protection armed (fuzevpn disconnect releases it)", ""},
 		{map[string]any{"phase": "prepared", "killSwitch": true, "dnsProtection": true},
 			"traffic blocked by the kill switch (fuzevpn disconnect releases it)", ""},
+		// In inclusion mode, only the list and DNS are blocked.
+		{map[string]any{"phase": "prepared", "killSwitch": true, "dnsProtection": false, "splitTunnel": "include"},
+			"Disconnected, DNS and the addresses of the split-tunnel list blocked by the kill switch, the rest uses the normal connection (fuzevpn disconnect releases it)", "traffic blocked"},
+		{map[string]any{"phase": "prepared", "killSwitch": true, "splitTunnel": "exclude"},
+			"traffic blocked by the kill switch (fuzevpn disconnect releases it)", "split-tunnel list"},
+		{map[string]any{"phase": "prepared", "killSwitch": false, "dnsProtection": false, "splitTunnel": "include", "enforced": false},
+			"network protection not applied right now", "split-tunnel list"},
 		{map[string]any{"phase": "prepared", "killSwitch": true, "ownedByAnotherUser": true},
 			"sudo fuzevpn disconnect", "(fuzevpn disconnect releases it)"},
 		{nil, "Disconnected\n", "releases"},
@@ -569,7 +579,9 @@ func TestFailedConnectionExplainsTheRemainingProtection(t *testing.T) {
 	}{
 		{"partial", partial, &ipc.Error{Code: "tunnel_handshake_timeout"}, "DNS and IPv6 outside the VPN stay blocked. `fuzevpn disconnect`"},
 		{"partial, one", map[string]any{"phase": "prepared", "killSwitch": false, "dnsProtection": false, "webRtcProtection": false, "splitTunnel": "exclude"}, &ipc.Error{Code: "tunnel_handshake_timeout"}, ": IPv6 outside the VPN stays blocked. `fuzevpn disconnect`"},
-		{"kill switch", map[string]any{"phase": "prepared", "killSwitch": true}, &ipc.Error{Code: "tunnel_handshake_timeout"}, "The kill switch keeps blocking"},
+		{"kill switch", map[string]any{"phase": "prepared", "killSwitch": true}, &ipc.Error{Code: "tunnel_handshake_timeout"}, "The kill switch keeps blocking traffic outside the VPN."},
+		{"kill switch, inclusion", map[string]any{"phase": "prepared", "killSwitch": true, "splitTunnel": "include"}, &ipc.Error{Code: "tunnel_handshake_timeout"},
+			"The kill switch keeps blocking DNS and the addresses of the split-tunnel list outside the VPN. The rest uses the normal connection. `fuzevpn disconnect` lifts the blocking.\n"},
 		{"no protection", nil, &api.Error{Status: 503, Code: "node_unavailable"}, ""},
 		{"owned by another", map[string]any{"phase": "prepared", "killSwitch": true, "ownedByAnotherUser": true}, &ipc.Error{Code: "tunnel_handshake_timeout"}, ""},
 		{"refused for ownership", partial, &ipc.Error{Code: "runtime_owned_by_another_user"}, ""},
@@ -676,6 +688,45 @@ func TestStatusReportsAPendingRelease(t *testing.T) {
 	}
 }
 
+// A refused DNS configuration names the file to check, whatever the protocol.
+func TestRefusedDNSConfigurationNamesTheFile(t *testing.T) {
+	for _, code := range []string{"wireguard_dns_configuration_failed", "openvpn_dns_configuration_failed"} {
+		if text := describe(&ipc.Error{Code: code, Message: "synthetic"}); !strings.Contains(text, "/etc/resolv.conf") {
+			t.Errorf("%s: %q", code, text)
+		}
+	}
+}
+
+// The computer may resolve no name although the tunnel is gone: status says
+// so, a disconnection does not claim a normal connection, and a sign-out does
+// not doubt that the VPN is stopped.
+func TestPendingResolverRestoreIsReported(t *testing.T) {
+	d, app := startFakeDaemon(t)
+	var pending atomic.Bool
+	pending.Store(true)
+	d.handle("system.status", func(json.RawMessage) (any, *ipc.Error) {
+		return map[string]any{"protection": nil, "tunnel": nil, "autoConnect": false, "resolverPending": pending.Load()}, nil
+	})
+	for _, protocol := range []string{"wireguard", "openvpn"} {
+		d.handle(protocol+".disconnect", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+	}
+	d.handle("store.delete", func(json.RawMessage) (any, *ipc.Error) { return nil, nil })
+	if rc := app.Run([]string{"status"}); rc != 0 || !strings.Contains(out(app), "DNS settings:") || !strings.Contains(out(app), "names may not resolve") {
+		t.Fatalf("status: exit %d, %q", rc, out(app))
+	}
+	if rc := app.Run([]string{"disconnect"}); rc != 1 || strings.Contains(out(app), "is restored") || !strings.Contains(errOut(app), "names may not resolve") {
+		t.Fatalf("disconnect: exit %d, %q, %q", rc, out(app), errOut(app))
+	}
+	app.Err.(*strings.Builder).Reset()
+	if rc := app.Run([]string{"logout"}); rc != 1 || !strings.Contains(errOut(app), "names may not resolve") || strings.Contains(errOut(app), "could not be confirmed") {
+		t.Fatalf("logout: exit %d, %q, %q", rc, out(app), errOut(app))
+	}
+	pending.Store(false)
+	if rc := app.Run([]string{"disconnect"}); rc != 0 || !strings.Contains(out(app), "is restored") {
+		t.Fatalf("disconnect: exit %d, %q, %q", rc, out(app), errOut(app))
+	}
+}
+
 // A protection that nftables does not hold (enforced false, so every
 // blocking flag comes as false) is reported as not applied, never as a
 // partial protection blocking IPv6. A service that omits enforced enforces.
@@ -716,6 +767,28 @@ func TestStatusReportsAProtectionNotApplied(t *testing.T) {
 	}
 	if !strings.Contains(out(app), "partial protection active (DNS and IPv6 blocked") || strings.Contains(out(app), "not applied") {
 		t.Errorf("enforced: got\n%s", out(app))
+	}
+}
+
+// The inclusion list leaves UDP to every other address on the ordinary
+// connection: the WebRTC protection is then not reported as on.
+func TestStatusReportsNoWebRTCProtectionInIncludeMode(t *testing.T) {
+	for mode, want := range map[string]string{"include": "not applied in include mode", "exclude": "on", "off": "on"} {
+		d, app := startFakeDaemon(t)
+		d.handle("system.status", statusWith(map[string]any{"protocol": "wireguard", "phase": "connected", "killSwitch": false, "dnsProtection": true,
+			"webRtcProtection": true, "splitTunnel": mode, "enforced": true}, nil))
+		if err := app.status(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, line := range strings.Split(out(app), "\n") {
+			if value, found := strings.CutPrefix(line, "WebRTC protection:"); found {
+				got = strings.TrimSpace(value)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: WebRTC protection %q, want %q in\n%s", mode, got, want, out(app))
+		}
 	}
 }
 

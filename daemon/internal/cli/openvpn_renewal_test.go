@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ type openVPNHarness struct {
 	requests   []string
 	answers    map[string]openVPNAnswer
 	imported   []string
+	refused    map[string]string // the failure of a tunnel, by certificate
 }
 
 func newOpenVPNHarness(t *testing.T, answers map[string]openVPNAnswer) *openVPNHarness {
@@ -100,6 +102,9 @@ func newOpenVPNHarness(t *testing.T, answers map[string]openVPNAnswer) *openVPNH
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.imported = append(h.imported, args.CertificatePEM)
+		if code := h.refused[args.CertificatePEM]; code != "" {
+			return nil, &ipc.Error{Code: code, Message: "The OpenVPN connection failed."}
+		}
 		return nil, nil
 	})
 	const profile = "/v1/devices/dev-1/profiles/openvpn"
@@ -272,4 +277,56 @@ func TestOpenVPNDueRenewalRecovery(t *testing.T) {
 		}
 		h.expect(t, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1"})
 	})
+}
+
+// The API replays a certificate as long as it is valid, even one the VPN
+// server refuses: the command renews it and tries once more. A certificate
+// that is already new is not renewed, and nothing is tried a third time.
+func TestOpenVPNCertificateRefusedByTheServerIsRenewedOnce(t *testing.T) {
+	const rejected, busy = "openvpn_client_certificate_rejected", "openvpn_signer_unavailable"
+	first := issued("cert-1", longValidity)
+	for _, tc := range []struct {
+		name     string
+		answers  map[string]openVPNAnswer
+		refused  map[string]string
+		requests []string
+		deletes  int
+		imported []string
+		fails    string // the code of the error, of the service or of the API
+	}{
+		{"rejected", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-1": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1", "cert-2"}, ""},
+		{"expired", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-1": "openvpn_certificate_expired"}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1", "cert-2"}, ""},
+		{"unconfirmed", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-1": "openvpn_client_certificate_unconfirmed"}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1", "cert-2"}, ""},
+		{"rejected twice", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-1": rejected, "cert-2": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1", "cert-2"}, rejected},
+		{"already renewed for the API", map[string]openVPNAnswer{"create csr-1": refusal(http.StatusConflict, "openvpn_profile_exists"), "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-2": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-2"}, rejected},
+		{"already renewed for its date", map[string]openVPNAnswer{"create csr-1": issued("cert-1", 72*time.Hour), "renew csr-2": issued("cert-2", longValidity)},
+			map[string]string{"cert-2": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-2"}, rejected},
+		{"renewal unavailable", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": refusal(http.StatusServiceUnavailable, busy)},
+			map[string]string{"cert-1": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1"}, rejected},
+		{"renewal refused", map[string]openVPNAnswer{"create csr-1": first, "renew csr-2": refusal(http.StatusForbidden, "subscription_required")},
+			map[string]string{"cert-1": rejected}, []string{"create csr-1", "renew csr-2"}, 0, []string{"cert-1"}, "subscription_required"},
+		{"other failure", map[string]openVPNAnswer{"create csr-1": first},
+			map[string]string{"cert-1": "openvpn_tls_handshake_failed"}, []string{"create csr-1"}, 0, []string{"cert-1"}, "openvpn_tls_handshake_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newOpenVPNHarness(t, tc.answers).withIdentity(false)
+			h.refused = tc.refused
+			err := h.connect(t)
+			if tc.fails == "" && err != nil || tc.fails != "" && !hasServiceCode(err, tc.fails) && !api.IsCode(err, tc.fails) {
+				t.Fatalf("got %v, want %q", err, tc.fails)
+			}
+			h.expect(t, tc.requests, tc.deletes, tc.imported)
+		})
+	}
+	// Each failure of a certificate says what to do.
+	for _, code := range refusedOpenVPNCertificate {
+		if said := describe(&ipc.Error{Code: code, Message: "The OpenVPN connection failed."}); !strings.Contains(said, "certificate of this device") || !strings.Contains(said, "--protocol wireguard") {
+			t.Errorf("%s: %q", code, said)
+		}
+	}
 }

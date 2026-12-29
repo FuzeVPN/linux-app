@@ -296,7 +296,7 @@ func TestResolveAPIProbesAfterClientTransportFailure(t *testing.T) {
 	// in the tunnel phase, or for an account the exception does not admit.
 	calls = 0
 	stubPortal(t, true, &calls)
-	e.prot.Options = Options{WebRTCProtection: true}
+	e.prot.Options = Options{}
 	result, ipcErr = e.resolveAPI(ctx, owner, true)
 	addresses("protection that does not block", result, ipcErr)
 	e.prot = preparedProtection(1000)
@@ -311,6 +311,12 @@ func TestResolveAPIProbesAfterClientTransportFailure(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("%d probes, want none", calls)
 	}
+	// The WebRTC protection alone blocks the queries to the resolver.
+	e.prot.Options = Options{WebRTCProtection: true}
+	if _, ipcErr := e.resolveAPI(ctx, owner, true); ipcErr == nil || ipcErr.Code != "captive_portal_suspected" || calls != 1 {
+		t.Fatalf("WebRTC protection alone: %+v after %d probes", ipcErr, calls)
+	}
+	e.prot = preparedProtection(1000)
 
 	// Both channels take the optional argument; an older client sends none.
 	for _, channel := range []Protocol{WireGuard, OpenVPN} {
@@ -374,12 +380,23 @@ func TestResolveAPIReportsCaptivePortal(t *testing.T) {
 	if _, ipcErr := e.resolveAPI(context.Background(), caller, false); ipcErr == nil || ipcErr.Code != "captive_portal_suspected" {
 		t.Fatalf("portal: %+v", ipcErr)
 	}
-	// No probe without a blocking protection.
+	// The WebRTC protection alone drops UDP, the DNS queries included: the
+	// portal cannot open either.
 	e.prot.Options = Options{WebRTCProtection: true}
-	if _, ipcErr := e.resolveAPI(context.Background(), caller, false); ipcErr == nil || ipcErr.Code != "api_bootstrap_unavailable" {
-		t.Fatalf("without blocking: %+v", ipcErr)
+	if _, ipcErr := e.resolveAPI(context.Background(), caller, false); ipcErr == nil || ipcErr.Code != "captive_portal_suspected" {
+		t.Fatalf("WebRTC protection alone: %+v", ipcErr)
 	}
-	if calls != 1 {
+	// No probe without a blocking protection.
+	for _, opts := range []Options{
+		{},
+		{WebRTCProtection: true, SplitMode: firewall.SplitInclude, SplitRanges: []string{"203.0.113.0/24"}},
+	} {
+		e.prot.Options = opts
+		if _, ipcErr := e.resolveAPI(context.Background(), caller, false); ipcErr == nil || ipcErr.Code != "api_bootstrap_unavailable" {
+			t.Fatalf("without blocking (%+v): %+v", opts, ipcErr)
+		}
+	}
+	if calls != 2 {
 		t.Fatalf("%d probes", calls)
 	}
 
@@ -437,9 +454,20 @@ func TestStatusReadsAgreeWithOwnership(t *testing.T) {
 			status["killSwitch"] != true || protectionOf(caller)["killSwitch"] != true {
 			t.Fatalf("uid %d: status %v, system.status %v", caller.UID, status, protectionOf(caller))
 		}
+		if status["splitTunnel"] != "off" {
+			t.Fatalf("uid %d: split tunnel %v", caller.UID, status["splitTunnel"])
+		}
 	}
 	if status := e.statusFor(context.Background(), owner, OpenVPN); status["active"] != false || status["phase"] != "inactive" {
 		t.Fatalf("other protocol: %v", status)
+	}
+
+	// The kill switch of an inclusion only blocks the listed addresses: both
+	// answers say which one it is.
+	e.prot.Options.SplitMode, e.prot.Options.SplitRanges = firewall.SplitInclude, []string{"203.0.113.0/24"}
+	if status := e.statusFor(context.Background(), owner, WireGuard); status["killSwitch"] != true || status["splitTunnel"] != "include" ||
+		protectionOf(owner)["splitTunnel"] != "include" {
+		t.Fatalf("inclusion: status %v, system.status %v", status, protectionOf(owner))
 	}
 
 	// The diagnostics read the cached table state.

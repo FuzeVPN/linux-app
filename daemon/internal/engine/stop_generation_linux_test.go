@@ -48,13 +48,13 @@ func TestPrepareConnectionTracksExplicitStops(t *testing.T) {
 	status, err := e.Handle(ctx, caller, ipc.Request{
 		Channel: "system", Method: "status", Args: json.RawMessage(`{"trackStop":true}`),
 	})
-	if err != nil || status.(map[string]any)["stopGeneration"] != e.stopGeneration() || status.(map[string]any)["trackedDisconnect"] != true {
+	if err != nil || status.(map[string]any)["stopGeneration"] != e.stopGeneration(0) || status.(map[string]any)["trackedDisconnect"] != true {
 		t.Fatalf("passive generation: %v, %v", status, err)
 	}
 	generation, err := e.Handle(ctx, caller, ipc.Request{
 		Channel: "system", Method: "status", Args: json.RawMessage(`{"trackStop":true,"generationOnly":true}`),
 	})
-	if err != nil || generation.(map[string]any)["stopGeneration"] != e.stopGeneration() || len(generation.(map[string]any)) != 1 {
+	if err != nil || generation.(map[string]any)["stopGeneration"] != e.stopGeneration(0) || len(generation.(map[string]any)) != 1 {
 		t.Fatalf("generation only: %v, %v", generation, err)
 	}
 	first := prepare(WireGuard, `{"trackStop":true}`).(map[string]any)["stopGeneration"].(string)
@@ -100,8 +100,8 @@ func TestPrepareConnectionTracksExplicitStops(t *testing.T) {
 
 func TestContinuationRechecksStopUnderTheEngineLock(t *testing.T) {
 	e := stopTestEngine(t)
-	raw := json.RawMessage(`{"stopGeneration":"` + e.stopGeneration() + `"}`)
-	ctx, err := e.guardContinuation(context.Background(), raw)
+	raw := json.RawMessage(`{"stopGeneration":"` + e.stopGeneration(0) + `"}`)
+	ctx, err := e.guardContinuation(context.Background(), ipc.Caller{}, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestOldPreparationCannotSupersedeTheNextService(t *testing.T) {
 	e.boot = &bootRun{ctx: ctx, cancel: cancel}
 	_, err := e.Handle(ctx, ipc.Caller{}, ipc.Request{
 		Channel: "wireguard", Method: "connect",
-		Args: json.RawMessage(`{"stopGeneration":"` + old.stopGeneration() + `"}`),
+		Args: json.RawMessage(`{"stopGeneration":"` + old.stopGeneration(0) + `"}`),
 	})
 	if err != errCancelled || ctx.Err() != nil {
 		t.Fatalf("obsolete activation got %v, boot connection got %v", err, ctx.Err())
@@ -188,7 +188,7 @@ func TestPrepareConnectionSaysWhetherItArmedTheProtection(t *testing.T) {
 func TestNewAttemptSupersedesEnrollmentAndFallback(t *testing.T) {
 	first, next := ipc.Caller{PID: 41}, ipc.Caller{PID: 42}
 	e := stopTestEngine(t)
-	passive := e.stopGeneration()
+	passive := e.stopGeneration(0)
 	old := prepareAttempt(t, e, first, WireGuard, passive)
 	latest := prepareAttempt(t, e, next, WireGuard, old)
 	if latest == old {
@@ -212,12 +212,13 @@ func TestNewAttemptSupersedesEnrollmentAndFallback(t *testing.T) {
 	}
 	stale(passive)
 	stale(old)
-	if e.stopGeneration() != latest || e.prot.Protocol != WireGuard || e.events.seq != 2 {
+	if e.stopGeneration(0) != latest || e.prot.Protocol != WireGuard || e.events.seq != 2 {
 		t.Fatal("a stale request changed the latest preparation")
 	}
 	e.mu.Lock()
 	e.wgTunnel = &wg.Tunnel{}
 	e.wireGuardConnectedLocked(&wgReconnectCache{})
+	e.clientConnectedLocked()
 	e.mu.Unlock()
 	stale(old)
 	stale(latest)
@@ -234,7 +235,7 @@ func TestSuspensionRechecksItsSourceBeforeChangingEitherTunnel(t *testing.T) {
 			caller := ipc.Caller{PID: 41}
 			old := prepareAttempt(t, e, caller, protocol, "")
 			raw := json.RawMessage(`{"stopGeneration":"` + old + `"}`)
-			guarded, err := e.guardContinuation(ctx, raw)
+			guarded, err := e.guardContinuation(ctx, caller, raw)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -250,6 +251,7 @@ func TestSuspensionRechecksItsSourceBeforeChangingEitherTunnel(t *testing.T) {
 			} else {
 				e.openVPNConnectedLocked(&ovpnReconnectCache{}, false)
 			}
+			e.clientConnectedLocked()
 			e.mu.Unlock()
 			if err := e.suspend(guarded, caller, protocol); err != errCancelled {
 				t.Fatalf("late suspension: %v", err)
@@ -297,7 +299,7 @@ func TestSuspensionAnnouncedOnceAndDoesNotEndMigration(t *testing.T) {
 			if _, err := e.Handle(context.Background(), caller, req); err != errCancelled {
 				t.Fatalf("repeated suspension: %v", err)
 			}
-			if e.events.seq != 2 || e.events.recent[1].Name != "statusChanged" || e.stopGeneration() != token {
+			if e.events.seq != 2 || e.events.recent[1].Name != "statusChanged" || e.stopGeneration(0) != token {
 				t.Fatal("wrong suspension event or migration generation")
 			}
 		})
@@ -309,7 +311,7 @@ func TestAbandonedQueuedPreparationLeavesNoState(t *testing.T) {
 		e := stopTestEngine(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		run := bootTestFakeRun(e, bootAutoConnect, 0)
-		generation := e.stopGeneration()
+		generation := e.stopGeneration(0)
 		e.mu.Lock()
 		done := make(chan *ipc.Error, 1)
 		go func() {
@@ -337,7 +339,7 @@ func TestAbandonedQueuedPreparationLeavesNoState(t *testing.T) {
 			t.Fatalf("shutdown=%t got %v, want %v", shutdown, got, want)
 		}
 		if saved, err := e.savedProtection(); saved != nil || err != nil || e.prot != nil ||
-			e.stopGeneration() != generation || e.events.seq != 0 {
+			e.stopGeneration(0) != generation || e.events.seq != 0 {
 			t.Fatalf("abandoned preparation changed state, saved=%v, err=%v", saved, err)
 		}
 	}
@@ -358,7 +360,7 @@ func TestGlobalDisconnectStopsOnceAndPreservesTheFollowingPreparation(t *testing
 			if err != nil && err.Code != "network_protection_failed" {
 				t.Fatal(err)
 			}
-			if err == nil && result.(map[string]any)["stopGeneration"] != e.stopGeneration() {
+			if err == nil && result.(map[string]any)["stopGeneration"] != e.stopGeneration(0) {
 				t.Fatalf("wrong post-stop generation %v", result)
 			}
 			if e.stops.Load() != 1 || e.prot != nil || e.events.seq != 2 || e.events.recent[1].Name != "tunnelDisconnected" {
@@ -369,7 +371,7 @@ func TestGlobalDisconnectStopsOnceAndPreservesTheFollowingPreparation(t *testing
 			if _, err := e.Handle(context.Background(), caller, req); err != errCancelled {
 				t.Fatalf("replayed stop: %v", err)
 			}
-			if e.stops.Load() != 1 || e.prot == nil || e.prot.Protocol != other || e.stopGeneration() != token {
+			if e.stops.Load() != 1 || e.prot == nil || e.prot.Protocol != other || e.stopGeneration(0) != token {
 				t.Fatal("new preparation did not survive")
 			}
 		})
@@ -416,10 +418,10 @@ func TestImmediateGUIStopAllowsLaterCLIConnection(t *testing.T) {
 			if err := <-stop; err != nil && err.Code != "network_protection_failed" {
 				t.Fatal(err)
 			}
-			if e.stopGeneration() == old || e.prot != nil || e.stops.Load() != 1 {
+			if e.stopGeneration(0) == old || e.prot != nil || e.stops.Load() != 1 {
 				t.Fatal("the stop did not invalidate the GUI enrollment immediately")
 			}
-			prepareAttempt(t, e, cli, WireGuard, e.stopGeneration())
+			prepareAttempt(t, e, cli, WireGuard, e.stopGeneration(0))
 			e.mu.Lock()
 			e.wgTunnel = &wg.Tunnel{}
 			e.iface = wg.InterfaceName

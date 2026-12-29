@@ -77,6 +77,31 @@ func TestConnectFailureStopsPreviousTunnel(t *testing.T) {
 	disconnectTestAssertProtected(t, e, WireGuard)
 }
 
+// A resolver that refuses the DNS servers of the VPN is a fault of this
+// computer: it has its own code, so that no client goes on to other servers
+// and protocols, which would fail the same way.
+func TestConnectReportsARefusedDNSConfiguration(t *testing.T) {
+	e := disconnectTestEngine(t)
+	stealthRootNamespace(t)
+	applyWireGuardDNS = func(d *netconf.DNS, iface string, _ []netip.Addr) error {
+		if !netconf.LinkExists(iface) {
+			t.Errorf("DNS given to %s before it exists", iface)
+		}
+		return &os.PathError{Op: "rename", Path: "/etc/resolv.conf", Err: unix.EPERM}
+	}
+	wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+	args := stealthRootArgs(t, stealthRootDeadPeer(t))
+	args.Stealth = nil
+	ipcErr := e.connectWireGuard(context.Background(), disconnectTestUser, args, bootTestOptions)
+	if ipcErr == nil || ipcErr.Code != "wireguard_dns_configuration_failed" {
+		t.Fatalf("connect = %+v", ipcErr)
+	}
+	if netconf.LinkExists(wg.InterfaceName) || disconnectTestRoutingPresent(t, e) {
+		t.Fatal("tunnel or routing left after the failure")
+	}
+	disconnectTestAssertProtected(t, e, WireGuard)
+}
+
 // F053: root connecting with its own identity owns the protection, the
 // tunnel and the cache together, instead of splitting them with the owner.
 func TestRootConnectTakesProtectionOver(t *testing.T) {
@@ -311,9 +336,10 @@ func TestReconnectKeepsPreparedOptions(t *testing.T) {
 	}
 }
 
-// F018 and F045: isConnected needs a fresh handshake, dated on the monotonic
-// clock, and a tunnel that carries the routes. A peer interface in the same
-// namespace answers the handshakes over loopback.
+// F018 and F045: isConnected needs a connection that succeeded, a fresh
+// handshake, dated on the monotonic clock, and a tunnel that carries the
+// routes. A peer interface in the same namespace answers the handshakes over
+// loopback.
 func TestConnectedNeedsRoutedTunnel(t *testing.T) {
 	e := disconnectTestEngine(t)
 	ctx := context.Background()
@@ -397,6 +423,10 @@ func TestConnectedNeedsRoutedTunnel(t *testing.T) {
 	if !e.waitHandshake(ctx, tunnel, dns) {
 		t.Fatal("no handshake with the local peer")
 	}
+	if e.wireGuardConnected() {
+		t.Fatal("connected before the connection succeeded")
+	}
+	e.wireGuardConnectedLocked(&wgReconnectCache{uid: disconnectTestUser.UID})
 	if !e.wireGuardConnected() {
 		t.Fatal("routed tunnel with a fresh handshake reported disconnected")
 	}
@@ -436,8 +466,12 @@ func TestEndpointResolutionReportsCaptivePortal(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("%d probes, want 2", calls)
 	}
-	// A protection that blocks nothing a portal needs is not probed.
-	if ipcErr := e.connectWireGuard(ctx, disconnectTestUser, wgRootTestArgs(t), Options{WebRTCProtection: true}); ipcErr == nil || ipcErr.Code != errEndpoint.Code {
+	// A protection that blocks nothing a portal needs is not probed. A
+	// connection never lowers the one in place: it is released first.
+	if ipcErr := e.disconnect(ctx, disconnectTestUser, WireGuard); ipcErr != nil {
+		t.Fatal(ipcErr)
+	}
+	if ipcErr := e.connectWireGuard(ctx, disconnectTestUser, wgRootTestArgs(t), Options{}); ipcErr == nil || ipcErr.Code != errEndpoint.Code {
 		t.Fatalf("connect without blocking = %+v, want %s", ipcErr, errEndpoint.Code)
 	}
 	if calls != 2 {
@@ -593,4 +627,93 @@ func ipNetsForTest(t *testing.T, prefixes ...string) []net.IPNet {
 		result = append(result, *n)
 	}
 	return result
+}
+
+// On a network with IPv6 alone, the endpoint given by name is reached at its
+// IPv6 address, through the physical network, and the excluded ranges of the
+// connection stay outside the tunnel. Without any network the IPv4 address
+// stays, for when one comes.
+func TestRootEndpointFollowsTheFamilyOfTheNetwork(t *testing.T) {
+	ipv4, ipv6 := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("2606:4700::10")
+	for name, want := range map[string]netip.Addr{"IPv6 alone": ipv6, "no network": ipv4} {
+		t.Run(name, func(t *testing.T) {
+			e := disconnectTestEngine(t)
+			wgRootTestIdentity(t, e, disconnectTestUser.UID, "account-a")
+			stubResolver(t, func(context.Context, string, uint32) ([]netip.Addr, error) { return []netip.Addr{ipv4, ipv6}, nil })
+			calls := 0
+			stubPortal(t, false, &calls)
+			savedDNS := applyWireGuardDNS
+			applyWireGuardDNS = func(*netconf.DNS, string, []netip.Addr) error { return nil }
+			t.Cleanup(func() { applyWireGuardDNS = savedDNS })
+			const wan = "fzvtest-wan6"
+			if want == ipv6 {
+				routeTestLink(t, wan, netip.MustParsePrefix("2606:4700:1::2/64"))
+				link, err := netlink.LinkByName(wan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := netlink.RouteAdd(&netlink.Route{LinkIndex: link.Attrs().Index, Dst: &ipNetsForTest(t, "::/0")[0]}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := wgRootTestArgs(t)
+			args.Addresses = []string{"10.66.0.2/32", "fd00:66::2/128"}
+			args.AllowedIPs = []string{"0.0.0.0/0", "::/0"}
+			opts := Options{KillSwitch: true, SplitMode: firewall.SplitExclude, SplitRanges: []string{"2606:4700:99::/48"}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ended := make(chan *ipc.Error, 1)
+			go func() { ended <- e.connectWireGuard(ctx, disconnectTestUser, args, opts) }()
+			// The tunnel waits for a handshake that never comes.
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				e.state.RLock()
+				up, endpoints := e.iface == wg.InterfaceName, e.endpoints
+				e.state.RUnlock()
+				if up {
+					if len(endpoints) != 1 || endpoints[0].Addr != want {
+						t.Errorf("endpoint of the protection %v, want %s", endpoints, want)
+					}
+					break
+				}
+				select {
+				case ipcErr := <-ended:
+					t.Fatalf("connection ended before its tunnel: %+v", ipcErr)
+				default:
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no tunnel")
+				}
+			}
+			client, err := wgctrl.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			device, err := client.Device(wg.InterfaceName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(device.Peers) != 1 || device.Peers[0].Endpoint == nil || device.Peers[0].Endpoint.AddrPort() != netip.AddrPortFrom(want, 51820) {
+				t.Errorf("peers %+v, want the endpoint %s", device.Peers, want)
+			}
+			if want == ipv6 {
+				if _, ok := stealthRouteSource(netip.AddrPortFrom(ipv6, 51820), e.cfg.Mark); !ok {
+					t.Error("the transport of the tunnel has no route any more")
+				}
+				for address, iface := range map[string]string{"2606:4700:99::1": wan, "2606:4700:98::1": wg.InterfaceName} {
+					routes, err := netlink.RouteGet(net.ParseIP(address))
+					if err != nil || len(routes) != 1 {
+						t.Fatalf("route to %s: %v %v", address, routes, err)
+					}
+					if link, err := netlink.LinkByIndex(routes[0].LinkIndex); err != nil || link.Attrs().Name != iface {
+						t.Errorf("%s leaves by %v (%v), want %s", address, link, err, iface)
+					}
+				}
+			}
+			cancel()
+			if ipcErr := <-ended; ipcErr == nil {
+				t.Error("connected without a server")
+			}
+		})
+	}
 }

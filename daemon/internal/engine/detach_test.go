@@ -42,7 +42,7 @@ func TestDetachedConnectionOutlivesItsRequest(t *testing.T) {
 			t.Fatalf("%s.%s: a detached operation was cancelled with its request", req.Channel, req.Method)
 		}
 		// An explicit disconnect of the same account still cancels it.
-		e.cancelOperation(ipc.Caller{UID: 1000}, true)
+		e.cancelOperation(ipc.Caller{UID: 1000})
 		if ctx.Err() == nil {
 			t.Fatalf("%s.%s: cancelOperation no longer cancels a detached operation", req.Channel, req.Method)
 		}
@@ -191,7 +191,7 @@ func TestOperationWaitingForTheLockStopsAtShutdown(t *testing.T) {
 // those: the request context is already cancelled (the interface quit)
 // when the operation derives its own.
 func TestHandleDetachesFlaggedConnections(t *testing.T) {
-	v, err := vault.New(t.TempDir())
+	v, err := vault.New(t.TempDir(), vaultOptions...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestHandleDetachesFlaggedConnections(t *testing.T) {
 		observed = nil
 		// No identity is stored: the connection stops right after
 		// beginOperation, with key_unavailable.
-		e := &Engine{wgIDs: identity.WireGuardStore{Vault: v}}
+		e := &Engine{wgIDs: identity.WireGuardStore{Vault: v}, events: newEventHub()}
 		reqCtx, closeSocket := context.WithCancel(context.Background())
 		closeSocket()
 		_, ipcErr := e.Handle(reqCtx, ipc.Caller{UID: 0}, ipc.Request{
@@ -328,12 +328,14 @@ func TestCancellationReachesTheOperationsWaitingForTheLock(t *testing.T) {
 			hook := func(context.Context) { began++ }
 			operationBegunHook.Store(&hook)
 			defer operationBegunHook.Store(nil)
-			e := &Engine{}
+			access, directory := newTestAccess(t)
+			directory.states = map[uint32]string{1000: "active", 1001: "active"}
+			e := &Engine{access: access}
 			// Another operation holds the lock.
 			e.mu.Lock()
 			own := queueTestOperation(t, e, detached, 1000)
 			other := queueTestOperation(t, e, detached, 1001)
-			e.cancelOperation(ipc.Caller{UID: c.canceller}, false)
+			e.cancelOperation(ipc.Caller{UID: c.canceller})
 			later := queueTestOperation(t, e, detached, 1000)
 			e.mu.Unlock()
 			want := 0

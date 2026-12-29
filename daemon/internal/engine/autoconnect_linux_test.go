@@ -6,8 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -357,7 +360,7 @@ func TestAutoConnectDisabledWhenTheAccountNoLongerQualifies(t *testing.T) {
 			e := bootTestEngine(t)
 			bootTestRecords(t, e, c.uid)
 			bootTestEnable(t, e, c.uid, c.recorded, bootSourceFiles, c.byGroup)
-			e.autoConnect(context.Background(), 0)
+			e.autoConnect(context.Background())
 			if s := e.loadSettings(); s.AutoConnectUID != nil || s.AutoConnectName != "" {
 				t.Fatalf("settings = %+v, want the boot connection disabled", s)
 			}
@@ -390,12 +393,18 @@ func TestAutoConnectKeptWhenTheAccountCannotBeChecked(t *testing.T) {
 			e := bootTestEngine(t)
 			bootTestRecords(t, e, c.uid)
 			bootTestEnable(t, e, c.uid, c.record, c.source, false)
-			e.autoConnect(context.Background(), 0)
+			e.autoConnect(context.Background())
 			if s := e.loadSettings(); s.AutoConnectUID == nil || *s.AutoConnectUID != c.uid || s.AutoConnectName != c.record {
 				t.Fatalf("settings = %+v, want them kept", s)
 			}
-			if bootTestCurrentRun(e) != nil {
-				t.Fatal("boot connection started for an account that could not be checked")
+			// The run waits for the account, which the status reports, and arms
+			// nothing meanwhile.
+			run := bootTestCurrentRun(e)
+			if run == nil || run.kind != bootAutoConnect || run.uid != c.uid {
+				t.Fatalf("boot connection = %+v, want one waiting for uid %d", run, c.uid)
+			}
+			if !e.reconnecting(ipc.Caller{UID: c.uid}) || e.protected() {
+				t.Fatalf("reconnecting = %v, protected = %v while the account is waited for", e.reconnecting(ipc.Caller{UID: c.uid}), e.protected())
 			}
 		})
 	}
@@ -411,7 +420,7 @@ func TestAutoConnectBindsOldSettingsToTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No last configuration: nothing is started.
-	e.autoConnect(context.Background(), 0)
+	e.autoConnect(context.Background())
 	s := e.loadSettings()
 	if s.AutoConnectUID == nil || *s.AutoConnectUID != uid || s.AutoConnectName != "alice" || !s.AutoConnectGroup || s.AutoConnectSource != bootSourceFiles {
 		t.Fatalf("settings = %+v, want uid 1000 bound to alice of the passwd file through the group", s)
@@ -564,10 +573,69 @@ func TestAutoConnectStatusDistinguishesReadFailureFromDisabled(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(nil)
-			if err := e.setAutoConnect(ctx, bootTestAlice, false); err != errStorage {
+			if err := e.setAutoConnect(ctx, bootTestAlice, false); err != errSettingsUnreadable {
 				t.Fatalf("replacing unreadable settings: %v", err)
 			}
 			check(nil)
+		})
+	}
+}
+
+// Settings that cannot be read are kept: they connect nobody and do not keep an
+// account from signing out. Root alone resets them, by turning the connection
+// at startup off, and the unreadable file stays beside the new one.
+func TestUnreadableSettingsAreResetByRoot(t *testing.T) {
+	ctx := context.Background()
+	for _, content := range []string{"{", "null", "directory"} {
+		t.Run(content, func(t *testing.T) {
+			bootTestAccounts(t, bootTestPasswd, bootTestGroup)
+			e := bootTestEngine(t)
+			bootTestRecords(t, e, bootTestAlice.UID)
+			bootTestRecords(t, e, bootTestRoot.UID)
+			if content == "directory" {
+				if err := os.Mkdir(e.settingsPath(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(e.settingsPath(), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// What cannot be read at all may still name the account.
+			if err := e.forgetAccount(bootTestAlice); (err != nil) != (content == "directory") {
+				t.Fatalf("sign-out: %v", err)
+			}
+			for _, c := range []struct {
+				caller  ipc.Caller
+				enabled bool
+			}{{bootTestAlice, false}, {bootTestAlice, true}, {bootTestRoot, true}} {
+				err := e.setAutoConnect(ctx, c.caller, c.enabled)
+				if err == nil || err.Code != errStorage.Code || !strings.Contains(err.Message, "sudo fuzevpn set autoconnect off") {
+					t.Fatalf("uid %d, enabled %v: %v, want the way to reset the setting", c.caller.UID, c.enabled, err)
+				}
+			}
+			if _, err := e.readSettings(); err == nil {
+				t.Fatal("the unreadable settings were replaced")
+			}
+
+			if err := e.setAutoConnect(ctx, bootTestRoot, false); err != nil {
+				t.Fatalf("reset by root: %v", err)
+			}
+			if s, err := e.readSettings(); err != nil || s != (settings{}) {
+				t.Fatalf("settings after the reset: %+v, %v", s, err)
+			}
+			kept, err := filepath.Glob(e.settingsPath() + ".damaged-*")
+			if err != nil || len(kept) != 1 {
+				t.Fatalf("set aside: %v, %v", kept, err)
+			}
+			if data, _ := os.ReadFile(kept[0]); content != "directory" && string(data) != content {
+				t.Fatalf("set aside with %q", data)
+			}
+			bootTestRecords(t, e, bootTestAlice.UID)
+			if err := e.setAutoConnect(ctx, bootTestAlice, true); err != nil {
+				t.Fatalf("enabling after the reset: %v", err)
+			}
+			if err := e.forgetAccount(bootTestAlice); err != nil || e.autoConnectEnabledFor(bootTestAlice.UID) {
+				t.Fatalf("sign-out after the reset: %v", err)
+			}
 		})
 	}
 }
@@ -1070,28 +1138,25 @@ func TestBootConnectionSurvivesAPanic(t *testing.T) {
 	}
 }
 
-// F024: the record is used once, only by a start of the same boot shortly
-// after the stop.
+// F024: the record is used only by a start of the same boot shortly after
+// the stop. It stays until the resumption it describes ends (runBoot).
 func TestResumeRecordOnlyForARestartOfTheSameBoot(t *testing.T) {
 	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
 	e := bootTestEngine(t)
 	fresh := resumeIntent{UID: bootTestAlice.UID, Name: "alice", BootID: "boot-a", AccountID: "acct-1", Args: bootTestArgs(t), SavedAt: time.Now().UTC()}
 
 	bootTestWriteResume(t, e, fresh)
-	if got := e.takeResumeIntent(); got == nil || got.UID != fresh.UID {
+	if got := e.readResumeIntent(); got == nil || got.UID != fresh.UID {
 		t.Fatalf("fresh record = %+v", got)
 	}
-	if _, ok := bootTestReadResume(t, e); ok {
-		t.Fatal("record not removed once read")
-	}
-	if got := e.takeResumeIntent(); got != nil {
-		t.Fatal("record used twice")
+	if _, ok := bootTestReadResume(t, e); !ok {
+		t.Fatal("record removed before the resumption ended")
 	}
 
 	rebooted := fresh
 	rebooted.BootID = "boot-b"
 	bootTestWriteResume(t, e, rebooted)
-	if got := e.takeResumeIntent(); got != nil {
+	if got := e.readResumeIntent(); got != nil {
 		t.Fatal("record of a previous boot used")
 	}
 	if _, ok := bootTestReadResume(t, e); ok {
@@ -1101,8 +1166,11 @@ func TestResumeRecordOnlyForARestartOfTheSameBoot(t *testing.T) {
 	old := fresh
 	old.SavedAt = time.Now().Add(-time.Hour).UTC()
 	bootTestWriteResume(t, e, old)
-	if got := e.takeResumeIntent(); got != nil {
+	if got := e.readResumeIntent(); got != nil {
 		t.Fatal("record of a stop an hour ago used")
+	}
+	if _, ok := bootTestReadResume(t, e); ok {
+		t.Fatal("record of a stop an hour ago kept")
 	}
 }
 
@@ -1112,12 +1180,12 @@ func TestResumeRefusedWhenTheAccountChanged(t *testing.T) {
 	e := bootTestEngine(t)
 	public := bootTestRecords(t, e, bootTestAlice.UID)
 	intent := &resumeIntent{UID: bootTestAlice.UID, Name: "alice", AccountID: "acct-1", PublicKey: "another key", Args: bootTestArgs(t), Options: bootTestOptions}
-	if e.startResume(context.Background(), intent, 0) {
+	if e.startResume(context.Background(), intent) {
 		t.Fatal("resume started with a replaced identity")
 	}
 	intent.PublicKey = public
 	intent.Name = "mallory"
-	if e.startResume(context.Background(), intent, 0) {
+	if e.startResume(context.Background(), intent) {
 		t.Fatal("resume started for a uid now carrying another name")
 	}
 	if bootTestCurrentRun(e) != nil {
@@ -1184,7 +1252,7 @@ func TestForgetResume(t *testing.T) {
 	if _, ok := bootTestReadResume(t, e); ok {
 		t.Fatal("resume record kept")
 	}
-	if got := e.takeResumeIntent(); got != nil {
+	if got := e.readResumeIntent(); got != nil {
 		t.Fatalf("resume after the recovery: %+v", got)
 	}
 	if err := ForgetResume(e.cfg); err != nil {
@@ -1299,6 +1367,79 @@ func TestRootBootConnectionWakesOnNetworkChanges(t *testing.T) {
 	}
 }
 
+// The command takes over from an attempt in progress with a preparation: the
+// attempt ends at once with its tunnel, which carried nothing, and the API is
+// reached beside it, although the service was not asked to suspend anything.
+func TestRootPreparationEndsAnAttemptOfTheService(t *testing.T) {
+	if !leakNamespace(t) {
+		return
+	}
+	bootTestAccounts(t, bootTestPasswd, bootTestGroup)
+	attempts := bootTestDelays(t, time.Hour, time.Hour)
+	e := newLeakNet(t, "eth0").e
+	t.Cleanup(e.Shutdown)
+	alice, _, _ := startupTestClients(t, e)
+	api := netip.MustParseAddr("203.0.113.7")
+	stubResolver(t, func(context.Context, string, uint32) ([]netip.Addr, error) { return []netip.Addr{api}, nil })
+	bootTestRecords(t, e, alice.UID)
+	args := bootTestArgs(t)
+	args.Endpoint = leakServer4 + ":51820" // where nothing answers
+	last := lastWireGuard{AccountID: "acct-1", Args: args, Options: bootTestOptions, SavedAt: time.Now().UTC()}
+	if err := e.vault.WriteJSON(alice.UID, lastWireGuardRecord, last); err != nil {
+		t.Fatal(err)
+	}
+	bootTestEnable(t, e, alice.UID, "alice", bootSourceFiles, false)
+	addresses := func() []string {
+		t.Helper()
+		answer, err := startupTestRequest(e, alice, "wireguard", "resolveApiAddresses", nil)
+		if err != nil {
+			t.Fatalf("resolveApiAddresses: %+v", err)
+		}
+		return answer.([]string)
+	}
+	e.Restore(context.Background())
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		e.state.RLock()
+		phase := firewall.PhasePrepared
+		if e.prot != nil {
+			phase = e.prot.Phase
+		}
+		e.state.RUnlock()
+		if phase == firewall.PhaseTunnel {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the attempt never took the traffic")
+		}
+	}
+	status := e.status(context.Background(), alice)
+	if tunnel, _ := status["tunnel"].(map[string]any); tunnel["reason"] != reasonConnecting || status["reconnecting"] != true || status["preparing"] != false {
+		t.Fatalf("during the attempt: %+v", status)
+	}
+	if got := addresses(); len(got) != 0 {
+		t.Fatalf("addresses beside the tunnel during the attempt: %v", got)
+	}
+	begun := time.Now()
+	if _, err := startupTestRequest(e, alice, "wireguard", "prepareConnection", bootTestOptions); err != nil {
+		t.Fatalf("prepareConnection: %+v", err)
+	}
+	if err := bootTestNextAttempt(t, attempts); err.Code != errCancelled.Code {
+		t.Errorf("the attempt ended with %+v", err)
+	}
+	if waited := time.Since(begun); waited > 5*time.Second {
+		t.Errorf("the attempt went on for %v", waited)
+	}
+	bootTestWaitStopped(t, e)
+	status = e.status(context.Background(), alice)
+	if status["tunnel"] != nil || status["reconnecting"] != false {
+		t.Errorf("after the preparation: %+v", status)
+	}
+	disconnectTestAssertProtected(t, e, WireGuard)
+	if got := addresses(); !slices.Equal(got, []string{api.String()}) {
+		t.Errorf("addresses after the preparation: %v", got)
+	}
+}
+
 // F023: a boot connection abandoned for good releases the protection its
 // attempts installed, but never a kill switch restored from the previous
 // run.
@@ -1374,10 +1515,10 @@ func TestRootConnectionResumedAfterAServiceRestart(t *testing.T) {
 	processCtx, sigterm := context.WithCancel(context.Background())
 	defer sigterm()
 	next.Restore(processCtx)
-	if _, ok := bootTestReadResume(t, next); ok {
-		t.Fatal("resume record not consumed")
-	}
 	bootTestAssertRetryable(t, bootTestNextAttempt(t, attempts))
+	if _, ok := bootTestReadResume(t, next); !ok {
+		t.Fatal("resume record removed before the resumption ended")
+	}
 	run := bootTestCurrentRun(next)
 	if run == nil || run.kind != bootResume || run.uid != disconnectTestUser.UID {
 		t.Fatalf("boot connection = %+v, want the resume of uid %d", run, disconnectTestUser.UID)

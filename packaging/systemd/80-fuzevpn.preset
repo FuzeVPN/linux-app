@@ -1,0 +1,7 @@
+# Installed by the fuzevpn-core RPM package, which enables both units itself.
+# An image build (mkosi) or the first boot of an image applies the presets
+# again, and the default of Fedora and EL disables every unit no preset names.
+# To keep them disabled there, add a file of the same name to
+# /etc/systemd/system-preset.
+enable fuzevpnd-early-boot.service
+enable fuzevpnd.service

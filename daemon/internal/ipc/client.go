@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"time"
 )
 
@@ -53,10 +54,12 @@ func (c Client) Call(ctx context.Context, channel, method string, args any, out 
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := readLine(reader, MaxMessageBytes)
 	if err != nil {
+		// The deadline of the connection may end the read before the timer of
+		// the context, set for the same instant, has fired.
+		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return Errorf("broker_response_timeout", "no response from the FuzeVPN service")
+		}
 		if ctx.Err() != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return Errorf("broker_response_timeout", "no response from the FuzeVPN service")
-			}
 			return ctx.Err()
 		}
 		return Errorf("broker_protocol_error", "unreadable response")

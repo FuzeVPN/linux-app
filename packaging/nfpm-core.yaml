@@ -21,8 +21,13 @@ description: |-
   and WebRTC leak protection and split tunneling. The fuzevpn command signs in,
   connects and changes settings from a terminal. Installing this package
   also enables the signed FuzeVPN update repository.
+# The dependencies of both packages are listed in docs/distribution.md
+# (packaging/tests/run.sh compares them).
 depends:
   - nftables
+  # The command verifies the API with the authorities of the system, and APT
+  # the update repository.
+  - ca-certificates
 recommends:
   - openvpn
   - xdg-utils
@@ -33,6 +38,16 @@ overrides:
   rpm:
     depends:
       - nftables
+      - ca-certificates
+      # What core-postinstall.sh runs. rpm orders a transaction by the declared
+      # dependencies alone, and runs each script as soon as its package is
+      # installed: in an image built in one transaction, it would otherwise run
+      # before systemctl and useradd exist.
+      - /bin/sh
+      - coreutils
+      - grep
+      - shadow-utils
+      - systemd
     recommends:
       - openvpn
       - xdg-utils
@@ -50,15 +65,22 @@ contents:
   - src: packaging/systemd/fuzevpnd-early-boot.service
     dst: /usr/lib/systemd/system/fuzevpnd-early-boot.service
     file_info: {mode: 0644}
+  # Fedora and EL disable every unit no preset names, when an image is built
+  # or booted for the first time (Debian and Ubuntu enable them).
+  - src: packaging/systemd/80-fuzevpn.preset
+    dst: /usr/lib/systemd/system-preset/80-fuzevpn.preset
+    packager: rpm
+    file_info: {mode: 0644}
   # Adds the read-only paths that the SELinux policy of Fedora and EL
   # forbids systemd to mount over, each one only where the loaded policy
   # allows the mount, or where no policy is loaded (see the file).
   - src: packaging/systemd/fuzevpnd-generator
     dst: /usr/lib/systemd/system-generators/fuzevpnd-generator
     file_info: {mode: 0755}
-  # SELinux module that allows those mounts, and only them. Installed into
-  # the policy by core-postinstall.sh where SELinux is configured, removed
-  # by core-postremove.sh once this file is gone.
+  # SELinux module that allows those mounts, and what the generator reads to
+  # decide on them. Installed into the policy by core-postinstall.sh where
+  # SELinux is configured, removed by core-postremove.sh once this file is
+  # gone.
   - src: packaging/selinux/fuzevpnd.cil
     dst: /usr/share/selinux/packages/fuzevpnd.cil
     packager: rpm
@@ -99,6 +121,12 @@ contents:
   - src: packaging/completions/fuzevpn.bash
     dst: /usr/share/bash-completion/completions/fuzevpn
     file_info: {mode: 0644}
+  # A tree entry owns its destination, not the parent: without this one, the
+  # removal of the RPM package leaves the directory (dpkg removes it).
+  - dst: /usr/share/doc/fuzevpn-core
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
   - src: LICENSE
     dst: /usr/share/doc/fuzevpn-core/LICENSE
     file_info: {mode: 0644}

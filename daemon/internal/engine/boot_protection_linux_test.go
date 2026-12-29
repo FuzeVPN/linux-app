@@ -138,7 +138,7 @@ func TestBootConnectionKeepsTheOptionsOfAProtectionInPlace(t *testing.T) {
 				t.Fatalf("table after the boot attempt:\n%s", table)
 			}
 
-			// A connection of a client brings its own options, as before.
+			// A connection of a client does not lower them either.
 			ipcErr = e.connectWireGuard(ctx, disconnectTestUser, wgRootTestArgs(t), recorded)
 			if ipcErr != errNetworkUnavailable {
 				t.Fatalf("client attempt = %+v, want %s", ipcErr, errNetworkUnavailable.Code)
@@ -146,7 +146,7 @@ func TestBootConnectionKeepsTheOptionsOfAProtectionInPlace(t *testing.T) {
 			e.state.RLock()
 			prot = *e.prot
 			e.state.RUnlock()
-			if prot.Options.KillSwitch || prot.Options.splitMode() != firewall.SplitExclude {
+			if !prot.Options.KillSwitch || prot.Options.splitMode() != firewall.SplitOff {
 				t.Fatalf("protection after the client attempt = %+v", prot)
 			}
 		})
@@ -183,8 +183,8 @@ func TestAddressConflictsToldApart(t *testing.T) {
 
 	excluded := strict
 	excluded.SplitMode, excluded.SplitRanges = firewall.SplitExclude, []string{"10.66.0.0/24"}
-	if ipcErr := e.connectWireGuard(ctx, disconnectTestUser, wgRootTestArgs(t), excluded); ipcErr != errInvalidConfig {
-		t.Fatalf("tunnel address in an excluded range = %+v, want the invalid configuration", ipcErr)
+	if ipcErr := e.connectWireGuard(ctx, disconnectTestUser, wgRootTestArgs(t), excluded); ipcErr != errExcludedRange {
+		t.Fatalf("tunnel address in an excluded range = %+v, want the invalid configuration with its reason", ipcErr)
 	}
 
 	const lanLink = "fz-test-lan"

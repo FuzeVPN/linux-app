@@ -3,11 +3,14 @@
 package ipc
 
 import (
+	"bytes"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +157,105 @@ func TestProcessHasUID(t *testing.T) {
 	}
 	if processHasUID(self, uid+1) {
 		t.Fatal("another uid recognized")
+	}
+}
+
+// A process is told from a later one with its pid by its start time, and from
+// one of another account by its uid. Once it has exited it is not alive, even
+// while its parent has not collected it, nor when /proc does not show it.
+func TestProcessAlive(t *testing.T) {
+	uid := uint32(os.Getuid())
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Skip("sleep unavailable:", err)
+	}
+	collected := false
+	defer func() {
+		_ = cmd.Process.Kill()
+		if !collected {
+			_ = cmd.Wait()
+		}
+	}()
+	pid := int32(cmd.Process.Pid)
+	start, ok := processStartTime(pid)
+	if !ok || !ProcessAlive(pid, start, uid) {
+		t.Fatal("a live process is not alive")
+	}
+	if ProcessAlive(pid, start+1, uid) || ProcessAlive(pid, start, uid+1) || ProcessAlive(0, start, uid) {
+		t.Fatal("another process taken for this one")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	// Not collected yet: a zombie, which keeps its pid and its start time.
+	for deadline := time.Now().Add(10 * time.Second); ProcessAlive(pid, start, uid); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a zombie is alive")
+		}
+	}
+	if again, ok := processStartTime(pid); !ok || again != start {
+		t.Fatalf("the process is not a zombie: %d %v", again, ok)
+	}
+	_ = cmd.Wait()
+	collected = true
+	if ProcessAlive(pid, start, uid) {
+		t.Fatal("a process that is gone is alive")
+	}
+
+	self := int32(os.Getpid())
+	start, _ = processStartTime(self)
+	saved := procRoot
+	defer func() { procRoot = saved }()
+	procRoot = t.TempDir()
+	if ProcessAlive(self, start, uid) {
+		t.Fatal("a process /proc does not show is alive")
+	}
+}
+
+// With /proc mounted with hidepid, the process of a client is alive and its
+// entry cannot be read: the client is not identified, and the journal says
+// why, once. A client that has exited is not such a case.
+func TestHiddenProcIsLoggedOnce(t *testing.T) {
+	var journal bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&journal, nil)))
+	saved := procRoot
+	hiddenProcLogged.Store(false)
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		procRoot = saved
+		hiddenProcLogged.Store(false)
+	})
+	pidfd := func(pid int) func() (int, error) {
+		return func() (int, error) { return unix.PidfdOpen(pid, 0) }
+	}
+	if fd, err := pidfd(os.Getpid())(); err != nil {
+		t.Skipf("no pidfd: %v", err)
+	} else {
+		unix.Close(fd)
+	}
+	procRoot = t.TempDir()
+
+	pid, stop := startHeldHelper(t)
+	gone, err := unix.PidfdOpen(int(pid), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	exited := newPeerProcess(func() (int, error) { return gone, nil }, pid)
+	defer exited.Close()
+	if _, ok := exited.StartTime(); ok || journal.Len() != 0 {
+		t.Fatalf("a client that has exited: identified %v, journal %q", ok, &journal)
+	}
+
+	for range 2 {
+		hidden := newPeerProcess(pidfd(os.Getpid()), int32(os.Getpid()))
+		defer hidden.Close()
+		if _, ok := hidden.StartTime(); ok || hidden.Current(uint32(os.Getuid())) {
+			t.Fatal("a process whose entry cannot be read was identified")
+		}
+	}
+	if n := strings.Count(journal.String(), "hidepid"); n != 1 {
+		t.Fatalf("the cause was logged %d times, want once: %q", n, &journal)
 	}
 }

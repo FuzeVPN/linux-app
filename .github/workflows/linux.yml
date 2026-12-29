@@ -37,9 +37,12 @@ jobs:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
       - name: Tools of the root tests
+        # Without systemd-resolved or br_netfilter, the tests that need them
+        # are skipped in both runs, which the comparison below refuses.
         run: |
+          sudo modprobe br_netfilter
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             nftables iproute2 dbus util-linux openvpn iputils-ping
+          sudo apt-get install -y --no-install-recommends             nftables iproute2 dbus util-linux openvpn iputils-ping systemd-resolved
       - name: Xray-core tree is the pinned module with its patches
         # third_party/xray-core is built into the service: nothing in it may
         # differ from upstream except FUZEVPN-PATCHES.
@@ -47,6 +50,15 @@ jobs:
       - name: Vet
         working-directory: daemon
         run: go vet ./...
+      - name: Tests that also run from Windows and macOS compile there
+        # The first row of the table of tests in docs/developpement.md: a test
+        # without a build constraint that uses a Linux file breaks them there
+        # only.
+        working-directory: daemon
+        run: |
+          for os in windows darwin; do
+            GOOS=$os go vet ./internal/firewall ./internal/ovpn ./internal/vault ./internal/identity ./internal/cli
+          done
       - name: Require tests in service and CLI packages, including internal/sysbus
         run: bash tools/test-check-service-tests.sh
       - name: Comparison of the regular and root runs
@@ -89,6 +101,20 @@ jobs:
         # of the socket. The step above already ran the seeds of the fuzz
         # target as a test; this one adds a few seconds of generated lines.
         run: go test -run '^$' -fuzz '^FuzzParseStartTime$' -fuzztime 10s ./internal/ipc
+      - name: Units of the package as systemd loads them
+        run: bash packaging/tests/units.sh
+      - name: What the service does, under the sandbox of its unit
+        # Transient units of the systemd of the runner, with the directives of
+        # fuzevpnd.service. The binaries are built like the service, without
+        # cgo.
+        run: |
+          mkdir -p "$RUNNER_TEMP/sandbox"
+          for name in ovpn vault; do
+            (cd daemon && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/sandbox/$name.test" "./internal/$name")
+          done
+          sudo bash tools/unit-sandbox-test.sh "$RUNNER_TEMP/sandbox/ovpn.test" \
+            'TestOpenVPNStartsUnderItsAccount|TestConfinedClientConnectsInOneNamespace|TestNothingOfTheAccountOutlivesOpenVPN'
+          sudo bash tools/unit-sandbox-test.sh "$RUNNER_TEMP/sandbox/vault.test" TestRecreatedAccountOnDisk
 
   interface:
     name: Interface analysis and tests
@@ -136,7 +162,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg gpgv
+          sudo apt-get install -y --no-install-recommends reprepro createrepo-c rpm gnupg gpgv python3
       - name: Signatures, altered trees, republication, key rotation and upload order
         run: tools/test-publish-repos.sh
 
@@ -146,25 +172,45 @@ jobs:
     strategy:
       matrix:
         include:
-          # The oldest supported Ubuntu keeps the bundle compatible with
-          # older glibc and GTK versions.
           - arch: amd64
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-22.04-arm
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    # The oldest supported Ubuntu keeps the bundle compatible with older
+    # glibc and GTK versions (packaging/check-bundle.sh). As a container: the
+    # ubuntu-22.04 runners are retired on 17 April 2027.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      LANG: C.UTF-8
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      # The image is bare, and the steps run as root. Before the checkout,
+      # which downloads an archive without history where git is missing.
+      - name: Tools of the runners that the image lacks
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            binutils ca-certificates curl file git unzip xz-utils zip
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Trust the checkout
+        # It belongs to the user of the runner: git refuses to read it as
+        # root, and the date of the packages is the one of the commit.
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git log -1 --format=%ct
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: daemon/go.mod
           cache-dependency-path: daemon/go.sum
       - name: Linux desktop toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt-get install -y --no-install-recommends \
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
             libstdc++-12-dev libayatana-appindicator3-dev gnupg
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -207,7 +253,9 @@ jobs:
         run: bash packaging/tests/cmake-prefix.sh
       - name: Inspect packages
         run: |
-          for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | head -40; done
+          # sed reads the whole list. head would close the pipe, and the
+          # pipefail of this shell would then fail the step.
+          for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | sed -n '1,40p'; done
           ldd build/linux/*/release/bundle/fuzevpn-gui | grep -E "not found" && exit 1 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -218,14 +266,16 @@ jobs:
         working-directory: daemon
         run: |
           # Static, so that it runs on the libc of every distribution tested.
-          mkdir -p "$RUNNER_TEMP/fwtest"
-          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/fwtest/firewall.test" ./internal/firewall
+          # In the workspace: in a container, the runner.temp of an
+          # expression is not the directory of $RUNNER_TEMP.
+          mkdir -p ../build/fwtest
+          CGO_ENABLED=0 go test -c -o ../build/fwtest/firewall.test ./internal/firewall
       # Its own artifact, not dist/: the publish job releases every file of
       # the packages-* artifacts.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: firewall-test-${{ matrix.arch }}
-          path: ${{ runner.temp }}/fwtest/
+          path: build/fwtest/
           if-no-files-found: error
 
   install-test:
@@ -315,6 +365,7 @@ jobs:
           if [ -d /etc/apt/sources.list.d ]; then test -f /etc/apt/sources.list.d/fuzevpn.sources; fi
           if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
           if [ -d /etc/yum.repos.d ]; then test -f /usr/share/selinux/packages/fuzevpnd.cil; fi
+          if [ -d /etc/yum.repos.d ]; then test -f /usr/lib/systemd/system-preset/80-fuzevpn.preset; fi
           # A missing library or symbol version of this distribution. ldd
           # reports both on stdout and may still exit 0; bash -e ignores a
           # failed "!" pipeline, so the check fails the step explicitly.
@@ -416,6 +467,18 @@ jobs:
           test -f /var/lib/fuzevpn/protection.json
           getent group fuzevpn
           getent passwd fuzevpn-openvpn
+      - name: Removing the interface alone leaves the protection and says so
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get remove -y fuzevpn 2>&1 | tee /tmp/removal
+            grep -q 'sudo apt remove fuzevpn-core$' /tmp/removal
+          else
+            rpm -e fuzevpn 2>&1 | tee /tmp/removal
+            grep -q 'sudo dnf remove fuzevpn-core$' /tmp/removal
+          fi
+          grep -q 'fuzevpn disconnect$' /tmp/removal
+          nft list table inet fuzevpn > /dev/null
+          test -f /var/lib/fuzevpn/protection.json
       - name: Removal releases the network
         run: |
           # Secrets of an account: an rpm erase removes them, a dpkg remove
@@ -423,11 +486,15 @@ jobs:
           install -d -m 700 /var/lib/fuzevpn/users/1000
           echo '{}' > /var/lib/fuzevpn/users/1000/store.json
           if command -v apt-get >/dev/null; then
-            apt-get remove -y fuzevpn fuzevpn-core
+            apt-get remove -y fuzevpn-core
             test -f /var/lib/fuzevpn/users/1000/store.json
           else
-            rpm -e fuzevpn fuzevpn-core
+            rpm -e fuzevpn-core
             test ! -e /var/lib/fuzevpn/users
+            # No directory of the packages stays, even empty.
+            for directory in /usr/lib/fuzevpn /usr/share/doc/fuzevpn /usr/share/doc/fuzevpn-core; do
+              test ! -e "$directory" || { echo "::error::$directory survived the removal"; exit 1; }
+            done
           fi
           if nft list table inet fuzevpn > /dev/null 2>&1; then
             echo "::error::the kill switch survived the removal of the package"

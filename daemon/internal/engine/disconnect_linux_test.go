@@ -18,6 +18,7 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/firewall"
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/netconf"
+	"github.com/FuzeVPN/linux-app/daemon/internal/sysbus"
 	"github.com/FuzeVPN/linux-app/daemon/internal/wg"
 )
 
@@ -52,6 +53,14 @@ func disconnectTestEngine(t *testing.T) *Engine {
 	t.Helper()
 	disconnectTestRequireRoot(t)
 	dir := t.TempDir()
+	// The test has a network namespace of its own but the system bus of the
+	// computer, whose systemd-resolved would take the number of an interface
+	// of the test for one of its own.
+	const busVariable = "DBUS_SYSTEM_BUS_ADDRESS"
+	if os.Getenv(busVariable) == "" {
+		t.Setenv(busVariable, "unix:path="+filepath.Join(dir, "no-bus"))
+		sysbus.Close()
+	}
 	cfg := DefaultConfig("test")
 	cfg.StateDir = filepath.Join(dir, "state")
 	cfg.RunDir = filepath.Join(dir, "run")
@@ -271,7 +280,7 @@ func disconnectTestStartWireGuard(t *testing.T, e *Engine) {
 	if err := e.applyRoutesLocked(spec); err != nil {
 		t.Fatalf("routes: %v", err)
 	}
-	if err := e.promoteLocked(ctx, wg.InterfaceName, nil, false); err != nil {
+	if err := e.promoteLocked(ctx, wg.InterfaceName, []netip.Addr{netip.MustParseAddr("10.66.0.2")}, false); err != nil {
 		t.Fatalf("tunnel phase: %v", err)
 	}
 	if !disconnectTestRoutingPresent(t, e) || !netconf.LinkExists(wg.InterfaceName) {

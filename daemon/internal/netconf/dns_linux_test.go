@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/godbus/dbus/v5"
-	"github.com/vishvananda/netlink"
 )
 
 // fakeResolved stands for the D-Bus API of systemd-resolved. No test talks
@@ -31,7 +30,46 @@ type fakeResolved struct {
 	// routingCalls counts setRouting calls by link index.
 	routingCalls map[int]int
 	failTunnel   bool
+	// absent is a resolved that does not run; calls counts what it is asked
+	// beside its presence.
+	absent bool
+	calls  int
+	// failReread makes revert and reread fail, and rereads counts the
+	// successful calls of the second one.
+	failReread error
+	rereads    int
+	// conf is the resolv.conf it reads, unless that is uplink, the file it
+	// writes, and global the servers it read there.
+	conf, uplink string
+	global       []netip.Addr
 }
+
+// sync does what resolved does at each change: it reads resolv.conf unless
+// there is none or that is its own file, then writes its own.
+func (f *fakeResolved) sync() {
+	if f.conf == "" {
+		return
+	}
+	info, err := os.Stat(f.conf)
+	own, ownErr := os.Stat(f.uplink)
+	if err == nil && (ownErr != nil || !os.SameFile(info, own)) {
+		data, _ := os.ReadFile(f.conf)
+		f.global, _ = parseNameservers(data)
+	}
+	servers := slices.Clone(f.global)
+	for _, link := range f.byIndex {
+		servers = append(servers, link.Servers...)
+	}
+	content := "# This is " + f.uplink + "\n"
+	for _, server := range servers {
+		content += "nameserver " + server.String() + "\n"
+	}
+	if err := os.WriteFile(f.uplink, []byte(content), 0o644); err != nil {
+		panic(err)
+	}
+}
+
+func (f *fakeResolved) running(context.Context) (bool, error) { return !f.absent, nil }
 
 func newFakeResolved(links ...resolvedLink) *fakeResolved {
 	f := &fakeResolved{
@@ -60,12 +98,14 @@ func (f *fakeResolved) add(link resolvedLink) {
 func (f *fakeResolved) linkIndex(name string) (int, error) {
 	index, ok := f.index[name]
 	if !ok {
-		return 0, netlink.LinkNotFoundError{}
+		return 0, errors.New("link " + name + " not found")
 	}
 	return index, nil
 }
 
 func (f *fakeResolved) setTunnel(_ context.Context, ifindex int, servers []netip.Addr) error {
+	f.calls++
+	defer f.sync()
 	if f.failTunnel {
 		return errors.New("refused")
 	}
@@ -77,13 +117,32 @@ func (f *fakeResolved) setTunnel(_ context.Context, ifindex int, servers []netip
 	return nil
 }
 
-func (f *fakeResolved) revert(ifindex int) error {
+func (f *fakeResolved) revert(_ context.Context, ifindex int) error {
+	f.calls++
+	if f.failReread != nil {
+		return f.failReread
+	}
+	defer f.sync()
 	f.reverted = append(f.reverted, ifindex)
 	delete(f.tunnels, ifindex)
+	if link := f.byIndex[ifindex]; link != nil {
+		link.Servers, link.Domains, link.DefaultRoute = nil, nil, false
+	}
+	return nil
+}
+
+func (f *fakeResolved) reread(context.Context) error {
+	f.calls++
+	if f.failReread != nil {
+		return f.failReread
+	}
+	f.rereads++
+	f.sync()
 	return nil
 }
 
 func (f *fakeResolved) links(context.Context) ([]resolvedLink, error) {
+	f.calls++
 	var out []resolvedLink
 	for _, link := range f.byIndex {
 		copied := *link
@@ -95,6 +154,8 @@ func (f *fakeResolved) links(context.Context) ([]resolvedLink, error) {
 }
 
 func (f *fakeResolved) setRouting(_ context.Context, ifindex int, domains []resolvedDomain, defaultRoute bool) error {
+	f.calls++
+	defer f.sync()
 	f.routingCalls[ifindex]++
 	if f.refuse[ifindex] {
 		return dbus.Error{Name: "org.freedesktop.resolve1.LinkBusy"}
@@ -137,6 +198,7 @@ func testDNS(t *testing.T, content string, api *fakeResolved) *DNS {
 		StateDir:   filepath.Join(dir, "state"),
 		resolvPath: filepath.Join(dir, "etc", "resolv.conf"),
 		fallbacks:  []resolvFallback{},
+		copiesRoot: dir,
 		resolved:   api,
 	}
 	if err := os.MkdirAll(filepath.Dir(d.resolvPath), 0o755); err != nil {
@@ -150,7 +212,7 @@ func testDNS(t *testing.T, content string, api *fakeResolved) *DNS {
 
 // restarted returns a new DNS on the same files, as after a daemon restart.
 func restarted(d *DNS, api *fakeResolved) *DNS {
-	return &DNS{StateDir: d.StateDir, resolvPath: d.resolvPath, fallbacks: d.fallbacks, resolved: api}
+	return &DNS{StateDir: d.StateDir, resolvPath: d.resolvPath, fallbacks: d.fallbacks, resolvedFiles: d.resolvedFiles, copiesRoot: d.copiesRoot, resolved: api}
 }
 
 func readFile(t *testing.T, path string) string {
@@ -428,8 +490,8 @@ func TestResolvedReusedIndexDoesNotBelongToTunnel(t *testing.T) {
 	if err := d.Revert(); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(api.reverted, []int{0}) || !slices.Equal(api.routing(t, 9).Domains, other.Domains) {
-		t.Fatal("RevertLink for a physical link or loss of its domains")
+	if len(api.reverted) != 0 || api.rereads != 1 || !slices.Equal(api.routing(t, 9).Domains, other.Domains) {
+		t.Fatal("RevertLink for a physical link, loss of its domains, or resolved not told that the tunnel is gone")
 	}
 }
 

@@ -29,6 +29,7 @@ struct _MyApplication {
   GDBusConnection* session_bus;
   guint watcher_watch_id;
   guint host_unregistered_id;
+  guint screen_shield_id;
   guint host_check_id;
   // The watcher had an owner since it was last lost: only a real loss
   // counts, not the initial report of a watcher that never existed.
@@ -80,9 +81,30 @@ static gboolean tray_visible(MyApplication* self) {
   return self->tray_available && status_notifier_host_present();
 }
 
+// GNOME Shell stops the extension that draws the icons while its lock screen
+// is shown, and starts it again on unlock. The name belongs to the Shell
+// itself: other desktops, which keep their icons, have no owner for it and
+// the call fails at once.
+static const char kScreenShieldName[] = "org.gnome.Shell.ScreenShield";
+static const char kScreenShieldPath[] = "/org/gnome/ScreenSaver";
+static const char kScreenShieldInterface[] = "org.gnome.ScreenSaver";
+
+static gboolean screen_locked(MyApplication* self) {
+  if (self->session_bus == nullptr) return FALSE;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+      self->session_bus, kScreenShieldName, kScreenShieldPath,
+      kScreenShieldInterface, "GetActive", nullptr, G_VARIANT_TYPE("(b)"),
+      G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr, nullptr);
+  if (reply == nullptr) return FALSE;
+  gboolean active = FALSE;
+  g_variant_get(reply, "(b)", &active);
+  return active;
+}
+
 // A window hidden behind the icon must come back when the icon can no longer
 // be shown. The check waits a few seconds so that a host that restarts (a
 // panel reloading) can register again first, and the window stays hidden.
+// While the screen is locked nothing is decided: the unlock checks again.
 static gboolean host_check_cb(gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   self->host_check_id = 0;
@@ -90,7 +112,7 @@ static gboolean host_check_cb(gpointer user_data) {
     return G_SOURCE_REMOVE;
   }
   if (gtk_widget_get_visible(GTK_WIDGET(self->window))) return G_SOURCE_REMOVE;
-  if (!tray_visible(self)) present_window(self);
+  if (!tray_visible(self) && !screen_locked(self)) present_window(self);
   return G_SOURCE_REMOVE;
 }
 
@@ -124,6 +146,27 @@ static void host_unregistered_cb(GDBusConnection* connection,
   schedule_host_check(MY_APPLICATION(user_data));
 }
 
+static void screen_shield_changed_cb(GDBusConnection* connection,
+                                     const gchar* sender_name,
+                                     const gchar* object_path,
+                                     const gchar* interface_name,
+                                     const gchar* signal_name,
+                                     GVariant* parameters,
+                                     gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!g_variant_is_of_type(parameters, G_VARIANT_TYPE("(b)"))) return;
+  gboolean active = FALSE;
+  g_variant_get(parameters, "(b)", &active);
+  if (active) return;
+  // Count the delay from the unlock: a check already waiting could run
+  // before the icon is back.
+  if (self->host_check_id != 0) {
+    g_source_remove(self->host_check_id);
+    self->host_check_id = 0;
+  }
+  schedule_host_check(self);
+}
+
 static void watch_status_notifier_hosts(MyApplication* self) {
   g_autoptr(GError) error = nullptr;
   self->session_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
@@ -136,6 +179,24 @@ static void watch_status_notifier_hosts(MyApplication* self) {
       self->session_bus, nullptr, "org.kde.StatusNotifierWatcher",
       "StatusNotifierHostUnregistered", "/StatusNotifierWatcher", nullptr,
       G_DBUS_SIGNAL_FLAGS_NONE, host_unregistered_cb, self, nullptr);
+  self->screen_shield_id = g_dbus_connection_signal_subscribe(
+      self->session_bus, kScreenShieldName, kScreenShieldInterface,
+      "ActiveChanged", kScreenShieldPath, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+      screen_shield_changed_cb, self, nullptr);
+}
+
+// The engine reports a window that leaves the screen, not one that was never
+// on it: the interface would count as visible until its first opening. The
+// engine itself reports that opening.
+static void report_hidden(FlView* view) {
+  g_autoptr(FlStringCodec) codec = fl_string_codec_new();
+  g_autoptr(FlValue) state = fl_value_new_string("AppLifecycleState.hidden");
+  g_autoptr(GBytes) message = fl_message_codec_encode_message(
+      FL_MESSAGE_CODEC(codec), state, nullptr);
+  if (message == nullptr) return;
+  fl_binary_messenger_send_on_channel(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "flutter/lifecycle", message, nullptr, nullptr, nullptr);
 }
 
 // Called when the first Flutter frame is received.
@@ -147,6 +208,9 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
     // the same grace as a lost host: at login the panel's tray applet often
     // registers its host a moment after the watcher and the interface.
     if (!tray_visible(self)) schedule_host_check(self);
+    // A failed icon may already have shown it. A window reported hidden by
+    // mistake would draw nothing.
+    if (!gtk_widget_get_visible(GTK_WIDGET(self->window))) report_hidden(view);
     return;
   }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -180,6 +244,9 @@ static FlValue* lookup(FlValue* args, const char* key, FlValueType type) {
   return value;
 }
 
+// The only notification of the interface: each one replaces the previous.
+static const char kNotificationId[] = "vpn-status";
+
 static void window_method_cb(FlMethodChannel* channel,
                              FlMethodCall* method_call, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -192,6 +259,9 @@ static void window_method_cb(FlMethodChannel* channel,
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "quit") == 0) {
     self->quitting = TRUE;
+    // Nothing corrects it once the interface is closed, and the desktop may
+    // keep it. GApplication flushes the bus before it returns.
+    g_application_withdraw_notification(G_APPLICATION(self), kNotificationId);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
     fl_method_call_respond(method_call, response, nullptr);
     g_application_quit(G_APPLICATION(self));
@@ -220,11 +290,13 @@ static void window_method_cb(FlMethodChannel* channel,
       g_notification_set_body(notification, fl_value_get_string(message));
       g_autoptr(GIcon) icon = g_themed_icon_new(APPLICATION_ID);
       g_notification_set_icon(notification, icon);
-      // One notification at a time, replaced by the next status change.
-      g_application_send_notification(G_APPLICATION(self), "vpn-status",
+      g_application_send_notification(G_APPLICATION(self), kNotificationId,
                                       notification);
       response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
     }
+  } else if (strcmp(method, "withdrawNotification") == 0) {
+    g_application_withdraw_notification(G_APPLICATION(self), kNotificationId);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -371,6 +443,11 @@ static void my_application_dispose(GObject* object) {
     g_dbus_connection_signal_unsubscribe(self->session_bus,
                                          self->host_unregistered_id);
     self->host_unregistered_id = 0;
+  }
+  if (self->screen_shield_id != 0 && self->session_bus != nullptr) {
+    g_dbus_connection_signal_unsubscribe(self->session_bus,
+                                         self->screen_shield_id);
+    self->screen_shield_id = 0;
   }
   g_clear_object(&self->session_bus);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);

@@ -271,6 +271,7 @@ func TestRecoveryGivesWayToAClient(t *testing.T) {
 func TestAbandonedRecoveryKeepsTheKillSwitch(t *testing.T) {
 	for _, failure := range []*ipc.Error{errInvalidConfig, errKeyUnavailable, errStealthExpired} {
 		t.Run(failure.Code, func(t *testing.T) {
+			stubClock(t, time.Now(), false, true)
 			attempts := recoveryTestConnect(t, func() *ipc.Error { return failure })
 			caller := ipc.Caller{UID: uint32(os.Getuid()), PID: 41}
 			e := recoveryTestEngine(t, caller)
@@ -333,8 +334,9 @@ func TestRecoveryReplaysALostOpenVPNConnection(t *testing.T) {
 	}
 }
 
-// A recovery brings back a connection the clients already know: they are
-// told to read the state again, not that another program connected.
+// A recovery and a resumption bring back a connection the clients already
+// know: they are told to read the state again, not that another program
+// connected. The connection at the start of the computer is a new one.
 func TestRecoveryAnnouncesAStateChange(t *testing.T) {
 	e := apiTestEngine(t)
 	caller := ipc.Caller{UID: 1000}
@@ -350,9 +352,11 @@ func TestRecoveryAnnouncesAStateChange(t *testing.T) {
 	if name := next(); name != "tunnelConnected" {
 		t.Fatalf("a connection announced %q", name)
 	}
-	e.announceConnected(context.WithValue(context.Background(), recoveringKey{}, true), caller)
-	if name := next(); name != "statusChanged" {
-		t.Fatalf("a recovery announced %q, want statusChanged", name)
+	for kind, want := range map[bootKind]string{bootRecover: "statusChanged", bootResume: "statusChanged", bootAutoConnect: "tunnelConnected"} {
+		e.announceConnected(context.WithValue(context.Background(), armingRunKey{}, &bootRun{kind: kind}), caller)
+		if name := next(); name != want {
+			t.Fatalf("%s announced %q, want %s", kind, name, want)
+		}
 	}
 }
 
@@ -395,12 +399,6 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	interrupted := func(e *Engine) (uint32, bool) {
-		if uid := e.interruptedOwner(); uid != nil {
-			return *uid, true
-		}
-		return 0, false
-	}
 	setup := func(t *testing.T, opts Options) *Engine {
 		t.Helper()
 		bootID("boot-a")
@@ -432,16 +430,16 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 	t.Run("killed", func(t *testing.T) {
 		attempts := recoveryTestConnect(t, nil)
 		e := restart(t, setup(t, bootTestOptions))
-		uid, ok := interrupted(e)
-		if !ok || uid != bootTestAlice.UID {
-			t.Fatalf("interrupted connection = %d, %v, want the one of alice", uid, ok)
+		interrupted := e.interruptedProtection()
+		if interrupted == nil || interrupted.Owner != bootTestAlice.UID {
+			t.Fatalf("interrupted connection = %+v, want the one of alice", interrupted)
 		}
 		saved, err := e.savedProtection()
 		if err != nil || saved == nil {
 			t.Fatalf("kill switch not restored: %v", err)
 		}
 		e.restoreProtection(saved)
-		e.startBootConnection(context.Background(), saved.Owner, &uid)
+		e.startBootConnection(context.Background(), interrupted)
 		if got := recoveryTestAttempt(t, attempts); got.Endpoint != bootTestArgs(t).Endpoint {
 			t.Fatalf("resumed with %+v, want the last configuration", got)
 		}
@@ -451,14 +449,14 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 	t.Run("killed without a kill switch", func(t *testing.T) {
 		attempts := recoveryTestConnect(t, nil)
 		e := restart(t, setup(t, Options{DNSProtection: true}))
-		uid, ok := interrupted(e)
-		if !ok || uid != bootTestAlice.UID {
-			t.Fatalf("interrupted connection = %d, %v, want the one of alice", uid, ok)
+		interrupted := e.interruptedProtection()
+		if interrupted == nil || interrupted.Owner != bootTestAlice.UID {
+			t.Fatalf("interrupted connection = %+v, want the one of alice", interrupted)
 		}
 		if saved, _ := e.savedProtection(); saved != nil {
 			t.Fatal("a protection without a kill switch was restored")
 		}
-		e.startBootConnection(context.Background(), 0, &uid)
+		e.startBootConnection(context.Background(), interrupted)
 		recoveryTestAttempt(t, attempts)
 		bootTestWaitStopped(t, e)
 	})
@@ -467,7 +465,7 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 		e.mu.Lock()
 		e.endResumeBootLocked()
 		e.mu.Unlock()
-		if _, ok := interrupted(restart(t, e)); ok {
+		if restart(t, e).interruptedProtection() != nil {
 			t.Fatal("a service that was stopped resumes as if it had been killed")
 		}
 		// The permission a window uses to resume stays.
@@ -479,7 +477,7 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 	t.Run("rebooted", func(t *testing.T) {
 		e := restart(t, setup(t, bootTestOptions))
 		bootID("boot-b")
-		if _, ok := interrupted(e); ok {
+		if e.interruptedProtection() != nil {
 			t.Fatal("a connection of a previous boot is resumed")
 		}
 	})
@@ -491,7 +489,7 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := interrupted(restart(t, e)); ok {
+		if restart(t, e).interruptedProtection() != nil {
 			t.Fatal("a connection the user left is resumed")
 		}
 	})
@@ -506,11 +504,11 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 			t.Fatal(err)
 		}
 		e = restart(t, e)
-		uid, ok := interrupted(e)
-		if !ok {
+		interrupted := e.interruptedProtection()
+		if interrupted == nil {
 			t.Fatal("interrupted connection not found")
 		}
-		if e.resumeInterrupted(context.Background(), uid, uid) {
+		if e.resumeInterrupted(context.Background(), interrupted) {
 			t.Fatal("resumed although automatic reconnection is off")
 		}
 		select {
@@ -522,7 +520,7 @@ func TestServiceResumesTheConnectionItLeftWithoutStopping(t *testing.T) {
 	t.Run("kill switch of another account", func(t *testing.T) {
 		e := restart(t, setup(t, bootTestOptions))
 		e.restoreProtection(&protection{Owner: bootTestBob.UID, Protocol: WireGuard, Options: bootTestOptions, Phase: firewall.PhasePrepared})
-		if e.resumeInterrupted(context.Background(), bootTestAlice.UID, bootTestBob.UID) {
+		if e.resumeInterrupted(context.Background(), &protection{Owner: bootTestAlice.UID, Protocol: WireGuard, Options: bootTestOptions}) {
 			t.Fatal("resumed under the kill switch of another account")
 		}
 	})

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -55,7 +56,17 @@ func (a *App) login(ctx context.Context, args []string) error {
 	})
 	noBrowser := fs.Bool("no-browser", false, "print the sign-in address instead of opening a browser")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return fmt.Errorf("usage: fuzevpn login [--email ADDRESS] [--no-browser]")
+		return &usageError{synopsis: "login [--email ADDRESS] [--no-browser]"}
+	}
+	// Fails early when the service is unreachable or refuses this account:
+	// the session the API would issue could not be stored.
+	if _, _, err := a.readRenewable(ctx); err != nil {
+		return err
+	}
+	if email == "" {
+		if err := a.checkBrowserAccess(ctx); err != nil {
+			return err
+		}
 	}
 	client, err := a.apiClient(ctx, false)
 	if err != nil {
@@ -81,21 +92,79 @@ func (a *App) login(ctx context.Context, args []string) error {
 		return fmt.Errorf("the new session is saved but the account could not be verified: %s", describe(err))
 	}
 	fmt.Fprintf(a.Out, "Signed in as %s.\n", me.Email)
+	a.checkSignedInDevice(ctx, client, me.UserID)
 	return nil
 }
 
-// storeSession saves a classic session, which replaces any renewable one,
-// as SecureStore.saveToken does in the interface. The renewable session it
-// replaces is ended on the server first, best effort, so that its refresh
-// token does not stay valid.
+// checkSignedInDevice removes the binding of this computer to a device that
+// the account does not list: the binding of another account, or of a device
+// removed elsewhere. Nothing changes without a list read with success.
+func (a *App) checkSignedInDevice(ctx context.Context, client *api.Client, userID string) {
+	if a.readInitialDevice(ctx) != nil || a.enrollment.deviceID == "" {
+		return
+	}
+	id := a.enrollment.deviceID
+	list, err := client.Devices(ctx)
+	if err != nil || list.Find(id).DeviceID != "" || a.confirmDevice(ctx, id) != nil || a.forgetDevice(ctx, userID) != nil {
+		return
+	}
+	fmt.Fprintln(a.Out, "This computer is not registered in your account. fuzevpn connect adds it.")
+}
+
+// checkBrowserAccess refuses the browser sign-in when the protection keeps a
+// browser of this computer from loading the page: it blocks DNS until a
+// tunnel is connected, while the API stays reachable for the command itself.
+// A browser on another computer (remoteOrHeadless) is not concerned. Without
+// an answer of the service, the sign-in goes on. WebRTC protection alone drops
+// UDP, so DNS too, except towards the ranges left outside the VPN: the
+// resolver may be in one of them, which the status does not tell, so the
+// command warns and goes on.
+func (a *App) checkBrowserAccess(ctx context.Context) error {
+	status, err := a.daemonStatus(ctx)
+	if err != nil || (status.Tunnel != nil && status.Tunnel.Connected) {
+		return nil
+	}
+	p := status.Protection
+	blocked := status.ReleasePending || p != nil && (p.KillSwitch || p.DNSProtection)
+	if !blocked && (p == nil || !p.WebRTCProtection || p.SplitTunnel == "include") {
+		return nil
+	}
+	if p != nil && p.OwnedByAnotherUser {
+		// The API is closed to this account too.
+		return &ipc.Error{Code: "runtime_owned_by_another_user"}
+	}
+	if !blocked {
+		fmt.Fprintln(a.Err, "The VPN protection may keep the browsers of this computer from loading the page. If so, run fuzevpn disconnect before signing in, or sign in here with: fuzevpn login --email ADDRESS")
+		return nil
+	}
+	if remoteOrHeadless(os.Getenv) {
+		fmt.Fprintln(a.Err, "The VPN protection blocks the browsers of this computer. To use one of them, first run: fuzevpn disconnect")
+		return nil
+	}
+	return errors.New("the VPN protection blocks the browser while the VPN is not connected. Run fuzevpn disconnect before signing in, or sign in here with: fuzevpn login --email ADDRESS")
+}
+
+// storeSession saves a classic session, which replaces any renewable one.
+// The renewable session stays in use until it is removed, so a store that
+// refuses to write leaves it usable. It is then ended on the server, best
+// effort, so that its refresh token does not stay valid.
 func (a *App) storeSession(ctx context.Context, token string) error {
-	if ended, err := a.endRenewableSession(ctx); ended && err != nil {
-		fmt.Fprintf(a.Err, "The previous session could not be ended on the server (%s).\n", describe(err))
+	if err := a.writeKey(ctx, "access_token", token); err != nil {
+		return err
+	}
+	replaced, renewable, err := a.readRenewable(ctx)
+	if err != nil {
+		return err
 	}
 	if err := a.deleteKey(ctx, "renewable_session"); err != nil {
 		return err
 	}
-	return a.writeKey(ctx, "access_token", token)
+	if renewable {
+		if err := a.endRenewableSession(ctx, replaced); err != nil {
+			fmt.Fprintf(a.Err, "The previous session could not be ended on the server (%s).\n", describe(err))
+		}
+	}
+	return nil
 }
 
 // readPassword reads a password without echo. A signal during the prompt
@@ -136,22 +205,31 @@ func restoreOnSignal(signals <-chan os.Signal, done <-chan struct{}, restore fun
 	}
 }
 
+var errNoPassword = errors.New("no password received: run the command in a terminal, or pipe the password on standard input")
+
 func (a *App) passwordLogin(ctx context.Context, client *api.Client, email string) (api.Session, error) {
-	fmt.Fprint(a.Err, "Password: ")
 	var password string
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		raw, err := a.readPassword(int(os.Stdin.Fd()))
+	var err error
+	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
+		var raw []byte
+		fmt.Fprint(a.Err, "Password: ")
+		raw, err = a.readPassword(fd)
 		fmt.Fprintln(a.Err)
-		if err != nil {
-			return api.Session{}, err
-		}
 		password = string(raw)
 	} else {
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-		if err != nil && line == "" {
-			return api.Session{}, err
-		}
+		var line string
+		line, err = bufio.NewReader(os.Stdin).ReadString('\n')
 		password = strings.TrimRight(line, "\r\n")
+		if line != "" {
+			// The last line may end without a newline.
+			err = nil
+		}
+	}
+	switch {
+	case errors.Is(err, io.EOF):
+		return api.Session{}, errNoPassword
+	case err != nil:
+		return api.Session{}, err
 	}
 	if password == "" {
 		return api.Session{}, errors.New("empty password")
@@ -189,11 +267,12 @@ func (a *App) browserLogin(ctx context.Context, client *api.Client, noBrowser bo
 	authorize := portalConnect + "?" + query.Encode()
 
 	results := make(chan callbackOutcome, 1)
+	foreign := make(chan struct{}, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/callback", callbackHandler(state, port, loopbackPeerOwnedByCurrentUser, results))
+	mux.HandleFunc("/auth/callback", callbackHandler(state, port, loopbackPeerOwnedByCurrentUser, results, foreign))
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
+	defer closeReceiver(server)
 
 	// The authorization returns to 127.0.0.1 on this computer: a browser
 	// elsewhere (SSH session, no graphical session) cannot deliver it.
@@ -222,8 +301,15 @@ func (a *App) browserLogin(ctx context.Context, client *api.Client, noBrowser bo
 	fmt.Fprintln(a.Out, "Waiting for the authorization (10 minutes at most, Ctrl+C cancels)...")
 	wait, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	foreignReported := false
 	for {
 		select {
+		case <-foreign:
+			// Once: any account able to read the address can cause it.
+			if !foreignReported {
+				foreignReported = true
+				fmt.Fprintln(a.Err, "The answer of the browser did not come from the account running this command and was refused. Run fuzevpn login without sudo, from the account that uses the browser, or sign in with: fuzevpn login --email ADDRESS")
+			}
 		case <-wait.Done():
 			return api.Session{}, errors.New("the browser sign-in expired; run fuzevpn login again (or fuzevpn login --email ADDRESS)")
 		case <-browserFailed:
@@ -234,6 +320,17 @@ func (a *App) browserLogin(ctx context.Context, client *api.Client, noBrowser bo
 			}
 			return client.ExchangeDesktopCode(wait, desktopClientID, result.code, redirect, verifier)
 		}
+	}
+}
+
+// closeReceiver ends the loopback receiver. The outcome arrives before its
+// page has left: closing at once would show a connection error in the
+// browser instead.
+func closeReceiver(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if server.Shutdown(ctx) != nil {
+		server.Close()
 	}
 }
 
@@ -254,7 +351,9 @@ func callbackPage(w http.ResponseWriter, status int, title, message string) {
 }
 
 // callbackHandler receives the browser's return to the loopback receiver on
-// serverPort and sends the first valid outcome to results.
+// serverPort and sends the first valid outcome to results. A return refused
+// for its account although it carries the exact state is told to foreign:
+// the user most likely runs the command with sudo.
 //
 // Every local account can reach 127.0.0.1, and the state and PKCE challenge
 // of the authorization address are readable by all in the browser's
@@ -262,15 +361,10 @@ func callbackPage(w http.ResponseWriter, status int, title, message string) {
 // account could then deliver a code obtained with its own FuzeVPN session,
 // which the exchange would accept, or cancel the sign-in. So, as the
 // interface does, only a socket of the account running the command may
-// deliver the callback (owned); others are refused before the state is
-// read, and never end the attempt.
-func callbackHandler(state string, serverPort int, owned func(peer netip.AddrPort, serverPort int) bool, results chan<- callbackOutcome) http.HandlerFunc {
+// deliver the callback (owned); others are refused whatever they carry, and
+// never end the attempt.
+func callbackHandler(state string, serverPort int, owned func(peer netip.AddrPort, serverPort int) bool, results chan<- callbackOutcome, foreign chan<- struct{}) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		peer, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err != nil || !owned(peer, serverPort) {
-			callbackPage(w, http.StatusForbidden, "Invalid request", "Start again from FuzeVPN.")
-			return
-		}
 		values := r.URL.Query()
 		single := func(key string) string {
 			if len(values[key]) != 1 {
@@ -278,8 +372,20 @@ func callbackHandler(state string, serverPort int, owned func(peer netip.AddrPor
 			}
 			return values[key][0]
 		}
+		exact := r.Method == http.MethodGet && subtle.ConstantTimeCompare([]byte(single("state")), []byte(state)) == 1
+		peer, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil || !owned(peer, serverPort) {
+			if exact {
+				select {
+				case foreign <- struct{}{}:
+				default:
+				}
+			}
+			callbackPage(w, http.StatusForbidden, "Invalid request", "Start again from FuzeVPN.")
+			return
+		}
 		// A request without the exact state never ends the attempt.
-		if r.Method != http.MethodGet || subtle.ConstantTimeCompare([]byte(single("state")), []byte(state)) != 1 {
+		if !exact {
 			callbackPage(w, http.StatusBadRequest, "Invalid request", "Start again from FuzeVPN.")
 			return
 		}
@@ -319,7 +425,7 @@ func (a *App) logout(ctx context.Context) error {
 		return err
 	}
 	// Disconnect first: the kill switch of this account must not outlive it.
-	wgErr, ovpnErr := a.stopVPN(ctx)
+	left, wgErr, ovpnErr := a.stopOwnVPN(ctx)
 	// The connection at startup of this account, its saved WireGuard
 	// configuration and its reconnection data go with the session; a service
 	// that predates system.forgetAccount answers not_implemented.
@@ -330,7 +436,10 @@ func (a *App) logout(ctx context.Context) error {
 	}
 	// A renewable session is ended on the server with its refresh token; a
 	// classic one only exists here.
-	_, revokeErr := a.endRenewableSession(ctx)
+	session, renewable, revokeErr := a.readRenewable(ctx)
+	if renewable {
+		revokeErr = a.endRenewableSession(ctx, session)
+	}
 	var cleanupErr error
 	sessionRemoved := true
 	for _, key := range []string{"renewable_session", "access_token", "current_device_id", "wireguard_profile", "stealth_cache", "amneziawg_profile"} {
@@ -350,7 +459,10 @@ func (a *App) logout(ctx context.Context) error {
 	if revokeErr != nil {
 		fmt.Fprintf(a.Err, "The session could not be ended on the server (%s).\n", describe(revokeErr))
 	}
-	disconnectErr := a.confirmSignOutDisconnect(ctx, wgErr, ovpnErr)
+	var disconnectErr error
+	if !left {
+		disconnectErr = a.confirmSignOutDisconnect(ctx, wgErr, ovpnErr)
+	}
 	switch {
 	case !sessionRemoved:
 		fmt.Fprintln(a.Err, "Local sign-out could not be confirmed. Retry fuzevpn logout.")
@@ -359,9 +471,9 @@ func (a *App) logout(ctx context.Context) error {
 	default:
 		fmt.Fprintln(a.Out, "Signed out.")
 	}
-	if disconnectErr != nil {
+	if disconnectErr != nil && !errors.Is(disconnectErr, errResolverPending) {
 		fmt.Fprintln(a.Err, "VPN disconnection could not be confirmed. Check with `fuzevpn status` and retry `fuzevpn disconnect`.")
-	} else if cleanupErr != nil {
+	} else if cleanupErr != nil && !left {
 		fmt.Fprintln(a.Out, "VPN stop confirmed for this account.")
 	}
 	if forgetErr != nil {
@@ -385,7 +497,7 @@ func (a *App) confirmDisconnect(ctx context.Context, wgErr, ovpnErr error, signi
 	case err != nil:
 		return errors.Join(wgErr, ovpnErr, err)
 	case status.ReleasePending:
-		return errors.New("the service is still releasing network protection")
+		return errors.New("the protection " + releasePendingAdvice)
 	case !status.connectionKnown:
 		return errors.Join(wgErr, ovpnErr, errors.New("the service did not report the tunnel and protection state"))
 	case signingOut && status.Protection != nil && status.Protection.OwnedByAnotherUser:
@@ -401,6 +513,9 @@ func (a *App) confirmDisconnect(ctx context.Context, wgErr, ovpnErr error, signi
 	// report a routing cleanup failure after clearing the tunnel and intent.
 	if ovpnErr != nil {
 		return errors.Join(wgErr, ovpnErr)
+	}
+	if status.ResolverPending {
+		return errResolverPending
 	}
 	return nil
 }

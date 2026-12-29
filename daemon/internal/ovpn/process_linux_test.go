@@ -308,6 +308,8 @@ func TestClassifyLog(t *testing.T) {
 		"Options error: --tls-crypt-v2 fails with 'x': No such file or directory":                                     "openvpn_client_config_failed",
 		"VERIFY ERROR: depth=0, error=certificate has expired: CN=node-01":                                            "openvpn_certificate_validation_failed",
 		"AUTH: Received control message: AUTH_FAILED":                                                                 "openvpn_client_certificate_rejected",
+		"AUTH: Received control message: AUTH_FAILED,Session expired":                                                 "openvpn_client_certificate_rejected",
+		"AUTH: Received control message: AUTH_FAILED,TEMP[backoff 42,advance no]:Server overloaded":                   "",
 		"ERROR: Cannot open TUN/TAP dev /dev/net/tun: No such file or directory (errno=2)":                            "openvpn_adapter_failed",
 	} {
 		p := &Process{stateChanged: make(chan struct{})}
@@ -422,6 +424,90 @@ func TestOutputGoesToServiceLog(t *testing.T) {
 	}
 }
 
+// OpenVPN whose interface was deleted prints the same error without end. The
+// service log takes it once, with their number, and the lines around it.
+func TestRepeatedOutputIsCountedInTheServiceLog(t *testing.T) {
+	var buffer bytes.Buffer
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buffer, nil)))
+	defer func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	}()
+	const broken = "read from TUN/TAP  : File descriptor in bad state (fd=6,code=77)"
+	var lines strings.Builder
+	lines.WriteString("2026-01-01 10:00:00 Initialization Sequence Completed\n")
+	for i := range 5000 {
+		fmt.Fprintf(&lines, "2026-01-01 10:00:%02d %s\n", i/100, broken)
+	}
+	lines.WriteString("2026-01-01 10:00:59 [node-01] Inactivity timeout (--ping-restart), restarting\n")
+	lines.WriteString("no date\nno date\n")
+	p := &Process{stateChanged: make(chan struct{})}
+	p.drainOutput(strings.NewReader(lines.String()))
+	got := buffer.String()
+	for text, want := range map[string]int{
+		broken: 1, "times=4999": 1, "Initialization Sequence Completed": 1, "Inactivity timeout": 1, "no date": 1, "times=1": 1,
+	} {
+		if n := strings.Count(got, text); n != want {
+			t.Errorf("%q %d times in the service log, want %d", text, n, want)
+		}
+	}
+}
+
+// A line of any length keeps its first 4 KiB, and the next one is whole.
+func TestOverlongOutputLineIsCut(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	defer slog.SetDefault(previous)
+	p := &Process{stateChanged: make(chan struct{})}
+	p.drainOutput(strings.NewReader(strings.Repeat("x", 200_000) + "\nTLS Error: TLS handshake failed\n"))
+	lines := p.RecentLog()
+	if len(lines) != 2 || lines[0] != strings.Repeat("x", 4096) || lines[1] != "TLS Error: TLS handshake failed" {
+		t.Fatalf("%d lines, the first of %d bytes", len(lines), len(lines[0]))
+	}
+}
+
+// A server that refuses the certificate of this client sends nothing: the
+// connection that times out where the certificate was sent has its own code,
+// which a later step of the negotiation, a new negotiation or a recorded
+// failure replaces.
+func TestTimeoutAfterTheCertificateWasSent(t *testing.T) {
+	const (
+		initial  = "TLS: Initial packet from [AF_INET]203.0.113.10:1194, sid=0a0b0c0d 01020304"
+		verified = "VERIFY OK: depth=0, CN=node-01"
+		peer     = "[node-01] Peer Connection Initiated with [AF_INET]203.0.113.10:1194"
+	)
+	for _, c := range []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"no answer", nil, "openvpn_no_server_response"},
+		{"certificate of the server not received", []string{initial}, "openvpn_connection_timeout"},
+		{"authority verified only", []string{initial, "VERIFY OK: depth=1, CN=FuzeVPN CA"}, "openvpn_connection_timeout"},
+		{"certificate sent", []string{initial, "VERIFY OK: depth=1, CN=FuzeVPN CA", verified}, "openvpn_client_certificate_unconfirmed"},
+		{"negotiation confirmed", []string{initial, verified, peer}, "openvpn_connection_timeout"},
+		{"new negotiation", []string{initial, verified, initial}, "openvpn_connection_timeout"},
+		{"refusal reported", []string{initial, verified, "AUTH: Received control message: AUTH_FAILED"}, "openvpn_client_certificate_rejected"},
+		{"negotiation failed", []string{initial, verified, "TLS Error: TLS key negotiation failed to occur within 60 seconds"}, "openvpn_tls_handshake_failed"},
+	} {
+		p := &Process{done: make(chan struct{}), stateChanged: make(chan struct{})}
+		for _, line := range c.lines {
+			p.classifyLog(line)
+		}
+		_, err := p.WaitConnected(context.Background(), 10*time.Millisecond)
+		var failure *Failure
+		if !errors.As(err, &failure) || failure.Code != c.want {
+			t.Errorf("%s: %v, want %s", c.name, err, c.want)
+		}
+	}
+	// An established tunnel is not removed on that sign alone.
+	if FinalFailure("openvpn_client_certificate_unconfirmed") {
+		t.Error("an unconfirmed certificate is a final failure")
+	}
+}
+
 // F-13: the directory of the profile and of the management socket is for
 // its owner only (the account OpenVPN runs as; here, without confinement,
 // the caller), also when it was already there with another mode.
@@ -445,4 +531,68 @@ func TestPrepareRunDirIsPrivate(t *testing.T) {
 			t.Fatalf("%s has mode %o, want 700", path, mode)
 		}
 	}
+}
+
+// An OpenVPN installed or updated after a refusal is used at once, or nearly:
+// only the version of one that can be used is kept for a while.
+func TestCachedVersionFollowsAnInstallation(t *testing.T) {
+	dir := t.TempDir()
+	binary, started := filepath.Join(dir, "openvpn"), filepath.Join(dir, "started")
+	previous := openvpnPaths
+	openvpnPaths = []string{binary}
+	reset := func() {
+		versionCache.Lock()
+		defer versionCache.Unlock()
+		versionCache.at, versionCache.keep, versionCache.err = time.Time{}, 0, nil
+	}
+	reset()
+	t.Cleanup(func() { openvpnPaths = previous; reset() })
+	install := func(output string) {
+		t.Helper()
+		script := "#!/bin/sh\necho >>'" + started + "'\necho '" + output + "'\nexit 1\n"
+		if err := os.WriteFile(binary+".new", []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(binary+".new", binary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	starts := func() int { data, _ := os.ReadFile(started); return len(data) }
+	// later is d after now, for the cache.
+	later := func(d time.Duration) {
+		versionCache.Lock()
+		defer versionCache.Unlock()
+		versionCache.at = versionCache.at.Add(-d)
+	}
+	expect := func(when string, supported bool, started int) {
+		t.Helper()
+		for range 3 {
+			if got := Supported(); got != supported {
+				t.Fatalf("%s: supported = %v, want %v", when, got, supported)
+			}
+		}
+		if starts() != started {
+			t.Fatalf("%s: OpenVPN started %d times, want %d", when, starts(), started)
+		}
+	}
+	expect("not installed", false, 0)
+	install("broken")
+	expect("version unknown", false, 1)
+	install("OpenVPN 2.4.7 x86_64")
+	later(2 * time.Second)
+	expect("version too old", false, 2)
+	install("OpenVPN 2.6.12 x86_64 [DCO]")
+	later(2 * time.Second)
+	expect("updated", true, 3)
+	later(59 * time.Second)
+	expect("a minute not elapsed", true, 3)
+	later(time.Second)
+	expect("a minute later", true, 4)
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	later(time.Minute)
+	expect("removed", false, 4)
+	install("OpenVPN 2.6.12 x86_64 [DCO]")
+	expect("installed again", true, 5)
 }

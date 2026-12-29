@@ -11,9 +11,9 @@ compte FuzeVPN et un abonnement éligible.
 | Fonction | Détail |
 | --- | --- |
 | Protocoles | WireGuard (noyau ou implémentation intégrée), AmneziaWG 3.1, OpenVPN 2.5+ avec [DCO si disponible](docs/architecture.md#openvpn-et-dco), Furtif (WireGuard via le moteur Xray-core intégré) |
-| Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables |
-| Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel), IPv6 bloqué quand le serveur ne le fournit pas |
-| DNS | serveurs DNS du VPN via systemd-resolved, ou `/etc/resolv.conf` restauré à la déconnexion (même après un plantage) |
+| Kill switch | nftables, actif aussi pendant la connexion, les reconnexions et dès le démarrage de l'ordinateur, y compris pour les conteneurs et machines virtuelles ; seule une déconnexion explicite le retire ; les services de la machine (SSH…) restent joignables ; un service UDP qui écoute sur toutes les adresses doit être lié à l'adresse de la machine (`multihome` pour un serveur OpenVPN), sinon ses réponses partent par le VPN ; l'accès Internet IPv4 ne doit pas passer lui-même par un autre VPN ou par `clatd` |
+| Fuites | DNS (53/853 hors tunnel), WebRTC (UDP hors tunnel ; pas en mode inclusion du tunnel fractionné), IPv6 bloqué quand le serveur ne le fournit pas |
+| DNS | serveurs DNS du VPN dans systemd-resolved et `/etc/resolv.conf`, remis en état à la déconnexion (même après un plantage) |
 | Tunnel fractionné | jusqu'à 16 adresses ou plages IPv4/IPv6 par liste (inclusion et exclusion), accès au réseau local en option en mode exclusion |
 | Comptes | connexion par le navigateur (PKCE) ou e-mail/mot de passe, gestion des appareils, abonnement |
 | Confort | icône dans la barre système, notifications, lancement à l'ouverture de session, reconnexion après changement de réseau ou mise en veille, connexion au démarrage de l'ordinateur (`fuzevpn set autoconnect on`) |
@@ -40,17 +40,18 @@ Si elle réussit, le service vérifie que des données reviennent par le
 tunnel. Après 15 secondes sans réponse, il considère la connexion figée.
 
 L'application retient pour ce serveur les étapes bloquées sur le réseau
-actuel. Elle reprend à la première étape quand le réseau change ou après
-24 heures. Le choix manuel **Furtif** lance uniquement l'étape 3. Chaque
+actuel. Elle les essaie quand même si les autres échouent. Elle reprend à la
+première étape quand le réseau change ou après 24 heures. Le choix manuel **Furtif** lance uniquement l'étape 3. Chaque
 connexion en mode Furtif repart de la première entrée, même si le relais
 a fonctionné la fois précédente.
 
 ## Un appareil, plusieurs protocoles
 
-Quand l'API est joignable, l'application prépare et met en cache les
-profils WireGuard et AmneziaWG du même appareil selon les capacités du
-serveur. **Tous les profils occupent ensemble une seule place.** La
-commande `fuzevpn devices` affiche les appareils et la limite du compte.
+Quand l'API est joignable, l'application prépare et met en cache le profil
+WireGuard de l'appareil. Elle n'ajoute le profil AmneziaWG que lorsque
+vous vous connectez avec ce protocole. **Tous les profils occupent ensemble
+une seule place.** La commande `fuzevpn devices` affiche les appareils et
+la limite du compte.
 
 Pour inscrire un nouvel appareil en arrière-plan, l'application vérifie
 que vous avez enregistré un emplacement, qu'une place est libre et qu'il
@@ -63,9 +64,12 @@ renouvelle à la date indiquée par l'API, même si le VPN est déconnecté.
 Si l'API devient injoignable, les entrées en cache restent utilisables
 jusqu'à leur expiration.
 
-Si le serveur refuse de déplacer un appareil doté d'un profil AmneziaWG,
-reconnectez-vous à l'emplacement d'origine. Le client conserve vos profils
-et leurs clés.
+Si vous changez de serveur et que celui-ci refuse votre appareil,
+l'application rétablit la connexion précédente et affiche le motif. Le
+serveur ne déplace pas un appareil doté d'un profil AmneziaWG :
+l'application et `fuzevpn connect` retirent donc ce profil avant le
+changement, sans désactiver le kill switch. L'application en ajoute un
+nouveau à votre prochaine connexion avec ce protocole.
 
 ## Installation
 
@@ -101,6 +105,20 @@ session a ce droit automatiquement.
 
 Vous pouvez aussi [installer directement depuis le dépôt](docs/distribution.md#installation-depuis-le-dépôt).
 
+### Désinstallation
+
+Retirez les deux paquets :
+
+```sh
+sudo apt remove fuzevpn fuzevpn-core    # Debian, Ubuntu
+sudo dnf remove fuzevpn fuzevpn-core    # Fedora, RHEL, AlmaLinux, Rocky
+```
+
+Seul le retrait de `fuzevpn-core` arrête le service et rétablit le réseau.
+Si vous retirez seulement `fuzevpn`, le service continue : un tunnel ouvert
+le reste, et un kill switch actif bloque toujours le réseau, même après un
+redémarrage. `fuzevpn disconnect` le lève.
+
 ## Utilisation en ligne de commande
 
 Connectez-vous une seule fois, par le navigateur ou avec
@@ -128,17 +146,33 @@ pour retrouver le même serveur.
 
 L'application et le terminal pilotent la même connexion. La commande
 `fuzevpn disconnect` annule aussi une connexion en cours d'établissement.
-Pour couper le VPN et quitter le compte, utilisez `fuzevpn logout`.
+Pour couper le VPN et quitter le compte, utilisez `fuzevpn logout` : cette
+commande n'arrête jamais le VPN d'un autre compte de l'ordinateur.
+Une protection désactivée pendant que le VPN est en place reste active
+jusqu'à `fuzevpn disconnect`.
+Si le serveur VPN ne répond plus, `fuzevpn status` l'indique. Relancez
+`fuzevpn connect` : la protection reste en place pendant le changement.
+Si l'ordinateur est hors ligne, cette commande laisse le tunnel en place :
+il se rétablit seul au retour du réseau.
+Si un autre VPN ou programme prend le trafic de l'ordinateur, `fuzevpn status`
+l'indique aussi. Arrêtez-le : le tunnel reprend seul.
 Si le service omet l'état du tunnel, de la protection ou de la connexion
 au démarrage, `fuzevpn status` affiche `unknown` pour l'état concerné et
 renvoie un code d'erreur. La commande `fuzevpn diagnostics`
-affiche les informations locales utiles au support.
+affiche les informations locales utiles au support. L'application tient aussi
+un journal local, `~/.local/state/fuzevpn/diagnostic.log` (dans
+`$XDG_STATE_HOME` si elle est définie) ; sa page Aide en indique le chemin.
 
 ### Connexion au démarrage de l'ordinateur
 
 Après une connexion WireGuard réussie, exécutez `fuzevpn set autoconnect on`.
 Au démarrage de l'ordinateur, le service utilise la dernière configuration
-WireGuard enregistrée pour ce compte, avant même l'ouverture de session.
+WireGuard enregistrée pour ce compte, avec ses réglages de sécurité et de
+tunnel fractionné du moment, avant même l'ouverture de session.
+Si l'appareil ou son emplacement a changé depuis, `fuzevpn status` demande
+d'abord une nouvelle connexion WireGuard.
+Après une déconnexion, il ne reconnecte qu'au prochain démarrage de
+l'ordinateur, même si le service redémarre entre-temps.
 Pour désactiver cette fonction, utilisez `fuzevpn set autoconnect off`.
 L'application propose deux réglages distincts pour son lancement à
 l'ouverture de session et la connexion au VPN à l'ouverture de l'application.

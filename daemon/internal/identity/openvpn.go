@@ -48,8 +48,13 @@ type OpenVPNStore struct{ Vault *vault.Vault }
 
 // Load returns the stored identity.
 func (s OpenVPNStore) Load(uid uint32) (OpenVPNIdentity, error) {
+	return s.LoadFrom(s.Vault, uid)
+}
+
+// LoadFrom is Load through records, a view of the same vault.
+func (s OpenVPNStore) LoadFrom(records vault.Reader, uid uint32) (OpenVPNIdentity, error) {
 	var id OpenVPNIdentity
-	if err := s.Vault.ReadJSON(uid, openVPNRecord, &id); err != nil {
+	if err := records.ReadJSON(uid, openVPNRecord, &id); err != nil {
 		return OpenVPNIdentity{}, err
 	}
 	if !ValidAccountID(id.AccountID) || !ValidDeviceID(id.DeviceID) || id.Active.KeyPEM == "" || id.Active.CSRPEM == "" {

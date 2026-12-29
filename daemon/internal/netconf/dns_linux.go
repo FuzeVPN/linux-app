@@ -16,10 +16,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/sysbus"
 	"github.com/FuzeVPN/linux-app/daemon/internal/vault"
@@ -38,42 +40,68 @@ const (
 // is a resolved that refused.
 var resolvedTimeout = 5 * time.Second
 
+// resolvedPause is how long resolved is left alone once a pass over it ran
+// out of time: the watchdog holds the engine lock during each one.
+const resolvedPause = 30 * time.Second
+
 // DNS points the system resolver at the VPN DNS servers.
 //
-// With systemd-resolved (the stub resolver is in /etc/resolv.conf), the
-// servers are set on the tunnel link with the routing domain "~." and the
-// DNS default route. resolved sends a query to the links whose domain matches
-// it best, and to every link that ties: a search domain such as "lan" pushed
-// by DHCP outranks "~.", and NetworkManager also sets "~." on the link that
-// carries the default route. While the tunnel is up, the other links that
-// have DNS servers therefore lose their domains and their DNS default route;
-// the previous values are saved (in memory and in the state directory) and
-// put back on removal, unless the network manager has configured the link
-// again in the meantime. Links managed by systemd-networkd cannot be changed
-// over D-Bus and are left alone; the firewall blocks their DNS servers while
-// the tunnel is up. The DNSSEC and DNS-over-TLS settings of the tunnel link
-// are not touched, so the global settings of resolved keep applying.
+// Programs resolve names through /etc/resolv.conf, through systemd-resolved
+// (D-Bus, nss-resolve, its stub), or both, and resolved reads the file too.
+// Whenever resolved runs it is therefore configured, whatever the file names,
+// and the file is replaced unless it names the stub of a resolved that took
+// the servers.
 //
-// Otherwise /etc/resolv.conf itself is replaced, and its previous content (or
-// symlink) is saved in the state directory so it can be restored, including
-// after a crash. A file rewritten by another program while the tunnel is up
-// becomes the configuration to restore before FuzeVPN writes its own again.
+// In systemd-resolved, the servers are set on the tunnel link with the routing
+// domain "~." and the DNS default route. resolved sends a query to the links
+// whose domain matches it best, and to every link that ties: a search domain
+// such as "lan" pushed by DHCP outranks "~.", and NetworkManager also sets
+// "~." on the link that carries the default route. While the tunnel is up,
+// the other links that have DNS servers therefore lose their domains and
+// their DNS default route; the previous values are saved (in memory and in
+// the state directory) and put back on removal, unless the network manager
+// has configured the link again in the meantime. Links managed by
+// systemd-networkd cannot be changed over D-Bus and are left alone; the
+// firewall blocks their DNS servers while the tunnel is up. The DNSSEC and
+// DNS-over-TLS settings of the tunnel link are not touched, so the global
+// settings of resolved keep applying.
+//
+// The previous content (or symlink) of /etc/resolv.conf is saved in the state
+// directory so it can be restored, including after a crash. A file rewritten
+// by another program while the tunnel is up becomes the configuration to
+// restore before FuzeVPN writes its own again.
 type DNS struct {
 	StateDir string
 
-	// Tests replace the resolver file, the regeneration sources and the
-	// D-Bus API of resolved; the zero values are the system ones.
-	resolvPath string
-	fallbacks  []resolvFallback
-	resolved   resolvedAPI
+	// Tests replace the resolver file, the regeneration sources, the files
+	// of resolved, the root of the paths of vpnWriters and the D-Bus API of
+	// resolved; the zero values are the system ones.
+	resolvPath    string
+	fallbacks     []resolvFallback
+	resolvedFiles []string
+	copiesRoot    string
+	resolved      resolvedAPI
 
 	mu sync.Mutex
-	// If NetworkManager replaces the resolved stub with a regular file
-	// during a connection, both resolved and the file need maintenance.
-	ifindex int
+	// ifname is the tunnel whose servers are in place, "" without any. It is
+	// set even when resolved refused them, so Maintain tries again.
 	ifname  string
 	servers []netip.Addr
+	// served is set once resolved took the servers of the tunnel.
+	served bool
+	// resolvedFailing is set while resolved does not take them, so that the
+	// failure is logged once, and resolvedRetry is when it is asked again
+	// after it did not answer in time.
+	resolvedFailing bool
+	resolvedRetry   time.Time
+	// written is the file in place of the one of the system, nil without.
 	written []byte
+	// label is the last SELinux context read on resolv.conf.
+	label []byte
+	// restoreErr is why the last restore was not complete. pending says the
+	// same to the readers that must not wait for mu.
+	restoreErr error
+	pending    atomic.Bool
 	// Kept in memory until a missing resolv.conf needs replacing. A
 	// manager may unlink the stub before it writes a new configuration.
 	stubBackup *resolvBackup
@@ -92,6 +120,14 @@ type resolvBackup struct {
 	// Regenerate means no usable configuration was found to save: on
 	// restore, one is rebuilt from what the system provides at that time.
 	Regenerate bool `json:"regenerate,omitempty"`
+	// Content written by another VPN is useless once that VPN is gone:
+	// Interface is the tunnel that led to its servers, "" without any, and
+	// Network the last configuration that was not the one of a VPN. With
+	// Symlink, that content is in the file the link leads to.
+	Interface string        `json:"interface,omitempty"`
+	Network   *resolvBackup `json:"network,omitempty"`
+	// Label is the SELinux context of the file, for when it is missing.
+	Label []byte `json:"label,omitempty"`
 }
 
 // resolvFallback is a file a resolv.conf can be rebuilt from, as a symlink
@@ -110,7 +146,36 @@ var systemFallbacks = []resolvFallback{
 	{path: "/run/resolvconf/resolv.conf", link: true},
 }
 
+// systemResolvedFiles are the resolv.conf of systemd-resolved. It does not
+// read /etc/resolv.conf when that is one of them, and keeps the servers it
+// read there before (unreadByResolved).
+var systemResolvedFiles = []string{
+	"/run/systemd/resolve/resolv.conf",
+	"/run/systemd/resolve/stub-resolv.conf",
+	"/usr/lib/systemd/resolv.conf",
+}
+
+// networkManagerHeader begins the resolv.conf NetworkManager writes.
+const networkManagerHeader = "# Generated by NetworkManager"
+
+// vpnWriters are the VPN programs that write resolv.conf themselves. None puts
+// the previous file back when it finds another one in place of its own.
+var vpnWriters = []struct {
+	mark []byte // in the file it writes
+	// copies matches the path of the file it replaced, kept until it stops.
+	copies string
+}{
+	// vpnc-script (openconnect, vpnc), which adds a process number to the name
+	// of the copy, or none in its older versions.
+	{[]byte("#@VPNC_GENERATED@"), "/var/run/vpnc/resolv.conf-backup*"},
+	{[]byte("generated by tailscale"), "/etc/resolv.pre-tailscale-backup.conf"},
+}
+
 func (d *DNS) backupPath() string { return filepath.Join(d.StateDir, "resolv.conf.backup.json") }
+
+// networkPath holds the configuration of the network while the file of another
+// VPN is in place without any tunnel of FuzeVPN (keepNetwork).
+func (d *DNS) networkPath() string { return filepath.Join(d.StateDir, "resolv.conf.network.json") }
 
 func (d *DNS) linksPath() string { return filepath.Join(d.StateDir, "resolved-links.backup.json") }
 
@@ -142,11 +207,23 @@ func (d *DNS) Mode() string {
 	if d.written != nil {
 		return "file"
 	}
-	if d.ifindex != 0 {
+	if d.served {
 		return "resolved"
 	}
 	return ""
 }
+
+// Interface returns the tunnel whose DNS servers are in place, "" without any.
+func (d *DNS) Interface() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ifname
+}
+
+// RestorePending reports that the resolver configuration of the system could
+// not be put back yet; Maintain tries again. It never waits for a call to
+// resolved in progress.
+func (d *DNS) RestorePending() bool { return d.pending.Load() }
 
 func isGenerated(content []byte) bool {
 	return bytes.HasPrefix(content, []byte(generatedHeader))
@@ -159,6 +236,7 @@ func (d *DNS) resolvedStub() (present, exclusive bool) {
 	if err != nil || isGenerated(data) {
 		return false, false
 	}
+	d.readLabel()
 	other := false
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
@@ -196,108 +274,125 @@ func (d *DNS) Apply(name string, servers []netip.Addr) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	stub, exclusive := d.resolvedStub()
-	// OpenVPN reapplies DNS on reconnection. Our own file may now
-	// replace the stub, but NSS clients can still use resolved directly.
-	keepResolved := d.ifindex != 0 && name == d.ifname
-	if stub || keepResolved {
-		api := d.bus()
-		ifindex, err := api.linkIndex(name)
-		if err == nil {
-			// resolved keeps distinct addresses, without IPv4 mapping.
-			var distinct []netip.Addr
-			for _, addr := range servers {
-				if !slices.Contains(distinct, addr.Unmap()) {
-					distinct = append(distinct, addr.Unmap())
-				}
-			}
-			err = api.setTunnel(context.Background(), ifindex, distinct)
-			if err == nil || keepResolved {
-				d.ifindex, d.ifname, d.servers = ifindex, name, distinct
-				keepResolved = true
-			}
-		}
-		if err != nil {
-			slog.Warn("systemd-resolved did not take the DNS servers of the tunnel; resolv.conf is written instead", "error", err)
-		} else {
-			d.maintainLinks()
-			if exclusive {
-				d.written = nil
-				setTunnelDNS(servers, d.backupPath())
-				return nil
-			}
+	// resolved keeps distinct addresses, without IPv4 mapping.
+	d.ifname, d.servers = name, nil
+	for _, addr := range servers {
+		if !slices.Contains(d.servers, addr.Unmap()) {
+			d.servers = append(d.servers, addr.Unmap())
 		}
 	}
-	if err := d.applyFile(servers); err != nil {
+	d.served, d.resolvedRetry = false, time.Time{}
+	d.setRestoreErr(nil)
+	d.maintainResolved()
+	if _, exclusive := d.resolvedStub(); exclusive && d.served {
+		d.written = nil
+	} else if err := d.applyFile(d.servers); err != nil {
 		return err
 	}
-	if !keepResolved {
-		d.ifindex, d.ifname, d.servers = 0, "", nil
-	}
-	setTunnelDNS(servers, d.backupPath())
+	setTunnelDNS(d.servers, d.backupPath())
 	return nil
 }
 
-// Revert restores the previous resolver configuration.
+// Revert restores the previous resolver configuration. It is called while the
+// tunnel interface still exists (restore).
 func (d *DNS) Revert() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	var err error
-	if d.ifindex != 0 {
-		// The engine may have already removed the tunnel. RevertLink
-		// clears the entire DNS configuration of the given index.
-		api := d.bus()
-		index, lookupErr := api.linkIndex(d.ifname)
-		if lookupErr != nil || index != d.ifindex {
-			index = 0 // Still flush cached answers from the VPN.
-		}
-		err = api.revert(index)
-		if lookupErr != nil && !errors.As(lookupErr, &netlink.LinkNotFoundError{}) {
-			err = errors.Join(lookupErr, err)
-		}
-	}
-	if linkErr := d.restoreLinks(); linkErr != nil && err == nil {
-		err = linkErr
-	}
-	if fileErr := d.restoreFile(); fileErr != nil && err == nil {
-		err = fileErr
-	}
-	d.ifindex, d.ifname, d.servers = 0, "", nil
-	d.written = nil
-	d.stubBackup = nil
-	d.refused = nil
-	setTunnelDNS(nil, "")
-	return err
+	return d.restore(d.ifname)
+}
+
+func (d *DNS) setRestoreErr(err error) {
+	d.restoreErr = err
+	d.pending.Store(err != nil)
 }
 
 // Maintain keeps the configuration in place while a tunnel is up: in file
 // mode it rewrites /etc/resolv.conf if another program replaced it, after
 // saving that program's version as the one to restore. With resolved it
-// checks both the tunnel and other links. It reports whether something
-// was rewritten.
+// checks both the tunnel and other links. Without a tunnel, it finishes a
+// restore that failed, and replaces a file of FuzeVPN that came back: a VPN
+// that writes the file itself had saved it during the connection, and puts it
+// back when it stops. It reports whether something was rewritten.
 func (d *DNS) Maintain() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	changed := false
-	if d.ifindex != 0 {
-		changed = d.maintainLinks()
-		if _, exclusive := d.resolvedStub(); exclusive {
-			// NetworkManager may have put the stub back. Its current
-			// configuration takes precedence over any file backup.
-			d.written = nil
+	if d.ifname == "" {
+		// The routing of the other links is also kept, without an error,
+		// while resolved is away.
+		if time.Now().Before(d.resolvedRetry) {
+			return false
+		}
+		if d.restoreErr == nil && len(d.links) == 0 {
+			current, ours, err := d.captureResolvConf()
+			if err == nil && !ours && !current.Missing && !current.ofOtherVPN() {
+				// The network has its file back.
+				_ = d.keepNetwork(nil)
+			}
+			if err != nil || !ours {
+				return false
+			}
+		}
+		if err := d.restore(); err != nil {
+			d.resolvedRetry = time.Now().Add(resolvedPause)
+			return false
+		}
+		return len(d.links) == 0
+	}
+	changed := d.maintainResolved()
+	if _, exclusive := d.resolvedStub(); exclusive && d.served {
+		// NetworkManager may have put the stub back. Its current
+		// configuration takes precedence over any file backup.
+		d.written = nil
+		return changed
+	}
+	if d.written == nil {
+		// The file no longer uses the stub. Keep the resolved link too, for
+		// the applications that query resolved directly.
+		if err := d.applyFile(d.servers); err != nil {
+			slog.Warn("resolver file not restored after stub replacement", "error", err)
 			return changed
 		}
-		if d.written == nil {
-			// The file no longer uses the stub. Keep the resolved link
-			// too, for applications that query resolved directly.
-			if err := d.applyFile(d.servers); err != nil {
-				slog.Warn("resolver file not restored after stub replacement", "error", err)
-				return changed
-			}
-			return true
-		}
+		return true
 	}
 	return d.maintainFile() || changed
+}
+
+// maintainResolved gives the servers of the tunnel to systemd-resolved if it
+// runs, and reports whether something was changed there.
+func (d *DNS) maintainResolved() bool {
+	if time.Now().Before(d.resolvedRetry) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
+	defer cancel()
+	changed, err := d.configureResolved(ctx)
+	if ctx.Err() != nil {
+		d.resolvedRetry = time.Now().Add(resolvedPause)
+	}
+	if err != nil && !d.resolvedFailing {
+		slog.Warn("systemd-resolved did not take the DNS servers of the tunnel; trying again", "error", err)
+	}
+	d.resolvedFailing = err != nil
+	return changed
+}
+
+func (d *DNS) configureResolved(ctx context.Context) (changed bool, err error) {
+	api := d.bus()
+	if running, err := api.running(ctx); err != nil || !running {
+		return false, err
+	}
+	if !d.served {
+		index, err := api.linkIndex(d.ifname)
+		if err != nil {
+			return false, err
+		}
+		if err := api.setTunnel(ctx, index, d.servers); err != nil {
+			return false, err
+		}
+		d.served, changed = true, true
+	}
+	isolated, err := d.maintainLinks(ctx)
+	return changed || isolated, err
 }
 
 func (d *DNS) maintainFile() bool {
@@ -311,9 +406,9 @@ func (d *DNS) maintainFile() bool {
 	// The latest configuration of the system is what the disconnect must
 	// restore. A deleted file keeps the previous backup.
 	if backup, ours, err := d.captureResolvConf(); err == nil && !ours && !backup.Missing {
-		_ = d.saveBackup(backup)
+		_ = d.saveSystemConfig(backup)
 	}
-	if err := replaceResolvConf(d.path(), d.written); err != nil {
+	if err := d.replaceFile(d.written); err != nil {
 		return false
 	}
 	return true
@@ -322,29 +417,225 @@ func (d *DNS) maintainFile() bool {
 // captureResolvConf reads the current resolv.conf as a backup. ours reports
 // a file FuzeVPN generated, which is not a configuration to restore.
 func (d *DNS) captureResolvConf() (backup resolvBackup, ours bool, err error) {
-	info, err := os.Lstat(d.path())
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		backup.Missing = true
-		return backup, false, nil
-	case err != nil:
-		return backup, false, err
-	case info.Mode()&os.ModeSymlink != 0:
-		backup.Symlink, err = os.Readlink(d.path())
-		return backup, false, err
+	d.readLabel()
+	backup, err = d.readConfig(d.path())
+	if isGenerated(backup.Content) {
+		return resolvBackup{}, true, nil
 	}
-	content, err := os.ReadFile(d.path())
-	if err != nil {
-		return backup, false, err
-	}
-	if isGenerated(content) {
-		return backup, true, nil
-	}
-	backup.Content = content
-	return backup, false, nil
+	return backup, false, err
 }
 
+// readConfig reads path as a resolv.conf to save.
+func (d *DNS) readConfig(path string) (config resolvBackup, err error) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return resolvBackup{Missing: true}, nil
+	case err != nil:
+		return resolvBackup{}, err
+	case info.Mode()&os.ModeSymlink == 0:
+		config.Content, err = os.ReadFile(path)
+		return config, err
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return resolvBackup{}, err
+	}
+	return d.linkConfig(target), nil
+}
+
+// linkConfig returns the configuration a symbolic link to target gives.
+// vpnc-script writes through the link: the content is then that of another VPN,
+// and is kept with the link. The files of systemd-resolved are excepted, since
+// it writes them again at the restore.
+func (d *DNS) linkConfig(target string) resolvBackup {
+	link := resolvBackup{Symlink: target}
+	content, err := os.ReadFile(d.linkTarget(target))
+	if err == nil && (resolvBackup{Content: content}).ofOtherVPN() && !d.ofResolved(link) {
+		link.Content = content
+	}
+	return link
+}
+
+// saveSystemConfig saves the configuration another program wrote. The one of
+// a VPN does not replace the last one of the network, which it is kept with.
+func (d *DNS) saveSystemConfig(backup resolvBackup) error {
+	if backup.ofOtherVPN() {
+		if _, route, err := backup.serverRoute(); err == nil && route.tunnel {
+			backup.Interface = route.name
+		}
+		if previous, err := d.loadBackup(); err == nil {
+			backup.Network = previous.ofNetwork()
+		} else {
+			backup.Network = d.keptNetwork()
+		}
+		if backup.Network == nil {
+			backup.Network = d.replacedBy(backup)
+		}
+	}
+	return d.saveBackup(backup)
+}
+
+// replacedBy returns the configuration of the network that the VPN that wrote
+// config replaced, from the copy it keeps, nil without any. It deletes the copy
+// when it stops.
+func (d *DNS) replacedBy(config resolvBackup) (network *resolvBackup) {
+	var latest time.Time
+	for _, vpn := range vpnWriters {
+		if !bytes.Contains(config.Content, vpn.mark) {
+			continue
+		}
+		paths, _ := filepath.Glob(filepath.Join(d.copiesRoot, vpn.copies))
+		for _, path := range paths {
+			info, err := os.Lstat(path)
+			if err != nil || network != nil && !info.ModTime().After(latest) {
+				// Left by a run that was killed.
+				continue
+			}
+			if copied, err := d.readConfig(path); err == nil && !copied.Missing && !isGenerated(copied.Content) && !copied.ofOtherVPN() {
+				network, latest = &copied, info.ModTime()
+			}
+		}
+	}
+	return network
+}
+
+// ofNetwork returns the last configuration that was not the one of a VPN, nil
+// when it is not known.
+func (b resolvBackup) ofNetwork() *resolvBackup {
+	switch {
+	case b.ofOtherVPN():
+		return b.Network
+	case b.Regenerate, isGenerated(b.Content):
+		return nil
+	}
+	return &b
+}
+
+func (b resolvBackup) ofOtherVPN() bool {
+	for _, vpn := range vpnWriters {
+		if bytes.Contains(b.Content, vpn.mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// serverRoute returns the first server of the configuration, not valid without
+// any, and what leads to it.
+func (b resolvBackup) serverRoute() (netip.Addr, outsideRoute, error) {
+	servers, _ := parseNameservers(b.Content)
+	if len(servers) == 0 {
+		return netip.Addr{}, outsideRoute{}, nil
+	}
+	route, err := routeOutside(servers[0])
+	return servers[0], route, err
+}
+
+// otherVPNGone reports that the VPN that wrote the configuration has stopped:
+// the tunnel that led to its server does not any more. Without such a tunnel
+// when it was saved, that VPN had already stopped if its server is a private
+// address only the default route of the physical network leads to; any other
+// server answers without a tunnel. Routes that cannot be read tell nothing.
+func (b resolvBackup) otherVPNGone() bool {
+	server, route, err := b.serverRoute()
+	if err != nil {
+		return false
+	}
+	if b.Interface != "" {
+		return route.name != b.Interface
+	}
+	return route.name != "" && !route.tunnel && route.bits == 0 && (server.IsPrivate() || sharedAddresses.Contains(server))
+}
+
+// sharedAddresses is the range of carrier-grade NAT (RFC 6598), which
+// Tailscale uses inside its network.
+var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
+
+// outsideRoute is what leads to an address without the tunnel of FuzeVPN.
+type outsideRoute struct {
+	name string // of the interface, "" without a route
+	// tunnel is set for a TUN or TAP interface, the kind the programs of
+	// vpnWriters create.
+	tunnel bool
+	bits   int // prefix length, 0 for a default route
+}
+
+// routeOutside finds the most specific route to addr in every table, those
+// through a FuzeVPN tunnel left out; at equal length a tunnel comes first, then
+// the lowest metric, the order of the kernel in a table. A lookup by the kernel
+// cannot tell: the rules of FuzeVPN come before the one that leads to the table
+// of Tailscale, and send the traffic to the tunnel, or to the main table with
+// the mark of the service. A variable for the tests.
+var routeOutside = func(addr netip.Addr) (outsideRoute, error) {
+	family := familyOf(hostPrefix(addr))
+	routes, err := Dump(func() ([]netlink.Route, error) {
+		return netlink.RouteListFiltered(family, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	})
+	if err != nil {
+		return outsideRoute{}, fmt.Errorf("route list: %w", err)
+	}
+	var best outsideRoute
+	for _, route := range routes {
+		dst := ipNetPrefix(route.Dst, family)
+		if route.Type != unix.RTN_UNICAST || !dst.Contains(addr) {
+			continue
+		}
+		hops := []int{route.LinkIndex}
+		if len(route.MultiPath) > 0 {
+			hops = nil
+			for _, hop := range route.MultiPath {
+				hops = append(hops, hop.LinkIndex)
+			}
+		}
+		for _, index := range hops {
+			link, err := netlink.LinkByIndex(index)
+			var gone netlink.LinkNotFoundError
+			if errors.As(err, &gone) {
+				continue
+			}
+			if err != nil {
+				return outsideRoute{}, fmt.Errorf("interface of a route: %w", err)
+			}
+			found := outsideRoute{name: link.Attrs().Name, tunnel: link.Type() == "tuntap", bits: dst.Bits()}
+			if strings.HasPrefix(found.name, tunnelNamePrefix) {
+				continue
+			}
+			if best.name == "" || found.bits > best.bits || found.bits == best.bits && found.tunnel && !best.tunnel {
+				best = found
+			}
+		}
+	}
+	return best, nil
+}
+
+// loadBackup reads the saved configuration. The error is os.ErrNotExist
+// without any, a damagedBackup for one that cannot be used.
+func (d *DNS) loadBackup() (resolvBackup, error) {
+	data, err := os.ReadFile(d.backupPath())
+	if err != nil {
+		return resolvBackup{}, err
+	}
+	var backup *resolvBackup
+	if err := json.Unmarshal(data, &backup); err != nil {
+		return resolvBackup{}, damagedBackup{err}
+	}
+	if backup == nil {
+		return resolvBackup{}, damagedBackup{errors.New("empty backup")}
+	}
+	return *backup, nil
+}
+
+type damagedBackup struct{ error }
+
 func (d *DNS) saveBackup(backup resolvBackup) error {
+	if backup.Label == nil {
+		backup.Label = d.label
+	}
+	return d.writeState(d.backupPath(), backup)
+}
+
+func (d *DNS) writeState(path string, backup resolvBackup) error {
 	encoded, err := json.Marshal(backup)
 	if err != nil {
 		return err
@@ -352,7 +643,43 @@ func (d *DNS) saveBackup(backup resolvBackup) error {
 	if err := os.MkdirAll(d.StateDir, 0o700); err != nil {
 		return err
 	}
-	return vault.WriteFileAtomic(d.backupPath(), encoded, 0o600)
+	return vault.WriteFileAtomic(path, encoded, 0o600)
+}
+
+// keepNetwork records the configuration of the network once the backup goes
+// and the file of another VPN stays: that VPN may put the file of FuzeVPN back
+// when it stops. nil forgets it.
+func (d *DNS) keepNetwork(network *resolvBackup) error {
+	if network != nil {
+		return d.writeState(d.networkPath(), *network)
+	}
+	if _, err := os.Lstat(d.networkPath()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return os.Remove(d.networkPath())
+}
+
+// keptNetwork returns what keepNetwork recorded, nil without any.
+func (d *DNS) keptNetwork() *resolvBackup {
+	data, err := os.ReadFile(d.networkPath())
+	if err != nil {
+		return nil
+	}
+	var network *resolvBackup
+	if err := json.Unmarshal(data, &network); err != nil {
+		slog.Warn("saved resolver configuration of the network not readable", "error", err)
+		return nil
+	}
+	return network
+}
+
+// withoutBackup returns the configuration to restore in place of a file of
+// FuzeVPN that has no backup.
+func (d *DNS) withoutBackup() resolvBackup {
+	if network := d.keptNetwork(); network != nil {
+		return d.networkConfig(*network)
+	}
+	return resolvBackup{Regenerate: true}
 }
 
 func (d *DNS) applyFile(servers []netip.Addr) error {
@@ -368,22 +695,30 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 		return statErr
 	}
 	hasBackup := statErr == nil
+	if hasBackup && d.label == nil {
+		// Saved by an earlier run: the file may be missing by now.
+		if saved, err := d.loadBackup(); err == nil {
+			d.label = saved.Label
+		}
+	}
 	switch {
 	case ours && hasBackup, backup.Missing && hasBackup:
 		// Our own file from a previous Apply, or a file deleted since: the
 		// saved configuration stays the one to restore.
 	case ours:
-		// Left by a run whose backup is lost: never save it as the original.
-		if err := d.saveBackup(resolvBackup{Regenerate: true}); err != nil {
+		// Left by a run whose backup is lost, or put back by another VPN:
+		// never save it as the original.
+		if err := d.saveBackup(d.withoutBackup()); err != nil {
 			return err
 		}
 	default:
 		// The system's configuration, possibly rewritten after an earlier
 		// backup that was not restored: the latest one wins.
-		if err := d.saveBackup(backup); err != nil {
+		if err := d.saveSystemConfig(backup); err != nil {
 			return err
 		}
 	}
+	_ = d.keepNetwork(nil) // the backup holds it
 	var b strings.Builder
 	b.WriteString(generatedHeader + " while the VPN is connected.\n# The previous configuration is restored on disconnect.\n")
 	for _, server := range servers {
@@ -391,7 +726,7 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 	}
 	b.WriteString("options edns0 trust-ad\n")
 	content := []byte(b.String())
-	if err := replaceResolvConf(d.path(), content); err != nil {
+	if err := d.replaceFile(content); err != nil {
 		return err
 	}
 	d.written = content
@@ -399,79 +734,287 @@ func (d *DNS) applyFile(servers []netip.Addr) error {
 	return nil
 }
 
-// RestoreAfterCrash restores /etc/resolv.conf and the DNS routing of the
-// other links if a backup remains from a previous run, unless another program
-// has rewritten them since. Called at startup before any tunnel exists.
-func (d *DNS) RestoreAfterCrash() error {
+// RestoreAfterCrash restores the resolver configuration of the system if a
+// previous run left its own, unless another program has rewritten it since.
+// Called at startup, while the interfaces that run may have left, named in
+// tunnels, still exist.
+func (d *DNS) RestoreAfterCrash(tunnels ...string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	err := d.restoreLinks()
-	if fileErr := d.restoreFile(); fileErr != nil && err == nil {
-		err = fileErr
-	}
-	return err
+	return d.restore(tunnels...)
 }
 
-func (d *DNS) restoreFile() error {
-	data, err := os.ReadFile(d.backupPath())
-	if errors.Is(err, os.ErrNotExist) {
+// restore gives the resolvers of the system their configuration back:
+// /etc/resolv.conf, the DNS routing of the other links and what
+// systemd-resolved read of the VPN. Every end of a tunnel goes through it:
+// disconnection, loss, start after a crash, recovery, later attempts.
+//
+// It runs before the interfaces of the tunnels go, and with the firewall
+// still in its tunnel phase, which blocks the DNS outside the tunnel. With
+// nothing of FuzeVPN in place it makes no call to resolved.
+func (d *DNS) restore(tunnels ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
+	defer cancel()
+	target, damaged, fileErr := d.resolvTarget()
+	damaged = errors.Join(damaged, d.loadLinks())
+	api := d.bus()
+	var present []int
+	for _, name := range tunnels {
+		if name == "" {
+			continue
+		}
+		if index, err := api.linkIndex(name); err == nil {
+			present = append(present, index)
+		}
+	}
+	resolved := false
+	var busErr error
+	if target.wrote || d.ifname != "" || d.restoreErr != nil || len(d.links) > 0 || len(present) > 0 {
+		resolved, busErr = api.running(ctx)
+	}
+
+	// resolved does not read the file when there is none or when it is one of
+	// its own, and would keep the servers of the VPN it read in the one of
+	// FuzeVPN, then write them in its own: it reads one without any server
+	// first.
+	detour := fileErr == nil && resolved && target.wrote && d.unreadByResolved(target.config)
+	if detour {
+		if target.inPlace {
+			// Must survive a crash meanwhile.
+			fileErr = d.saveBackup(target.config)
+		}
+		if fileErr == nil {
+			fileErr = d.replaceFile([]byte(generatedHeader + " while the previous configuration is restored.\n"))
+		}
+		detour = fileErr == nil
+	}
+	if !detour && !target.inPlace {
+		fileErr = errors.Join(fileErr, d.put(target.config))
+	}
+	var resolvedErr error
+	if resolved {
+		resolvedErr = d.rereadResolved(ctx, present)
+	}
+	if detour {
+		fileErr = d.put(target.config)
+	}
+	var linksErr error
+	if resolved || len(d.links) == 0 {
+		linksErr = d.restoreLinks(ctx)
+	}
+	err := errors.Join(busErr, resolvedErr, linksErr, fileErr)
+	if busErr == nil && resolvedErr == nil && fileErr == nil && target.wrote {
+		removeErr := d.keepNetwork(target.network)
+		if removeErr == nil {
+			removeErr = os.Remove(d.backupPath())
+		}
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+	}
+
+	d.ifname, d.served, d.written = "", false, nil
+	d.stubBackup, d.refused = nil, nil
+	d.resolvedFailing, d.resolvedRetry = false, time.Time{}
+	if ctx.Err() != nil {
+		d.resolvedRetry = time.Now().Add(resolvedPause)
+	}
+	if err == nil {
+		d.servers = nil
+		setTunnelDNS(nil, "")
+	} else {
+		setTunnelDNS(d.servers, d.backupPath())
+	}
+	d.setRestoreErr(err)
+	return errors.Join(damaged, err)
+}
+
+// rereadResolved makes systemd-resolved forget the tunnels, read
+// /etc/resolv.conf again and write its own files. RevertLink does all three,
+// and also erases what the network manager set: it is only called for the
+// interfaces of FuzeVPN, one created for that purpose without any left.
+func (d *DNS) rereadResolved(ctx context.Context, tunnels []int) error {
+	api := d.bus()
+	done := false
+	for _, index := range tunnels {
+		if err := api.revert(ctx, index); err == nil {
+			done = true
+		} else if ctx.Err() != nil {
+			return err
+		}
+	}
+	if done {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	var damaged error
-	var backup *resolvBackup
-	if err := json.Unmarshal(data, &backup); err != nil || backup == nil {
-		// Kept aside for inspection. The file still holds the VPN servers,
-		// which are unreachable without the tunnel: rebuild a configuration.
+	return api.reread(ctx)
+}
+
+// resolvTarget is what a restore does with /etc/resolv.conf.
+type resolvTarget struct {
+	// config is what the file must hold, already in it when inPlace is set.
+	config  resolvBackup
+	inPlace bool
+	// wrote is set when FuzeVPN wrote the file since the last complete
+	// restore: resolved may have read the servers of the VPN there.
+	wrote bool
+	// network is the configuration of the network, when config is the one of
+	// another VPN.
+	network *resolvBackup
+}
+
+// resolvTarget finds the configuration to restore. damaged reports a backup
+// that could not be used, without preventing the restore.
+func (d *DNS) resolvTarget() (target resolvTarget, damaged, err error) {
+	current, ours, currentErr := d.captureResolvConf()
+	backup, err := d.loadBackup()
+	var unusable damagedBackup
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if currentErr != nil || !ours {
+			return resolvTarget{inPlace: true}, nil, nil
+		}
+		// The backup is lost, or another VPN has put this file back: the
+		// servers of the VPN are unreachable without the tunnel.
+		backup = d.withoutBackup()
+	case errors.As(err, &unusable):
+		// Kept aside for inspection.
 		corrupt := d.backupPath() + ".corrupt"
 		if renameErr := os.Rename(d.backupPath(), corrupt); renameErr != nil {
-			return fmt.Errorf("damaged resolv.conf backup: %w", renameErr)
-		}
-		if err == nil {
-			err = errors.New("empty backup")
+			return resolvTarget{wrote: true, inPlace: true}, nil, fmt.Errorf("damaged resolv.conf backup: %w", renameErr)
 		}
 		damaged = fmt.Errorf("damaged resolv.conf backup, kept as %s: %w", corrupt, err)
-		backup = &resolvBackup{Regenerate: true}
+		backup = resolvBackup{Regenerate: true}
+	case err != nil:
+		return resolvTarget{wrote: true, inPlace: true}, nil, err
 	}
-	if !backup.Missing && backup.Symlink == "" && isGenerated(backup.Content) {
-		// Saved by an earlier version from a FuzeVPN file.
-		backup.Regenerate = true
+	if d.label == nil {
+		d.label = backup.Label
 	}
-	if !backup.Regenerate {
+	if currentErr == nil && !ours && !current.Missing {
 		// Maintain saves what another program writes only every few seconds,
 		// and not at all once the tunnel is gone or before a start after a
 		// crash: a file the network manager has written since is newer than
 		// the backup and stays.
-		if current, ours, err := d.captureResolvConf(); err == nil && !ours && !current.Missing {
-			return os.Remove(d.backupPath())
+		target := resolvTarget{config: current, wrote: true, inPlace: true}
+		if current.ofOtherVPN() {
+			target.network = backup.ofNetwork()
+		}
+		return target, damaged, nil
+	}
+	if backup.Symlink != "" && backup.ofOtherVPN() {
+		// The program the file belongs to may have written it since.
+		backup.Content = d.linkConfig(backup.Symlink).Content
+	}
+	// Generated: saved by an earlier version from a FuzeVPN file.
+	unknown := backup.Regenerate || isGenerated(backup.Content)
+	var network *resolvBackup
+	if backup.ofOtherVPN() {
+		switch {
+		case !backup.otherVPNGone():
+			network = backup.Network
+		case backup.Network != nil:
+			backup = d.networkConfig(*backup.Network)
+		default:
+			unknown = true
 		}
 	}
+	if unknown {
+		if current.Missing {
+			return resolvTarget{config: current, wrote: true, inPlace: true}, damaged, nil
+		}
+		found, err := d.rebuilt()
+		switch {
+		case err == nil:
+			backup = found
+		case backup.ofOtherVPN() && backup.Interface == "":
+			// No tunnel led to its server at the connection either, and
+			// nothing better is known: the computer gets back what it had.
+		default:
+			// Tried again later, by the next run too.
+			return resolvTarget{wrote: true, inPlace: true}, damaged, errors.Join(err, d.saveBackup(backup))
+		}
+	}
+	return resolvTarget{config: backup, wrote: true, network: network}, damaged, nil
+}
+
+// networkConfig returns the present configuration of the network from the last
+// one saved. A file NetworkManager does not write stays as it was saved, and a
+// symbolic link follows the network by itself. The copy NetworkManager keeps of
+// its own file is more recent than what was saved; it also replaces a link that
+// leads nowhere.
+func (d *DNS) networkConfig(saved resolvBackup) resolvBackup {
 	switch {
-	case backup.Regenerate:
-		err = d.regenerate()
-	case backup.Missing:
-		err = os.Remove(d.path())
+	case bytes.HasPrefix(saved.Content, []byte(networkManagerHeader)):
+	case saved.Symlink == "":
+		return saved
+	default:
+		if _, err := os.Stat(d.linkTarget(saved.Symlink)); err == nil {
+			return saved
+		}
+	}
+	for _, source := range d.fallbackList() {
+		if source.link {
+			continue
+		}
+		if content, ok := source.content(); ok {
+			return resolvBackup{Content: content}
+		}
+	}
+	return saved
+}
+
+// linkTarget returns the path a symbolic link to target leads to when it
+// stands for resolv.conf.
+func (d *DNS) linkTarget(target string) string {
+	if filepath.IsAbs(target) {
+		return target
+	}
+	return filepath.Join(filepath.Dir(d.path()), target)
+}
+
+// unreadByResolved reports a configuration that systemd-resolved does not read
+// once in place, and that leaves it with the servers it read before: no file, a
+// link that leads to none, or one to a file it writes.
+func (d *DNS) unreadByResolved(config resolvBackup) bool {
+	if config.Symlink == "" {
+		return config.Missing
+	}
+	_, err := os.Stat(d.linkTarget(config.Symlink))
+	return errors.Is(err, os.ErrNotExist) || d.ofResolved(config)
+}
+
+// ofResolved reports a symbolic link to a file systemd-resolved writes.
+func (d *DNS) ofResolved(config resolvBackup) bool {
+	if config.Symlink == "" {
+		return false
+	}
+	info, err := os.Stat(d.linkTarget(config.Symlink))
+	if err != nil {
+		return false
+	}
+	files := d.resolvedFiles
+	if files == nil {
+		files = systemResolvedFiles
+	}
+	return slices.ContainsFunc(files, func(path string) bool {
+		own, err := os.Stat(path)
+		return err == nil && os.SameFile(info, own)
+	})
+}
+
+// put makes config the content of /etc/resolv.conf.
+func (d *DNS) put(config resolvBackup) error {
+	switch {
+	case config.Missing:
+		err := os.Remove(d.path())
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}
-	case backup.Symlink != "":
-		err = d.replaceWithSymlink(backup.Symlink)
-	default:
-		err = replaceResolvConf(d.path(), backup.Content)
+		return err
+	case config.Symlink != "":
+		return d.replaceWithSymlink(config.Symlink)
 	}
-	if err != nil {
-		if damaged != nil {
-			// Retried at the next disconnect or start.
-			_ = d.saveBackup(*backup)
-		}
-		return errors.Join(damaged, err)
-	}
-	if damaged != nil {
-		return damaged
-	}
-	return os.Remove(d.backupPath())
+	return d.replaceFile(config.Content)
 }
 
 func (d *DNS) replaceWithSymlink(target string) error {
@@ -480,31 +1023,60 @@ func (d *DNS) replaceWithSymlink(target string) error {
 	if err := os.Symlink(target, tmp); err != nil {
 		return err
 	}
-	labelLike(tmp, d.path())
+	labelLink(tmp, d.currentLabel())
 	return os.Rename(tmp, d.path())
 }
 
-// regenerate replaces a resolv.conf written by FuzeVPN, when no saved
-// configuration exists, by the first source the system provides. A file
-// another program has written since is left alone.
-func (d *DNS) regenerate() error {
-	if _, ours, err := d.captureResolvConf(); err != nil || !ours {
-		return err
+func (d *DNS) replaceFile(data []byte) error {
+	return replaceResolvConf(d.path(), data, d.currentLabel())
+}
+
+// readLabel keeps the SELinux context of resolv.conf, for the replacement of a
+// file that was deleted.
+func (d *DNS) readLabel() []byte {
+	label := fileLabel(d.path())
+	if label != nil {
+		d.label = label
 	}
+	return label
+}
+
+// currentLabel returns the SELinux context a replacement of resolv.conf takes:
+// that of the file in place, or the last one read when it was deleted.
+func (d *DNS) currentLabel() []byte {
+	if _, err := os.Lstat(d.path()); errors.Is(err, os.ErrNotExist) {
+		return d.label
+	}
+	return d.readLabel()
+}
+
+// content returns the configuration a source holds, if it is usable: that of
+// NetworkManager names no server while the computer is offline, or where
+// NetworkManager does not take care of the DNS. Another VPN may have written it
+// through a symbolic link.
+func (f resolvFallback) content() ([]byte, bool) {
+	content, err := os.ReadFile(f.path)
+	if err != nil || isGenerated(content) || (resolvBackup{Content: content}).ofOtherVPN() {
+		return nil, false
+	}
+	servers, stub := parseNameservers(content)
+	return content, len(servers) > 0 || stub
+}
+
+// rebuilt returns the configuration that replaces a resolv.conf written by
+// FuzeVPN when no saved one exists: the first source the system provides.
+func (d *DNS) rebuilt() (resolvBackup, error) {
 	for _, source := range d.fallbackList() {
 		if source.link {
-			if info, err := os.Stat(source.path); err == nil && info.Mode().IsRegular() {
-				return d.replaceWithSymlink(source.path)
+			link := d.linkConfig(source.path)
+			if info, err := os.Stat(source.path); err == nil && info.Mode().IsRegular() && !link.ofOtherVPN() {
+				return link, nil
 			}
-			continue
+		} else if content, ok := source.content(); ok {
+			return resolvBackup{Content: content}, nil
 		}
-		content, err := os.ReadFile(source.path)
-		if err != nil || len(bytes.TrimSpace(content)) == 0 || isGenerated(content) {
-			continue
-		}
-		return replaceResolvConf(d.path(), content)
 	}
-	return errors.New("no resolver configuration to restore: " + d.path() + " still names the VPN DNS servers")
+	return resolvBackup{}, errors.New("no resolver configuration to restore: " + d.path() + " still names the VPN DNS servers")
 }
 
 type resolvedAddress struct {
@@ -576,10 +1148,16 @@ var bootID = func() string {
 
 // resolvedAPI is the part of the systemd-resolved D-Bus API the DNS uses.
 type resolvedAPI interface {
+	// running reports whether resolved is there to be configured, without
+	// starting it. Its absence is not an error.
+	running(ctx context.Context) (bool, error)
 	linkIndex(name string) (int, error)
 	setTunnel(ctx context.Context, ifindex int, servers []netip.Addr) error
-	// A zero index means the tunnel is gone. Flush cached answers only.
-	revert(ifindex int) error
+	// revert drops the DNS settings of a link and the cached answers.
+	// resolved then reads /etc/resolv.conf again and writes its own files.
+	revert(ctx context.Context, ifindex int) error
+	// reread has the same effect without any link left to revert.
+	reread(ctx context.Context) error
 	links(ctx context.Context) ([]resolvedLink, error)
 	setRouting(ctx context.Context, ifindex int, domains []resolvedDomain, defaultRoute bool) error
 }
@@ -618,11 +1196,12 @@ func (d *DNS) loadLinks() error {
 
 func (d *DNS) saveLinks() error {
 	if len(d.links) == 0 {
-		err := os.Remove(d.linksPath())
-		if errors.Is(err, os.ErrNotExist) {
-			err = nil
+		// On a read-only file system, removing fails even when there is
+		// nothing to remove.
+		if _, err := os.Lstat(d.linksPath()); errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		return err
+		return os.Remove(d.linksPath())
 	}
 	encoded, err := json.Marshal(linksBackup{BootID: bootID(), Links: d.links})
 	if err != nil {
@@ -639,20 +1218,17 @@ func (d *DNS) saveLinks() error {
 // every other link that has DNS servers, after saving their values. The
 // values found on a link configured again since the last call replace the
 // saved ones. It reports whether a link was changed.
-func (d *DNS) maintainLinks() bool {
+func (d *DNS) maintainLinks(ctx context.Context) (changed bool, err error) {
 	// An unreadable backup only holds values of a run that is gone; the
 	// links are isolated anyway.
 	_ = d.loadLinks()
 	api := d.bus()
-	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
-	defer cancel()
 	links, err := api.links(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
-	changed := false
 	for _, link := range links {
-		if link.Index == d.ifindex && link.Name == d.ifname {
+		if link.Name == d.ifname {
 			if !link.matchesTunnel(d.servers) {
 				if err := api.setTunnel(ctx, link.Index, d.servers); err == nil {
 					changed = true
@@ -710,24 +1286,21 @@ func (d *DNS) maintainLinks() bool {
 			// values to restore, and the next call tries again.
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // restoreLinks puts the saved routing back on the links that still exist
 // under the same name and that nothing has configured since. Values that
 // could not be put back are kept for the next attempt.
-func (d *DNS) restoreLinks() error {
-	loadErr := d.loadLinks()
+func (d *DNS) restoreLinks(ctx context.Context) error {
 	if len(d.links) == 0 {
 		// Removes a backup of another boot, if any.
-		return errors.Join(loadErr, d.saveLinks())
+		return d.saveLinks()
 	}
 	api := d.bus()
-	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
-	defer cancel()
 	current, err := api.links(ctx)
 	if err != nil {
-		return errors.Join(loadErr, err)
+		return err
 	}
 	byIndex := make(map[int]resolvedLink, len(current))
 	for _, link := range current {
@@ -746,7 +1319,7 @@ func (d *DNS) restoreLinks() error {
 		}
 		delete(d.links, index)
 	}
-	return errors.Join(loadErr, restoreErr, d.saveLinks())
+	return errors.Join(restoreErr, d.saveLinks())
 }
 
 // resolvedBus is the systemd-resolved D-Bus API on the system bus.
@@ -757,12 +1330,29 @@ const (
 	resolvedManager = "org.freedesktop.resolve1.Manager."
 )
 
+// resolvedFlags keeps the bus from starting a resolved that stopped or is
+// disabled: only the one that runs is configured.
+const resolvedFlags = dbus.FlagNoAutoStart
+
 func resolvedConn(ctx context.Context) (*dbus.Conn, dbus.BusObject, error) {
 	conn, err := sysbus.Conn(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	return conn, conn.Object(resolvedName, dbus.ObjectPath("/org/freedesktop/resolve1")), nil
+}
+
+func (resolvedBus) running(ctx context.Context) (bool, error) {
+	conn, err := sysbus.Conn(ctx)
+	if errors.Is(err, sysbus.ErrNoBus) || errors.Is(err, unix.ECONNREFUSED) {
+		return false, nil // no system bus, or a socket nothing listens on
+	}
+	if err != nil {
+		return false, err
+	}
+	var owned bool
+	err = conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, resolvedName).Store(&owned)
+	return owned, err
 }
 
 func (resolvedBus) linkIndex(name string) (int, error) {
@@ -807,39 +1397,77 @@ func tunnelCalls(ifindex int, servers []netip.Addr) []resolvedCall {
 	}
 }
 
-func (resolvedBus) setTunnel(parent context.Context, ifindex int, servers []netip.Addr) error {
-	// One budget for the whole configuration, shared with the link
-	// inspection on a maintenance pass.
-	ctx, cancel := context.WithTimeout(parent, resolvedTimeout)
-	defer cancel()
+func (resolvedBus) setTunnel(ctx context.Context, ifindex int, servers []netip.Addr) error {
 	_, manager, err := resolvedConn(ctx)
 	if err != nil {
 		return err
 	}
 	for _, c := range tunnelCalls(ifindex, servers) {
-		if err := manager.CallWithContext(ctx, resolvedManager+c.method, 0, c.args...).Err; err != nil && c.required {
+		if err := manager.CallWithContext(ctx, resolvedManager+c.method, resolvedFlags, c.args...).Err; err != nil && c.required {
 			return err
 		}
 	}
 	return nil
 }
 
-func (resolvedBus) revert(ifindex int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), resolvedTimeout)
-	defer cancel()
+func (resolvedBus) revert(ctx context.Context, ifindex int) error {
 	_, manager, err := resolvedConn(ctx)
 	if err != nil {
 		return err
 	}
-	if ifindex != 0 {
-		err = manager.CallWithContext(ctx, resolvedManager+"RevertLink", 0, int32(ifindex)).Err
-	}
-	_ = manager.CallWithContext(ctx, resolvedManager+"FlushCaches", 0).Err
-	if err != nil && !noSuchLink(err) {
+	if err := manager.CallWithContext(ctx, resolvedManager+"RevertLink", resolvedFlags, int32(ifindex)).Err; err != nil {
 		return err
 	}
-	// The link disappears with the tunnel; resolved then forgets it.
+	_ = manager.CallWithContext(ctx, resolvedManager+"FlushCaches", resolvedFlags).Err
 	return nil
+}
+
+// rereadInterface is the name of the interface reread creates. The prefix
+// makes the rest of the service, its firewall included, take it for one of
+// FuzeVPN.
+const rereadInterface = "fuzevpn-dns"
+
+func (b resolvedBus) reread(ctx context.Context) error {
+	index, remove, err := temporaryInterface(rereadInterface)
+	if err != nil {
+		return fmt.Errorf("temporary interface: %w", err)
+	}
+	defer remove()
+	for {
+		// resolved hears of the new interface on its own netlink socket.
+		if err := b.revert(ctx, index); !noSuchLink(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// temporaryInterface creates a TUN interface that is never brought up. It
+// belongs to the file descriptor: the kernel removes it with the service,
+// whatever ends it.
+func temporaryInterface(name string) (index int, remove func(), err error) {
+	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return 0, nil, err
+	}
+	remove = func() { _ = unix.Close(fd) }
+	request, err := unix.NewIfreq(name)
+	if err == nil {
+		request.SetUint16(unix.IFF_TUN | unix.IFF_NO_PI)
+		err = unix.IoctlIfreq(fd, unix.TUNSETIFF, request)
+	}
+	if err == nil {
+		index, err = resolvedBus{}.linkIndex(name)
+	}
+	if err != nil {
+		remove()
+		return 0, nil, err
+	}
+	return index, remove, nil
 }
 
 func noSuchLink(err error) bool {
@@ -855,6 +1483,12 @@ func linkBusy(err error) bool {
 	return errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.resolve1.LinkBusy"
 }
 
+// unknownObject reports an object that went away since resolved named it.
+func unknownObject(err error) bool {
+	var dbusErr dbus.Error
+	return errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.DBus.Error.UnknownObject"
+}
+
 // unknownMethod reports a method the running systemd does not have.
 func unknownMethod(err error) bool {
 	var dbusErr dbus.Error
@@ -862,7 +1496,7 @@ func unknownMethod(err error) bool {
 }
 
 func (resolvedBus) links(ctx context.Context) ([]resolvedLink, error) {
-	all, err := netlink.LinkList()
+	all, err := Dump(netlink.LinkList)
 	if err != nil {
 		return nil, err
 	}
@@ -879,14 +1513,17 @@ func (resolvedBus) links(ctx context.Context) ([]resolvedLink, error) {
 			continue
 		}
 		var path dbus.ObjectPath
-		if err := manager.CallWithContext(ctx, resolvedManager+"GetLink", 0, int32(attrs.Index)).Store(&path); err != nil {
+		if err := manager.CallWithContext(ctx, resolvedManager+"GetLink", resolvedFlags, int32(attrs.Index)).Store(&path); err != nil {
 			if noSuchLink(err) {
 				continue
 			}
 			return nil, err
 		}
 		var props map[string]dbus.Variant
-		if err := conn.Object(resolvedName, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, "org.freedesktop.resolve1.Link").Store(&props); err != nil {
+		if err := conn.Object(resolvedName, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", resolvedFlags, "org.freedesktop.resolve1.Link").Store(&props); err != nil {
+			if noSuchLink(err) || unknownObject(err) {
+				continue
+			}
 			return nil, err
 		}
 		link := resolvedLink{Index: attrs.Index, Name: attrs.Name}
@@ -921,12 +1558,12 @@ func (resolvedBus) setRouting(ctx context.Context, ifindex int, domains []resolv
 	if domains == nil {
 		domains = []resolvedDomain{}
 	}
-	if call := manager.CallWithContext(ctx, resolvedManager+"SetLinkDomains", 0, int32(ifindex), domains); call.Err != nil {
+	if call := manager.CallWithContext(ctx, resolvedManager+"SetLinkDomains", resolvedFlags, int32(ifindex), domains); call.Err != nil {
 		return call.Err
 	}
 	// Missing before systemd 240, which has no DNS default route to change.
 	// Any other failure leaves the change half done and is reported.
-	if err := manager.CallWithContext(ctx, resolvedManager+"SetLinkDefaultRoute", 0, int32(ifindex), defaultRoute).Err; err != nil && !unknownMethod(err) {
+	if err := manager.CallWithContext(ctx, resolvedManager+"SetLinkDefaultRoute", resolvedFlags, int32(ifindex), defaultRoute).Err; err != nil && !unknownMethod(err) {
 		return err
 	}
 	return nil

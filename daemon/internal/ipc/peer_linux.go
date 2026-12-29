@@ -4,10 +4,13 @@ package ipc
 
 import (
 	"errors"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -65,8 +68,20 @@ func newPeerProcess(peerPidfd func() (int, error), pid int32) *peerProcess {
 	if ok && alive {
 		p.startTime, p.known = start, true
 	}
+	if !ok && alive && p.pidfd >= 0 && !hiddenProcLogged.Swap(true) {
+		slog.Warn("/proc hides the processes of the clients from the service (hidepid mount option): "+
+			"every account but root is refused, members of the group fuzevpn included; "+
+			"give fuzevpnd.service the group of the gid= option of that mount (SupplementaryGroups=)", "pid", pid)
+	}
 	return p
 }
+
+// hiddenProcLogged is set once the service has logged that /proc hides the
+// processes of its clients: every one of their requests meets it.
+var hiddenProcLogged atomic.Bool
+
+// procRoot is /proc, replaced by the tests.
+var procRoot = "/proc"
 
 // socketPidfd returns the pidfd of the peer of the socket fd.
 func socketPidfd(fd int) func() (int, error) {
@@ -128,11 +143,30 @@ func closePeer(caller Caller) {
 // processStartTime returns field 22 of /proc/<pid>/stat, which identifies
 // the process for polkit (a reused pid has another start time).
 func processStartTime(pid int32) (uint64, bool) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(int(pid)) + "/stat")
+	data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(int(pid)), "stat"))
 	if err != nil {
 		return 0, false
 	}
 	return parseStartTime(string(data))
+}
+
+// ProcessAlive reports whether pid still is the process of uid that started at
+// startTime (Peer.StartTime), and has not exited: a zombie keeps its pid and
+// its start time until its parent collects it, but does nothing any more. Unlike
+// Peer.Current it needs no connection of that process, which may be between
+// two requests. What /proc does not show is not alive.
+func ProcessAlive(pid int32, startTime uint64, uid uint32) bool {
+	data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(int(pid)), "stat"))
+	if err != nil {
+		return false
+	}
+	text := string(data)
+	if start, ok := parseStartTime(text); !ok || start != startTime {
+		return false
+	}
+	// The state is field 3, the first one after the name (parseStartTime).
+	state := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])[0]
+	return state != "Z" && state != "X" && processHasUID(pid, uid)
 }
 
 // parseStartTime returns field 22 (starttime) of the text of a
@@ -157,7 +191,7 @@ func parseStartTime(text string) (uint64, bool) {
 // processHasUID reports whether the real and effective uids of pid, from
 // /proc/<pid>/status, are both uid.
 func processHasUID(pid int32, uid uint32) bool {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(int(pid)) + "/status")
+	data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(int(pid)), "status"))
 	if err != nil {
 		return false
 	}

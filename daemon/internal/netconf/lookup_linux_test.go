@@ -12,19 +12,24 @@ import (
 	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -280,6 +285,99 @@ func TestLookupDoesNotRepeatAnAnswer(t *testing.T) {
 	}
 	if asked := negative.questions("moved.example."); len(asked) != 2 {
 		t.Fatalf("%d queries to the server that answered no, want one per family: %+v", len(asked), asked)
+	}
+}
+
+// A SERVFAIL is an answer too. The resolver of Go asks again for each server
+// and each attempt of /etc/resolv.conf, here every time the same server.
+func TestLookupDoesNotRepeatAServerFailure(t *testing.T) {
+	failing := startFakeDNS(t, func(dnsQuestion) dnsReply { return dnsReply{rcode: 2} })
+	positive := startFakeDNS(t, func(dnsQuestion) dnsReply { return dnsReply{addrs: []netip.Addr{lookupTestV4}} })
+	stubLookup(t, lookupPace{try: 3 * time.Second, tries: 2, grace: 50 * time.Millisecond}, nil, failing, positive)
+	addrs, err := lookupMarked(context.Background(), "failing.example", 1, everyAddress)
+	if err != nil || !reflect.DeepEqual(addrs, []netip.Addr{lookupTestV4}) {
+		t.Fatalf("addresses %v, error %v", addrs, err)
+	}
+	if asked := failing.questions("failing.example."); len(asked) != 2 {
+		t.Fatalf("%d queries to the server that failed, want one per family: %+v", len(asked), asked)
+	}
+}
+
+// mountsHelperEnv names the test that runs in the process with mounts of its
+// own.
+const mountsHelperEnv = "FUZEVPN_NETCONF_MOUNTS_HELPER"
+
+// inOwnMounts runs the rest of the test in a copy of the test program whose
+// mounts are its own. It returns false in the original.
+func inOwnMounts(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(mountsHelperEnv) == t.Name() {
+		if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (mounts of its own)")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(self, "-test.run=^"+t.Name()+"$", "-test.v")
+	child.Env = append(os.Environ(), mountsHelperEnv+"="+t.Name())
+	child.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS}
+	out, err := child.CombinedOutput()
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EINVAL) {
+		t.Skipf("no private mount namespace: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(string(out), "--- SKIP") {
+		t.Skipf("%s", out)
+	}
+	return false
+}
+
+// Only the name asked for is looked up, whatever the search list of the
+// network: a wildcard in that domain answers for a name its server refused,
+// and adds its own IPv6 address to a name that only has an IPv4 one.
+func TestLookupIgnoresTheSearchList(t *testing.T) {
+	if !inOwnMounts(t) {
+		return
+	}
+	configuration := filepath.Join(t.TempDir(), "resolv.conf")
+	if err := os.WriteFile(configuration, []byte("search corp.example\nnameserver 192.0.2.1\nnameserver 192.0.2.2\nnameserver 192.0.2.3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mount(configuration, "/etc/resolv.conf", "", unix.MS_BIND, ""); err != nil {
+		t.Skipf("/etc/resolv.conf cannot be replaced here: %v", err)
+	}
+	wildcard := []netip.Addr{netip.MustParseAddr("198.51.100.9"), netip.MustParseAddr("2001:db8:bad::9")}
+	network := func(answer dnsReply) *fakeDNS {
+		return startFakeDNS(t, func(q dnsQuestion) dnsReply {
+			if strings.HasSuffix(q.name, ".corp.example.") {
+				return dnsReply{addrs: wildcard}
+			}
+			return answer
+		})
+	}
+	public := startFakeDNS(t, func(dnsQuestion) dnsReply { return dnsReply{addrs: []netip.Addr{lookupTestV4}} })
+	for name, answer := range map[string]dnsReply{
+		"the name does not exist": {rcode: 3},
+		"the server fails":        {rcode: 2},
+		"no IPv6 address":         {addrs: []netip.Addr{lookupTestV4}},
+	} {
+		server := network(answer)
+		stubLookup(t, lookupPace{try: 3 * time.Second, tries: 2, grace: 500 * time.Millisecond}, nil, server, public)
+		addrs, err := Resolve(context.Background(), "api.vpn.example", 1)
+		if err != nil || !reflect.DeepEqual(addrs, []netip.Addr{lookupTestV4}) {
+			t.Errorf("%s: addresses %v, error %v", name, addrs, err)
+		}
+		if asked := server.questions("api.vpn.example.corp.example."); len(asked) != 0 {
+			t.Errorf("%s: the search list was used: %+v", name, asked)
+		}
 	}
 }
 

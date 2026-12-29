@@ -3,13 +3,16 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,33 +38,23 @@ func stubNft(t *testing.T, run func(script string) error) *[]string {
 	return &scripts
 }
 
-func tunnelPolicy() Policy {
-	p := basePolicy()
-	p.Phase = PhaseTunnel
-	p.Interface = "fuzevpn-wg"
-	p.TunnelAddresses = []netip.Addr{netip.MustParseAddr("10.66.0.5")}
-	return p
-}
-
-// nft prints the offending line of its input below the diagnostic. The
-// reverse path guard contains both physical and Stealth addresses and the
-// entry port. They must not be copied to the daemon's log on rejection.
+// nft prints the offending line of its input below the diagnostic. The policy
+// contains the physical addresses of this computer and the IPv6 Stealth
+// entries. They must not be copied to the daemon's log on rejection.
 func TestNftDoesNotEchoStealthRules(t *testing.T) {
 	saved := nftPaths
 	t.Cleanup(func() { nftPaths = saved })
 	nftPaths = []string{"/bin/sh"}
 	p := tunnelPolicy()
-	p.StealthReplies = []StealthReply{{
-		Source: netip.MustParseAddr("192.0.2.1"),
-		Entry:  netip.MustParseAddrPort("203.0.113.11:31451"),
-	}}
+	p.ReturnGuard.Sources = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	p.StealthEntries = []netip.AddrPort{netip.MustParseAddrPort("[2001:db8::11]:31451")}
 	// Reproduce nft's stderr format without changing any network namespace.
 	const diagnostic = "stdin:57:4-66: Error: Could not process rule: Operation not supported\n"
 	_, err := execNft(context.Background(), diagnostic+mustRender(t, p), "-c", "cat >&2; exit 1")
 	if err == nil || !strings.Contains(err.Error(), "Operation not supported") {
 		t.Fatal("lost the nft diagnostic")
 	}
-	for _, field := range []string{"192.0.2.1", "203.0.113.11", "31451"} {
+	for _, field := range []string{"192.0.2.1", "2001:db8::11", "31451"} {
 		if strings.Contains(err.Error(), field) {
 			t.Error("the nft error includes data from a Stealth rule")
 		}
@@ -102,12 +95,14 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 	arpTable := func(s string) bool { return strings.Contains(s, "table arp ") }
 	marking := func(s string) bool { return strings.Contains(s, "chain prerouting {") }
 	clamp := func(s string) bool { return strings.Contains(s, "maxseg size set") }
+	reject := func(s string) bool { return strings.Contains(s, " reject with ") }
 	for _, c := range []struct {
 		name                string
 		refuse              func(script string) bool
 		arp, marking, clamp bool
 		attempts            int
 		prepared, err       bool
+		ipv4Only            bool
 	}{
 		{name: "nothing refused", refuse: func(string) bool { return false }, arp: true, marking: true, clamp: true, attempts: 1},
 		{name: "MSS clamping", refuse: clamp, arp: true, marking: true, attempts: 2},
@@ -121,6 +116,9 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 		{name: "arp and marking", refuse: func(s string) bool { return arpTable(s) || marking(s) }, clamp: true, attempts: 7},
 		{name: "all three", refuse: func(s string) bool { return arpTable(s) || marking(s) || clamp(s) }, attempts: 8},
 		{name: "everything", refuse: func(string) bool { return true }, attempts: 8, err: true},
+		{name: "answers to refused IPv6", refuse: reject, arp: true, marking: true, clamp: true, attempts: 3, ipv4Only: true},
+		{name: "answers to refused IPv6, other protocol prepared", refuse: reject, arp: true, marking: true, clamp: true, attempts: 3, ipv4Only: true, prepared: true},
+		{name: "everything, IPv4-only tunnel", refuse: func(string) bool { return true }, attempts: 16, err: true, ipv4Only: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			scripts := stubNft(t, func(script string) error {
@@ -130,10 +128,8 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 				return nil
 			})
 			p := tunnelPolicy()
-			p.StealthReplies = []StealthReply{{
-				Source: netip.MustParseAddr("192.0.2.1"),
-				Entry:  netip.MustParseAddrPort("203.0.113.11:443"),
-			}}
+			p.TunnelIPv6 = !c.ipv4Only
+			p.ReturnGuard.Sources = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
 			if c.prepared {
 				p.Phase = PhasePrepared
 			}
@@ -154,7 +150,7 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 			// The table that blocks traffic is in every policy installed.
 			indexOf(t, last, "table inet fuzevpn {")
 			output := chain(t, last, "output")
-			indexOf(t, output, "ip saddr 192.0.2.1 ip daddr 203.0.113.11 tcp dport 443 drop")
+			indexOf(t, output, "ip saddr { 192.0.2.1 } drop")
 			indexOf(t, output, dnsBlock)
 			if !strings.HasSuffix(output, "\t\tdrop") || !strings.HasSuffix(chain(t, last, "forward"), "\t\tdrop") {
 				t.Fatal("fallback lost the kill switch")
@@ -181,6 +177,9 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 			if !c.clamp {
 				want |= reducedMSSClamp
 			}
+			if c.ipv4Only && !reject(last) {
+				want |= reducedReject
+			}
 			if got := reduced.Load(); got != want {
 				t.Errorf("reported as missing: %b, want %b", got, want)
 			}
@@ -190,7 +189,7 @@ func TestApplyGoesWithoutWhatTheSystemRefuses(t *testing.T) {
 	// drop.
 	scripts := stubNft(t, func(string) error { return refused })
 	p := tunnelPolicy()
-	p.WithoutARP, p.WithoutReplyMarking, p.WithoutMSSClamp = true, true, true
+	p.WithoutARP, p.WithoutReplyMarking, p.WithoutMSSClamp, p.WithoutReject = true, true, true, true
 	if err := Apply(context.Background(), p); err == nil || len(*scripts) != 1 {
 		t.Fatalf("reduced policy: error %v after %d runs, want one refusal", err, len(*scripts))
 	}
@@ -241,8 +240,8 @@ func TestRemoveDeletesBothTables(t *testing.T) {
 // namespace.
 const arpProbeChild = "FUZEVPN_ARP_PROBE_CHILD"
 
-// F-72: with the policy of the tunnel phase applied, the kernel of this
-// system answers no ARP for the IPv4 address of the tunnel on a physical
+// F-72: with the policy of a tunnel applied, in either phase, the kernel of
+// this system answers no ARP for the IPv4 address of the tunnel on a physical
 // interface, and sends none that names it, while the addresses of that
 // interface keep answering. Without the policy it does answer: that is the
 // leak. The interfaces and the tables only exist in a new network namespace
@@ -322,27 +321,40 @@ func TestTunnelAddressGetsNoARPAnswer(t *testing.T) {
 	if reduced.Load() != 0 {
 		t.Fatalf("policy applied without a part of it (%d): the kernel or nft of this system refuses the full form", reduced.Load())
 	}
-	for _, sender := range []netip.Addr{unspecified, neighbour} {
-		if probe(sender, tunnelAddr) {
-			t.Errorf("ARP answer for the tunnel address to a request from %s", sender)
+	hidden := func() {
+		t.Helper()
+		for _, sender := range []netip.Addr{unspecified, neighbour} {
+			if probe(sender, tunnelAddr) {
+				t.Errorf("%s phase: ARP answer for the tunnel address to a request from %s", p.Phase, sender)
+			}
+		}
+		if !probe(neighbour, hostAddr) {
+			t.Errorf("%s phase: the address of the physical interface no longer answers ARP", p.Phase)
 		}
 	}
-	if !probe(neighbour, hostAddr) {
-		t.Error("the address of the physical interface no longer answers ARP")
-	}
+	hidden()
 
-	// Outside the tunnel phase nothing is filtered any more.
+	// A connection of the other protocol is prepared: the tunnel is still
+	// there.
 	p.Phase = PhasePrepared
 	if err := Apply(context.Background(), p); err != nil {
 		t.Fatalf("policy refused: %v", err)
 	}
+	hidden()
+
+	// Without a tunnel nothing is filtered any more.
+	guarded := p.TunnelAddresses
+	p.TunnelAddresses = nil
+	if err := Apply(context.Background(), p); err != nil {
+		t.Fatalf("policy refused: %v", err)
+	}
 	if out, err := exec.Command("nft", "list", "tables").CombinedOutput(); err != nil || strings.Contains(string(out), "table arp") {
-		t.Fatalf("arp table left in the prepared phase: %v\n%s", err, out)
+		t.Fatalf("arp table left without a tunnel: %v\n%s", err, out)
 	}
 	if !probe(unspecified, tunnelAddr) {
-		t.Error("ARP still filtered in the prepared phase")
+		t.Error("ARP still filtered without a tunnel")
 	}
-	p.Phase = PhaseTunnel
+	p.Phase, p.TunnelAddresses = PhaseTunnel, guarded
 	if err := Apply(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
@@ -403,6 +415,171 @@ func arpProber(t *testing.T, name string) func(sender, target netip.Addr) bool {
 			arp := buffer[14:n]
 			// An answer naming target as its sender.
 			if binary.BigEndian.Uint16(arp[6:8]) == 2 && netip.AddrFrom4([4]byte(arp[14:18])) == target {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// multicastProbeChild names the variable that makes
+// TestNeighboursFindThisComputerBehindAFilteringSwitch do its work: it is set
+// in the copy the test starts in a new, empty network namespace.
+const multicastProbeChild = "FUZEVPN_MULTICAST_PROBE_CHILD"
+
+// A switch that filters multicast (MLD snooping) forwards the neighbour
+// solicitations for an address only to the computers that report its group
+// when it asks, every few minutes. With the kill switch on, in either phase,
+// this computer must keep reporting it, or no other can open an IPv6
+// connection to it any more. A bridge stands for the switch, with intervals of
+// a few seconds at most. The interfaces and the tables only exist in a new
+// network namespace (unshare -n), never in the network of the computer running
+// the test. Needs root, nft, unshare, ip and the bridge module.
+func TestNeighboursFindThisComputerBehindAFilteringSwitch(t *testing.T) {
+	if os.Getenv(multicastProbeChild) != "1" {
+		if os.Geteuid() != 0 {
+			t.Skip("needs root")
+		}
+		if !Available() {
+			t.Skip("needs nft")
+		}
+		unshare, err := exec.LookPath("unshare")
+		if err != nil {
+			t.Skip("needs unshare")
+		}
+		if _, err := exec.LookPath("ip"); err != nil {
+			t.Skip("needs ip")
+		}
+		cmd := exec.Command(unshare, "-n", os.Args[0], "-test.run", "^TestNeighboursFindThisComputerBehindAFilteringSwitch$", "-test.v", "-test.count=1")
+		cmd.Env = append(os.Environ(), multicastProbeChild+"=1")
+		out, err := cmd.CombinedOutput()
+		if strings.Contains(string(out), "--- SKIP") {
+			t.Skipf("%s", out)
+		}
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestNeighboursFindThisComputerBehindAFilteringSwitch") {
+			t.Fatalf("in a new network namespace: %v\n%s", err, out)
+		}
+		return
+	}
+
+	const (
+		host, neighbour = "fz-mld-host", "fz-mld-peer"
+		address         = "2001:db8:90::1"
+	)
+	ip := func(args ...string) error {
+		out, err := exec.Command("ip", args...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("ip %s: %w: %s", strings.Join(args, " "), err, out)
+		}
+		return nil
+	}
+	// Hundredths of a second.
+	if err := ip("link", "add", "fz-mld-switch", "type", "bridge", "mcast_snooping", "1",
+		"mcast_query_interval", "50", "mcast_query_response_interval", "20", "mcast_startup_query_interval", "50",
+		"mcast_membership_interval", "150"); err != nil {
+		t.Skipf("no bridge that filters multicast here: %v", err)
+	}
+	for _, args := range [][]string{
+		// Alone: the bridge filters after the response interval it has then.
+		{"link", "set", "fz-mld-switch", "type", "bridge", "mcast_querier", "1"},
+		{"link", "add", host, "type", "veth", "peer", "name", "fz-mld-port1"},
+		{"link", "add", neighbour, "type", "veth", "peer", "name", "fz-mld-port2"},
+		{"link", "set", "fz-mld-port1", "master", "fz-mld-switch"},
+		{"link", "set", "fz-mld-port2", "master", "fz-mld-switch"},
+		{"addr", "add", address + "/64", "dev", host, "nodad"},
+		{"link", "set", "lo", "up"},
+		{"link", "set", "fz-mld-switch", "up"},
+		{"link", "set", "fz-mld-port1", "up"},
+		{"link", "set", "fz-mld-port2", "up"},
+		{"link", "set", host, "up"},
+		{"link", "set", neighbour, "up"},
+	} {
+		if err := ip(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found := neighbourProber(t, neighbour, netip.MustParseAddr(address))
+	within := func(want bool) bool {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if found() == want {
+				return true
+			}
+		}
+		return false
+	}
+	nft := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("nft", args...).CombinedOutput(); err != nil {
+			t.Fatalf("nft %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	for name, p := range map[string]Policy{
+		"before the tunnel": {Phase: PhasePrepared, KillSwitch: true, DNSProtection: true, Mark: 0x6675},
+		"tunnel":            {Phase: PhaseTunnel, Interface: "fuzevpn-mld", KillSwitch: true, DNSProtection: true, Mark: 0x6675},
+	} {
+		if err := Apply(context.Background(), p); err != nil {
+			t.Fatalf("policy refused: %v", err)
+		}
+		// Once the switch has forgotten the group, only a report brings the
+		// solicitations back.
+		nft("add table ip6 fz_mld; add chain ip6 fz_mld out { type filter hook output priority -10; policy accept; }; " +
+			"add rule ip6 fz_mld out icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } drop")
+		if !within(false) {
+			t.Fatalf("%s: the switch forwards the solicitations without any report: this test proves nothing", name)
+		}
+		nft("delete table ip6 fz_mld")
+		if !within(true) {
+			t.Errorf("%s: no neighbour finds this computer any more: its reports to the switch are blocked", name)
+		}
+	}
+}
+
+// neighbourProber returns a function that writes, on the named interface, the
+// solicitation of a neighbour that looks for target, and reports whether an
+// answer came.
+func neighbourProber(t *testing.T, name string, target netip.Addr) func() bool {
+	t.Helper()
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The protocol of a packet socket is in network byte order.
+	const protocol = (unix.ETH_P_IPV6&0xff)<<8 | unix.ETH_P_IPV6>>8
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(protocol))
+	if err != nil {
+		t.Fatalf("packet socket: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	link := &unix.SockaddrLinklayer{Protocol: protocol, Ifindex: iface.Index, Halen: 6}
+	if err := unix.Bind(fd, link); err != nil {
+		t.Fatalf("packet socket: %v", err)
+	}
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 50_000}); err != nil {
+		t.Fatal(err)
+	}
+
+	sender, wanted := netip.MustParseAddr("fe80::77").As16(), target.As16()
+	group := netip.MustParseAddr("ff02::1:ff00:0").As16()
+	copy(group[13:], wanted[13:])
+	message := []byte{135, 0, 0, 0, 0, 0, 0, 0} // neighbour solicitation
+	message = append(message, wanted[:]...)
+	message = append(message, 1, 1) // the hardware address of the sender
+	message = append(message, iface.HardwareAddr...)
+	pseudo := slices.Concat(sender[:], group[:], []byte{0, 0, 0, byte(len(message)), 0, 0, 0, unix.IPPROTO_ICMPV6}, message)
+	binary.BigEndian.PutUint16(message[2:], internetChecksum(pseudo))
+	frame := slices.Concat([]byte{0x33, 0x33}, group[12:], iface.HardwareAddr, []byte{0x86, 0xdd},
+		[]byte{0x60, 0, 0, 0, 0, byte(len(message)), unix.IPPROTO_ICMPV6, 255}, sender[:], group[:], message)
+	return func() bool {
+		t.Helper()
+		if err := unix.Sendto(fd, frame, 0, link); err != nil {
+			t.Fatalf("neighbour solicitation: %v", err)
+		}
+		buffer := make([]byte, 256)
+		for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); {
+			n, _, err := unix.Recvfrom(fd, buffer, 0)
+			// An advertisement (136) of target.
+			if err == nil && n >= 14+40+24 && buffer[14+6] == unix.IPPROTO_ICMPV6 && buffer[14+40] == 136 &&
+				bytes.Equal(buffer[14+40+8:14+40+24], wanted[:]) {
 				return true
 			}
 		}
@@ -570,9 +747,9 @@ func TestTunnelSegmentsFitOnThisKernel(t *testing.T) {
 
 	// The routes send traffic into a new tunnel before the protection is
 	// promoted: the prepared phase already clamps, with every option off.
-	// TunnelIPv6 only lifts the block of IPv6 outside a tunnel, which would
+	// The inclusion only lifts the block of IPv6 outside a tunnel, which would
 	// drop the IPv6 SYN before it reaches the clamp.
-	if err := Apply(context.Background(), Policy{Phase: PhasePrepared, Mark: 0x6675, TunnelIPv6: true}); err != nil {
+	if err := Apply(context.Background(), Policy{Phase: PhasePrepared, Mark: 0x6675, Split: SplitInclude}); err != nil {
 		t.Fatalf("prepared policy refused: %v", err)
 	}
 	if announced, sent := connect(server4, 0, 1460); announced != TunnelMSS4 || sent != TunnelMSS4 {
@@ -583,7 +760,7 @@ func TestTunnelSegmentsFitOnThisKernel(t *testing.T) {
 	}
 
 	p := Policy{Phase: PhaseTunnel, KillSwitch: true, DNSProtection: true, WebRTCProtection: true, Mark: 0x6675,
-		Interface: tunnel, TunnelAddresses: []netip.Addr{client4, client6}, TunnelDNS: []netip.Addr{netip.MustParseAddr("10.64.0.1")}}
+		Interface: tunnel, TunnelIPv6: true, TunnelAddresses: []netip.Addr{client4, client6}, TunnelDNS: []netip.Addr{netip.MustParseAddr("10.64.0.1")}}
 	if err := Apply(context.Background(), p); err != nil {
 		t.Fatalf("policy refused: %v", err)
 	}

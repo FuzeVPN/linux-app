@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -218,7 +220,8 @@ func TestPersistentTransportFailureKeepsItsType(t *testing.T) {
 }
 
 // The first attempt has the normal HTTP timeout. A server that stalls on
-// the second request must not keep the command waiting another minute.
+// the second request must not keep the command waiting another minute. The
+// refusal it gave before stays the outcome.
 func TestTransientBudgetIncludesWaitingForTheRetryResponse(t *testing.T) {
 	fastTransientRetries(t)
 	transientBudget = 500 * time.Millisecond
@@ -236,8 +239,241 @@ func TestTransientBudgetIncludesWaitingForTheRetryResponse(t *testing.T) {
 	})
 	started := time.Now()
 	_, err := c.Devices(t.Context())
-	if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 2 || time.Since(started) > 2*time.Second {
+	var refusal *Error
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadGateway || refusal.attempts != 2 ||
+		calls.Load() != 2 || time.Since(started) > 2*time.Second {
 		t.Fatalf("got %v after %d attempts in %v", err, calls.Load(), time.Since(started))
+	}
+}
+
+// The API that answered 503 is reached: later attempts cut by the network
+// do not turn its refusal into an unreachable API. An answer that comes
+// after the refusal replaces it, and the cancellation of the caller stays
+// what it is.
+func TestRefusalSurvivesLaterAttemptsWithoutAnAnswer(t *testing.T) {
+	fastTransientRetries(t)
+	cut := func(w http.ResponseWriter) {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			conn.Close()
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		answers []int // 0 cuts the connection.
+		status  int   // 0: no refusal kept.
+	}{
+		{"cut after a refusal", []int{503, 0, 0}, 503},
+		{"cut, refused, cut", []int{0, 502, 0}, 502},
+		{"a later answer replaces it", []int{503, 0, 403}, 403},
+		{"never answered", []int{0, 0, 0}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				status := tc.answers[calls.Add(1)-1]
+				if status == 0 {
+					cut(w)
+					return
+				}
+				// The HTTP library replays a read by itself when a reused
+				// connection closes: every attempt dials here.
+				w.Header().Set("Connection", "close")
+				w.WriteHeader(status)
+			})
+			_, err := c.Locations(t.Context())
+			var refusal *Error
+			if errors.As(err, &refusal) != (tc.status != 0) || calls.Load() != 3 {
+				t.Fatalf("got %v after %d requests", err, calls.Load())
+			}
+			if tc.status != 0 && (refusal.Status != tc.status || refusal.attempts != 3) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var calls atomic.Int32
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		cancel()
+		<-r.Context().Done()
+	})
+	if _, err := c.Locations(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation: got %v", err)
+	}
+}
+
+// A refusal that ends a write proves that nothing was done only when every
+// request of it that was sent got one.
+func TestRefusalAfterALostWriteLeavesADoubt(t *testing.T) {
+	fastTransientRetries(t)
+	register := func(c *Client) error {
+		_, err := c.RegisterDevice(t.Context(), "name", "key", "loc", nil)
+		return err
+	}
+	move := func(c *Client) error { return c.MigrateDevice(t.Context(), "dev-1", "a", "b") }
+	for _, tc := range []struct {
+		name string
+		call func(*Client) error
+		// "cut": the answer is lost; "short": it is not complete;
+		// "unreachable", only first: no connection.
+		answers []string
+		want    bool
+	}{
+		{"refused", register, []string{"409 server_full"}, false},
+		{"limited, then refused", register, []string{"429 rate_limited", "409 server_full"}, false},
+		{"never sent, then refused", register, []string{"unreachable", "409 server_full"}, false},
+		{"no capacity", register, []string{"503 node_unavailable"}, false},
+		{"server failure", register, []string{"503 internal_error", "503 internal_error", "503 internal_error"}, true},
+		{"server failure, then refused", register, []string{"500 server_error", "409 server_full"}, true},
+		{"server failure, then cut", register, []string{"503 server_error", "cut", "cut"}, true},
+		{"limited, then cut", register, []string{"429 rate_limited", "cut", "cut"}, true},
+		{"cut, then limited", register, []string{"cut", "429 "}, true},
+		{"cut, session renewed, refused", register, []string{"cut", "401 unauthorized", "409 server_full"}, true},
+		{"cut, session refused", register, []string{"cut", "401 unauthorized", "401 unauthorized"}, true},
+		{"incomplete", register, []string{"short"}, true},
+		{"move refused", move, []string{"409 device_location_locked"}, false},
+		{"move, server failure", move, []string{"503 internal_error"}, true},
+		{"read", func(c *Client) error { _, err := c.Devices(t.Context()); return err }, []string{"cut", "403 forbidden"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				answer := tc.answers[calls.Add(1)-1]
+				w.Header().Set("Connection", "close")
+				switch answer {
+				case "cut":
+					panic(http.ErrAbortHandler)
+				case "short":
+					cutAnswer(w, http.StatusConflict)
+					return
+				}
+				code, name, _ := strings.Cut(answer, " ")
+				status, _ := strconv.Atoi(code)
+				if name == "rate_limited" {
+					w.Header().Set("Retry-After", "0")
+				}
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, `{"error":"`+name+`"}`)
+			})
+			c.Token = "session"
+			c.Renew = func(context.Context, string) (string, error) { return "renewed", nil }
+			if tc.answers[0] == "unreachable" {
+				reachable := c.BaseURL
+				closed, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.BaseURL = "http://" + closed.Addr().String()
+				closed.Close()
+				calls.Add(1)
+				c.BeforeRetry = func(context.Context) error { c.BaseURL = reachable; return nil }
+			}
+			err := tc.call(c)
+			if err == nil || int(calls.Load()) != len(tc.answers) {
+				t.Fatalf("got %v after %d requests", err, calls.Load())
+			}
+			if Unsettled(err) != tc.want {
+				t.Fatalf("doubt %v on %v", !tc.want, err)
+			}
+		})
+	}
+}
+
+// cutAnswer announces a longer body than it sends, then closes.
+func cutAnswer(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Length", "500")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, `{"locations":[`)
+}
+
+// A successful answer cut while its body is read is a transport failure: a
+// read is sent again, and a cut that persists keeps its cause and shows as
+// interrupted. A request that may not be replayed is not sent again, and
+// its outcome stays unknown (Incomplete).
+func TestAnswerCutWhileItIsRead(t *testing.T) {
+	fastTransientRetries(t)
+	var calls atomic.Int32
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			cutAnswer(w, http.StatusOK)
+			return
+		}
+		_, _ = io.WriteString(w, `{"locations":[]}`)
+	})
+	if _, err := c.Locations(t.Context()); err != nil || calls.Load() != 2 {
+		t.Fatalf("got %v after %d requests", err, calls.Load())
+	}
+
+	calls.Store(0)
+	c, _ = testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		status := http.StatusOK
+		if strings.HasSuffix(r.URL.Path, "/profiles/openvpn/renew") {
+			status = http.StatusCreated
+		}
+		cutAnswer(w, status)
+	})
+	_, err := c.Locations(t.Context())
+	var failure *Error
+	if !errors.As(err, &failure) || !failure.Interrupted() || !errors.Is(err, io.ErrUnexpectedEOF) || calls.Load() != 3 ||
+		!strings.Contains(err.Error(), "after 3 attempts") {
+		t.Fatalf("got %v after %d requests", err, calls.Load())
+	}
+	calls.Store(0)
+	_, err = c.OpenVPNProfile(t.Context(), "private-device", "csr", nil, true)
+	if !errors.As(err, &failure) || failure.Status != http.StatusCreated || !failure.Incomplete || calls.Load() != 1 ||
+		strings.Contains(err.Error(), "private-device") {
+		t.Fatalf("got %v after %d requests", err, calls.Load())
+	}
+
+	// A body beyond the limit was received: it is invalid, not cut.
+	c, _ = testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat(" ", 1<<20+1))
+	})
+	if _, err := c.Locations(t.Context()); !errors.As(err, &failure) || failure.Interrupted() || !IsCode(err, "invalid_api_response") {
+		t.Fatalf("oversized body: got %v", err)
+	}
+}
+
+// The system resolver, used while no protection is in place, may fail for a
+// moment after a change of network. A name it does not know is an answer.
+func TestTemporaryResolverFailureIsRepeated(t *testing.T) {
+	fastTransientRetries(t)
+	api := startStalledAPI(t)
+	saved := lookupHost
+	t.Cleanup(func() { lookupHost = saved })
+	for _, tc := range []struct {
+		name    string
+		failure net.DNSError
+		repeats bool
+	}{
+		{"server failure", net.DNSError{Err: "server misbehaving", IsTemporary: true}, true},
+		{"timeout", net.DNSError{Err: "i/o timeout", IsTimeout: true}, true},
+		{"unknown name", net.DNSError{Err: "no such host", IsNotFound: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lookups atomic.Int32
+			lookupHost = func(context.Context, string) ([]string, error) {
+				if lookups.Add(1) == 1 {
+					return nil, &tc.failure
+				}
+				return []string{stalledAPIAnswering}, nil
+			}
+			c := api.client(t, func(context.Context) ([]string, error) { return nil, nil })
+			_, err := c.Me(t.Context())
+			want := int32(1)
+			if tc.repeats {
+				want = 2
+			}
+			if (err == nil) != tc.repeats || lookups.Load() != want {
+				t.Fatalf("got %v after %d lookups", err, lookups.Load())
+			}
+		})
 	}
 }
 

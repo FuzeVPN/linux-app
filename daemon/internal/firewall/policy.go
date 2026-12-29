@@ -14,20 +14,22 @@
 //     way the request came; only unicast requests received from a network
 //     other than loopback, a tunnel or a local bridge, whose source is
 //     routed back through the interface they arrived on, never an ICMP
-//     error, see renderMarking). Block direct use of Stealth's reverse
-//     paths by other traffic before allowing the private subnets of the
-//     local container and VM bridges through their bridge;
-//  2. once the tunnel exists, DNS (53, 853) only to the VPN DNS servers and
-//     only through the tunnel, LLMNR and mDNS (5355, 5353) never outside it
-//     unless local network access is allowed, whatever the options; then
-//     the tunnel interface;
-//  3. the API addresses (TCP 443, only for the sockets of root and of the
-//     protection owner) needed to enroll before the tunnel exists;
+//     error, see renderMarking); then the private subnets of the local
+//     container and VM bridges through their bridge;
+//  2. as long as a tunnel holds the routes, IPv6 that it does not carry is
+//     refused with an answer; once it is the one of the protection, DNS
+//     (53, 853) only to the VPN DNS servers and only through the tunnel,
+//     LLMNR and mDNS (5355, 5353) never outside it unless local network
+//     access is allowed, whatever the options; then the tunnel interface;
+//  3. before the tunnel exists, or while its routes leave the API outside
+//     (APIDirect), the API addresses needed to enroll (TCP 443, only for the
+//     sockets of root and of the protection owner);
 //  4. DHCP towards private, shared (100.64.0.0/10) and broadcast
 //     destinations for the accounts of the DHCP clients only, never through
-//     a tunnel, and IPv6 neighbour discovery, so the physical link stays
-//     usable, and before the tunnel exists NTP and NTS-KE for the accounts
-//     of the time daemons only;
+//     a tunnel, the answers of the DHCP servers of this computer to the
+//     clients of a connection it shares, and IPv6 neighbour discovery, so the
+//     physical link stays usable, and before the tunnel exists NTP and NTS-KE
+//     for the accounts of the time daemons only;
 //  5. DNS (53, 853) outside the tunnel is dropped when the kill switch or DNS
 //     protection is on. This precedes every exception below;
 //  6. the VPN server endpoints, unless their whole transport carries the
@@ -35,15 +37,22 @@
 //     no other process may use the address and port of the server. Placed
 //     after step 5 (and step 2), a server on port 53 never opens DNS;
 //  7. local network (only when allowed, exclusion mode) and excluded ranges;
-//  8. IPv6 outside the tunnel when the tunnel does not carry IPv6;
-//  9. UDP outside the tunnel (WebRTC protection) when the kill switch is off;
-//  10. everything else when the kill switch is on.
+//  8. what belongs to the tunnel, sent from a physical address that has a
+//     direct route for its strict reverse path filter (ReturnGuard);
+//  9. IPv6 outside the tunnel when the tunnel does not carry IPv6;
+//  10. UDP outside the tunnel (WebRTC protection) when the kill switch is off;
+//  11. everything else when the kill switch is on.
 //
-// The forward chain applies the kill switch to containers, virtual machines
-// and shared connections: their traffic to public addresses must use the
-// tunnel. Connections opened from the VPN side are refused in both input and
-// forward directions, and the addresses of the tunnel are only reachable
-// through the tunnel or from this computer.
+// In inclusion mode, steps 9 to 11 do not apply: with the kill switch, the
+// listed ranges alone are dropped outside the tunnel.
+//
+// The forward chain applies the DNS block (kill switch or DNS protection) and
+// the kill switch to containers, virtual machines and shared connections:
+// with the kill switch, their traffic to public addresses must use the
+// tunnel (renderForward). Whatever the options, connections opened from the
+// VPN side are refused in both input and forward directions, and the
+// addresses of the tunnel are only reachable through the tunnel or from this
+// computer.
 //
 // Whatever the options and the phase, the maximum segment size announced by
 // TCP connections crossing a tunnel is lowered so that their packets fit in
@@ -54,7 +63,9 @@ package firewall
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,6 +118,49 @@ type Bridge struct {
 	Prefixes []netip.Prefix
 }
 
+// UplinkBridge is a bridge through which this computer reaches a network: a
+// physical port is attached to it, or a route leads outside through it. The
+// virtual machines attached to it are hosts of that network. MAC is the
+// address of the bridge itself, by which its hosts send this computer the
+// packets it routes.
+type UplinkBridge struct {
+	Name string
+	MAC  string
+}
+
+// Flow is a TCP connection or a connected UDP socket of this computer.
+type Flow struct {
+	Local, Remote netip.AddrPort
+}
+
+func (f Flow) valid() bool {
+	for _, end := range []netip.AddrPort{f.Local, f.Remote} {
+		if !end.Addr().IsValid() || end.Addr().Zone() != "" || end.Port() == 0 {
+			return false
+		}
+	}
+	return f.Local.Addr().Unmap().BitLen() == f.Remote.Addr().Unmap().BitLen()
+}
+
+// OpenFlows are the connections this computer already had when connection
+// tracking may not have followed them: before the table was installed, or,
+// for UDP, once their entry expired. Tracking then takes the first packet it
+// sees for the one that opened the connection, whoever sends it. The sockets
+// tell what it cannot (see renderMarking).
+type OpenFlows struct {
+	// InboundTCP are the connections received by a listening port of this
+	// computer, OutboundTCP and OutboundUDP those it opened itself.
+	InboundTCP, OutboundTCP, OutboundUDP []Flow
+	// UDPKnown tells that OutboundUDP holds every connected UDP socket.
+	// While it is false, no UDP packet marks a connection, except towards a
+	// published port.
+	UDPKnown bool
+	// UDPUnread tells that the sockets could not be read at all: whatever UDP
+	// connection is already marked, except towards a published port, may be
+	// one this computer opened, and loses its mark.
+	UDPUnread bool
+}
+
 // Endpoint is a VPN server transport address.
 type Endpoint struct {
 	Addr     netip.Addr
@@ -114,22 +168,40 @@ type Endpoint struct {
 	Protocol string // "udp" or "tcp"
 }
 
-// StealthReply identifies the reverse lookup of a TCP reply to the
-// Stealth engine. Source is the local IPv4 address of the physical link.
-// The routing rule for this tuple must never grant an output exception.
-type StealthReply struct {
-	Source netip.Addr
-	Entry  netip.AddrPort
+// ReturnGuard is the traffic the routing would let out of the tunnel for the
+// sake of a strict reverse path filter: each source, a physical IPv4 address of
+// this computer, has a route outside for UID 0. Unmarked packets from a source
+// to the destinations, or to any address when there are none, belong to the
+// tunnel and are dropped.
+type ReturnGuard struct {
+	Sources      []netip.Addr
+	Destinations []netip.Prefix
 }
 
-func (s StealthReply) Valid() bool {
-	dst := s.Entry.Addr()
-	return s.Source.Is4() && s.Source.IsGlobalUnicast() &&
-		dst.Is4() && dst.IsGlobalUnicast() && dst != s.Source && s.Entry.Port() != 0
+// Union covers the traffic of both guards.
+func (g ReturnGuard) Union(other ReturnGuard) ReturnGuard {
+	if len(g.Sources) == 0 {
+		return other
+	}
+	if len(other.Sources) == 0 {
+		return g
+	}
+	union := ReturnGuard{Sources: append(append([]netip.Addr(nil), g.Sources...), other.Sources...)}
+	if len(g.Destinations) > 0 && len(other.Destinations) > 0 {
+		union.Destinations = append(append([]netip.Prefix(nil), g.Destinations...), other.Destinations...)
+	}
+	return union.normalized()
 }
 
-func (s StealthReply) match() string {
-	return fmt.Sprintf("ip saddr %s ip daddr %s tcp dport %d", s.Source, s.Entry.Addr(), s.Entry.Port())
+// Equal reports whether both guards cover the same traffic.
+func (g ReturnGuard) Equal(other ReturnGuard) bool {
+	g, other = g.normalized(), other.normalized()
+	return slices.Equal(g.Sources, other.Sources) && slices.Equal(g.Destinations, other.Destinations)
+}
+
+func (g ReturnGuard) normalized() ReturnGuard {
+	sources, _ := splitAddrs(g.Sources)
+	return ReturnGuard{Sources: sources, Destinations: NormalizePrefixes(g.Destinations)}
 }
 
 // Policy is everything the rendered table depends on.
@@ -138,15 +210,25 @@ type Policy struct {
 	KillSwitch       bool
 	DNSProtection    bool
 	WebRTCProtection bool
-	Interface        string // tunnel interface, used in PhaseTunnel
-	TunnelIPv6       bool   // the tunnel carries IPv6
-	Endpoints        []Endpoint
-	APIAddresses     []netip.Addr
-	Mark             uint32
-	Split            SplitMode
-	SplitRanges      []netip.Prefix
-	AllowLAN         bool     // only honoured with SplitExclude
-	LocalBridges     []Bridge // container and VM bridges of this computer
+	// Interface is the tunnel that holds the routes, whatever the phase: it
+	// stays while a connection of the other protocol is prepared. It is
+	// accepted in PhaseTunnel only. TunnelIPv6 tells that it carries IPv6.
+	Interface    string
+	TunnelIPv6   bool
+	Endpoints    []Endpoint
+	APIAddresses []netip.Addr
+	Mark         uint32
+	Split        SplitMode
+	SplitRanges  []netip.Prefix
+	AllowLAN     bool     // only honoured with SplitExclude
+	LocalBridges []Bridge // container and VM bridges of this computer
+	// UplinkBridges are the other bridges. Only the frames they carry
+	// between their own hosts are accepted, never what this computer sends
+	// or routes through them.
+	UplinkBridges []UplinkBridge
+	// OpenFlows are the connections the marking of incoming ones must not
+	// mistake, in both directions.
+	OpenFlows OpenFlows
 	// WithoutReplyMarking omits the marking of incoming connections, for
 	// kernels or nft versions without inet route chains or fib.
 	WithoutReplyMarking bool
@@ -159,10 +241,14 @@ type Policy struct {
 	// that cannot rewrite TCP options: the protection must not be refused
 	// because of it.
 	WithoutMSSClamp bool
-	// TunnelAddresses are the addresses of the tunnel interface. In
-	// PhaseTunnel, packets to them are dropped unless they arrive through a
-	// tunnel or from this computer, and so is the ARP that would tell a
-	// physical network which IPv4 address the tunnel uses.
+	// WithoutReject drops the IPv6 a tunnel does not carry instead of
+	// answering, for kernels without the nftables reject statement.
+	WithoutReject bool
+	// TunnelAddresses are the addresses of the tunnel interface, as long as it
+	// may hold them, whatever the phase: a tunnel stays while a connection of
+	// the other protocol is prepared. Packets to them are dropped unless they
+	// arrive through a tunnel or from this computer, and so is the ARP that
+	// would tell a physical network which IPv4 address the tunnel uses.
 	TunnelAddresses []netip.Addr
 	// TunnelDNS are the DNS servers of the VPN. In PhaseTunnel they are the
 	// only DNS servers this computer may query, and only through the tunnel.
@@ -178,9 +264,22 @@ type Policy struct {
 	// for OpenVPN: with data channel offload the kernel sends the data
 	// packets without the mark of the control socket.
 	EndpointsMarked bool
+	// UnmarkedEndpoints are servers whose tunnel still runs while the
+	// protection already belongs to a protocol that marks its transport:
+	// OpenVPN, until the WireGuard connection being prepared replaces it.
+	// Their address and port stay an exception whatever EndpointsMarked is.
+	UnmarkedEndpoints []Endpoint
+	// MarkedEndpoints are the opposite case: the server of a WireGuard tunnel
+	// that runs until the OpenVPN connection being prepared replaces it. Like
+	// StealthEntries, no exception is rendered for them.
+	MarkedEndpoints []Endpoint
 	// APIUIDs are the accounts whose sockets may reach APIAddresses, in
 	// addition to root: the API exception is not open to every process.
 	APIUIDs []uint32
+	// APIDirect keeps the exception of APIAddresses in PhaseTunnel: the
+	// routes of the tunnel leave the API outside it, and the options block
+	// what is outside.
+	APIDirect bool
 	// DHCPClientUIDs are the accounts of the DHCP clients (systemd-networkd,
 	// dhcpcd), in addition to root (NetworkManager, dhclient): the DHCP
 	// exception is not open to every process able to bind port 68 or 546.
@@ -191,9 +290,19 @@ type Policy struct {
 	// any other local process could otherwise have its packets carried to
 	// the server without the credentials of the entries.
 	StealthPort uint16
-	// StealthReplies is guarded as long as the corresponding routing
-	// rules can exist, including transitions through PhasePrepared.
-	StealthReplies []StealthReply
+	// StealthEntries are the TCP addresses the Stealth engine connects to.
+	// Like Endpoints, their IPv6 answers must pass the reverse path filter of
+	// the system (renderMarking); no exception is rendered for them.
+	StealthEntries []netip.AddrPort
+	// ReturnGuard is rendered as long as the routing rules it stands for can
+	// exist, whatever the phase.
+	ReturnGuard ReturnGuard
+	// SharedInterfaces are the interfaces, other than the local bridges, of
+	// the networks this computer may serve: they hold a private address and
+	// no route leaves by them. DHCPServerUIDs are the accounts of its DHCP
+	// servers, in addition to root, which may answer the clients there.
+	SharedInterfaces []string
+	DHCPServerUIDs   []uint32
 }
 
 // LocalNetworks is the fixed list of non-routable ranges reachable when local
@@ -240,6 +349,15 @@ var dhcpServers4 = []netip.Prefix{
 	netip.MustParsePrefix("255.255.255.255/32"),
 }
 
+// dhcpClients4 are the destinations of a DHCPv4 server: broadcast, and the
+// private address it gives a client.
+var dhcpClients4 = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+}
+
 // bridgeLinkScope are the destinations accepted through a local bridge
 // besides its subnets: what never leaves the link. The DHCP server and the
 // router advertisements of a virtual network (dnsmasq, radvd) answer the
@@ -264,7 +382,7 @@ func (p Policy) validate() error {
 	if p.Phase != PhasePrepared && p.Phase != PhaseTunnel {
 		return fmt.Errorf("invalid phase %q", p.Phase)
 	}
-	if p.Phase == PhaseTunnel && (!validInterfaceName(p.Interface) || !strings.HasPrefix(p.Interface, "fuzevpn-")) {
+	if (p.Phase == PhaseTunnel || p.Interface != "") && (!validInterfaceName(p.Interface) || !strings.HasPrefix(p.Interface, "fuzevpn-")) {
 		return fmt.Errorf("invalid interface name")
 	}
 	for _, bridge := range p.LocalBridges {
@@ -277,16 +395,51 @@ func (p Policy) validate() error {
 			}
 		}
 	}
+	for _, bridge := range p.UplinkBridges {
+		if !SafeBridgeName(bridge.Name) {
+			return fmt.Errorf("invalid bridge name")
+		}
+		if mac, err := net.ParseMAC(bridge.MAC); err != nil || len(mac) != 6 || mac.String() != bridge.MAC {
+			return fmt.Errorf("invalid bridge address")
+		}
+	}
+	for _, set := range p.OpenFlows.sets() {
+		for _, flow := range set.flows {
+			if !flow.valid() {
+				return fmt.Errorf("invalid open connection")
+			}
+		}
+	}
 	// Only plain addresses reach the script: a zone (fe80::1%eth0) or an
 	// invalid value is refused rather than rendered.
-	for _, e := range p.Endpoints {
+	for _, e := range slices.Concat(p.Endpoints, p.UnmarkedEndpoints, p.MarkedEndpoints) {
 		if !e.Addr.IsValid() || e.Addr.Zone() != "" || e.Port == 0 {
 			return fmt.Errorf("invalid endpoint")
 		}
 	}
-	for _, s := range p.StealthReplies {
-		if !s.Valid() || p.Mark == 0 {
-			return fmt.Errorf("invalid Stealth reverse path guard")
+	for _, e := range p.StealthEntries {
+		if !e.Addr().IsValid() || e.Addr().Zone() != "" || e.Port() == 0 {
+			return fmt.Errorf("invalid Stealth entry")
+		}
+	}
+	for _, a := range p.ReturnGuard.Sources {
+		if !a.Is4() || a.IsUnspecified() {
+			return fmt.Errorf("invalid physical address")
+		}
+	}
+	for _, r := range p.ReturnGuard.Destinations {
+		if !r.IsValid() || r.Addr().Zone() != "" {
+			return fmt.Errorf("invalid guarded range")
+		}
+	}
+	for _, name := range p.SharedInterfaces {
+		if !SafeBridgeName(name) {
+			return fmt.Errorf("invalid shared interface name")
+		}
+	}
+	for _, uid := range p.DHCPServerUIDs {
+		if uid == ^uint32(0) {
+			return fmt.Errorf("invalid DHCP server account")
 		}
 	}
 	for _, a := range p.APIAddresses {
@@ -338,9 +491,7 @@ func (p Policy) Render() (string, error) {
 	p.renderMSSClamp(&b)
 	p.renderOutput(&b)
 	p.renderInput(&b)
-	if p.KillSwitch {
-		p.renderForward(&b)
-	}
+	p.renderForward(&b)
 	b.WriteString("}\n")
 	p.renderARP(&b)
 	return b.String(), nil
@@ -354,11 +505,10 @@ func (p Policy) Render() (string, error) {
 // network would find the address of the tunnel by sweeping its range.
 //
 // A table of the arp family, replaced in the same transaction as the inet
-// table: in PhaseTunnel, ARP whose target is an IPv4 address of the tunnel
-// is dropped on input (no answer, no neighbour learned), and ARP that would
-// name one as its sender is dropped on output. The tunnel interfaces carry
-// no ARP, so no interface is excepted. In any other case the table is only
-// removed.
+// table: ARP whose target is an IPv4 address of the tunnel is dropped on
+// input (no answer, no neighbour learned), and ARP that would name one as its
+// sender is dropped on output. The tunnel interfaces carry no ARP, so no
+// interface is excepted. Without such an address the table is only removed.
 //
 // The addresses are matched in the packet itself (@nh): versions of nft
 // before 0.9.3 placed "arp saddr ip" and "arp daddr ip" at the wrong
@@ -414,13 +564,10 @@ func (p Policy) renderTunnelAddresses(b *strings.Builder) {
 	b.WriteString("\t}\n")
 }
 
-// tunnelAddresses returns the addresses of the tunnel to protect, in
-// PhaseTunnel only. Link-local and other scoped addresses are left out:
-// the kernel only accepts them on their own interface.
+// tunnelAddresses returns the addresses of the tunnel to protect. Link-local
+// and other scoped addresses are left out: the kernel only accepts them on
+// their own interface.
 func (p Policy) tunnelAddresses() (v4, v6 []netip.Addr) {
-	if p.Phase != PhaseTunnel {
-		return nil, nil
-	}
 	var global []netip.Addr
 	for _, a := range p.TunnelAddresses {
 		if a.Unmap().IsGlobalUnicast() {
@@ -434,7 +581,24 @@ func (p Policy) tunnelAddresses() (v4, v6 []netip.Addr) {
 // (SSH to a server, a published container port...). Their replies carry the
 // mark, so the policy rules route them back through the network they came
 // from instead of the tunnel, and the output chain lets them through.
-// Connections this computer opens are never marked.
+//
+// Connections this computer opens are not marked. Connection tracking alone
+// does not tell them apart: it starts with the table when nothing else uses
+// it, and forgets an idle UDP flow, then takes the next packet for an opening
+// even when it is the answer of a server. A packet is therefore a candidate
+// only when something else shows that the connection comes from outside:
+//
+//   - TCP: its opening packet (SYN alone), or a connection a listening
+//     socket had already received when the table was last applied
+//     (OpenFlows.InboundTCP);
+//   - UDP, which has no opening packet: any flow but those of the sockets
+//     already connected at that time (OpenFlows.OutboundUDP), which also lose
+//     the mark they already have: a protection that let them out may have
+//     taken the answer of their server for an opening. A service with one
+//     connected socket for each client cannot be told from them. What remains
+//     is a client that never connected its socket and was already open;
+//   - a published port (ct status dnat), whose service is in another network
+//     namespace: tracking had to follow it from the start to translate it.
 //
 // Marked replies leave outside the tunnel, so a connection is only marked
 // when its request really came from the network its replies will use:
@@ -468,11 +632,37 @@ func (p Policy) tunnelAddresses() (v4, v6 []netip.Addr) {
 // the following packets get the mark from the first rule. Only packets
 // carrying no mark are candidates, so the reset never erases a mark set by
 // other software (such a connection is left unmarked).
+//
+// The strict reverse path filter firewalld applies to IPv6 (priority 10)
+// also looks the source up with the mark of the packet: without it, the
+// route back is the tunnel and the first packet of an incoming connection is
+// dropped, and so are the neighbour advertisement of a client of the local
+// network and the answers of the VPN server or Stealth entry the tunnel goes
+// through. They carry the mark during that check only (priorities 9 and 11),
+// after the other software has read it, and only when they carry none.
 func (p Policy) renderMarking(b *strings.Builder) {
 	if p.Mark == 0 || p.WithoutReplyMarking {
 		return
 	}
 	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
+	// flows renders one rule for each family that has connections in the
+	// set name. The sets name the remote end first, as the received packets.
+	const received, sent = "%[1]s saddr . %[2]s sport . %[1]s daddr . %[2]s dport", "%[1]s daddr . %[2]s dport . %[1]s saddr . %[2]s sport"
+	flows := func(prefix, name, protocol, packet, verdict string) {
+		for _, set := range p.OpenFlows.sets() {
+			if set.name != name {
+				continue
+			}
+			v4, v6 := set.elements()
+			if len(v4) > 0 {
+				rule(prefix+packet+" @%[3]s4 %[4]s", "ip", protocol, name, verdict)
+			}
+			if len(v6) > 0 {
+				rule(prefix+packet+" @%[3]s6 %[4]s", "ip6", protocol, name, verdict)
+			}
+		}
+	}
+	p.OpenFlows.render(b)
 	b.WriteString("\tchain prerouting {\n\t\ttype filter hook prerouting priority -150; policy accept;\n")
 	// Packets of marked connections, including the replies of a container
 	// behind a published port, which arrive by its bridge.
@@ -491,6 +681,19 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	if len(tunnel6) > 0 {
 		rule("ip6 daddr { %s } return", joinAddrs(tunnel6))
 	}
+	// The connections of this computer first, whatever comes in on them: a
+	// SYN sent again on one of them is not an opening either.
+	flows("", "outbound_tcp", "tcp", received, "return")
+	flows("", "outbound_udp", "udp", received, "return")
+	rule("ct status dnat goto mark_incoming")
+	if !p.OpenFlows.UDPKnown {
+		rule("meta l4proto udp return")
+	}
+	flows("", "inbound_tcp", "tcp", received, "goto mark_incoming")
+	rule("tcp flags & (fin | syn | rst | ack) != syn return")
+	rule("goto mark_incoming")
+	b.WriteString("\t}\n")
+	b.WriteString("\tchain mark_incoming {\n")
 	// Keep the "oif exists" spelling: recent nft lists it as "check
 	// exists", which older versions do not parse.
 	rule("meta mark 0x0 meta pkttype host ct state new,established ct direction original "+
@@ -500,14 +703,59 @@ func (p Policy) renderMarking(b *strings.Builder) {
 	// The check failed: remove the provisional mark.
 	rule("ct mark != 0x%x meta mark 0x%x meta mark set 0x0", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
+	for _, c := range []struct {
+		name              string
+		priority          int
+		carried, assigned uint32
+	}{{"rpfilter_mark", 9, 0, p.Mark}, {"rpfilter_unmark", 11, p.Mark, 0}} {
+		fmt.Fprintf(b, "\tchain %s {\n\t\ttype filter hook prerouting priority %d; policy accept;\n", c.name, c.priority)
+		rule("meta nfproto ipv6 ct state new ct direction original ct mark 0x%x meta mark 0x%x meta mark set 0x%x", p.Mark, c.carried, c.assigned)
+		rule(`iifname != "%s" icmpv6 type nd-neighbor-advert meta mark 0x%x meta mark set 0x%x`, tunnelPattern, c.carried, c.assigned)
+		for _, answer := range p.transportAnswers6() {
+			rule(`iifname != "%s" %s meta mark 0x%x meta mark set 0x%x`, tunnelPattern, answer, c.carried, c.assigned)
+		}
+		b.WriteString("\t}\n")
+	}
 	b.WriteString("\tchain mark_replies {\n\t\ttype route hook output priority -150; policy accept;\n")
-	// On the Stealth reverse path, preserve the socket mark. An incoming
-	// connection must not lend the transport mark to another socket.
-	for _, s := range p.StealthReplies {
-		rule("%s return", s.match())
+	// This computer may speak first on a connection it had received. When
+	// tracking starts with that packet, it takes this computer for the one
+	// that opened the connection, and no packet of the client would be a
+	// candidate any more. When it already followed the connection (another
+	// firewall), the packet is a reply; what this computer opened itself is
+	// not. A SYN-ACK proves nothing: a container or virtual machine may have
+	// forged the source of the SYN it answers.
+	for _, packet := range []string{"ct state new ", "ct state established ct direction reply tcp flags & syn == 0x0 "} {
+		flows(`oifname != "lo" `+packet, "inbound_tcp", "tcp", sent, fmt.Sprintf("ct mark set 0x%x", p.Mark))
+	}
+	// Before any packet leaves with it, the connections this computer opened
+	// itself lose the mark they already have. Only ours: another program may
+	// use the other values.
+	marked := fmt.Sprintf("ct mark 0x%x ", p.Mark)
+	flows(marked, "outbound_udp", "udp", sent, "ct mark set 0x0")
+	if p.OpenFlows.UDPUnread {
+		rule(marked + "meta l4proto udp ct status & dnat != dnat ct mark set 0x0")
 	}
 	rule("ct mark 0x%x meta mark set 0x%x", p.Mark, p.Mark)
 	b.WriteString("\t}\n")
+}
+
+// transportAnswers6 matches what the far ends of the tunnel transport send this
+// computer over IPv6.
+func (p Policy) transportAnswers6() []string {
+	var matches []string
+	add := func(a netip.Addr, protocol string, port uint16) {
+		match := fmt.Sprintf("ip6 saddr %s %s sport %d", a, protocol, port)
+		if a.Is6() && !a.Is4In6() && !slices.Contains(matches, match) {
+			matches = append(matches, match)
+		}
+	}
+	for _, e := range slices.Concat(p.Endpoints, p.UnmarkedEndpoints, p.MarkedEndpoints) {
+		add(e.Addr, e.Protocol, e.Port)
+	}
+	for _, e := range p.StealthEntries {
+		add(e.Addr(), "tcp", e.Port())
+	}
+	return matches
 }
 
 // renderMSSClamp lowers the maximum segment size option of the TCP SYN and
@@ -563,16 +811,9 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	if p.Mark != 0 {
 		rule("meta mark 0x%x accept", p.Mark)
 	}
-	// Linux checks the return path of Stealth TCP replies against a
-	// dedicated route. Only marked traffic may take it directly, even
-	// during setup or when an API, LAN or split exception overlaps it.
-	for _, s := range p.StealthReplies {
-		if p.Phase == PhaseTunnel {
-			rule(`oifname != "%s" %s drop`, p.Interface, s.match())
-		} else {
-			rule("%s drop", s.match())
-		}
-	}
+	// Before the DNS rules of the tunnel, which drop without an answer, and
+	// before the tunnel is accepted.
+	p.renderRefusedIPv6(b)
 	for _, bridge := range p.LocalBridges {
 		// Never the name alone: see Bridge.
 		local4, local6 := splitPrefixes(append(append([]netip.Prefix(nil), bridgeLinkScope...), bridge.Prefixes...))
@@ -589,13 +830,19 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	// other accounts of the computer. The match is on the account, not on
 	// the program: other applications of the owner, and the services
 	// running as root, still match.
-	uids := joinUIDs(p.APIUIDs)
-	v4, v6 := splitAddrs(p.APIAddresses)
-	if len(v4) > 0 {
-		rule("meta skuid { %s } ip daddr { %s } tcp dport 443 accept", uids, joinAddrs(v4))
-	}
-	if len(v6) > 0 {
-		rule("meta skuid { %s } ip6 daddr { %s } tcp dport 443 accept", uids, joinAddrs(v6))
+	//
+	// Once the tunnel exists the API is reached through it: a socket bound to
+	// the physical interface must not keep a way out, unless it is the only
+	// one (APIDirect).
+	if p.Phase == PhasePrepared || p.APIDirect {
+		uids := joinUIDs(p.APIUIDs)
+		v4, v6 := splitAddrs(p.APIAddresses)
+		if len(v4) > 0 {
+			rule("meta skuid { %s } ip daddr { %s } tcp dport 443 accept", uids, joinAddrs(v4))
+		}
+		if len(v6) > 0 {
+			rule("meta skuid { %s } ip6 daddr { %s } tcp dport 443 accept", uids, joinAddrs(v6))
+		}
 	}
 	dhcp4, _ := splitPrefixes(dhcpServers4)
 	_, dhcp6 := splitPrefixes(dhcpServers6)
@@ -608,7 +855,21 @@ func (p Policy) renderOutput(b *strings.Builder) {
 	dhcpUIDs := joinUIDs(p.DHCPClientUIDs)
 	rule(`oifname != "%s" meta skuid { %s } ip daddr { %s } udp sport 68 udp dport 67 accept`, tunnelPattern, dhcpUIDs, joinPrefixes(dhcp4))
 	rule(`oifname != "%s" meta skuid { %s } ip6 daddr { %s } udp sport 546 udp dport 547 accept`, tunnelPattern, dhcpUIDs, joinPrefixes(dhcp6))
+	if len(p.SharedInterfaces) > 0 {
+		// The offers of this computer to the clients of a connection it
+		// shares, which hold no address yet: no request of theirs is
+		// marked (renderMarking), and nothing else lets the answers out.
+		clients4, _ := splitPrefixes(dhcpClients4)
+		rule(`oifname { "%s" } meta skuid { %s } ip daddr { %s } udp sport 67 udp dport 68 accept`,
+			strings.Join(p.SharedInterfaces, `", "`), joinUIDs(p.DHCPServerUIDs), joinPrefixes(clients4))
+	}
 	rule("icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept")
+	// The answers to the multicast querier of the network: without them, a
+	// switch that filters multicast soon stops forwarding the neighbour
+	// solicitations for this computer, and nothing outside can open a
+	// connection to it any more. They list the groups of the interface they
+	// leave by, and a hop limit of 1 keeps them on the link.
+	rule(`oifname != "%s" ip6 hoplimit 1 icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept`, tunnelPattern)
 	if uids := p.timeDaemonUIDs(); p.Phase == PhasePrepared && uids != "" {
 		// The tunnel handshake, the TLS of the API and the OpenVPN
 		// certificates depend on the clock, and only the tunnel could
@@ -623,19 +884,20 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		rule("tcp dport { 53, 853 } drop")
 	}
 
+	// When its packets do not all carry the mark, the transport of the
+	// tunnel cannot be told from other traffic: allow the server address
+	// and port, after the DNS block (and in the tunnel phase after the DNS
+	// restriction) so that a server on port 53 does not open DNS.
+	unmarked := p.UnmarkedEndpoints
 	if p.Mark == 0 || !p.EndpointsMarked {
-		// When its packets do not all carry the mark, the transport of the
-		// tunnel cannot be told from other traffic: allow the server
-		// address and port, after the DNS block (and in the tunnel phase
-		// after the DNS restriction) so that a server on port 53 does not
-		// open DNS.
-		for _, e := range p.Endpoints {
-			proto := "udp"
-			if e.Protocol == "tcp" {
-				proto = "tcp"
-			}
-			rule("%s daddr %s %s dport %d accept", family(e.Addr), e.Addr.Unmap(), proto, e.Port)
+		unmarked = slices.Concat(p.Endpoints, unmarked)
+	}
+	for _, e := range unmarked {
+		proto := "udp"
+		if e.Protocol == "tcp" {
+			proto = "tcp"
 		}
+		rule("%s daddr %s %s dport %d accept", family(e.Addr), e.Addr.Unmap(), proto, e.Port)
 	}
 
 	include := p.Split == SplitInclude
@@ -651,6 +913,16 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		}
 		if len(ex6) > 0 {
 			rule("ip6 daddr { %s } accept", joinPrefixes(ex6))
+		}
+	}
+
+	// After every exception that may leave directly, whatever the options: the
+	// rest took the route of the reverse path filter instead of the tunnel.
+	if guard := p.ReturnGuard.normalized(); len(guard.Sources) > 0 {
+		if ranges, _ := splitPrefixes(guard.Destinations); len(guard.Destinations) == 0 {
+			rule("ip saddr { %s } drop", joinAddrs(guard.Sources))
+		} else if len(ranges) > 0 {
+			rule("ip saddr { %s } ip daddr { %s } drop", joinAddrs(guard.Sources), joinPrefixes(ranges))
 		}
 	}
 
@@ -671,7 +943,7 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		return
 	}
 
-	if !p.TunnelIPv6 {
+	if p.Phase != PhaseTunnel || !p.TunnelIPv6 {
 		// IPv6 cannot use an IPv4-only tunnel: block it outside the tunnel
 		// whatever the kill switch, except link-local and multicast scopes.
 		rule("ip6 daddr != { fe80::/10, ff00::/8 } drop")
@@ -682,6 +954,26 @@ func (p Policy) renderOutput(b *strings.Builder) {
 		rule("meta l4proto udp drop")
 	}
 	b.WriteString("\t}\n")
+}
+
+// refusesIPv6 reports whether the routes lead to a tunnel without IPv6.
+func (p Policy) refusesIPv6() bool { return p.Interface != "" && !p.TunnelIPv6 }
+
+// renderRefusedIPv6 refuses, whatever the options and the phase, the IPv6 the
+// routing leads to a tunnel that carries only IPv4. An answer rather than
+// silence: a program that tried IPv6 goes on with IPv4 at once. Of the ICMPv6
+// codes, a UDP socket is told of a prohibition; it is never told that there is
+// no route.
+func (p Policy) renderRefusedIPv6(b *strings.Builder) {
+	if !p.refusesIPv6() {
+		return
+	}
+	tcp, other := "reject with tcp reset", "reject with icmpv6 type admin-prohibited"
+	if p.WithoutReject {
+		tcp, other = "drop", "drop"
+	}
+	fmt.Fprintf(b, "\t\toifname \"%s\" meta nfproto ipv6 meta l4proto tcp %s\n", p.Interface, tcp)
+	fmt.Fprintf(b, "\t\toifname \"%s\" meta nfproto ipv6 %s\n", p.Interface, other)
 }
 
 // renderTunnelDNS restricts name resolution once the tunnel exists, whatever
@@ -742,23 +1034,62 @@ func (p Policy) renderInput(b *strings.Builder) {
 	b.WriteString("\t}\n")
 }
 
-// renderForward applies the kill switch to forwarded traffic (containers,
-// virtual machines, connection sharing): public destinations only through
-// the tunnel, private ones (other containers, the local network) directly.
+// renderForward filters forwarded traffic (containers, virtual machines,
+// connection sharing), first match wins:
+//
+//  1. connections opened from outside to a published port, and their replies;
+//  2. traffic that stays on one bridge. It only comes here with
+//     br_netfilter, or translated from a service address to another guest of
+//     the bridge. Through an uplink bridge, only the frames it carries for its
+//     own hosts: what this computer routes back through it (its MAC address
+//     is then the destination) leaves the computer;
+//  3. IPv6 a tunnel does not carry is refused, whatever the options;
+//  4. once the tunnel exists, what leaves through it;
+//  5. replies coming from the VPN side; everything else from there is refused,
+//     whatever the options: the ports published by containers and virtual
+//     machines are redirected before the input chain, which never sees them;
+//  6. with the kill switch or DNS protection, DNS (53, 853) is dropped, except
+//     towards the subnets of the local bridges, which it does not leave;
+//  7. with the kill switch, public destinations are dropped; private ones
+//     (other containers, the local network) and the excluded ranges are
+//     reached directly. In inclusion mode, the listed ranges alone are
+//     dropped.
 func (p Policy) renderForward(b *strings.Builder) {
 	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority -5; policy accept;\n")
+	defer b.WriteString("\t}\n")
 	rule := func(format string, args ...any) { fmt.Fprintf(b, "\t\t"+format+"\n", args...) }
 	if p.Mark != 0 {
-		// Replies of connections opened from outside to a published port.
 		rule("ct mark 0x%x accept", p.Mark)
 	}
+	for _, bridge := range p.LocalBridges {
+		rule(`iifname "%s" oifname "%s" accept`, bridge.Name, bridge.Name)
+	}
+	for _, bridge := range p.UplinkBridges {
+		rule(`iifname "%s" oifname "%s" ether daddr != %s accept`, bridge.Name, bridge.Name, bridge.MAC)
+	}
+	// Before the tunnel is accepted (step 3).
+	p.renderRefusedIPv6(b)
 	if p.Phase == PhaseTunnel {
 		rule(`oifname "%s" accept`, p.Interface)
-		rule(`iifname "%s" ct state established,related accept`, p.Interface)
 	}
+	rule(`iifname "%s" ct state established,related accept`, tunnelPattern)
 	rule(`iifname "%s" drop`, tunnelPattern)
-	rule("udp dport { 53, 853 } drop")
-	rule("tcp dport { 53, 853 } drop")
+	if p.KillSwitch || p.DNSProtection {
+		for _, bridge := range p.LocalBridges {
+			local4, local6 := splitPrefixes(bridge.Prefixes)
+			if len(local4) > 0 {
+				rule(`oifname "%s" ip daddr { %s } accept`, bridge.Name, joinPrefixes(local4))
+			}
+			if len(local6) > 0 {
+				rule(`oifname "%s" ip6 daddr { %s } accept`, bridge.Name, joinPrefixes(local6))
+			}
+		}
+		rule("udp dport { 53, 853 } drop")
+		rule("tcp dport { 53, 853 } drop")
+	}
+	if !p.KillSwitch {
+		return
+	}
 	if p.Split == SplitInclude {
 		in4, in6 := splitPrefixes(p.SplitRanges)
 		if len(in4) > 0 {
@@ -767,7 +1098,6 @@ func (p Policy) renderForward(b *strings.Builder) {
 		if len(in6) > 0 {
 			rule("ip6 daddr { %s } drop", joinPrefixes(in6))
 		}
-		b.WriteString("\t}\n")
 		return
 	}
 	if p.Split == SplitExclude {
@@ -783,7 +1113,54 @@ func (p Policy) renderForward(b *strings.Builder) {
 	rule("ip daddr { %s } accept", joinPrefixes(private4))
 	rule("ip6 daddr { %s } accept", joinPrefixes(private6))
 	rule("drop")
-	b.WriteString("\t}\n")
+}
+
+// flowSet is one list of OpenFlows with the name of its nft sets, one for
+// each family (name4, name6).
+type flowSet struct {
+	name  string
+	flows []Flow
+}
+
+func (o OpenFlows) sets() []flowSet {
+	return []flowSet{{"inbound_tcp", o.InboundTCP}, {"outbound_tcp", o.OutboundTCP}, {"outbound_udp", o.OutboundUDP}}
+}
+
+// elements returns the connections of each family as nft writes the packets
+// received in them: remote address and port, then local address and port.
+func (f flowSet) elements() (v4, v6 []string) {
+	seen := map[Flow]bool{}
+	for _, flow := range f.flows {
+		flow.Local = netip.AddrPortFrom(flow.Local.Addr().Unmap(), flow.Local.Port())
+		flow.Remote = netip.AddrPortFrom(flow.Remote.Addr().Unmap(), flow.Remote.Port())
+		if seen[flow] {
+			continue
+		}
+		seen[flow] = true
+		element := fmt.Sprintf("%s . %d . %s . %d", flow.Remote.Addr(), flow.Remote.Port(), flow.Local.Addr(), flow.Local.Port())
+		if flow.Local.Addr().Is4() {
+			v4 = append(v4, element)
+		} else {
+			v6 = append(v6, element)
+		}
+	}
+	return v4, v6
+}
+
+// render declares the sets that have elements.
+func (o OpenFlows) render(b *strings.Builder) {
+	for _, set := range o.sets() {
+		v4, v6 := set.elements()
+		for _, f := range []struct {
+			suffix, address string
+			elements        []string
+		}{{"4", "ipv4_addr", v4}, {"6", "ipv6_addr", v6}} {
+			if len(f.elements) > 0 {
+				fmt.Fprintf(b, "\tset %s%s {\n\t\ttype %s . inet_service . %s . inet_service\n\t\telements = { %s }\n\t}\n",
+					set.name, f.suffix, f.address, f.address, strings.Join(f.elements, ", "))
+			}
+		}
+	}
 }
 
 func validInterfaceName(name string) bool {

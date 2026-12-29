@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -52,6 +53,9 @@ type Server struct {
 	foreignConns int
 	loginConns   int
 	perLoginUID  map[uint32]int
+	// refusals counts the refused connections whose request is being read
+	// (see refuseBusy).
+	refusals int
 }
 
 const (
@@ -59,6 +63,8 @@ const (
 	maxForeignConnections = 8
 	maxConnectionsPerUID  = 16
 	maxLoginConnections   = 128
+	maxRefusalReads       = 8
+	refusalReadTimeout    = time.Second
 )
 
 // slotPool names the pool a connection is counted in.
@@ -248,6 +254,33 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 }
 
+// refuseBusy answers a connection beyond its pool. Closing a Unix socket
+// before its request was read resets it: the client fails to write, or loses
+// the answer. The request is therefore read first and thrown away, for a
+// short time and for a few connections at once, so that refused connections
+// cannot pile up outside the pools. Beyond that, the answer is sent at once.
+func (s *Server) refuseBusy(conn *net.UnixConn) {
+	s.slotsMu.Lock()
+	reads := s.refusals < maxRefusalReads
+	if reads {
+		s.refusals++
+	}
+	s.slotsMu.Unlock()
+	if reads {
+		_ = conn.SetReadDeadline(time.Now().Add(refusalReadTimeout))
+		reader := bufio.NewReader(io.LimitReader(conn, MaxMessageBytes))
+		for {
+			if _, err := reader.ReadSlice('\n'); !errors.Is(err, bufio.ErrBufferFull) {
+				break
+			}
+		}
+		s.slotsMu.Lock()
+		s.refusals--
+		s.slotsMu.Unlock()
+	}
+	writeResponse(conn, Response{Error: Errorf("broker_busy", "too many requests")})
+}
+
 func peerCredentials(conn *net.UnixConn) (Caller, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {
@@ -289,14 +322,22 @@ func (s *Server) serveConn(ctx context.Context, conn *net.UnixConn) {
 	defer closePeer(caller)
 	release, ok := s.acquire(caller.UID)
 	if !ok {
-		writeResponse(conn, Response{Error: Errorf("broker_busy", "too many requests")})
+		s.refuseBusy(conn)
 		return
 	}
 	defer release()
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	// Serve waits for every connection before it returns: one that has sent
+	// no request yet must not hold the stop of the service until its deadline.
+	stopReading := context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Now()) })
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := readLine(reader, MaxMessageBytes)
+	stopReading()
 	if err != nil {
+		if ctx.Err() != nil {
+			writeResponse(conn, Response{Error: Errorf("broker_unavailable", "the FuzeVPN service is stopping")})
+			return
+		}
 		writeResponse(conn, Response{Error: Errorf("broker_protocol_error", "unreadable request")})
 		return
 	}

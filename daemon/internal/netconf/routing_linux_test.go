@@ -43,14 +43,12 @@ func testSpec() RouteSpec {
 func specVariants() map[string]RouteSpec {
 	return map[string]RouteSpec{
 		"ipv4-only": testSpec(),
-		"stealth": {
-			Interface: testInterface,
-			Split:     firewall.SplitOff,
-			StealthReplies: []firewall.StealthReply{{
-				Source: netip.MustParseAddr("192.0.2.2"),
-				Entry:  netip.MustParseAddrPort("198.51.100.7:443"),
-			}},
+		"strict-reverse-path": {
+			Interface:     testInterface,
+			Split:         firewall.SplitOff,
+			ReturnSources: []netip.Addr{netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("192.168.1.5")},
 		},
+		"ipv6-disabled": {Interface: testInterface, Split: firewall.SplitOff, ipv6Off: true},
 		"dual-stack": {
 			Interface:  testInterface,
 			TunnelIPv6: true,
@@ -71,6 +69,13 @@ func specVariants() map[string]RouteSpec {
 			Ranges:    []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")},
 			AllowLAN:  true,
 		},
+		"exclude-shared": {
+			Interface: testInterface,
+			Split:     firewall.SplitExclude,
+			Ranges:    []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/48")},
+			SharedNetworks: []netip.Prefix{netip.MustParsePrefix("10.42.0.0/24"), netip.MustParsePrefix("10.43.0.0/24"),
+				netip.MustParsePrefix("fd42::/64")},
+		},
 		"include-ipv4-tunnel": {
 			Interface: testInterface,
 			Endpoints: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.7:51820")},
@@ -85,38 +90,25 @@ func specVariants() map[string]RouteSpec {
 	}
 }
 
-func TestStealthReplySelectors(t *testing.T) {
+// The rule of a physical address behind a strict reverse path filter names that
+// address alone, for UID 0 alone, and never reaches the journal.
+func TestReturnRuleSelectors(t *testing.T) {
 	r := testRouting()
-	spec := specVariants()["stealth"]
-	reply := spec.StealthReplies[0]
-	// No unspecified address, mapped IPv6, empty port or broad prefix.
-	spec.StealthReplies = append(spec.StealthReplies,
-		firewall.StealthReply{Source: netip.IPv4Unspecified(), Entry: reply.Entry},
-		firewall.StealthReply{Source: reply.Source, Entry: netip.MustParseAddrPort("[::ffff:198.51.100.7]:443")},
-		firewall.StealthReply{Source: reply.Source, Entry: netip.MustParseAddrPort("198.51.100.7:0")})
-	_, rules := r.desired(spec, 7, true)
-	want := mainRule(r.PriorityBase+1, "198.51.100.7/32")
-	want.Src = prefixToIPNet(netip.MustParsePrefix("192.0.2.2/32"))
-	want.IPProto = unix.IPPROTO_TCP
-	want.Dport = netlink.NewRulePortRange(443, 443)
-	want.UIDRange = netlink.NewRuleUIDRange(0, 0)
-	count := 0
+	_, rules := r.desired(specVariants()["strict-reverse-path"], 7, true)
+	var got []*netlink.Rule
 	for _, rule := range rules {
-		if rule.Priority != r.PriorityBase+1 {
-			continue
-		}
-		count++
-		if keyOfRule(rule) != keyOfRule(want) || !r.specShaped(keyOfRule(rule)) {
-			t.Errorf("unexpected Stealth rule: %+v", rule)
-		}
-		log := describeRule(rule)
-		if strings.Contains(log, reply.Source.String()) || strings.Contains(log, reply.Entry.Addr().String()) ||
-			strings.Contains(log, "443") {
-			t.Errorf("Stealth transport in diagnostic: %s", log)
+		if rule.Priority == r.PriorityBase+1 {
+			got = append(got, rule)
 		}
 	}
-	if count != 1 {
-		t.Errorf("got %d transport rules, want a single TCP rule", count)
+	want := mainRule(r.PriorityBase+1, "0.0.0.0/0")
+	want.Src = prefixToIPNet(netip.MustParsePrefix("192.0.2.2/32"))
+	want.UIDRange = netlink.NewRuleUIDRange(0, 0)
+	if len(got) != 2 || keyOfRule(got[0]) != keyOfRule(want) || !r.specShaped(keyOfRule(got[0])) {
+		t.Fatalf("unexpected return rules: %+v", got)
+	}
+	if log := describeRule(got[0]); strings.Contains(log, "192.0.2.2") {
+		t.Errorf("physical address in a diagnostic: %s", log)
 	}
 	// During recovery, only the exact selectors may be taken for leftovers.
 	for _, change := range []func(*netlink.Rule){
@@ -125,8 +117,6 @@ func TestStealthReplySelectors(t *testing.T) {
 		func(r *netlink.Rule) { r.Dst = prefixToIPNet(netip.MustParsePrefix("198.51.100.0/24")) },
 		func(r *netlink.Rule) { r.UIDRange = nil },
 		func(r *netlink.Rule) { r.UIDRange = netlink.NewRuleUIDRange(0, 1) },
-		func(r *netlink.Rule) { r.Dport = netlink.NewRulePortRange(443, 444) },
-		func(r *netlink.Rule) { r.Dport = nil },
 		func(r *netlink.Rule) { r.IifName = "eth9" },
 		func(r *netlink.Rule) { r.Protocol = unix.RTPROT_STATIC },
 		func(r *netlink.Rule) { r.IPProto = unix.IPPROTO_UDP },
@@ -139,13 +129,72 @@ func TestStealthReplySelectors(t *testing.T) {
 	}
 }
 
-func TestRoutingStealthReplyRepairAndRestart(t *testing.T) {
-	tunnel := enterTestNetns(t)
+// The rule of what comes back to a shared connection names an excluded range and
+// that network, never one without the other, and exists only for the ranges that
+// stay outside the tunnel.
+func TestSharedAnswerRuleSelectors(t *testing.T) {
 	r := testRouting()
-	spec := specVariants()["stealth"]
-	other := mainRule(r.PriorityBase+1, "198.51.100.7/32")
-	other.IPProto = unix.IPPROTO_TCP
-	other.Dport = netlink.NewRulePortRange(443, 443)
+	answers := func(spec RouteSpec) (got []*netlink.Rule) {
+		_, rules := r.desired(spec, 7, true)
+		for _, rule := range rules {
+			if rule.Priority == r.PriorityBase+8 && rule.IifName == "" {
+				got = append(got, rule)
+			}
+		}
+		return got
+	}
+	spec := specVariants()["exclude-shared"]
+	got := answers(spec)
+	want := mainRule(r.PriorityBase+8, "10.42.0.0/24")
+	want.Src = prefixToIPNet(netip.MustParsePrefix("203.0.113.0/24"))
+	want.SuppressPrefixlen = 0
+	// Two networks in IPv4, one in IPv6.
+	if len(got) != 3 || keyOfRule(got[0]) != keyOfRule(want) {
+		t.Fatalf("unexpected rules: %+v", got)
+	}
+	for _, rule := range got {
+		if !r.specShaped(keyOfRule(rule)) {
+			t.Errorf("rule %s not recognised after a crash", describeRule(rule))
+		}
+	}
+	// During recovery, only the exact selectors may be taken for leftovers.
+	for _, change := range []func(*netlink.Rule){
+		func(r *netlink.Rule) { r.Src = nil },
+		func(r *netlink.Rule) { r.Dst = nil },
+		func(r *netlink.Rule) { r.UIDRange = netlink.NewRuleUIDRange(0, 0) },
+		func(r *netlink.Rule) { r.SuppressPrefixlen = -1 },
+		func(r *netlink.Rule) { r.IifName = "eth9" },
+		func(r *netlink.Rule) { r.Table = 220 },
+		func(r *netlink.Rule) { r.Protocol = unix.RTPROT_STATIC },
+	} {
+		other := *want
+		change(&other)
+		if r.specShaped(keyOfRule(&other)) {
+			t.Errorf("foreign rule accepted: %+v", other)
+		}
+	}
+	allowed := spec
+	allowed.AllowLAN = true
+	include := spec
+	include.Split = firewall.SplitInclude
+	off := spec
+	off.Split = firewall.SplitOff
+	for name, spec := range map[string]RouteSpec{"local network allowed": allowed, "inclusion": include, "whole tunnel": off} {
+		if got := answers(spec); len(got) != 0 {
+			t.Errorf("%s: %d rules for a shared connection", name, len(got))
+		}
+	}
+}
+
+// The return rules come back when they go, follow the address of the moment,
+// and leave neither a rule behind nor a rule of another program.
+func TestReturnRulesFollowTheAddress(t *testing.T) {
+	enterTestNetns(t)
+	r := testRouting()
+	spec := specVariants()["strict-reverse-path"]
+	rule := func(address string) *netlink.Rule { return r.returnRule(netip.MustParseAddr(address)) }
+	other := rule("192.0.2.2")
+	other.IifName = "eth9"
 	if err := netlink.RuleAdd(other); err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +202,7 @@ func TestRoutingStealthReplyRepairAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertComplete(t, r, spec)
-	if !viaTunnel("198.51.100.7", tunnel) {
-		t.Fatal("ordinary traffic to the entry address left the tunnel")
-	}
-	transport := *other
-	transport.Src = prefixToIPNet(hostPrefix(spec.StealthReplies[0].Source))
-	transport.UIDRange = netlink.NewRuleUIDRange(0, 0)
-	if !hasRule(t, &transport) {
-		t.Fatal("specific TCP return rule missing")
-	}
-	if err := netlink.RuleDel(&transport); err != nil {
+	if err := netlink.RuleDel(rule("192.168.1.5")); err != nil {
 		t.Fatal(err)
 	}
 	missing, err := r.Verify(spec)
@@ -172,12 +212,19 @@ func TestRoutingStealthReplyRepairAndRestart(t *testing.T) {
 	if repaired, err := r.Repair(spec); err != nil || !slices.Equal(repaired, missing) {
 		t.Fatalf("Repair: %v, %v", repaired, err)
 	}
+	spec.ReturnSources = []netip.Addr{netip.MustParseAddr("192.168.1.6")}
+	if err := r.Apply(spec); err != nil {
+		t.Fatal(err)
+	}
 	assertComplete(t, r, spec)
+	if !hasRule(t, rule("192.168.1.6")) || hasRule(t, rule("192.168.1.5")) || hasRule(t, rule("192.0.2.2")) {
+		t.Fatal("the rules do not follow the address")
+	}
 	forgetAllAdded()
 	if err := r.Remove(); err != nil {
 		t.Fatal(err)
 	}
-	if !hasRule(t, other) || hasRule(t, &transport) {
+	if !hasRule(t, other) || hasRule(t, rule("192.168.1.6")) {
 		t.Fatal("restart did not preserve the foreign rule and remove the return rule")
 	}
 	assertOwned(t, r, 1, 0)
@@ -188,7 +235,7 @@ func TestDesiredIPv4OnlyLayout(t *testing.T) {
 	got := describe(routes, rules)
 	want := []string{
 		"route 0.0.0.0/0 ifindex 7 table 26229",
-		"route unreachable ::/0 table 26229",
+		"route ::/0 ifindex 7 table 26229",
 		"route 10.64.0.1/32 ifindex 7 table 26229",
 		"rule ipv4 5260: to all fwmark 0x6675/0xffffffff lookup 254",
 		"rule ipv6 5260: to all fwmark 0x6675/0xffffffff lookup 254",
@@ -196,11 +243,23 @@ func TestDesiredIPv4OnlyLayout(t *testing.T) {
 		"rule ipv4 5262: to 10.64.0.1/32 lookup 26229",
 		"rule ipv6 5263: to fe80::/10 lookup 254",
 		"rule ipv6 5263: to ff00::/8 lookup 254",
+		"rule ipv4 5268: to all iif fuzevpn-wg lookup 254",
 		"rule ipv4 5269: to all lookup 26229",
 		"rule ipv6 5269: to all lookup 26229",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("desired routing:\n got %q\nwant %q", got, want)
+	}
+	// The source address decides which address of a name a program tries
+	// first: without it, IPv6 (TestIPv4OnlyTunnelKeepsNamesOnIPv4).
+	if src := keyOfRoute(routes[1]).src; src != refusedIPv6Source {
+		t.Fatalf("refused IPv6 leaves from %v", src)
+	}
+	spec := testSpec()
+	spec.ipv6Off = true
+	routes, _ = testRouting().desired(spec, 7, true)
+	if got := describeRoute(routes[1]); got != "unreachable ::/0 table 26229" {
+		t.Fatalf("IPv6 disabled on the tunnel: %s", got)
 	}
 }
 
@@ -270,7 +329,7 @@ func TestDesiredStaysRemovableAndOrdered(t *testing.T) {
 			// What a run that stopped without removing its routing left
 			// must be recognised at the next start.
 			if key := keyOfRule(rule); !r.inRange(rule) ||
-				!(fixed[key] || rule.Table == r.Table || r.specShaped(key)) {
+				!(fixed[key] || rule.Table == r.Table || r.specShaped(key) || rule.IifName == spec.Interface) {
 				t.Errorf("%s: rule %s not recognised by Remove after a restart", name, describeRule(rule))
 			}
 			if rule.Priority < last[rule.Family] {
@@ -290,9 +349,11 @@ func TestDesiredStaysRemovableAndOrdered(t *testing.T) {
 // builds them; both must give the same key, and nothing else may.
 func TestKeysMatchKernelForm(t *testing.T) {
 	r := testRouting()
-	routes, rules := r.desired(testSpec(), 7, true)
+	spec := testSpec()
+	spec.ipv6Off = true
+	routes, rules := r.desired(spec, 7, true)
 	defaultV4, unreachableV6 := routes[0], routes[1]
-	markV4, catchAllV4 := rules[0], rules[6]
+	markV4, catchAllV4 := rules[0], rules[7]
 
 	listed := netlink.Route{Family: unix.AF_INET, Table: r.Table, Type: unix.RTN_UNICAST,
 		Scope: netlink.SCOPE_LINK, LinkIndex: 7, Protocol: unix.RTPROT_BOOT}
@@ -551,7 +612,7 @@ func TestRoutingRepairsWhatAnotherManagerDeleted(t *testing.T) {
 		t.Fatalf("Apply: %v", err)
 	}
 	assertComplete(t, r, spec)
-	assertOwned(t, r, 8, 3)
+	assertOwned(t, r, 9, 3)
 	if !viaTunnel("1.1.1.1", tunnel) {
 		t.Fatal("traffic does not go through the tunnel after Apply")
 	}
@@ -572,7 +633,7 @@ func TestRoutingRepairsWhatAnotherManagerDeleted(t *testing.T) {
 	}
 	want := []string{
 		fmt.Sprintf("route 0.0.0.0/0 ifindex %d table 26229", tunnel),
-		"route unreachable ::/0 table 26229",
+		fmt.Sprintf("route ::/0 ifindex %d table 26229", tunnel),
 		"rule ipv4 5261: to 198.51.100.7/32 ipproto 17 dport 51820 lookup 254",
 		"rule ipv4 5269: to all lookup 26229",
 	}
@@ -596,7 +657,7 @@ func TestRoutingRepairsWhatAnotherManagerDeleted(t *testing.T) {
 		t.Fatalf("Repair added %d objects, want %d", added, len(want))
 	}
 	assertComplete(t, r, spec)
-	assertOwned(t, r, 8, 3)
+	assertOwned(t, r, 9, 3)
 	if !viaTunnel("1.1.1.1", tunnel) {
 		t.Fatal("traffic does not go through the tunnel after Repair")
 	}
@@ -618,8 +679,8 @@ func TestRoutingRepairsWhatAnotherManagerDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify after Remove: %v", err)
 	}
-	if len(missing) != 11 {
-		t.Fatalf("Verify after Remove reports %d missing objects, want 11: %q", len(missing), missing)
+	if len(missing) != 12 {
+		t.Fatalf("Verify after Remove reports %d missing objects, want 12: %q", len(missing), missing)
 	}
 }
 
@@ -821,12 +882,13 @@ func TestDesiredWithoutIPv6Stack(t *testing.T) {
 }
 
 // In inclusion mode with an IPv4-only tunnel, an IPv6 VPN DNS server must hit
-// an unreachable route of the table, never fall through to the main table.
+// a route of the table, where it is refused, never fall through to the main
+// table.
 func TestDesiredIPv6DNSOfIPv4Tunnel(t *testing.T) {
 	routes, rules := testRouting().desired(specVariants()["include-ipv4-tunnel"], 7, true)
 	got := describe(routes, rules)
 	for _, want := range []string{
-		"route unreachable 2001:4860:4860::8888/128 table 26229",
+		"route 2001:4860:4860::8888/128 ifindex 7 table 26229",
 		"rule ipv6 5262: to 2001:4860:4860::8888/128 lookup 26229",
 	} {
 		if !slices.Contains(got, want) {
@@ -925,15 +987,17 @@ func TestApplyChangesOnlyWhatDiffers(t *testing.T) {
 	}
 
 	// Another tunnel interface: its routes replace those of the old one in
-	// place, nothing is ever deleted.
+	// place, none is ever deleted.
 	other := addDummy(t, "fuzevpn-tun")
 	moved := next
 	moved.Interface = "fuzevpn-tun"
 	if err := r.Apply(moved); err != nil {
 		t.Fatalf("Apply on another interface: %v", err)
 	}
-	if _, deleted := events.drain(t); deleted != 0 {
-		t.Fatalf("Apply on another interface deleted %d objects", deleted)
+	// The rule of what arrives by the previous interface is the only one that
+	// names it.
+	if _, deleted := events.drain(t); deleted != 1 {
+		t.Fatalf("Apply on another interface deleted %d objects, want 1", deleted)
 	}
 	assertComplete(t, r, moved)
 	assertOwned(t, r, len(rules), len(routes))
