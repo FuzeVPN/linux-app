@@ -101,7 +101,7 @@ Yọ àkójọ àdírẹ́sì tí o kò nílò mọ́ kúrò kí o tó fi òmír
 Fi àdírẹ́sì tàbí àkójọ àdírẹ́sì tí o fẹ́ kún un kí o sì ṣàyẹ̀wò ipò pípín ọ̀nà ìsopọ̀ kí o tó tún sopọ̀.
 Ṣàyẹ̀wò ìsopọ̀ rẹ, tún @5 ṣí kí o sì ṣàyẹ̀wò ipò @37. Tún gbìyànjú nígbà mìíràn bí ètò náà kò bá ṣì sí.
 Ka ìfiránṣẹ́ tó hàn lábẹ́ àkọlé yìí kí o sì wá a nínú ìrànlọ́wọ́ yìí. Bí kò bá sí níbẹ̀, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà, ṣí @6, lẹ́yìn náà tẹ @40 kí o sì fi èsì náà ránṣẹ́.
-FuzeVPN kò lè ka ìlànà ìsopọ̀ tó ń ṣiṣẹ́ lọ́wọ́. Dúró díẹ̀, lẹ́yìn náà pa FuzeVPN dé kí o sì tún un ṣí. Bí ohun tó hàn kò bá yí padà, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
+Dúró díẹ̀, lẹ́yìn náà pa FuzeVPN dé kí o sì tún un ṣí. Bí ohun tó hàn kò bá yí padà, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
 Ṣàyẹ̀wò ìsopọ̀ íńtánẹ́ẹ̀tì rẹ kí o sì tún gbìyànjú. Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.
 Ṣàyẹ̀wò Wi-Fi tàbí okùn nẹ́tíwọ́ọ̀kì, lẹ́yìn náà tún gbìyànjú. Bí ó bá yẹ, gbìyànjú nẹ́tíwọ́ọ̀kì mìíràn tí o fọkàn tán.
 Dúró fún ìṣẹ́jú kan: ìfiránṣẹ́ náà yóò lọ nígbà tí àwọn ètò bá ti padà sípò. Bí ó bá ṣì wà, ṣiṣẹ́ àṣẹ @44 nínú tẹ́mínà. Bí àwọn ojúlé kò bá ṣì ṣí, gé ìsopọ̀ Wi-Fi kí o sì tún sopọ̀ mọ́ ọn, tàbí yọ okùn nẹ́tíwọ́ọ̀kì kí o sì tún un so mọ́ ẹ̀rọ.
@@ -120,3 +120,4 @@ Sopọ̀ mọ́ nẹ́tíwọ́ọ̀kì Wi-Fi mìíràn tàbí íńtánẹ́ẹ�
 Bí o bá nílò ààbò yìí, gé ìsopọ̀ VPN. Nínú @33, yan @52 tàbí dá ọ̀nà VPN pínpín dúró, lẹ́yìn náà tún VPN so pọ̀.
 Tẹ @24 láti yan sáfà mìíràn. Bí o bá nílò P2P, tún sọ àtòjọ àwọn ibi di tuntun nígbà mìíràn.
 Ṣí aṣàwákiri kí o sì fọwọ́ sí ìbéèrè lórí ojú ìwé nẹ́tíwọ́ọ̀kì náà. Bí ojú ìwé náà kò bá hàn, gé ìsopọ̀ Wi-Fi kí o sì tún sopọ̀ mọ́ ọn, tàbí yọ okùn nẹ́tíwọ́ọ̀kì kí o sì tún un so mọ́ ẹ̀rọ. Lẹ́yìn náà, gbìyànjú lẹ́ẹ̀kan sí i nínú FuzeVPN.
+Bí ìfiránṣẹ́ náà bá ṣì ń hàn, ṣiṣẹ́ àṣẹ @42 nínú tẹ́mínà kí o sì fi èsì rẹ̀ ránṣẹ́ sí ẹ̀ka ìrànlọ́wọ́.

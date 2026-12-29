@@ -101,7 +101,7 @@ Ondoa masafa ya anwani usiyohitaji tena kabla ya kuongeza mengine. Hakikisha hal
 Ongeza anwani au masafa ya anwani unayotaka na ukague hali ya ugawaji wa trafiki ya VPN kabla ya kuunganisha tena.
 Kagua muunganisho wako, fungua tena @5, kisha ukague hali ya @37. Jaribu tena baadaye ikiwa mpangilio bado haupatikani.
 Soma ujumbe unaoonyeshwa chini ya kichwa hiki na uutafute katika msaada huu. Ikiwa haumo, tekeleza @42 katika terminali, fungua @6, kisha @40, na utume matokeo.
-FuzeVPN haikuweza kusoma itifaki ya muunganisho wa sasa. Subiri kidogo, kisha ufunge na ufungue tena FuzeVPN. Ikiwa kinachoonyeshwa hakitabadilika, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
+Subiri kidogo, kisha ufunge na ufungue tena FuzeVPN. Ikiwa kinachoonyeshwa hakitabadilika, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
 Kagua muunganisho wako wa intaneti na ujaribu tena. Ikiwa ujumbe utaendelea kuonekana, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.
 Kagua Wi-Fi au kebo ya mtandao, kisha ujaribu tena. Ikihitajika, jaribu mtandao mwingine unaouamini.
 Subiri dakika moja: ujumbe hutoweka mipangilio inaporejeshwa. Ikiwa ujumbe utaendelea kuonekana, tekeleza @44 katika terminali. Ikiwa tovuti bado hazifunguki, tenganisha Wi-Fi au kebo ya mtandao, kisha uiunganishe tena.
@@ -120,3 +120,4 @@ Unganisha kwenye mtandao mwingine wa Wi-Fi au mtandao-hewa wa simu, kisha ujarib
 Ikiwa unahitaji ulinzi huu, kata muunganisho wa VPN. Katika @33, chagua @52 au uzime tunnel iliyogawanywa, kisha uunganishe tena VPN.
 Bofya @24 ili kuchagua seva nyingine. Ikiwa unahitaji P2P, onyesha upya orodha ya maeneo baadaye.
 Fungua kivinjari na ukamilishe uthibitishaji kwenye ukurasa wa mtandao. Ikiwa ukurasa hauonekani, tenganisha Wi-Fi au kebo ya mtandao, kisha uiunganishe tena. Baada ya hapo, jaribu tena katika FuzeVPN.
+Ikiwa ujumbe utaendelea kuonekana, tekeleza @42 katika terminali na utume matokeo kwa timu ya usaidizi.

@@ -101,7 +101,7 @@ Pirms cita diapazona pievienošanas noņemiet nevajadzīgo diapazonu. Pārbaudie
 Pievienojiet vajadzīgo adresi vai diapazonu un pirms savienojuma atjaunošanas pārbaudiet dalītās tunelēšanas režīmu.
 Pārbaudiet savienojumu, vēlreiz atveriet @5 un pārbaudiet opcijas @37 statusu. Ja iestatījums joprojām nav pieejams, mēģiniet vēlāk.
 Izlasiet zem šī virsraksta redzamo ziņojumu un sameklējiet to šajā palīdzības lapā. Ja tā šeit nav, terminālī izpildiet @42, atveriet @6, pēc tam @40 un nosūtiet rezultātu.
-FuzeVPN neizdevās nolasīt pašreizējā savienojuma protokolu. Brīdi uzgaidiet, pēc tam aizveriet un vēlreiz atveriet FuzeVPN. Ja nekas nemainās, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
+Brīdi uzgaidiet, pēc tam aizveriet un vēlreiz atveriet FuzeVPN. Ja nekas nemainās, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
 Pārbaudiet interneta savienojumu un mēģiniet vēlreiz. Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.
 Pārbaudiet Wi-Fi savienojumu vai tīkla kabeli un mēģiniet vēlreiz. Ja nepieciešams, izmēģiniet citu uzticamu tīklu.
 Uzgaidiet vienu minūti: ziņojums pazūd, kad iestatījumi ir atjaunoti. Ja tas nepazūd, terminālī izpildiet @44. Ja vietnes joprojām neatveras, atvienojiet un atkal pievienojiet Wi-Fi vai tīkla kabeli.
@@ -120,3 +120,4 @@ Izveidojiet savienojumu ar citu Wi-Fi tīklu vai mobilo tīklāju un mēģiniet 
 Ja jums ir vajadzīga šī aizsardzība, atvienojiet VPN. Sadaļā @33 izvēlieties @52 vai izslēdziet dalīto tuneli un pēc tam atjaunojiet VPN savienojumu.
 Noklikšķiniet uz @24, lai izvēlētos citu serveri. Ja jums ir vajadzīgs P2P, vēlāk atjauniniet atrašanās vietas.
 Atveriet pārlūku un apstipriniet pieslēgšanos tīkla lapā. Ja lapa neparādās, atvienojiet un atkal pievienojiet Wi-Fi vai tīkla kabeli. Pēc tam mēģiniet vēlreiz lietotnē FuzeVPN.
+Ja ziņojums nepazūd, terminālī izpildiet @42 un nosūtiet rezultātu atbalsta dienestam.

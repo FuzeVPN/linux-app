@@ -101,7 +101,7 @@ Retirez une plage devenue inutile avant d’en ajouter une autre. Vérifiez que 
 Ajoutez l’adresse ou la plage voulue et vérifiez le mode du tunnel fractionné avant de vous reconnecter.
 Vérifiez votre connexion, rouvrez @5 puis contrôlez l’état de @37. Réessayez plus tard si le réglage reste indisponible.
 Lisez le message affiché sous ce titre et recherchez-le dans cette aide. S’il n’y figure pas, lancez @42 dans un terminal, ouvrez @6 puis @40 et transmettez le résultat.
-FuzeVPN n’a pas pu lire le protocole de la connexion en cours. Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
+Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
 Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez @42 dans un terminal et transmettez le résultat à l’assistance.
 Vérifiez le Wi-Fi ou le câble réseau, puis réessayez. Si nécessaire, essayez un autre réseau de confiance.
 Attendez une minute : le message disparaît quand les réglages sont rétablis. S’il reste, exécutez @44 dans un terminal. Si les sites ne s’ouvrent toujours pas, déconnectez puis reconnectez le Wi-Fi ou le câble réseau.
@@ -120,3 +120,4 @@ Connectez-vous à un autre réseau Wi-Fi ou à un partage de connexion, puis ré
 Si vous avez besoin de cette protection, déconnectez le VPN. Dans @33, choisissez @52 ou désactivez le tunnel fractionné, puis reconnectez le VPN.
 Cliquez sur @24 pour choisir un autre serveur. Si vous avez besoin du P2P, actualisez les emplacements plus tard.
 Ouvrez le navigateur et validez la page du réseau. Si elle ne s’affiche pas, déconnectez puis reconnectez le Wi-Fi ou le câble réseau. Réessayez ensuite dans FuzeVPN.
+Si le message persiste, lancez @42 dans un terminal et transmettez le résultat à l’assistance.

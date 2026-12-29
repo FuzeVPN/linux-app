@@ -101,7 +101,7 @@ Remove a range you no longer need before adding another. Make sure the selected 
 Add the address or range you want and check the split tunneling mode before reconnecting.
 Check your connection, reopen @5 and check the status of @37. Try again later if the setting is still unavailable.
 Read the message shown below this title and look for it in this help. If it isn’t listed, run @42 in a terminal, open @6, then @40, and send the result.
-FuzeVPN couldn’t read the protocol of the current connection. Wait a few moments, then close and reopen FuzeVPN. If nothing changes, run @42 in a terminal and send the result to support.
+Wait a few moments, then close and reopen FuzeVPN. If nothing changes, run @42 in a terminal and send the result to support.
 Check your Internet connection and try again. If the message persists, run @42 in a terminal and send the result to support.
 Check your Wi-Fi or network cable, then try again. If needed, try another trusted network.
 Wait a minute: the message disappears once the settings are restored. If it stays, run @44 in a terminal. If websites still don’t open, disconnect and reconnect the Wi-Fi or network cable.
@@ -120,3 +120,4 @@ Connect to another Wi-Fi network or a mobile hotspot, then try again. If the mes
 If you need this protection, disconnect from the VPN. Under @33, choose @52 or turn off split tunneling, then reconnect to the VPN.
 Click @24 to choose another server. If you need P2P, refresh the locations later.
 Open the browser and complete the sign-in on the network page. If the page doesn’t appear, disconnect and reconnect the Wi-Fi or network cable. Then try again in FuzeVPN.
+If the message persists, run @42 in a terminal and send the result to support.

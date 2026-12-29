@@ -101,7 +101,7 @@ Fjern et interval, du ikke længere har brug for, før du tilføjer et nyt. Tjek
 Tilføj den ønskede adresse eller det ønskede interval, og tjek tilstanden for split tunneling, før du opretter forbindelse igen.
 Tjek forbindelsen, åbn @5 igen, og tjek derefter status for @37. Prøv igen senere, hvis indstillingen stadig ikke er tilgængelig.
 Læs meddelelsen, der vises under denne titel, og søg efter den i denne hjælp. Hvis den ikke findes her, skal du køre @42 i en terminal, åbne @6, klikke på @40 og sende resultatet.
-FuzeVPN kunne ikke læse protokollen for den aktuelle forbindelse. Vent et øjeblik, luk derefter FuzeVPN, og åbn det igen. Hvis der stadig står det samme, skal du køre @42 i en terminal og sende resultatet til support.
+Vent et øjeblik, luk derefter FuzeVPN, og åbn det igen. Hvis der stadig står det samme, skal du køre @42 i en terminal og sende resultatet til support.
 Tjek internetforbindelsen, og prøv igen. Hvis meddelelsen stadig vises, skal du køre @42 i en terminal og sende resultatet til support.
 Tjek Wi-Fi-forbindelsen eller netværkskablet, og prøv derefter igen. Prøv om nødvendigt et andet netværk, du har tillid til.
 Vent et minut: Meddelelsen forsvinder, når indstillingerne er gendannet. Hvis den bliver stående, skal du køre @44 i en terminal. Hvis websteder stadig ikke kan åbnes, skal du afbryde Wi-Fi-forbindelsen eller tage netværkskablet ud og derefter oprette forbindelse igen.
@@ -120,3 +120,4 @@ Opret forbindelse til et andet Wi-Fi-netværk eller et mobilt hotspot, og prøv 
 Hvis du har brug for denne beskyttelse, skal du afbryde VPN-forbindelsen. Vælg @52 under @33, eller slå den opdelte tunnel fra, og opret derefter VPN-forbindelsen igen.
 Klik på @24 for at vælge en anden server. Hvis du har brug for P2P, kan du opdatere listen over placeringer senere.
 Åbn browseren, og bekræft på netværkets loginside. Hvis siden ikke vises, skal du afbryde Wi-Fi-forbindelsen eller tage netværkskablet ud og derefter oprette forbindelse igen. Prøv derefter igen i FuzeVPN.
+Hvis meddelelsen stadig vises, skal du køre @42 i en terminal og sende resultatet til support.

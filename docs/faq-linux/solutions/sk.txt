@@ -101,7 +101,7 @@ Pred pridaním ďalšieho rozsahu odstráňte rozsah, ktorý už nepotrebujete. 
 Pridajte požadovanú adresu alebo rozsah a pred opätovným pripojením skontrolujte režim rozdeleného tunelovania.
 Skontrolujte pripojenie, znova otvorte @5 a skontrolujte stav funkcie @37. Ak je nastavenie stále nedostupné, skúste to znova neskôr.
 Prečítajte si hlásenie zobrazené pod týmto nadpisom a vyhľadajte ho v tomto pomocníkovi. Ak tu nie je, spustite v termináli @42, otvorte @6, kliknite na @40 a výsledok pošlite.
-FuzeVPN nedokázal načítať protokol aktuálneho pripojenia. Chvíľu počkajte a potom FuzeVPN zatvorte a znova otvorte. Ak sa údaj nezmení, spustite v termináli @42 a výsledok pošlite podpore.
+Chvíľu počkajte a potom FuzeVPN zatvorte a znova otvorte. Ak sa údaj nezmení, spustite v termináli @42 a výsledok pošlite podpore.
 Skontrolujte internetové pripojenie a skúste to znova. Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.
 Skontrolujte Wi-Fi alebo sieťový kábel a skúste to znova. V prípade potreby skúste inú dôveryhodnú sieť.
 Počkajte minútu: hlásenie zmizne, keď sa nastavenia obnovia. Ak nezmizne, spustite v termináli @44. Ak sa webové stránky stále neotvárajú, odpojte a znova pripojte Wi-Fi alebo sieťový kábel.
@@ -120,3 +120,4 @@ Pripojte sa k inej sieti Wi-Fi alebo k mobilnému hotspotu a skúste to znova. A
 Ak túto ochranu potrebujete, odpojte VPN. V časti @33 vyberte @52 alebo delené tunelovanie vypnite a potom znova pripojte VPN.
 Kliknite na @24 a vyberte iný server. Ak potrebujete P2P, obnovte umiestnenia neskôr.
 Otvorte prehliadač a potvrďte prístup na prihlasovacej stránke siete. Ak sa stránka nezobrazí, odpojte a znova pripojte Wi-Fi alebo sieťový kábel. Potom to vo FuzeVPN skúste znova.
+Ak sa hlásenie zobrazuje naďalej, spustite v termináli @42 a výsledok pošlite podpore.

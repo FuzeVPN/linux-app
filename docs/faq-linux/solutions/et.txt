@@ -101,7 +101,7 @@ Enne uue vahemiku lisamist eemaldage vahemik, mida te enam ei vaja. Veenduge, et
 Lisage soovitud aadress või vahemik ja kontrollige enne ühenduse taastamist jagatud tunneldamise režiimi.
 Kontrollige ühendust, avage uuesti @5 ja kontrollige sätte @37 olekut. Kui säte pole ikka saadaval, proovige hiljem uuesti.
 Lugege selle pealkirja all kuvatud teadet ja otsige seda sellelt abilehelt. Kui seda seal pole, käivitage terminalis @42, avage @6 ja seejärel @40 ning saatke tulemus.
-FuzeVPN ei saanud lugeda praeguse ühenduse protokolli. Oodake veidi, seejärel sulgege FuzeVPN ja avage see uuesti. Kui midagi ei muutu, käivitage terminalis @42 ja saatke tulemus kasutajatoele.
+Oodake veidi, seejärel sulgege FuzeVPN ja avage see uuesti. Kui midagi ei muutu, käivitage terminalis @42 ja saatke tulemus kasutajatoele.
 Kontrollige internetiühendust ja proovige uuesti. Kui teade püsib, käivitage terminalis @42 ja saatke tulemus kasutajatoele.
 Kontrollige Wi-Fi-ühendust või võrgukaablit ja proovige uuesti. Vajaduse korral proovige teist usaldusväärset võrku.
 Oodake üks minut: teade kaob, kui sätted on taastatud. Kui see ei kao, käivitage terminalis @44. Kui veebisaidid ikka ei avane, katkestage Wi-Fi-ühendus või eemaldage võrgukaabel ja ühendage seejärel uuesti.
@@ -120,3 +120,4 @@ Looge ühendus mõne teise Wi-Fi-võrguga või jagatud mobiilse internetiühendu
 Kui vajate seda kaitset, katkestage VPN-ühendus. Valige jaotises @33 valik @52 või lülitage jagatud tunnel välja ja taastage seejärel VPN-ühendus.
 Teise serveri valimiseks klõpsake valikut @24. Kui vajate P2P-d, värskendage asukohti hiljem.
 Avage brauser ja kinnitage võrgu avalehel juurdepääs. Kui leht ei ilmu, katkestage Wi-Fi-ühendus või eemaldage võrgukaabel ja ühendage seejärel uuesti. Pärast seda proovige FuzeVPN-is uuesti.
+Kui teade püsib, käivitage terminalis @42 ja saatke tulemus kasutajatoele.

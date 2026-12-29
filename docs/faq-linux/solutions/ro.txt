@@ -101,7 +101,7 @@ Eliminați un interval care nu mai este necesar înainte de a adăuga altul. Ver
 Adăugați adresa sau intervalul dorit și verificați modul de tunelare divizată înainte de a vă reconecta.
 Verificați conexiunea, redeschideți @5, apoi verificați starea opțiunii @37. Încercați din nou mai târziu dacă setarea rămâne indisponibilă.
 Citiți mesajul afișat sub acest titlu și căutați-l în această pagină de ajutor. Dacă nu apare aici, executați @42 într-un terminal, deschideți @6, faceți clic pe @40 și trimiteți rezultatul.
-FuzeVPN nu a putut citi protocolul conexiunii curente. Așteptați câteva momente, apoi închideți și redeschideți FuzeVPN. Dacă indicația rămâne aceeași, executați @42 într-un terminal și trimiteți rezultatul echipei de asistență.
+Așteptați câteva momente, apoi închideți și redeschideți FuzeVPN. Dacă indicația rămâne aceeași, executați @42 într-un terminal și trimiteți rezultatul echipei de asistență.
 Verificați conexiunea la internet și încercați din nou. Dacă mesajul persistă, executați @42 într-un terminal și trimiteți rezultatul echipei de asistență.
 Verificați conexiunea Wi-Fi sau cablul de rețea, apoi încercați din nou. Dacă este necesar, încercați o altă rețea de încredere.
 Așteptați un minut: mesajul dispare când setările sunt restabilite. Dacă nu dispare, executați @44 într-un terminal. Dacă site-urile tot nu se deschid, deconectați și reconectați rețeaua Wi-Fi sau cablul de rețea.
@@ -120,3 +120,4 @@ Conectați-vă la altă rețea Wi-Fi sau la un hotspot mobil, apoi încercați d
 Dacă aveți nevoie de această protecție, deconectați VPN-ul. În @33, alegeți @52 sau dezactivați tunelul divizat, apoi reconectați VPN-ul.
 Faceți clic pe @24 pentru a alege alt server. Dacă aveți nevoie de P2P, actualizați locațiile mai târziu.
 Deschideți browserul și confirmați accesul pe pagina rețelei. Dacă pagina nu apare, deconectați și reconectați rețeaua Wi-Fi sau cablul de rețea. Apoi încercați din nou în FuzeVPN.
+Dacă mesajul persistă, executați @42 într-un terminal și trimiteți rezultatul echipei de asistență.

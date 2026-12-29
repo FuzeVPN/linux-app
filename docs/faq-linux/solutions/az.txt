@@ -101,7 +101,7 @@ Başqa diapazon əlavə etməzdən əvvəl artıq lazım olmayan diapazonu silin
 İstədiyiniz ünvanı və ya diapazonu əlavə edin və yenidən qoşulmazdan əvvəl bölünmüş tunel rejimini yoxlayın.
 Bağlantınızı yoxlayın, @5 bölməsini yenidən açın, sonra @37 seçiminin statusunu yoxlayın. Parametr hələ də əlçatan deyilsə, daha sonra yenidən cəhd edin.
 Bu başlığın altında göstərilən mesajı oxuyun və onu bu kömək səhifəsində axtarın. Mesaj burada yoxdursa, terminalda @42 əmrini icra edin, @6 bölməsini açın, sonra @40 düyməsinə klikləyin və nəticəni göndərin.
-FuzeVPN cari bağlantının protokolunu oxuya bilmədi. Bir qədər gözləyin, sonra FuzeVPN-i bağlayıb yenidən açın. Göstərici dəyişməzsə, terminalda @42 əmrini icra edin və nəticəni dəstək xidmətinə göndərin.
+Bir qədər gözləyin, sonra FuzeVPN-i bağlayıb yenidən açın. Göstərici dəyişməzsə, terminalda @42 əmrini icra edin və nəticəni dəstək xidmətinə göndərin.
 İnternet bağlantınızı yoxlayın və yenidən cəhd edin. Mesaj hələ də görünürsə, terminalda @42 əmrini icra edin və nəticəni dəstək xidmətinə göndərin.
 Wi-Fi bağlantısını və ya şəbəkə kabelini yoxlayın, sonra yenidən cəhd edin. Lazım gələrsə, etibar etdiyiniz başqa şəbəkəni sınayın.
 Bir dəqiqə gözləyin: parametrlər bərpa olunduqda mesaj yox olur. Mesaj qalarsa, terminalda @44 əmrini icra edin. Saytlar hələ də açılmırsa, Wi-Fi bağlantısını kəsib yenidən qoşulun və ya şəbəkə kabelini çıxarıb yenidən taxın.
@@ -120,3 +120,4 @@ Başqa Wi-Fi şəbəkəsinə və ya mobil hotspota qoşulun, sonra yenidən cəh
 Bu qoruma sizə lazımdırsa, VPN bağlantısını kəsin. @33 bölməsində @52 variantını seçin və ya bölünmüş tuneli deaktiv edin, sonra VPN-ə yenidən qoşulun.
 Başqa server seçmək üçün @24 seçiminə klikləyin. P2P lazımdırsa, məkanları daha sonra yeniləyin.
 Brauzeri açın və şəbəkənin giriş səhifəsində təsdiq verin. Səhifə görünmürsə, Wi-Fi bağlantısını kəsib yenidən qoşulun və ya şəbəkə kabelini çıxarıb yenidən taxın. Sonra FuzeVPN-də yenidən cəhd edin.
+Mesaj hələ də görünürsə, terminalda @42 əmrini icra edin və nəticəni dəstək xidmətinə göndərin.

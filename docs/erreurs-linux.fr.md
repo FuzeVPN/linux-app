@@ -311,12 +311,18 @@
 | Message d’erreur | Solution |
 | --- | --- |
 | À vérifier | Lisez le message affiché sous ce titre et recherchez-le dans cette aide. S’il n’y figure pas, lancez `fuzevpn diagnostics` dans un terminal, ouvrez « Diagnostic » puis « Ouvrir l’assistance Web » et transmettez le résultat. |
-| Indéterminé | FuzeVPN n’a pas pu lire le protocole de la connexion en cours. Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
+| Indéterminé | Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La vérification n’a pas abouti. La cause n’est pas encore identifiée. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La tentative de connexion réseau a échoué. Cela ne permet pas de déterminer si le service est indisponible. | Vérifiez le Wi-Fi ou le câble réseau, puis réessayez. Si nécessaire, essayez un autre réseau de confiance. |
-| Le diagnostic est incomplet. Réessayez. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
-| Le diagnostic complet n’a pas pu être transmis. Consultez le code d’erreur. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
+| Le service a renvoyé une réponse HTTP en erreur. Consultez le code d’erreur. | Attendez quelques minutes sans relancer la connexion, puis réessayez une fois. |
+| La réponse reçue n’a pas pu être interprétée. Consultez le code d’erreur. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
+| La négociation de la connexion sécurisée a échoué. La cause n’est pas encore identifiée. | Vérifiez la date et l’heure de Linux. Réessayez sur un réseau de confiance. Si l’alerte persiste, ne forcez pas la connexion et contactez l’assistance. |
+| La connexion sécurisée au service n’a pas pu être vérifiée. | Vérifiez la date et l’heure de Linux. Réessayez sur un réseau de confiance. Si l’alerte persiste, ne forcez pas la connexion et contactez l’assistance. |
+| Le diagnostic est incomplet. Réessayez. | Attendez la fin du démarrage ou de l’opération en cours. Rouvrez la fenêtre FuzeVPN depuis la barre système si elle est disponible, puis réessayez. |
+| Le diagnostic complet n’a pas pu être transmis. Consultez le code d’erreur. | Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | Le rapport n’a pas pu être envoyé ou enregistré. Le VPN continue de fonctionner indépendamment. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | Envoi suspendu : réessayez manuellement. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
+| Envoi arrêté. Consultez l’assistance. | Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | Envoi suspendu : reconnectez-vous au même compte. | Reconnectez-vous dans FuzeVPN avec le même compte, puis reprenez l’opération. |
 | Ce choix n’a pas pu être enregistré. Il pourrait être perdu au redémarrage. Réessayez. | Rouvrez FuzeVPN depuis votre session Linux habituelle. Si le stockage reste inaccessible, contactez l’assistance avant de supprimer des données. |
+| Le nettoyage reste non confirmé. | Si vous souhaitez arrêter le VPN, cliquez sur « Déconnecter ». Attendez la confirmation avant de quitter FuzeVPN. |

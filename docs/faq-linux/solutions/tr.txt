@@ -101,7 +101,7 @@ Yeni bir aralık eklemeden önce artık gerekmediğini düşündüğünüz bir a
 İstediğiniz adresi veya aralığı ekleyin ve yeniden bağlanmadan önce bölünmüş tünelleme modunu kontrol edin.
 Bağlantınızı kontrol edin, @5 bölümünü yeniden açıp @37 seçeneğinin durumunu kontrol edin. Ayar hâlâ kullanılamıyorsa daha sonra tekrar deneyin.
 Bu başlığın altında gösterilen mesajı okuyun ve bu yardımda arayın. Mesaj burada yoksa terminalde @42 komutunu çalıştırın, @6 bölümünü açıp @40 düğmesine tıklayın ve sonucu iletin.
-FuzeVPN mevcut bağlantının protokolünü okuyamadı. Biraz bekleyin, ardından FuzeVPN’i kapatıp yeniden açın. Gösterge aynı kalırsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
+Biraz bekleyin, ardından FuzeVPN’i kapatıp yeniden açın. Gösterge aynı kalırsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
 İnternet bağlantınızı kontrol edip tekrar deneyin. Mesaj hâlâ görünüyorsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.
 Wi-Fi bağlantısını veya ağ kablosunu kontrol edip tekrar deneyin. Gerekirse güvendiğiniz başka bir ağ deneyin.
 Bir dakika bekleyin: ayarlar geri yüklendiğinde mesaj kaybolur. Mesaj kaybolmazsa terminalde @44 komutunu çalıştırın. Siteler hâlâ açılmıyorsa Wi-Fi bağlantısını kesip yeniden kurun veya ağ kablosunu çıkarıp tekrar takın.
@@ -120,3 +120,4 @@ Başka bir Wi-Fi ağına veya bir telefonun mobil erişim noktasına bağlanın,
 Bu korumaya ihtiyacınız varsa VPN bağlantısını kesin. @33 bölümünde @52 seçeneğini belirleyin veya bölünmüş tüneli kapatın, ardından VPN bağlantısını yeniden kurun.
 Başka bir sunucu seçmek için @24 seçeneğine tıklayın. P2P’ye ihtiyacınız varsa konumları daha sonra yenileyin.
 Tarayıcıyı açın ve ağın giriş sayfasında onay verin. Sayfa görünmüyorsa Wi-Fi bağlantısını kesip yeniden kurun veya ağ kablosunu çıkarıp tekrar takın. Ardından FuzeVPN’de tekrar deneyin.
+Mesaj hâlâ görünüyorsa terminalde @42 komutunu çalıştırın ve sonucu destek ekibine iletin.

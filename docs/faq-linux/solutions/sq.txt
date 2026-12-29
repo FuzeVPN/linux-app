@@ -101,7 +101,7 @@ Hiqni një interval që nuk ju duhet më para se të shtoni një tjetër. Siguro
 Shtoni adresën ose intervalin e dëshiruar dhe kontrolloni modalitetin e tunelit të ndarë para se të rilidheni.
 Kontrolloni lidhjen, rihapni @5 dhe kontrolloni gjendjen e opsionit @37. Provoni sërish më vonë nëse cilësimi mbetet i padisponueshëm.
 Lexoni mesazhin që shfaqet nën këtë titull dhe kërkojeni në këtë ndihmë. Nëse nuk gjendet këtu, ekzekutoni @42 në një terminal, hapni @6, pastaj @40, dhe dërgoni rezultatin.
-FuzeVPN nuk arriti ta lexojë protokollin e lidhjes aktuale. Prisni pak, pastaj mbyllni dhe rihapni FuzeVPN. Nëse treguesi mbetet i njëjtë, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
+Prisni pak, pastaj mbyllni dhe rihapni FuzeVPN. Nëse treguesi mbetet i njëjtë, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
 Kontrolloni lidhjen me internetin dhe provoni sërish. Nëse mesazhi vazhdon të shfaqet, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.
 Kontrolloni Wi-Fi ose kabllon e rrjetit, pastaj provoni sërish. Nëse nevojitet, provoni një rrjet tjetër të besuar.
 Prisni një minutë: mesazhi zhduket kur rikthehen cilësimet. Nëse nuk zhduket, ekzekutoni @44 në një terminal. Nëse faqet e internetit ende nuk hapen, shkëputni dhe rilidhni Wi-Fi ose kabllon e rrjetit.
@@ -120,3 +120,4 @@ Lidhuni me një rrjet tjetër Wi-Fi ose me internetin e ndarë nga një telefon,
 Nëse keni nevojë për këtë mbrojtje, shkëputni VPN-në. Te @33, zgjidhni @52 ose çaktivizoni tunelin e ndarë, pastaj rilidhni VPN-në.
 Klikoni @24 për të zgjedhur një server tjetër. Nëse ju duhet P2P, përditësoni vendndodhjet më vonë.
 Hapni shfletuesin dhe përfundoni konfirmimin në faqen e rrjetit. Nëse faqja nuk shfaqet, shkëputni dhe rilidhni Wi-Fi ose kabllon e rrjetit. Pastaj provoni përsëri në FuzeVPN.
+Nëse mesazhi vazhdon të shfaqet, ekzekutoni @42 në një terminal dhe dërgojani rezultatin ekipit të mbështetjes.

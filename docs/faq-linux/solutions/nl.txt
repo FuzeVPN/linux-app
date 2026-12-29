@@ -101,7 +101,7 @@ Verwijder een bereik dat je niet meer nodig hebt voordat je een ander toevoegt. 
 Voeg het gewenste adres of bereik toe en controleer de modus voor split tunneling voordat je opnieuw verbinding maakt.
 Controleer je verbinding, open @5 opnieuw en controleer de status van @37. Probeer het later opnieuw als de instelling nog steeds niet beschikbaar is.
 Lees de melding die onder deze titel staat en zoek die op in deze help. Staat de melding er niet in, voer dan @42 uit in een terminal, open @6, klik op @40 en verstuur het resultaat.
-FuzeVPN kon het protocol van de huidige verbinding niet lezen. Wacht even, sluit FuzeVPN en open het opnieuw. Als de aanduiding hetzelfde blijft, voer dan @42 uit in een terminal en stuur het resultaat naar de ondersteuning.
+Wacht even, sluit FuzeVPN en open het opnieuw. Als de aanduiding hetzelfde blijft, voer dan @42 uit in een terminal en stuur het resultaat naar de ondersteuning.
 Controleer je internetverbinding en probeer het opnieuw. Als de melding blijft verschijnen, voer dan @42 uit in een terminal en stuur het resultaat naar de ondersteuning.
 Controleer de wifi of de netwerkkabel en probeer het opnieuw. Probeer zo nodig een ander vertrouwd netwerk.
 Wacht een minuut: de melding verdwijnt zodra de instellingen zijn hersteld. Blijft de melding staan, voer dan @44 uit in een terminal. Als websites nog steeds niet worden geopend, verbreek dan de wifiverbinding of koppel de netwerkkabel los en maak opnieuw verbinding.
@@ -120,3 +120,4 @@ Maak verbinding met een ander wifinetwerk of een mobiele hotspot en probeer het 
 Als je deze bescherming nodig hebt, verbreek dan de VPN-verbinding. Kies @52 in @33 of schakel split tunneling uit en maak daarna opnieuw verbinding met de VPN.
 Klik op @24 om een andere server te kiezen. Als je P2P nodig hebt, vernieuw dan later de locaties.
 Open de browser en doorloop de aanmeldprocedure op de netwerkpagina. Verschijnt de pagina niet, verbreek dan de wifiverbinding of koppel de netwerkkabel los en maak opnieuw verbinding. Probeer het daarna opnieuw in FuzeVPN.
+Als de melding blijft verschijnen, voer dan @42 uit in een terminal en stuur het resultaat naar de ondersteuning.

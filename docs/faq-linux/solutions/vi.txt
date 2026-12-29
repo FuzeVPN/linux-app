@@ -101,7 +101,7 @@ Gỡ một dải địa chỉ không còn cần thiết trước khi thêm dải
 Thêm địa chỉ hoặc dải địa chỉ mong muốn và kiểm tra chế độ định tuyến phân tách trước khi kết nối lại.
 Kiểm tra kết nối, mở lại @5 rồi kiểm tra trạng thái của @37. Nếu cài đặt vẫn không khả dụng, hãy thử lại sau.
 Đọc thông báo hiển thị bên dưới tiêu đề này và tìm thông báo đó trong phần trợ giúp này. Nếu không có, hãy chạy @42 trong cửa sổ dòng lệnh, mở @6 rồi @40 và gửi kết quả.
-FuzeVPN không đọc được giao thức của kết nối hiện tại. Đợi một lát, rồi đóng và mở lại FuzeVPN. Nếu vẫn hiển thị như cũ, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
+Đợi một lát, rồi đóng và mở lại FuzeVPN. Nếu vẫn hiển thị như cũ, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
 Kiểm tra kết nối Internet và thử lại. Nếu thông báo vẫn xuất hiện, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.
 Kiểm tra Wi-Fi hoặc cáp mạng, rồi thử lại. Nếu cần, hãy thử một mạng đáng tin cậy khác.
 Đợi một phút: thông báo sẽ biến mất khi các cài đặt được khôi phục. Nếu thông báo vẫn còn, hãy chạy @44 trong cửa sổ dòng lệnh. Nếu vẫn không mở được các trang web, hãy ngắt rồi kết nối lại Wi-Fi hoặc cáp mạng.
@@ -120,3 +120,4 @@ Kết nối với một mạng Wi-Fi khác hoặc một điểm phát sóng di �
 Nếu bạn cần biện pháp bảo vệ này, hãy ngắt kết nối VPN. Trong @33, chọn @52 hoặc tắt đường hầm phân tách, rồi kết nối lại VPN.
 Nhấp vào @24 để chọn máy chủ khác. Nếu bạn cần P2P, hãy làm mới danh sách địa điểm vào lúc khác.
 Mở trình duyệt và xác nhận trên trang đăng nhập của mạng. Nếu trang này không hiện ra, hãy ngắt rồi kết nối lại Wi-Fi hoặc cáp mạng. Sau đó, thử lại trong FuzeVPN.
+Nếu thông báo vẫn xuất hiện, hãy chạy @42 trong cửa sổ dòng lệnh và gửi kết quả cho bộ phận hỗ trợ.

@@ -101,7 +101,7 @@ Kuraho itsinda rya aderesi utagikeneye mbere yo kongeraho irindi. Reba ko uburyo
 Ongeraho aderesi cyangwa itsinda rya aderesi ushaka maze urebe uburyo bwo kugabanya amakuru anyura muri VPN n’ayinyura hanze mbere yo kongera guhuza.
 Reba niba uhujwe, ongera ufungure @5 maze urebe uko @37 ihagaze. Ongera ugerageze nyuma niba igenamiterere ritaraboneka.
 Soma ubutumwa bugaragara munsi y’uyu mutwe maze ubushakishe muri ubu bufasha. Niba butarimo, koresha @42 muri terminal, fungura @6, hanyuma ukande @40 maze wohereze ibisubizo.
-FuzeVPN ntiyashoboye gusoma porotokole ikoreshwa ubu. Tegereza gato, hanyuma ufunge FuzeVPN wongere uyifungure. Niba ibyerekanwa bidahindutse, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
+Tegereza gato, hanyuma ufunge FuzeVPN wongere uyifungure. Niba ibyerekanwa bidahindutse, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
 Reba niba uhujwe na interineti maze wongere ugerageze. Niba ubutumwa bugigaragara, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.
 Reba Wi-Fi cyangwa insinga y’umuyoboro, hanyuma wongere ugerageze. Bibaye ngombwa, gerageza undi muyoboro wizeye.
 Tegereza umunota umwe: ubutumwa buvaho iyo igenamiterere risubijwe uko ryari rimeze. Niba butavuyeho, koresha @44 muri terminal. Niba imbuga zitarafunguka, hagarika Wi-Fi wongere uyihuze, cyangwa ucomokore insinga y’umuyoboro wongere uyicomeke.
@@ -120,3 +120,4 @@ Huza n’undi muyoboro wa Wi-Fi cyangwa interineti isangijwe na telefone, hanyum
 Niba ukeneye ubu burinzi, hagarika VPN. Muri @33, hitamo @52 cyangwa uhagarike umuyoboro ugabanyije, hanyuma wongere uhuze VPN.
 Kanda @24 kugira ngo uhitemo indi seriveri. Niba ukeneye P2P, ongera uvugurure urutonde rw’ahantu nyuma.
 Fungura mucukumbuzi maze wemeze ibyo usabwa ku ipaji y’umuyoboro. Niba iyo paji itagaragaye, hagarika Wi-Fi wongere uyihuze, cyangwa ucomokore insinga y’umuyoboro wongere uyicomeke. Hanyuma wongere ugerageze muri FuzeVPN.
+Niba ubutumwa bugigaragara, koresha @42 muri terminal maze wohereze ibisubizo ku bufasha.

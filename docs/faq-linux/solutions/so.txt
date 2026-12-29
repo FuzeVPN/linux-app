@@ -101,7 +101,7 @@ Ka saar cinwaannada isku xiga ee aadan hadda u baahnayn ka hor intaadan ku darin
 Ku dar cinwaanka ama cinwaannada isku xiga ee aad rabto oo hubi habka kala qaybinta taraafikada VPN-ka ka hor intaadan dib u xirin.
 Hubi xiriirkaaga, mar kale fur @5 dabadeed hubi xaaladda @37. Mar dambe dib u tijaabi haddii dejinta weli aan la heli karin.
 Akhri farriinta ka hoos muuqata cinwaankan oo ka raadi caawintan. Haddii aanay ku jirin, terminalka ku fuli @42, fur @6, dabadeed @40, oo dir natiijada.
-FuzeVPN ma akhrin karin hab-maamuuska xiriirka hadda socda. Sug wax yar, dabadeed xir oo mar kale fur FuzeVPN. Haddii aan waxba iska beddelin, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
+Sug wax yar, dabadeed xir oo mar kale fur FuzeVPN. Haddii aan waxba iska beddelin, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
 Hubi xiriirka internetka oo mar kale isku day. Haddii farriintu sii muuqato, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.
 Hubi Wi-Fi ama fiilada shabakadda, dabadeed mar kale isku day. Haddii loo baahdo, isku day shabakad kale oo aad ku kalsoon tahay.
 Sug hal daqiiqo: farriintu way baaba’daa marka dejimaha la soo celiyo. Haddii ay sii muuqato, terminalka ku fuli @44. Haddii bogagga internetku weli furmi waayaan, jar xiriirka Wi-Fi oo dib ugu xir, ama ka saar fiilada shabakadda oo mar kale geli.
@@ -120,3 +120,4 @@ Kombiyuutarka ku xir shabakad kale oo Wi-Fi ah ama hotspot-ka taleefanka, dabade
 Haddii aad u baahan tahay ilaalintan, jar xiriirka VPN-ka. Gudaha @33, dooro @52 ama dami tunnel-ka kala qaybsan, dabadeed dib ugu xirnow VPN-ka.
 Guji @24 si aad u doorato seerfar kale. Haddii aad u baahan tahay P2P, goobaha mar dambe cusboonaysii.
 Fur biraawsarka oo ku xaqiiji gelitaanka bogga shabakadda. Haddii boggu soo bixi waayo, jar xiriirka Wi-Fi oo dib ugu xir, ama ka saar fiilada shabakadda oo mar kale geli. Dabadeed mar kale isku day gudaha FuzeVPN.
+Haddii farriintu sii muuqato, terminalka ku fuli @42 oo natiijada u dir kooxda taageerada.

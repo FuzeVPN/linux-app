@@ -101,7 +101,7 @@ Elimina un intervalo que ya no necesites antes de añadir otro. Comprueba que el
 Añade la dirección o el intervalo que quieras y comprueba el modo de túnel dividido antes de volver a conectarte.
 Comprueba la conexión, vuelve a abrir @5 y revisa el estado de @37. Inténtalo más tarde si el ajuste sigue sin estar disponible.
 Lee el mensaje que aparece debajo de este título y búscalo en esta ayuda. Si no figura en ella, ejecuta @42 en un terminal, abre @6, haz clic en @40 y envía el resultado.
-FuzeVPN no ha podido leer el protocolo de la conexión actual. Espera unos instantes, cierra FuzeVPN y vuelve a abrirlo. Si la indicación no cambia, ejecuta @42 en un terminal y envía el resultado al soporte técnico.
+Espera unos instantes, cierra FuzeVPN y vuelve a abrirlo. Si la indicación no cambia, ejecuta @42 en un terminal y envía el resultado al soporte técnico.
 Comprueba la conexión a Internet e inténtalo de nuevo. Si el mensaje persiste, ejecuta @42 en un terminal y envía el resultado al soporte técnico.
 Comprueba la red Wi-Fi o el cable de red e inténtalo de nuevo. Si es necesario, prueba con otra red de confianza.
 Espera un minuto: el mensaje desaparece cuando se restaura la configuración. Si no desaparece, ejecuta @44 en un terminal. Si los sitios web siguen sin abrirse, desconecta y vuelve a conectar la red Wi-Fi o el cable de red.
@@ -120,3 +120,4 @@ Conéctate a otra red Wi-Fi o a un punto de acceso móvil e inténtalo de nuevo.
 Si necesitas esta protección, desconecta la VPN. En @33, elige @52 o desactiva el túnel dividido, y después vuelve a conectar la VPN.
 Haz clic en @24 para elegir otro servidor. Si necesitas P2P, actualiza las ubicaciones más tarde.
 Abre el navegador y completa la validación en la página de la red. Si la página no aparece, desconecta y vuelve a conectar la red Wi-Fi o el cable de red. Después, vuelve a intentarlo en FuzeVPN.
+Si el mensaje persiste, ejecuta @42 en un terminal y envía el resultado al soporte técnico.

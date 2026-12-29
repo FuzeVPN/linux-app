@@ -101,7 +101,7 @@ Ta bort ett intervall som inte längre behövs innan du lägger till ett nytt. K
 Lägg till önskad adress eller önskat intervall och kontrollera läget för delad tunnling innan du ansluter igen.
 Kontrollera anslutningen, öppna @5 igen och kontrollera sedan statusen för @37. Försök igen senare om inställningen fortfarande inte är tillgänglig.
 Läs meddelandet som visas under den här rubriken och sök efter det i den här hjälpen. Om det inte finns med kör du @42 i en terminal, öppnar @6, klickar på @40 och skickar resultatet.
-FuzeVPN kunde inte läsa protokollet för den aktuella anslutningen. Vänta en stund, stäng sedan FuzeVPN och öppna det igen. Om det fortfarande står samma sak kör du @42 i en terminal och skickar resultatet till supporten.
+Vänta en stund, stäng sedan FuzeVPN och öppna det igen. Om det fortfarande står samma sak kör du @42 i en terminal och skickar resultatet till supporten.
 Kontrollera internetanslutningen och försök igen. Om meddelandet kvarstår kör du @42 i en terminal och skickar resultatet till supporten.
 Kontrollera Wi-Fi-anslutningen eller nätverkskabeln och försök sedan igen. Prova vid behov ett annat nätverk som du litar på.
 Vänta en minut: meddelandet försvinner när inställningarna har återställts. Om det finns kvar kör du @44 i en terminal. Om webbplatser fortfarande inte går att öppna kopplar du från Wi-Fi eller drar ut nätverkskabeln och ansluter sedan igen.
@@ -120,3 +120,4 @@ Anslut till ett annat Wi-Fi-nätverk eller använd internetdelning från mobilen
 Om du behöver det här skyddet kopplar du från VPN. Välj @52 i @33 eller stäng av den delade tunneln och anslut sedan till VPN igen.
 Klicka på @24 för att välja en annan server. Om du behöver P2P uppdaterar du platslistan senare.
 Öppna webbläsaren och bekräfta på nätverkets inloggningssida. Om sidan inte visas kopplar du från Wi-Fi eller drar ut nätverkskabeln och ansluter sedan igen. Försök därefter igen i FuzeVPN.
+Om meddelandet kvarstår kör du @42 i en terminal och skickar resultatet till supporten.

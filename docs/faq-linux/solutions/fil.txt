@@ -101,7 +101,7 @@ Mag-alis ng saklaw na hindi na kailangan bago magdagdag ng iba. Tiyaking angkop 
 Idagdag ang gusto mong address o saklaw at suriin ang mode ng split tunneling bago kumonekta ulit.
 Suriin ang koneksyon, buksan ulit ang @5, saka tingnan ang status ng @37. Subukan ulit mamaya kung hindi pa rin available ang setting.
 Basahin ang mensaheng nasa ilalim ng pamagat na ito at hanapin iyon sa tulong na ito. Kung wala iyon dito, patakbuhin ang @42 sa terminal, buksan ang @6, saka ang @40, at ipadala ang resulta.
-Hindi nabasa ng FuzeVPN ang protocol ng kasalukuyang koneksyon. Maghintay sandali, saka isara at buksan ulit ang FuzeVPN. Kung ganoon pa rin ang nakasaad, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
+Maghintay sandali, saka isara at buksan ulit ang FuzeVPN. Kung ganoon pa rin ang nakasaad, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
 Suriin ang koneksyon sa Internet at subukan ulit. Kung lumalabas pa rin ang mensahe, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.
 Suriin ang Wi-Fi o network cable, saka subukan ulit. Kung kailangan, subukan ang ibang pinagkakatiwalaang network.
 Maghintay nang isang minuto: mawawala ang mensahe kapag naibalik na ang mga setting. Kung nandoon pa rin ito, patakbuhin ang @44 sa terminal. Kung hindi pa rin nagbubukas ang mga website, idiskonekta at ikonekta ulit ang Wi-Fi o network cable.
@@ -120,3 +120,4 @@ Kumonekta sa ibang Wi-Fi network o sa mobile hotspot, saka subukan ulit. Kung lu
 Kung kailangan mo ang proteksyong ito, idiskonekta ang VPN. Sa @33, piliin ang @52 o i-off ang split tunneling, saka ikonekta ulit ang VPN.
 I-click ang @24 para pumili ng ibang server. Kung kailangan mo ng P2P, i-refresh ang mga lokasyon mamaya.
 Buksan ang browser at kumpirmahin ang pag-access sa pahina ng network. Kung hindi lumabas ang pahina, idiskonekta at ikonekta ulit ang Wi-Fi o network cable. Pagkatapos, subukan ulit sa FuzeVPN.
+Kung lumalabas pa rin ang mensahe, patakbuhin ang @42 sa terminal at ipadala ang resulta sa support.

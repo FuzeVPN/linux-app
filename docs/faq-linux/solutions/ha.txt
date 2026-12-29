@@ -101,7 +101,7 @@ Cire zangon da ba ka buƙata kafin ka ƙara wani. Tabbatar yanayin da ka zaɓa h
 Ƙara adireshin ko zangon da kake so ka duba yanayin raba zirga-zirgar VPN kafin ka sake haɗawa.
 Duba haɗinka, sake buɗe @5 sannan duba halin @37. Sake gwadawa daga baya idan har ba a iya amfani da saitin ba.
 Karanta saƙon da aka nuna a ƙarƙashin wannan taken ka neme shi a cikin wannan taimakon. Idan ba ya ciki, gudanar da @42 a tasha, buɗe @6, sannan @40, ka aika sakamakon.
-FuzeVPN ya kasa karanta ƙa’idar haɗin da ke aiki yanzu. Jira ɗan lokaci, sannan rufe FuzeVPN ka sake buɗe shi. Idan babu abin da ya canza, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
+Jira ɗan lokaci, sannan rufe FuzeVPN ka sake buɗe shi. Idan babu abin da ya canza, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
 Duba haɗin intanet ka sake gwadawa. Idan saƙon ya ci gaba da bayyana, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.
 Duba Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake gwadawa. Idan ya zama dole, gwada wata hanyar sadarwa da ka amince da ita.
 Jira minti ɗaya: saƙon yana ɓacewa idan an dawo da saitunan. Idan ya ci gaba da bayyana, gudanar da @44 a tasha. Idan har yanzu shafukan yanar gizo ba sa buɗewa, cire haɗin Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake haɗa shi.
@@ -120,3 +120,4 @@ Haɗa da wata hanyar sadarwar Wi-Fi ko hotspot na waya, sannan sake gwadawa. Ida
 Idan kana buƙatar wannan kariyar, katse VPN. A cikin @33, zaɓi @52 ko ka kashe rababben rami, sannan sake haɗa VPN.
 Danna @24 don zaɓar wata sabar. Idan kana buƙatar P2P, sabunta jerin wurare daga baya.
 Buɗe burauza ka kuma tabbatar a shafin hanyar sadarwar. Idan shafin bai bayyana ba, cire haɗin Wi-Fi ko kebul ɗin hanyar sadarwa, sannan sake haɗa shi. Bayan haka, sake gwadawa a FuzeVPN.
+Idan saƙon ya ci gaba da bayyana, gudanar da @42 a tasha ka aika sakamakon ga masu tallafi.

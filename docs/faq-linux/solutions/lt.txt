@@ -101,7 +101,7 @@ Prieš pridėdami kitą intervalą pašalinkite nebereikalingą. Patikrinkite, a
 Pridėkite norimą adresą arba intervalą ir prieš vėl prisijungdami patikrinkite skaidomojo tuneliavimo režimą.
 Patikrinkite ryšį, vėl atverkite @5 ir patikrinkite parinkties @37 būseną. Jei nuostata vis dar nepasiekiama, bandykite vėliau.
 Perskaitykite po šia antrašte rodomą pranešimą ir suraskite jį šiame žinyne. Jei jo čia nėra, terminale vykdykite @42, atverkite @6, tada @40 ir išsiųskite rezultatą.
-„FuzeVPN“ nepavyko nuskaityti dabartinio ryšio protokolo. Šiek tiek palaukite, tada užverkite ir vėl atverkite „FuzeVPN“. Jei niekas nepasikeičia, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
+Šiek tiek palaukite, tada užverkite ir vėl atverkite „FuzeVPN“. Jei niekas nepasikeičia, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
 Patikrinkite interneto ryšį ir bandykite dar kartą. Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.
 Patikrinkite „Wi-Fi“ ryšį arba tinklo kabelį ir bandykite dar kartą. Jei reikia, išbandykite kitą patikimą tinklą.
 Palaukite minutę: pranešimas dings, kai nustatymai bus atkurti. Jei jis nedingsta, terminale vykdykite @44. Jei svetainės vis dar neatsidaro, atjunkite ir vėl prijunkite „Wi-Fi“ arba tinklo kabelį.
@@ -120,3 +120,4 @@ Prisijunkite prie kito „Wi-Fi“ tinklo arba mobiliojo viešosios prieigos ta�
 Jei jums reikia šios apsaugos, atsijunkite nuo VPN. Skiltyje @33 pasirinkite @52 arba išjunkite padalytąjį tunelį, tada vėl prisijunkite prie VPN.
 Spustelėkite @24, kad pasirinktumėte kitą serverį. Jei jums reikia P2P, vietoves atnaujinkite vėliau.
 Atverkite naršyklę ir patvirtinkite prisijungimą tinklo puslapyje. Jei puslapis nepasirodo, atjunkite ir vėl prijunkite „Wi-Fi“ arba tinklo kabelį. Tada bandykite dar kartą programoje „FuzeVPN“.
+Jei pranešimas nedingsta, terminale vykdykite @42 ir išsiųskite rezultatą pagalbos tarnybai.

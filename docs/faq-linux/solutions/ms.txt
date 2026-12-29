@@ -101,7 +101,7 @@ Alih keluar julat yang tidak lagi diperlukan sebelum menambah julat lain. Pastik
 Tambahkan alamat atau julat yang dikehendaki dan semak mod terowong berpecah sebelum menyambung semula.
 Semak sambungan anda, buka semula @5 dan semak status @37. Cuba lagi kemudian jika tetapan masih tidak tersedia.
 Baca mesej yang dipaparkan di bawah tajuk ini dan cari mesej itu dalam bantuan ini. Jika tiada, jalankan @42 dalam terminal, buka @6, kemudian @40 dan hantarkan hasilnya.
-FuzeVPN tidak dapat membaca protokol sambungan semasa. Tunggu sebentar, kemudian tutup dan buka semula FuzeVPN. Jika paparannya masih sama, jalankan @42 dalam terminal dan hantarkan hasilnya kepada pasukan sokongan.
+Tunggu sebentar, kemudian tutup dan buka semula FuzeVPN. Jika paparannya masih sama, jalankan @42 dalam terminal dan hantarkan hasilnya kepada pasukan sokongan.
 Semak sambungan Internet anda dan cuba lagi. Jika mesej masih muncul, jalankan @42 dalam terminal dan hantarkan hasilnya kepada pasukan sokongan.
 Semak Wi-Fi atau kabel rangkaian, kemudian cuba lagi. Jika perlu, cuba rangkaian lain yang dipercayai.
 Tunggu satu minit: mesej akan hilang setelah tetapan dipulihkan. Jika mesej masih ada, jalankan @44 dalam terminal. Jika laman web masih tidak dapat dibuka, putuskan dan sambungkan semula Wi-Fi atau kabel rangkaian.
@@ -120,3 +120,4 @@ Sambung ke rangkaian Wi-Fi lain atau hotspot mudah alih, kemudian cuba lagi. Jik
 Jika anda memerlukan perlindungan ini, putuskan sambungan VPN. Dalam @33, pilih @52 atau nyahaktifkan terowong berpecah, kemudian sambungkan semula VPN.
 Klik @24 untuk memilih pelayan lain. Jika anda memerlukan P2P, muat semula senarai lokasi nanti.
 Buka pelayar dan lengkapkan pengesahan pada halaman rangkaian. Jika halaman itu tidak muncul, putuskan dan sambungkan semula Wi-Fi atau kabel rangkaian. Kemudian cuba lagi dalam FuzeVPN.
+Jika mesej masih muncul, jalankan @42 dalam terminal dan hantarkan hasilnya kepada pasukan sokongan.

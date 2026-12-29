@@ -101,7 +101,7 @@ Boshqa diapazonni qoʻshishdan oldin keraksiz diapazonni olib tashlang. Tanlanga
 Kerakli manzil yoki diapazonni qoʻshing va qayta ulanishdan oldin ajratilgan tunnel rejimini tekshiring.
 Aloqani tekshiring, @5 boʻlimini qayta oching va @37 funksiyasi holatini tekshiring. Sozlama hali ham mavjud boʻlmasa, keyinroq qayta urinib koʻring.
 Shu sarlavha ostida koʻrsatilgan xabarni oʻqing va uni shu yordam sahifasidan qidiring. U bu yerda boʻlmasa, terminalda @42 buyrugʻini bajaring, @6 boʻlimini oching, soʻng @40 tugmasini bosing va natijani yuboring.
-FuzeVPN joriy ulanish protokolini oʻqiy olmadi. Biroz kuting, soʻng FuzeVPN ilovasini yopib, qayta oching. Koʻrsatkich oʻzgarmasa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
+Biroz kuting, soʻng FuzeVPN ilovasini yopib, qayta oching. Koʻrsatkich oʻzgarmasa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
 Internet aloqasini tekshiring va qayta urinib koʻring. Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.
 Wi-Fi yoki tarmoq kabelini tekshiring, soʻng qayta urinib koʻring. Zarur boʻlsa, boshqa ishonchli tarmoqni sinab koʻring.
 Bir daqiqa kuting: sozlamalar tiklangach, xabar yoʻqoladi. U yoʻqolmasa, terminalda @44 buyrugʻini bajaring. Saytlar hali ham ochilmasa, Wi-Fi yoki tarmoq kabelini uzib, qayta ulang.
@@ -120,3 +120,4 @@ Boshqa Wi-Fi tarmogʻiga yoki mobil hotspotga ulaning, soʻng qayta urinib koʻr
 Bu himoya sizga kerak boʻlsa, VPNni uzing. @33 boʻlimida @52 variantini tanlang yoki boʻlingan tunnelni oʻchiring, soʻng VPNga qayta ulaning.
 Boshqa serverni tanlash uchun @24 tugmasini bosing. Sizga P2P kerak boʻlsa, joylashuvlar roʻyxatini keyinroq yangilang.
 Brauzerni oching va tarmoq sahifasida tasdiqlashdan oʻting. Sahifa koʻrinmasa, Wi-Fi yoki tarmoq kabelini uzib, qayta ulang. Soʻng FuzeVPN ilovasida qayta urinib koʻring.
+Xabar yana chiqsa, terminalda @42 buyrugʻini bajaring va natijani yordam xizmatiga yuboring.

@@ -101,7 +101,7 @@ Fjern et adresseområde du ikke lenger trenger, før du legger til et nytt. Sjek
 Legg til ønsket adresse eller adresseområde og sjekk modusen for delt tunnelering før du kobler til igjen.
 Sjekk forbindelsen, åpne @5 på nytt og kontroller statusen for @37. Prøv igjen senere hvis innstillingen fortsatt er utilgjengelig.
 Les meldingen som vises under denne tittelen, og søk etter den i denne hjelpen. Hvis den ikke finnes her, kjører du @42 i en terminal, åpner @6, klikker på @40 og sender resultatet.
-FuzeVPN kunne ikke lese protokollen for den gjeldende tilkoblingen. Vent litt, lukk FuzeVPN og åpne det igjen. Hvis det fortsatt står det samme, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
+Vent litt, lukk FuzeVPN og åpne det igjen. Hvis det fortsatt står det samme, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
 Sjekk internettforbindelsen og prøv igjen. Hvis meldingen fortsatt vises, kjører du @42 i en terminal og sender resultatet til brukerstøtte.
 Sjekk Wi-Fi eller nettverkskabelen og prøv igjen. Prøv om nødvendig et annet nettverk du stoler på.
 Vent et minutt: Meldingen forsvinner når innstillingene er gjenopprettet. Hvis den blir stående, kjører du @44 i en terminal. Hvis nettsteder fortsatt ikke åpnes, kobler du fra Wi-Fi eller nettverkskabelen og kobler deretter til igjen.
@@ -120,3 +120,4 @@ Koble til et annet Wi-Fi-nettverk eller bruk internettdeling fra mobilen, og pr�
 Hvis du trenger denne beskyttelsen, kobler du fra VPN. Velg @52 under @33 eller slå av delt tunnel, og koble deretter til VPN igjen.
 Klikk på @24 for å velge en annen server. Hvis du trenger P2P, oppdaterer du lokasjonene senere.
 Åpne nettleseren og bekreft på nettverkets innloggingsside. Hvis siden ikke vises, kobler du fra Wi-Fi eller nettverkskabelen og kobler deretter til igjen. Prøv deretter igjen i FuzeVPN.
+Hvis meldingen fortsatt vises, kjører du @42 i en terminal og sender resultatet til brukerstøtte.

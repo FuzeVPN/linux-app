@@ -101,7 +101,7 @@ Prije dodavanja novog raspona uklonite onaj koji vam više ne treba. Provjerite 
 Dodajte željenu adresu ili raspon i prije ponovnog povezivanja provjerite način rada podijeljenog tuneliranja.
 Provjerite vezu, ponovno otvorite @5 pa provjerite status opcije @37. Ako postavka i dalje nije dostupna, pokušajte ponovno kasnije.
 Pročitajte poruku prikazanu ispod ovog naslova i potražite je u ovoj pomoći. Ako je ovdje nema, u terminalu izvršite @42, otvorite @6, kliknite @40 i pošaljite rezultat.
-FuzeVPN nije uspio pročitati protokol trenutačne veze. Pričekajte nekoliko trenutaka pa zatvorite i ponovno otvorite FuzeVPN. Ako se prikaz ne promijeni, u terminalu izvršite @42 i rezultat pošaljite podršci.
+Pričekajte nekoliko trenutaka pa zatvorite i ponovno otvorite FuzeVPN. Ako se prikaz ne promijeni, u terminalu izvršite @42 i rezultat pošaljite podršci.
 Provjerite internetsku vezu i pokušajte ponovno. Ako se poruka i dalje prikazuje, u terminalu izvršite @42 i rezultat pošaljite podršci.
 Provjerite Wi-Fi ili mrežni kabel pa pokušajte ponovno. Po potrebi pokušajte na drugoj pouzdanoj mreži.
 Pričekajte minutu: poruka nestaje kada se postavke vrate. Ako ne nestane, u terminalu izvršite @44. Ako se web-mjesta i dalje ne otvaraju, prekinite i ponovno uspostavite Wi-Fi vezu ili isključite i ponovno priključite mrežni kabel.
@@ -120,3 +120,4 @@ Povežite se s drugom Wi-Fi mrežom ili s mobilnom pristupnom točkom pa pokuša
 Ako vam je potrebna ova zaštita, prekinite VPN vezu. U odjeljku @33 odaberite @52 ili isključite podijeljeno tuneliranje, a zatim ponovno uspostavite VPN vezu.
 Kliknite @24 da biste odabrali drugi poslužitelj. Ako vam je potreban P2P, osvježite lokacije kasnije.
 Otvorite preglednik i potvrdite pristup na stranici mreže. Ako se stranica ne pojavi, prekinite i ponovno uspostavite Wi-Fi vezu ili isključite i ponovno priključite mrežni kabel. Zatim pokušajte ponovno u FuzeVPN-u.
+Ako se poruka i dalje prikazuje, u terminalu izvršite @42 i rezultat pošaljite podršci.

@@ -101,7 +101,7 @@ Ellenőrizze a meglévő listát. Ha a cím vagy a tartomány már szerepel rajt
 Adja hozzá a kívánt címet vagy tartományt, és újracsatlakozás előtt ellenőrizze az osztott alagútkezelés módját.
 Ellenőrizze a kapcsolatot, nyissa meg újra a(z) @5 menüt, majd ellenőrizze a(z) @37 beállítás állapotát. Ha a beállítás továbbra sem érhető el, próbálkozzon később.
 Olvassa el az e cím alatt megjelenő üzenetet, és keresse meg ebben a súgóban. Ha nem szerepel benne, futtassa a @42 parancsot egy terminálban, nyissa meg a(z) @6 menüpontot, majd kattintson a(z) @40 gombra, és küldje el az eredményt.
-A FuzeVPN nem tudta beolvasni a jelenlegi kapcsolat protokollját. Várjon néhány pillanatot, majd zárja be, és nyissa meg újra a FuzeVPN-t. Ha nem változik semmi, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
+Várjon néhány pillanatot, majd zárja be, és nyissa meg újra a FuzeVPN-t. Ha nem változik semmi, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
 Ellenőrizze az internetkapcsolatot, és próbálkozzon újra. Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.
 Ellenőrizze a Wi-Fi-kapcsolatot vagy a hálózati kábelt, majd próbálkozzon újra. Ha szükséges, próbáljon ki egy másik megbízható hálózatot.
 Várjon egy percet: az üzenet eltűnik, amint a beállítások helyreálltak. Ha nem tűnik el, futtassa a @44 parancsot egy terminálban. Ha a webhelyek továbbra sem nyílnak meg, bontsa a Wi-Fi-kapcsolatot, vagy húzza ki a hálózati kábelt, majd csatlakozzon újra.
@@ -120,3 +120,4 @@ Csatlakozzon egy másik Wi-Fi-hálózathoz vagy egy mobil hotspothoz, majd prób
 Ha szüksége van erre a védelemre, bontsa a VPN-kapcsolatot. A(z) @33 részben válassza a(z) @52 lehetőséget, vagy kapcsolja ki az osztott alagutat, majd csatlakozzon újra a VPN-hez.
 Másik szerver kiválasztásához kattintson a(z) @24 lehetőségre. Ha P2P-re van szüksége, frissítse később a helyszíneket.
 Nyissa meg a böngészőt, és erősítse meg a csatlakozást a hálózat belépőoldalán. Ha az oldal nem jelenik meg, bontsa a Wi-Fi-kapcsolatot, vagy húzza ki a hálózati kábelt, majd csatlakozzon újra. Ezután próbálkozzon újra a FuzeVPN-ben.
+Ha az üzenet továbbra is megjelenik, futtassa a @42 parancsot egy terminálban, és küldje el az eredményt az ügyfélszolgálatnak.

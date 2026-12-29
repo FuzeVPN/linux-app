@@ -101,7 +101,7 @@ Przed dodaniem kolejnego zakresu usuń zbędny zakres. Sprawdź, czy wybrany try
 Dodaj wybrany adres lub zakres i przed ponownym połączeniem sprawdź tryb dzielonego tunelowania.
 Sprawdź połączenie, ponownie otwórz @5 i sprawdź stan opcji @37. Jeśli ustawienie nadal jest niedostępne, spróbuj ponownie później.
 Przeczytaj komunikat wyświetlany pod tym tytułem i wyszukaj go w tej pomocy. Jeśli go tu nie ma, wykonaj w terminalu @42, otwórz @6, kliknij @40 i przekaż wynik.
-FuzeVPN nie mógł odczytać protokołu bieżącego połączenia. Odczekaj chwilę, a następnie zamknij i ponownie otwórz FuzeVPN. Jeśli wskazanie się nie zmieni, wykonaj w terminalu @42 i przekaż wynik pomocy technicznej.
+Odczekaj chwilę, a następnie zamknij i ponownie otwórz FuzeVPN. Jeśli wskazanie się nie zmieni, wykonaj w terminalu @42 i przekaż wynik pomocy technicznej.
 Sprawdź połączenie z internetem i spróbuj ponownie. Jeśli komunikat nadal się pojawia, wykonaj w terminalu @42 i przekaż wynik pomocy technicznej.
 Sprawdź Wi-Fi lub kabel sieciowy i spróbuj ponownie. W razie potrzeby wypróbuj inną zaufaną sieć.
 Odczekaj minutę: komunikat zniknie, gdy ustawienia zostaną przywrócone. Jeśli nie zniknie, wykonaj w terminalu @44. Jeśli strony nadal się nie otwierają, rozłącz i ponownie połącz Wi-Fi albo odłącz i ponownie podłącz kabel sieciowy.
@@ -120,3 +120,4 @@ Połącz się z inną siecią Wi-Fi lub z hotspotem mobilnym i spróbuj ponownie
 Jeśli potrzebujesz tej ochrony, rozłącz VPN. W sekcji @33 wybierz @52 lub wyłącz tunelowanie dzielone, a następnie ponownie połącz się z VPN.
 Kliknij @24, aby wybrać inny serwer. Jeśli potrzebujesz P2P, odśwież lokalizacje później.
 Otwórz przeglądarkę i potwierdź dostęp na stronie sieci. Jeśli strona się nie pojawia, rozłącz i ponownie połącz Wi-Fi albo odłącz i ponownie podłącz kabel sieciowy. Następnie spróbuj ponownie w FuzeVPN.
+Jeśli komunikat nadal się pojawia, wykonaj w terminalu @42 i przekaż wynik pomocy technicznej.

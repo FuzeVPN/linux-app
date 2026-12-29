@@ -101,7 +101,7 @@ Esory ny andiana adiresy tsy ilaina intsony vao manampy hafa. Hamarino fa mbola 
 Ampio ny adiresy na andiana adiresy tianao ary zahao ny fomba fizarana ny fifamoivoizana ao amin’ny tonelina VPN vao mifandray indray.
 Zahao ny fifandraisanao, sokafy indray @5, dia zahao ny satan’ny @37. Andramo indray any aoriana raha mbola tsy azo ampiasaina ilay fikirakirana.
 Vakio ny hafatra aseho eo ambanin’ity lohateny ity ary tadiavo ato amin’ity fanampiana ity izany. Raha tsy ato izany, alefaso ao amin’ny terminal ny baiko @42, sokafy @6, dia @40, ary ampitao ny valiny.
-Tsy afaka namaky ny protokolan’ny fifandraisana mandeha izao ny FuzeVPN. Miandrasa kely, dia akatony ary sokafy indray ny FuzeVPN. Raha mbola izany ihany no aseho, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
+Miandrasa kely, dia akatony ary sokafy indray ny FuzeVPN. Raha mbola izany ihany no aseho, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
 Zahao ny fifandraisanao amin’ny Internet ary andramo indray. Raha mbola miseho ilay hafatra, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.
 Zahao ny Wi-Fi na ny taribin’ny tambajotra, dia andramo indray. Raha ilaina, manandrama tambajotra hafa azo itokisana.
 Miandrasa iray minitra: hanjavona ilay hafatra rehefa tafaverina ny fandrindrana. Raha mbola eo izy, alefaso ao amin’ny terminal ny baiko @44. Raha mbola tsy misokatra ny tranonkala, tapaho ary ampifandraiso indray ny Wi-Fi na ny taribin’ny tambajotra.
@@ -120,3 +120,4 @@ Mifandraisa amin’ny tambajotra Wi-Fi hafa na amin’ny fizarana fifandraisana 
 Raha mila ity fiarovana ity ianao, tapaho ny fifandraisan’ny VPN. Ao amin’ny @33, fidio @52 na atsaharo ny tonelina mizara, dia ampifandraiso indray ny VPN.
 Tsindrio @24 raha hifidy mpizara hafa. Raha mila P2P ianao, havaozy any aoriana ny lisitry ny toerana.
 Sokafy ny mpitety tranonkala ary hamafiso izay angatahin’ny pejin’ny tambajotra. Raha tsy miseho ilay pejy, tapaho ary ampifandraiso indray ny Wi-Fi na ny taribin’ny tambajotra. Avy eo, andramo indray ao amin’ny FuzeVPN.
+Raha mbola miseho ilay hafatra, alefaso ao amin’ny terminal ny baiko @42 ary ampitao amin’ny mpanampy ara-teknika ny valiny.

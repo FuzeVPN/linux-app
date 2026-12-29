@@ -101,7 +101,7 @@ Rimuovi un intervallo che non serve più prima di aggiungerne un altro. Verifica
 Aggiungi l’indirizzo o l’intervallo desiderato e controlla la modalità di split tunneling prima di riconnetterti.
 Controlla la connessione, riapri @5 e verifica lo stato di @37. Riprova più tardi se l’impostazione non è ancora disponibile.
 Leggi il messaggio visualizzato sotto questo titolo e cercalo in questa guida. Se non è presente, esegui @42 in un terminale, apri @6, fai clic su @40 e invia il risultato.
-FuzeVPN non è riuscito a leggere il protocollo della connessione in corso. Attendi qualche istante, poi chiudi e riapri FuzeVPN. Se l’indicazione resta la stessa, esegui @42 in un terminale e invia il risultato all’assistenza.
+Attendi qualche istante, poi chiudi e riapri FuzeVPN. Se l’indicazione resta la stessa, esegui @42 in un terminale e invia il risultato all’assistenza.
 Controlla la connessione a Internet e riprova. Se il messaggio persiste, esegui @42 in un terminale e invia il risultato all’assistenza.
 Controlla il Wi-Fi o il cavo di rete, poi riprova. Se necessario, prova un’altra rete affidabile.
 Attendi un minuto: il messaggio scompare quando le impostazioni vengono ripristinate. Se non scompare, esegui @44 in un terminale. Se i siti continuano a non aprirsi, disconnetti e riconnetti il Wi-Fi o il cavo di rete.
@@ -120,3 +120,4 @@ Connettiti a un’altra rete Wi-Fi o a un hotspot mobile, poi riprova. Se il mes
 Se hai bisogno di questa protezione, disconnetti la VPN. In @33, scegli @52 o disattiva lo split tunneling, poi riconnetti la VPN.
 Fai clic su @24 per scegliere un altro server. Se hai bisogno del P2P, aggiorna le posizioni più tardi.
 Apri il browser e completa la procedura di accesso alla rete. Se la pagina non compare, disconnetti e riconnetti il Wi-Fi o il cavo di rete. Poi riprova in FuzeVPN.
+Se il messaggio persiste, esegui @42 in un terminale e invia il risultato all’assistenza.

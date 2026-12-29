@@ -101,7 +101,7 @@ Entfernen Sie einen nicht mehr benötigten Bereich, bevor Sie einen weiteren hin
 Fügen Sie die gewünschte Adresse oder den gewünschten Bereich hinzu und prüfen Sie den Split-Tunneling-Modus, bevor Sie die Verbindung wiederherstellen.
 Prüfen Sie Ihre Verbindung, öffnen Sie @5 erneut und prüfen Sie den Status von @37. Falls die Einstellung weiterhin nicht verfügbar ist, versuchen Sie es später erneut.
 Lesen Sie die Meldung, die unter diesem Titel angezeigt wird, und suchen Sie in dieser Hilfe danach. Falls sie hier nicht aufgeführt ist, führen Sie @42 in einem Terminal aus, öffnen Sie @6, klicken Sie auf @40 und senden Sie das Ergebnis.
-FuzeVPN konnte das Protokoll der aktuellen Verbindung nicht lesen. Warten Sie einen Moment, schließen Sie FuzeVPN und öffnen Sie es erneut. Falls sich die Anzeige nicht ändert, führen Sie @42 in einem Terminal aus und senden Sie das Ergebnis an den Support.
+Warten Sie einen Moment, schließen Sie FuzeVPN und öffnen Sie es erneut. Falls sich die Anzeige nicht ändert, führen Sie @42 in einem Terminal aus und senden Sie das Ergebnis an den Support.
 Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut. Falls die Meldung weiterhin erscheint, führen Sie @42 in einem Terminal aus und senden Sie das Ergebnis an den Support.
 Prüfen Sie die WLAN-Verbindung oder das Netzwerkkabel und versuchen Sie es erneut. Wechseln Sie bei Bedarf zu einem anderen vertrauenswürdigen Netzwerk.
 Warten Sie eine Minute: Die Meldung verschwindet, sobald die Einstellungen wiederhergestellt sind. Falls sie bestehen bleibt, führen Sie @44 in einem Terminal aus. Falls sich Websites weiterhin nicht öffnen lassen, trennen Sie die WLAN-Verbindung oder ziehen Sie das Netzwerkkabel ab und stellen Sie die Verbindung dann wieder her.
@@ -120,3 +120,4 @@ Verbinden Sie sich mit einem anderen WLAN oder einem mobilen Hotspot und versuch
 Falls Sie diesen Schutz benötigen, trennen Sie die VPN-Verbindung. Wählen Sie unter @33 die Option @52 oder deaktivieren Sie das Split-Tunneling und stellen Sie dann die VPN-Verbindung wieder her.
 Klicken Sie auf @24, um einen anderen Server zu wählen. Falls Sie P2P benötigen, aktualisieren Sie die Standorte später.
 Öffnen Sie den Browser und schließen Sie die Anmeldung auf der Netzwerkseite ab. Falls die Seite nicht erscheint, trennen Sie die WLAN-Verbindung oder ziehen Sie das Netzwerkkabel ab und stellen Sie die Verbindung dann wieder her. Versuchen Sie es anschließend in FuzeVPN erneut.
+Falls die Meldung weiterhin erscheint, führen Sie @42 in einem Terminal aus und senden Sie das Ergebnis an den Support.

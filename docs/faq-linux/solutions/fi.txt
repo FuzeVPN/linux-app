@@ -101,7 +101,7 @@ Poista tarpeeton osoitealue ennen uuden lisäämistä. Varmista, että valittu t
 Lisää haluamasi osoite tai osoitealue ja tarkista jaetun tunneloinnin tila ennen kuin muodostat yhteyden uudelleen.
 Tarkista yhteys, avaa @5 uudelleen ja tarkista asetuksen @37 tila. Jos asetus ei vieläkään ole käytettävissä, yritä myöhemmin uudelleen.
 Lue tämän otsikon alla näkyvä viesti ja etsi se tästä ohjeesta. Jos sitä ei löydy, suorita päätteessä @42, avaa @6 ja sitten @40 ja lähetä tulos.
-FuzeVPN ei voinut lukea nykyisen yhteyden protokollaa. Odota hetki, sulje sitten FuzeVPN ja avaa se uudelleen. Jos tieto ei muutu, suorita päätteessä @42 ja lähetä tulos tukeen.
+Odota hetki, sulje sitten FuzeVPN ja avaa se uudelleen. Jos tieto ei muutu, suorita päätteessä @42 ja lähetä tulos tukeen.
 Tarkista internetyhteys ja yritä uudelleen. Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.
 Tarkista Wi-Fi-yhteys tai verkkokaapeli ja yritä uudelleen. Kokeile tarvittaessa toista luotettavaa verkkoa.
 Odota minuutti: viesti katoaa, kun asetukset on palautettu. Jos se ei katoa, suorita päätteessä @44. Jos sivustot eivät vieläkään avaudu, katkaise Wi-Fi-yhteys tai irrota verkkokaapeli ja yhdistä sitten uudelleen.
@@ -120,3 +120,4 @@ Yhdistä toiseen Wi-Fi-verkkoon tai jaettuun mobiiliyhteyteen ja yritä uudellee
 Jos tarvitset tätä suojausta, katkaise VPN-yhteys. Valitse kohdasta @33 vaihtoehto @52 tai poista jaettu tunnelointi käytöstä ja muodosta sitten VPN-yhteys uudelleen.
 Napsauta @24 ja valitse toinen palvelin. Jos tarvitset P2P-liikennettä, päivitä sijainnit myöhemmin.
 Avaa selain ja vahvista kirjautuminen verkon sivulla. Jos sivua ei näy, katkaise Wi-Fi-yhteys tai irrota verkkokaapeli ja yhdistä sitten uudelleen. Yritä sen jälkeen uudelleen FuzeVPN-sovelluksessa.
+Jos viesti näkyy edelleen, suorita päätteessä @42 ja lähetä tulos tukeen.

@@ -101,7 +101,7 @@ Hapus rentang yang sudah tidak diperlukan sebelum menambahkan rentang lain. Past
 Tambahkan alamat atau rentang yang diinginkan dan periksa mode split tunneling sebelum menyambungkan kembali VPN.
 Periksa koneksi, buka kembali @5, lalu periksa status @37. Coba lagi nanti jika pengaturan masih tidak tersedia.
 Baca pesan yang ditampilkan di bawah judul ini dan cari pesan tersebut di bantuan ini. Jika tidak ada, jalankan @42 di terminal, buka @6, lalu @40, dan kirimkan hasilnya.
-FuzeVPN tidak dapat membaca protokol koneksi yang sedang berjalan. Tunggu sebentar, lalu tutup dan buka kembali FuzeVPN. Jika tampilannya tetap sama, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
+Tunggu sebentar, lalu tutup dan buka kembali FuzeVPN. Jika tampilannya tetap sama, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
 Periksa koneksi internet dan coba lagi. Jika pesan tetap muncul, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.
 Periksa Wi-Fi atau kabel jaringan, lalu coba lagi. Jika perlu, coba jaringan tepercaya lain.
 Tunggu satu menit: pesan akan hilang setelah pengaturan dipulihkan. Jika pesan masih ada, jalankan @44 di terminal. Jika situs web masih tidak bisa dibuka, putuskan lalu sambungkan kembali Wi-Fi atau kabel jaringan.
@@ -120,3 +120,4 @@ Sambungkan ke jaringan Wi-Fi lain atau hotspot seluler, lalu coba lagi. Jika pes
 Jika Anda memerlukan perlindungan ini, putuskan koneksi VPN. Di @33, pilih @52 atau nonaktifkan split tunneling, lalu sambungkan kembali VPN.
 Klik @24 untuk memilih server lain. Jika Anda memerlukan P2P, segarkan daftar lokasi nanti.
 Buka peramban, lalu selesaikan verifikasi di halaman jaringan. Jika halaman itu tidak muncul, putuskan lalu sambungkan kembali Wi-Fi atau kabel jaringan. Setelah itu, coba lagi di FuzeVPN.
+Jika pesan tetap muncul, jalankan @42 di terminal dan kirimkan hasilnya ke tim dukungan.

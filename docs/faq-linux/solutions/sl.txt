@@ -101,7 +101,7 @@ Preden dodate drug obseg, odstranite obseg, ki ga ne potrebujete več. Preverite
 Dodajte želeni naslov ali obseg in pred ponovno povezavo preverite način deljenega tuneliranja.
 Preverite povezavo, znova odprite @5 in preverite stanje funkcije @37. Če nastavitev še vedno ni na voljo, poskusite znova pozneje.
 Preberite sporočilo, prikazano pod tem naslovom, in ga poiščite v tej pomoči. Če ga tu ni, v terminalu izvedite @42, odprite @6, kliknite @40 in pošljite rezultat.
-FuzeVPN ni mogel prebrati protokola trenutne povezave. Malo počakajte, nato zaprite in znova odprite FuzeVPN. Če se prikaz ne spremeni, v terminalu izvedite @42 in rezultat pošljite podpori.
+Malo počakajte, nato zaprite in znova odprite FuzeVPN. Če se prikaz ne spremeni, v terminalu izvedite @42 in rezultat pošljite podpori.
 Preverite internetno povezavo in poskusite znova. Če se sporočilo še vedno prikazuje, v terminalu izvedite @42 in rezultat pošljite podpori.
 Preverite Wi-Fi ali omrežni kabel in poskusite znova. Po potrebi poskusite z drugim zaupanja vrednim omrežjem.
 Počakajte eno minuto: sporočilo izgine, ko so nastavitve obnovljene. Če ne izgine, v terminalu izvedite @44. Če se spletna mesta še vedno ne odpirajo, prekinite in znova vzpostavite povezavo Wi-Fi ali iztaknite in znova priključite omrežni kabel.
@@ -120,3 +120,4 @@ Povežite se z drugim omrežjem Wi-Fi ali z mobilno dostopno točko in poskusite
 Če potrebujete to zaščito, prekinite povezavo VPN. V razdelku @33 izberite @52 ali izklopite razdeljeni predor, nato znova vzpostavite povezavo VPN.
 Kliknite @24, da izberete drug strežnik. Če potrebujete P2P, osvežite lokacije pozneje.
 Odprite brskalnik in potrdite dostop na prijavni strani omrežja. Če se stran ne prikaže, prekinite in znova vzpostavite povezavo Wi-Fi ali iztaknite in znova priključite omrežni kabel. Nato poskusite znova v aplikaciji FuzeVPN.
+Če se sporočilo še vedno prikazuje, v terminalu izvedite @42 in rezultat pošljite podpori.

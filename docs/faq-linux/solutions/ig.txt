@@ -101,7 +101,7 @@ Wepụ usoro adreesị ị chọghịzi tupu ị tinye nke ọzọ. Hụ na ọn
 Tinye adreesị ma ọ bụ usoro adreesị ị chọrọ ma lelee ọnọdụ nkewa okporo njikọ tupu ị jikọọ ọzọ.
 Lelee njikọ gị, mepee @5 ọzọ ma lelee ọnọdụ @37. Nwaa ọzọ ma emechaa ma ọ bụrụ na ntọala ahụ ka adịghị.
 Gụọ ozi pụtara n’okpuru isiokwu a ma chọọ ya na enyemaka a. Ọ bụrụ na ọ dịghị na ya, gbaa @42 na teminal, mepee @6, pịazie @40 ma ziga nsonaazụ ya.
-FuzeVPN enweghị ike ịgụ usoro njikọ a na-eji ugbu a. Chere obere oge, mechiezie FuzeVPN ma mepee ya ọzọ. Ọ bụrụ na ihe e gosiri agbanweghị, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
+Chere obere oge, mechiezie FuzeVPN ma mepee ya ọzọ. Ọ bụrụ na ihe e gosiri agbanweghị, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
 Lelee njikọ ịntanetị gị ma nwaa ọzọ. Ọ bụrụ na ozi ahụ ka pụtara, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
 Lelee Wi-Fi ma ọ bụ eriri netwọk, nwazie ọzọ. Ọ bụrụ na ọ dị mkpa, nwalee netwọk ọzọ ị tụkwasịrị obi.
 Chere otu nkeji: ozi ahụ na-apụ mgbe e weghachiri ntọala. Ọ bụrụ na ọ ka dị, gbaa @44 na teminal. Ọ bụrụ na saịtị ka anaghị emepe, kwụpụ Wi-Fi ma ọ bụ eriri netwọk ma jikọọ ya ọzọ.
@@ -120,3 +120,4 @@ Jikọọ na netwọk Wi-Fi ọzọ ma ọ bụ na ịntanetị ekwentị na-eke
 Ọ bụrụ na ị chọrọ nchebe a, kwụpụ VPN. Na @33, họrọ @52 ma ọ bụ gbanyụọ ọwara e kewara ekewa, jikọọzie VPN ọzọ.
 Pịa @24 iji họrọ sava ọzọ. Ọ bụrụ na ị chọrọ P2P, mee ka ndepụta ebe dị ọhụrụ ma emechaa.
 Mepee ihe nchọgharị ma kwado peeji netwọk ahụ. Ọ bụrụ na peeji ahụ apụtaghị, kwụpụ Wi-Fi ma ọ bụ eriri netwọk ma jikọọ ya ọzọ. Mgbe ahụ, gbalịa ọzọ na FuzeVPN.
+Ọ bụrụ na ozi ahụ ka pụtara, gbaa @42 na teminal ma zigara ndị enyemaka nsonaazụ ya.
