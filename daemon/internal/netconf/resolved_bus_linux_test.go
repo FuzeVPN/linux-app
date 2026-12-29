@@ -214,6 +214,7 @@ func TestRootResolvedLinksOnTheBus(t *testing.T) {
 	s := startResolved(t)
 	eth7, eth8, eth9 := index("eth7"), index("eth8"), index("eth9")
 	domains := []resolvedDomain{{Domain: "lan"}, {Domain: ".", RouteOnly: true}}
+	s.mu.Lock()
 	s.links[eth7] = map[string]dbus.Variant{
 		"DNS": dbus.MakeVariant([]resolvedAddress{
 			{Family: 2, Address: []byte{192, 168, 1, 1}},
@@ -227,6 +228,7 @@ func TestRootResolvedLinksOnTheBus(t *testing.T) {
 		"DNS":     dbus.MakeVariant([]resolvedAddress{}),
 		"Domains": dbus.MakeVariant([]resolvedDomain{}),
 	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	read := func() []resolvedLink {
@@ -302,7 +304,9 @@ func TestRootResolvedLinksOnTheBus(t *testing.T) {
 func TestRootTemporaryInterface(t *testing.T) {
 	enterTestNetns(t)
 	s := startResolved(t)
+	s.mu.Lock()
 	s.late = 2
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := (resolvedBus{}).reread(ctx); err != nil {

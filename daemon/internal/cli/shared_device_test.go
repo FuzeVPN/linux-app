@@ -215,17 +215,17 @@ func TestAmneziaWGProfileThatCannotBeGivenBack(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, device := movingBench(t)
 			device.bare = tc.bare
-			asked := 0
+			var asked atomic.Int32
 			b.before[releaseAmnezia] = func() {
-				asked++
+				asked.Add(1)
 				if tc.answer.status == 0 {
 					panic(http.ErrAbortHandler)
 				}
 			}
 			b.refusals[releaseAmnezia] = tc.answer
 			code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
-			if code != 1 || said == "" || asked != tc.requests || len(b.moves) != 0 || device.city != "frankfurt-01" {
-				t.Errorf("exit %d, asked %d times, heard %q, %s", code, asked, b.moves, said)
+			if code != 1 || said == "" || int(asked.Load()) != tc.requests || len(b.heard()) != 0 || device.city != "frankfurt-01" {
+				t.Errorf("exit %d, asked %d times, heard %q, %s", code, asked.Load(), b.heard(), said)
 			}
 			for _, method := range []string{"wireguard.resetAmneziaWGIdentity", "wireguard.connect", "wireguard.disconnectAll", "store.delete"} {
 				if b.d.called(method) {

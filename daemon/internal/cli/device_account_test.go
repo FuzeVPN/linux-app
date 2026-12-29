@@ -134,6 +134,15 @@ func (b *accountBench) moved(what string) {
 	b.moves = append(b.moves, what)
 }
 
+// heard returns the moves so far. A request that ends without an answer
+// leaves its handler running beside the test: the moves are read under the
+// lock.
+func (b *accountBench) heard() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.moves
+}
+
 func (b *accountBench) connected(raw json.RawMessage) *ipc.Error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -628,8 +637,8 @@ func TestServiceKnowsWhereTheDeviceGoes(t *testing.T) {
 			if (code == 0) != (tc.refusal == nil) {
 				t.Errorf("exit %d, %s", code, said)
 			}
-			if !reflect.DeepEqual(b.moves, tc.want) {
-				t.Errorf("heard %q, want %q", b.moves, tc.want)
+			if heard := b.heard(); !reflect.DeepEqual(heard, tc.want) {
+				t.Errorf("heard %q, want %q", heard, tc.want)
 			}
 		})
 	}
