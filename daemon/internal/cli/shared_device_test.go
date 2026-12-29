@@ -247,9 +247,9 @@ func TestAmneziaWGProfileThatCannotBeGivenBack(t *testing.T) {
 // is sent again, and gets the same answer.
 func TestAmneziaWGProfileGivenBackWithoutAnAnswer(t *testing.T) {
 	b, device := movingBench(t)
-	asked := 0
+	var asked atomic.Int32
 	b.before[releaseAmnezia] = func() {
-		if asked++; asked == 1 {
+		if asked.Add(1) == 1 {
 			b.mu.Lock()
 			device.amnezia = false
 			b.mu.Unlock()
@@ -257,8 +257,8 @@ func TestAmneziaWGProfileGivenBackWithoutAnAnswer(t *testing.T) {
 		}
 	}
 	code, _, said := b.run("connect", "paris", "--protocol", "wireguard")
-	if code != 0 || asked != 2 || device.city != "paris-01" || b.sent.Endpoint != "paris-01:51820" {
-		t.Fatalf("exit %d, asked %d times, %s", code, asked, said)
+	if code != 0 || asked.Load() != 2 || device.city != "paris-01" || b.sent.Endpoint != "paris-01:51820" {
+		t.Fatalf("exit %d, asked %d times, %s", code, asked.Load(), said)
 	}
 }
 

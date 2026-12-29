@@ -622,9 +622,11 @@ func TestServiceKnowsWhereTheDeviceGoes(t *testing.T) {
 				answers := tc.first
 				next := func() {
 					answer := *tc.refusal
+					b.mu.Lock()
 					if len(answers) > 0 {
 						answer, answers = answers[0], answers[1:]
 					}
+					b.mu.Unlock()
 					if answer.status == lost.status {
 						b.moved("API paris-01")
 						panic(http.ErrAbortHandler)
