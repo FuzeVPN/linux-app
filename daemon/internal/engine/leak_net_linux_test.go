@@ -296,6 +296,12 @@ func newLeakNet(t *testing.T, uplink string) *leakNet {
 		ip addr add %s/32 dev lo; ip addr add %s/32 dev lo
 		ip addr add %s/128 dev lo; ip addr add %s/128 dev lo`,
 		leakRouter4, leakServer4, leakClient4, leakServer6, leakClient6))
+	// An IPv6 address answers who looks for it a moment after it is added, and
+	// later when many networks are created at once: a connection opened before
+	// that finds no route to the host.
+	const listens = `for i in $(seq 100); do ip -6 maddr show dev %s | grep -q 'ff02::1:ff00:%d\b' && exit; sleep 0.1; done; exit 1`
+	w.host.sh(fmt.Sprintf(listens, uplink, 2))
+	w.outside.sh(fmt.Sprintf(listens, "up0", 1))
 	w.vpn.sh(fmt.Sprintf("ip addr add %s/32 dev lo; ip addr add %s/128 dev lo", leakServer4, leakServer6))
 	w.host.sh(fmt.Sprintf("ip route add default via %s; ip -6 route add default via 2001:db8:50::1", leakRouter4))
 	w.e = disconnectTestEngine(t)

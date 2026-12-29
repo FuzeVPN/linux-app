@@ -740,7 +740,8 @@ func TestRootTunnelAddressesStayHiddenUntilTheTunnelIsGone(t *testing.T) {
 			w.outside.sh(fmt.Sprintf(`
 				ip route add %s/32 dev up0
 				ip -6 route add fd00:66::5/128 via %s`, leakTunnel4, leakHost6))
-			hardware := strings.TrimSpace(w.host.sh("cat /sys/class/net/eth0/address"))
+			// Not /sys/class/net: it shows the namespace /sys was mounted in.
+			hardware := strings.TrimSpace(w.host.sh("ip -o link show dev eth0 | sed 's/.* link.ether \\([^ ]*\\) .*/\\1/'"))
 			hidden := func(moment string) {
 				t.Helper()
 				w.outside.answered(moment, "tcp4", leakHost4+":2000", "service", leakRouter4)
