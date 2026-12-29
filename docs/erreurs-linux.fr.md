@@ -314,7 +314,7 @@
 | Indéterminé | Attendez quelques instants, puis fermez et rouvrez FuzeVPN. Si l’indication reste la même, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La vérification n’a pas abouti. La cause n’est pas encore identifiée. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La tentative de connexion réseau a échoué. Cela ne permet pas de déterminer si le service est indisponible. | Vérifiez le Wi-Fi ou le câble réseau, puis réessayez. Si nécessaire, essayez un autre réseau de confiance. |
-| Le service a renvoyé une réponse HTTP en erreur. Consultez le code d’erreur. | Attendez quelques minutes sans relancer la connexion, puis réessayez une fois. |
+| Le service a renvoyé une réponse HTTP en erreur. Consultez le code d’erreur. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La réponse reçue n’a pas pu être interprétée. Consultez le code d’erreur. | Vérifiez votre connexion Internet et réessayez. Si le message persiste, lancez `fuzevpn diagnostics` dans un terminal et transmettez le résultat à l’assistance. |
 | La négociation de la connexion sécurisée a échoué. La cause n’est pas encore identifiée. | Vérifiez la date et l’heure de Linux. Réessayez sur un réseau de confiance. Si l’alerte persiste, ne forcez pas la connexion et contactez l’assistance. |
 | La connexion sécurisée au service n’a pas pu être vérifiée. | Vérifiez la date et l’heure de Linux. Réessayez sur un réseau de confiance. Si l’alerte persiste, ne forcez pas la connexion et contactez l’assistance. |
