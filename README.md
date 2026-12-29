@@ -173,7 +173,9 @@ The [Linux package guide](packaging/README.Linux.md) covers service startup,
 split tunneling and troubleshooting in English.
 
 The guides are written in French: [architecture](docs/architecture.md),
-[development](docs/developpement.md), [distribution](docs/distribution.md).
+[development](docs/developpement.md), [distribution](docs/distribution.md) and
+[troubleshooting](docs/erreurs-linux.fr.md), which lists each message of the
+window with its solution.
 
 ## Licence
 

@@ -157,6 +157,11 @@ L'import PowerShell et la génération des catalogues Dart utilisent
 de protocole dans les traductions, modifiez cette liste et relancez les
 deux contrôles.
 
+La [FAQ de dépannage](erreurs-linux.fr.md) reprend mot pour mot les messages de
+la fenêtre. Après l'ajout, la modification ou le retrait d'un message, la mettre
+à jour et lancer `node docs/faq-linux/build.cjs`, que la CI ne lance pas (voir
+[son guide](faq-linux/README.md)).
+
 Une traduction qui parle du kill switch reprend le nom du réglage dans la
 langue. `test/catalog_integrity_test.dart` le contrôle, comme les caractères
 étrangers au texte et les noms de pays restés en anglais en haoussa, en

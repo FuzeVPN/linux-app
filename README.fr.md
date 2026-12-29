@@ -185,6 +185,7 @@ l'ouverture de session et la connexion au VPN à l'ouverture de l'application.
 | Guide | Contenu |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, AmneziaWG, mode Furtif, sécurité |
+| [Dépannage](docs/erreurs-linux.fr.md) | Chaque message de la fenêtre et sa solution |
 | [Développement](docs/developpement.md) | Prérequis, compilation, Xray-core, tests |
 | [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
 | [Guide du paquet Linux](packaging/README.Linux.md) | Démarrage du service, tunnel fractionné et dépannage (en anglais) |
