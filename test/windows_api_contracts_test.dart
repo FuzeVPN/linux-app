@@ -330,7 +330,10 @@ void main() {
     await api.login(email: 'synthetic@example.invalid', password: password);
     expect((await received.future)['password'], password);
     expect(
-      UserProfile.fromJson({'first_name': 'Élodie 漢字'}).firstName,
+      UserProfile.fromJson({
+        'user_id': 'synthetic-user',
+        'first_name': 'Élodie 漢字',
+      }).firstName,
       'Élodie 漢字',
     );
     expect(

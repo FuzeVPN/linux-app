@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/app_exit.dart';
@@ -40,6 +41,7 @@ class _App extends AppController {
   final _signedIn = Completer<bool>();
   Duration connected = Duration.zero;
   TrafficStatistics? traffic;
+  int trafficReads = 0;
   bool busy = false;
 
   @override
@@ -55,8 +57,10 @@ class _App extends AppController {
 
   // Like the answer of the service, the counters arrive between two frames.
   @override
-  Future<TrafficStatistics?> trafficStatistics() =>
-      Future.delayed(const Duration(milliseconds: 20), () => traffic);
+  Future<TrafficStatistics?> trafficStatistics() {
+    trafficReads++;
+    return Future.delayed(const Duration(milliseconds: 20), () => traffic);
+  }
 
   @override
   Future<bool> signIn({required String email, required String password}) =>
@@ -226,78 +230,159 @@ void main() {
     await _close(tester, app);
   });
 
-  group('a progress indicator draws its own area again, not what is around', () {
-    Future<void> expectOwnAreaOnly(WidgetTester tester, Finder indicator) async {
-      // Let the tap and the change of page finish first.
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(indicator, findsOneWidget);
-      final redrawn = await _redrawnDuring(
-        tester,
-        const Duration(milliseconds: 500),
-      );
-      expect(redrawn, isNotEmpty);
-      expect(redrawn, everyElement(_fitsIn(tester.getSize(indicator))));
-    }
+  testWidgets('a hidden window reads nothing, and is up to date when it comes '
+      'back', (tester) async {
+    final app = _App()
+      ..showConnected(since: DateTime.now())
+      ..connected = const Duration(seconds: 5)
+      ..traffic = const TrafficStatistics(received: 4096, sent: 2048);
+    await _show(tester, app);
+    await tester.pump(const Duration(seconds: 2));
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    final reads = app.trafficReads;
+    expect(reads, greaterThan(0));
+    await tester.pump(const Duration(minutes: 1));
+    expect(app.trafficReads, reads);
 
-    testWidgets('signing in with an e-mail address', (tester) async {
-      final app = _App(signedIn: false);
-      await _show(tester, app);
-      final submit = find.widgetWithText(FilledButton, 'Se connecter');
-      await tester.ensureVisible(submit);
-      await tester.tap(submit);
-      await tester.pump();
-      await expectOwnAreaOnly(
-        tester,
-        find.descendant(
-          of: find.byType(FilledButton),
-          matching: find.byType(CircularProgressIndicator),
-        ),
-      );
-      await _close(tester, app);
-    });
-
-    testWidgets('opening the browser to sign in', (tester) async {
-      final app = _App(signedIn: false);
-      await _show(tester, app);
-      await tester.tap(find.byKey(const ValueKey('sign-in-browser')));
-      await tester.pump();
-      await expectOwnAreaOnly(
-        tester,
-        find.descendant(
-          of: find.byKey(const ValueKey('sign-in-browser-waiting')),
-          matching: find.byType(CircularProgressIndicator),
-        ),
-      );
-      await _close(tester, app);
-    });
-
-    testWidgets('loading the devices', (tester) async {
-      final app = _App()
-        ..section = AppSection.devices
-        ..isLoadingDevices = true;
-      await _show(tester, app);
-      await expectOwnAreaOnly(tester, find.byType(CircularProgressIndicator));
-      await _close(tester, app);
-    });
-
-    testWidgets('removing a device', (tester) async {
-      final app = _App()
-        ..section = AppSection.devices
-        ..devices = const [fixture.device]
-        ..revokingDeviceId = fixture.device.deviceId;
-      await _show(tester, app);
-      await expectOwnAreaOnly(tester, find.byType(CircularProgressIndicator));
-      await _close(tester, app);
-    });
-
-    testWidgets('waiting for a VPN operation before quitting', (tester) async {
-      final app = _App()..busy = true;
-      await _show(tester, app);
-      unawaited(requestAppExit(tester.element(find.byType(Scaffold)), app));
-      await tester.pump();
-      await expectOwnAreaOnly(tester, find.byType(LinearProgressIndicator));
-      await _close(tester, app);
-    });
+    app.connected = const Duration(seconds: 65);
+    app.traffic = const TrafficStatistics(received: 8192, sent: 2048);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    expect(app.trafficReads, reads + 1);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(find.text('Durée de connexion : 01:05'), findsOneWidget);
+    expect(find.textContaining(RegExp('Reçu : 8,0.Ko')), findsOneWidget);
+    // The reading goes on at its usual pace.
+    await tester.pump(const Duration(seconds: 2));
+    expect(app.trafficReads, reads + 2);
+    await _close(tester, app);
   });
+
+  for (final builtFirst in [true, false]) {
+    testWidgets('a window started hidden reads nothing until it is opened, '
+        'page built ${builtFirst ? 'before' : 'after'} the report', (
+      tester,
+    ) async {
+      // The message of the runner and of the engine.
+      Future<void> report(String state) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            SystemChannels.lifecycle.name,
+            SystemChannels.lifecycle.codec.encodeMessage(
+              'AppLifecycleState.$state',
+            ),
+            (_) {},
+          );
+      expect(tester.binding.lifecycleState, isNull);
+      final app = _App()
+        ..showConnected(since: DateTime.now())
+        ..traffic = const TrafficStatistics(received: 4096, sent: 2048);
+      if (!builtFirst) await report('hidden');
+      await _show(tester, app);
+      // The engine can still ask for a frame, for instance on a resize.
+      for (var frame = 0; !builtFirst && frame < 3; frame++) {
+        tester.binding.scheduleForcedFrame();
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.textContaining('Durée de connexion'), findsOneWidget);
+      if (builtFirst) await report('hidden');
+      final reads = app.trafficReads;
+      expect(reads, builtFirst ? isPositive : 0);
+      await tester.pump(const Duration(minutes: 1));
+      expect(app.trafficReads, reads);
+
+      await report('inactive');
+      expect(app.trafficReads, reads + 1);
+      await report('resumed');
+      expect(app.trafficReads, reads + 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(app.trafficReads, reads + 2);
+      await _close(tester, app);
+    });
+  }
+
+  group(
+    'a progress indicator draws its own area again, not what is around',
+    () {
+      Future<void> expectOwnAreaOnly(
+        WidgetTester tester,
+        Finder indicator,
+      ) async {
+        // Let the tap and the change of page finish first.
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(indicator, findsOneWidget);
+        final redrawn = await _redrawnDuring(
+          tester,
+          const Duration(milliseconds: 500),
+        );
+        expect(redrawn, isNotEmpty);
+        expect(redrawn, everyElement(_fitsIn(tester.getSize(indicator))));
+      }
+
+      testWidgets('signing in with an e-mail address', (tester) async {
+        final app = _App(signedIn: false);
+        await _show(tester, app);
+        final submit = find.widgetWithText(FilledButton, 'Se connecter');
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pump();
+        await expectOwnAreaOnly(
+          tester,
+          find.descendant(
+            of: find.byType(FilledButton),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+        );
+        await _close(tester, app);
+      });
+
+      testWidgets('opening the browser to sign in', (tester) async {
+        final app = _App(signedIn: false);
+        await _show(tester, app);
+        await tester.tap(find.byKey(const ValueKey('sign-in-browser')));
+        await tester.pump();
+        await expectOwnAreaOnly(
+          tester,
+          find.descendant(
+            of: find.byKey(const ValueKey('sign-in-browser-waiting')),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+        );
+        await _close(tester, app);
+      });
+
+      testWidgets('loading the devices', (tester) async {
+        final app = _App()
+          ..section = AppSection.devices
+          ..isLoadingDevices = true;
+        await _show(tester, app);
+        await expectOwnAreaOnly(tester, find.byType(CircularProgressIndicator));
+        await _close(tester, app);
+      });
+
+      testWidgets('removing a device', (tester) async {
+        final app = _App()
+          ..section = AppSection.devices
+          ..devices = const [fixture.device]
+          ..revokingDeviceId = fixture.device.deviceId;
+        await _show(tester, app);
+        await expectOwnAreaOnly(tester, find.byType(CircularProgressIndicator));
+        await _close(tester, app);
+      });
+
+      testWidgets('waiting for a VPN operation before quitting', (
+        tester,
+      ) async {
+        final app = _App()..busy = true;
+        await _show(tester, app);
+        unawaited(requestAppExit(tester.element(find.byType(Scaffold)), app));
+        await tester.pump();
+        await expectOwnAreaOnly(tester, find.byType(LinearProgressIndicator));
+        await _close(tester, app);
+      });
+    },
+  );
 }

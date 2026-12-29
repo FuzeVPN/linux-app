@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'diagnostics_models.dart';
+import 'platform_features.dart';
 import 'runtime_storage_diagnostics.dart';
 
 /// Structured failure metadata only; implementations must never expose bodies,
@@ -145,6 +146,7 @@ class DiagnosticLog {
     String? stage,
     int? durationMs,
     int? windowsError,
+    int? errno,
     int? tlsError,
     int? trustStatus,
     int? httpStatus,
@@ -184,6 +186,7 @@ class DiagnosticLog {
       if (_inRange(durationMs, 0, 86400000)) 'duration_ms=$durationMs',
       if (_inRange(windowsError, -0x80000000, 0xffffffff))
         'windows_error=$windowsError',
+      if (_inRange(errno, 0, 4095)) 'errno=$errno',
       if (_inRange(tlsError, -0x80000000, 0x7fffffff)) 'tls_error=$tlsError',
       if (_inRange(trustStatus, 0, 0xffffffff)) 'trust_status=$trustStatus',
       if (_inRange(httpStatus, 100, 599)) 'http_status=$httpStatus',
@@ -226,6 +229,7 @@ class DiagnosticLog {
     String kind = 'unexpected';
     String? reason;
     int? windowsError;
+    int? systemError;
     int? tlsError;
     int? httpStatus;
     if (error is DiagnosticFailureDetails) {
@@ -244,7 +248,7 @@ class DiagnosticLog {
     } else if (error is SocketException) {
       code = 'network_error';
       kind = 'socket';
-      windowsError = error.osError?.errorCode;
+      systemError = error.osError?.errorCode;
     } else if (error is TimeoutException) {
       code = 'request_timeout';
       kind = 'timeout';
@@ -309,17 +313,20 @@ class DiagnosticLog {
     } else if (error is FileSystemException || error is OSError) {
       code = 'storage_io_error';
       kind = 'storage';
-      windowsError = error is FileSystemException
+      systemError = error is FileSystemException
           ? error.osError?.errorCode
           : (error as OSError).errorCode;
     }
+    // The same number names another failure on each system.
+    final linux = PlatformFeatures.isLinux;
     return record(
       area: area,
       event: event,
       code: code,
       stage: stage,
       durationMs: durationMs,
-      windowsError: windowsError,
+      windowsError: linux ? windowsError : windowsError ?? systemError,
+      errno: linux ? systemError : null,
       tlsError: tlsError,
       httpStatus: httpStatus,
       requestId: requestId,
@@ -340,6 +347,7 @@ class DiagnosticLog {
       browserAuthTraceCodes.contains(value) ||
       deviceEnrollmentTraceCodes.contains(value) ||
       openVpnClientCertificateTraceCodes.contains(value) ||
+      linuxServiceTraceCodes.contains(value) ||
       const {
         'api_resolver_invalid_response',
         'runtime_detection_failed',

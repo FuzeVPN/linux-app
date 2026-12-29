@@ -226,7 +226,17 @@ class _Api extends f.ProbeApi {
     required String locationId,
   }) async {
     events.add('migrate $deviceId $locationId');
-    throw _error('device_location_locked');
+    if (!hasWireGuard) throw _error('not_found', status: 404);
+    if (hasAmneziaWg) throw _error('device_location_locked');
+    deviceLocation = catalog.firstWhere((l) => l.id == locationId);
+    return LocationMigration(
+      migrationId: 'mig_1',
+      deviceId: deviceId,
+      sourceLocationId: _alpha.id,
+      targetLocationId: locationId,
+      status: LocationMigrationStatus.ready,
+      retryAfterSeconds: 0,
+    );
   }
 
   static const _wireGuardConfiguration = DeviceConfiguration(
@@ -475,6 +485,15 @@ class _Store extends f.ProbeStore {
     amneziaWgBinding = null;
   }
 
+  /// The account this computer was removed from.
+  String? removedFrom;
+  @override
+  Future<String?> deviceRemoved() async => removedFrom;
+  @override
+  Future<void> saveDeviceRemoved(String userId) async => removedFrom = userId;
+  @override
+  Future<void> clearDeviceRemoved() async => removedFrom = null;
+
   @override
   Future<String?> selectedLocation() async {
     if (failLocationRead) throw StateError('location read');
@@ -573,9 +592,12 @@ class _WireGuard extends f.ProbeWireGuard {
       ? StealthTunnelState.amneziaWgTunnel
       : StealthTunnelState.direct;
 
+  void Function()? onProtect;
+
   @override
   Future<void> prepareNetworkProtection() async {
     events.add('protect');
+    onProtect?.call();
     await super.prepareNetworkProtection();
   }
 
@@ -681,6 +703,60 @@ void main() {
   tearDown(() {
     PlatformFeatures.debugLinuxOverride = false;
     messenger.setMockMethodCallHandler(system, null);
+  });
+
+  group('ordinateur retiré du compte, connexion au lancement :', () {
+    Future<AppController> launch(_Harness h) async {
+      h.store.autoConnect = true;
+      final app = h.startupController();
+      await app.initialize();
+      return app;
+    }
+
+    void expectNotRegistered(_Harness h, AppController app) {
+      expect(h.api.requests, isEmpty);
+      expect(app.currentDeviceId, isNull);
+      expect(
+        app.deviceEnrollmentIssue?.kind,
+        DeviceEnrollmentIssueKind.deviceRemoved,
+      );
+      expect(app.isConnectionBusy, isFalse);
+    }
+
+    test('rien n’est inscrit avant un clic', () async {
+      final h = _Harness()..store.removedFrom = _user.userId;
+      final app = await launch(h);
+      expectNotRegistered(h, app);
+      expect(h.tunnelEvents, isEmpty);
+      await app.quickConnect();
+      expect(app.vpnStatus, VpnStatus.connected);
+      expect(h.store.binding, _deviceId);
+      expect(h.store.removedFrom, isNull);
+    });
+
+    test('un retrait enregistré pendant la tentative compte aussi', () async {
+      final h = _Harness();
+      h.wireGuard.onProtect = () => h.store.removedFrom = _user.userId;
+      expectNotRegistered(h, await launch(h));
+      expect(h.tunnelEvents, ['protect']);
+    });
+
+    test('une clé refusée met fin à la tentative', () async {
+      final h = _Harness()
+        ..api.amneziaWgError = const ApiException(
+          statusCode: 409,
+          observedHttpStatus: 409,
+          errorCode: 'device_identity_revoked',
+        );
+      final app = await launch(h);
+      expect(h.api.requests, hasLength(1));
+      expect(h.wireGuard.amneziaWgResets, 0);
+      expect(h.store.removedFrom, _user.userId);
+      expect(
+        app.deviceEnrollmentIssue?.kind,
+        DeviceEnrollmentIssueKind.deviceRemoved,
+      );
+    });
   });
 
   group('catalogue et préférences au démarrage', () {
@@ -1446,7 +1522,7 @@ void main() {
     );
   });
 
-  group('déplacement verrouillé', () {
+  group('changement de ville', () {
     for (final pending in [false, true]) {
       for (final stale in [false, true]) {
         test('rattachement conservé, activation en cours = $pending, '
@@ -1467,8 +1543,16 @@ void main() {
           h.events.clear();
           await app.quickConnect();
           expect(h.events.where((e) => e != 'protect'), [
+            'revoke amneziawg',
+            'erase',
             'migrate $_deviceId beta-01',
+            'erase',
+            'register beta-01',
+            'plain wireguard',
           ]);
+          expect(h.api.hasAmneziaWg, isFalse);
+          expect(h.wireGuard.wireGuardResets, 0);
+          expect(app.vpnStatus, VpnStatus.connected);
         });
       }
     }
@@ -1486,14 +1570,29 @@ void main() {
           final app = h.controller(selected: _beta)
             ..protocolPreference = preference;
           await app.quickConnect();
+          final amneziaWg = preference == VpnProtocolPreference.amneziaWg;
           expect(h.events.where((e) => e != 'protect'), [
-            'migrate $_deviceId beta-01',
+            'revoke amneziawg',
+            'erase',
+            if (hasWireGuard) 'migrate $_deviceId beta-01',
+            'erase',
+            if (amneziaWg) ...[
+              hasWireGuard ? 'attach beta-01' : 'create beta-01',
+              if (!hasWireGuard) 'bind $_deviceId',
+              'keep',
+              'connect beta-01',
+            ] else ...[
+              'register beta-01',
+              if (!hasWireGuard) 'bind $_deviceId',
+              'plain wireguard',
+            ],
           ]);
-          expect(h.api.hasAmneziaWg, isTrue);
+          expect(h.api.hasAmneziaWg, amneziaWg);
           expect(h.api.revoked, isFalse);
-          expect(h.store.kept?.locationId, _alpha.id);
+          expect(h.store.kept?.locationId, amneziaWg ? _beta.id : null);
           expect(h.store.binding, _deviceId);
-          expect(app.activeProtocol, isNull);
+          expect(h.wireGuard.wireGuardResets, 0);
+          expect(app.vpnStatus, VpnStatus.connected);
         });
       }
     }
@@ -1509,12 +1608,18 @@ void main() {
         await app.selectLocation(_beta);
         await app.quickConnect();
         expect(h.events.where((e) => e != 'protect'), [
-          'migrate $_deviceId beta-01',
+          'revoke amneziawg',
+          'erase',
+          'erase',
+          'create beta-01',
+          'bind $_deviceId',
+          'keep',
+          'connect beta-01',
         ]);
         expect(h.api.hasAmneziaWg, isTrue);
-        expect(h.wireGuard.profiles.single.locationId, _alpha.id);
-        expect(h.store.kept?.locationId, _alpha.id);
-        expect(app.activeProtocol, isNull);
+        expect(h.wireGuard.profiles.last.locationId, _beta.id);
+        expect(h.store.kept?.locationId, _beta.id);
+        expect(app.amneziaWgActive, isTrue);
       },
     );
   });

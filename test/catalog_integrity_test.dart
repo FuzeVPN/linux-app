@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
 import 'package:fuzevpn_linux/l10n/generated_catalogs.dart';
+import 'package:fuzevpn_linux/l10n/text_folding.dart';
 
 void main() {
   test(
@@ -99,6 +100,22 @@ void main() {
       }
     },
   );
+
+  test('every command to copy is protected from the translations', () {
+    final terms = File('tool/l10n/protected_terms.txt').readAsLinesSync();
+    final source =
+        jsonDecode(File('lib/l10n/catalogs/source.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final commands = {
+      for (final text in source.values)
+        for (final quoted in RegExp(
+          r'«\s*((?:sudo|fuzevpn)\s[^»]*?)\s*»',
+        ).allMatches(text as String))
+          quoted[1]!,
+    };
+    expect(commands, isNotEmpty);
+    expect(terms, containsAll(commands));
+  });
 
   test(
     'every persisted language round trips and has a native name and flag',
@@ -202,6 +219,97 @@ void main() {
     },
   );
 
+  test('each language names the kill switch as its setting does', () {
+    // The other languages keep the English name. Patterns allow declensions.
+    final names = {
+      'ar': r'مفتاح الإيقاف',
+      'bg': r'аварийно(то)? прекъсване',
+      'et': r'hädaseiskami',
+      'fa': r'کلید قطع اضطراری',
+      'he': r'מתג ה?ניתוק',
+      'ja': r'キルスイッチ',
+      'kn': r'ಕಿಲ್ ಸ್ವಿಚ್',
+      'lo': r'ສະວິດຕັດການເຊື່ອມຕໍ່',
+      'lt': r'apsaugos jungikl',
+      'ml': r'കിൽ സ്വിച്ച',
+      'ru': r'аварийн\S+ выключател',
+      'sk': r'núdzov\S+ odpoj',
+      'uk': r'аварійн\S+ вимикач',
+      'zh_Hant': r'終止開關',
+    };
+    final naming = sourceCatalog.entries
+        .where((entry) => entry.value.toLowerCase().contains('kill switch'))
+        .map((entry) => entry.key)
+        .toSet();
+    expect(naming, contains('Kill switch'));
+    for (final MapEntry(key: code, value: catalog)
+        in translationCatalogs.entries) {
+      final name = RegExp(names[code] ?? 'kill switch');
+      for (final key in naming) {
+        expect(
+          catalog[key]!.toLowerCase(),
+          matches(name),
+          reason: '$code: $key',
+        );
+      }
+    }
+  });
+
+  test('translations hold no stray symbol and keep the ellipsis', () {
+    final symbols = RegExp(r'\p{S}', unicode: true);
+    Set<String> symbolsOf(String text) =>
+        symbols.allMatches(text).map((match) => match.group(0)!).toSet();
+    for (final MapEntry(key: code, value: catalog)
+        in translationCatalogs.entries) {
+      for (final entry in catalog.entries) {
+        final original = sourceCatalog[entry.key]!;
+        expect(
+          symbolsOf(entry.value).difference(symbolsOf(original)),
+          isEmpty,
+          reason: '$code: ${entry.key}',
+        );
+        expect(
+          entry.value.contains('…'),
+          original.contains('…'),
+          reason: '$code: ${entry.key}',
+        );
+      }
+    }
+  });
+
+  test('country names are not left in English by mistake', () {
+    // Names these languages share with English, most of them as in the CLDR.
+    final same = {
+      'ha':
+          'AO AW BD BF BI BQ BS BY CL CZ FJ GA GU GY HK HT IM IR JO JP KE KI '
+          'ML MO MT MW NR NU OM PA PK PT PW SC SD SM SR SZ TG TJ TL TO TW WS',
+      'mg':
+          'AD AF AI AL AM AO BH BJ BN BO BS BZ CI CW EE ER ET GA GG GH GM GU '
+          'GY HK HT IR JE KE KI KZ LK LR LS LY ME ML MM MO MS MT NA NE OM PA '
+          'PK RO RS SI SK SL SN SO SV SX SY TG TJ TZ VN WS XK YE ZM',
+      'rw':
+          'AO AW BW BZ CW FJ GA GG HK JE KE KI ML MS MW NU PA PE RE SM SR SX '
+          'SZ TG TO TV UA UG UY XK YT ZW',
+      'so':
+          'AW BI BY CR DK FI FJ GI GL GY HK HN HT KE KI KY LA MS NR NU SM TJ '
+          'TL TM TO YT',
+    };
+    for (final MapEntry(key: code, value: countries) in same.entries) {
+      expect(
+        translationCatalogs[code]!.entries
+            .where(
+              (entry) =>
+                  entry.key.startsWith('@country:') &&
+                  entry.value == translationCatalogs['en']![entry.key],
+            )
+            .map((entry) => entry.key.substring('@country:'.length))
+            .toSet(),
+        countries.split(' ').toSet(),
+        reason: code,
+      );
+    }
+  });
+
   test('country names are translated and searchable across every catalog', () {
     for (final country in sourceCatalog.keys.where(
       (key) => key.startsWith('@country:'),
@@ -218,6 +326,74 @@ void main() {
       }
     }
     expect(AppStrings.forLanguage(AppLanguage.english).countryName('zz'), 'ZZ');
+  });
+
+  test('accents do not count in a search, whatever the script', () {
+    for (final (language, code, query) in [
+      (AppLanguage.french, 'US', 'etats-unis'),
+      (AppLanguage.french, 'SE', 'suede'),
+      (AppLanguage.french, 'CI', "cote d'ivoire"),
+      (AppLanguage.german, 'AT', 'osterreich'),
+      (AppLanguage.polish, 'LV', 'lotwa'),
+      (AppLanguage.vietnamese, 'DE', 'duc'),
+      (AppLanguage.turkish, 'GB', 'birlesik krallik'),
+      (AppLanguage.greek, 'GR', 'ελλαδα'),
+      (AppLanguage.russian, 'TC', 'теркс'),
+      (AppLanguage.arabic, 'DE', 'المانيا'),
+    ]) {
+      expect(
+        AppStrings.forLanguage(language).countryMatches(code, query),
+        isTrue,
+        reason: query,
+      );
+    }
+    expect(
+      AppStrings.forLanguage(AppLanguage.french).countryMatches('FR', 'frank'),
+      isFalse,
+    );
+    // Vowel signs are letters: without them, words would run together.
+    expect(foldAccents('भारत'), 'भारत');
+    for (final language in AppLanguage.values.where(
+      (language) => language != AppLanguage.system,
+    )) {
+      final strings = AppStrings.forLanguage(language);
+      for (final key in sourceCatalog.keys.where(
+        (key) => key.startsWith('@country:'),
+      )) {
+        final code = key.substring('@country:'.length);
+        final folded = foldAccents(strings.countryName(code));
+        expect(folded.trim(), isNotEmpty, reason: '$language $code');
+        expect(
+          strings.countryMatches(code, folded),
+          isTrue,
+          reason: '$language $code',
+        );
+      }
+    }
+  });
+
+  test('names follow the alphabet of the interface language', () {
+    for (final (language, names) in [
+      (AppLanguage.french, ['Allemagne', 'États-Unis', 'Oman', 'Royaume-Uni']),
+      // Letters of their own, after the plain one or after Z.
+      (AppLanguage.czech, ['Curaçao', 'Česko', 'Dánsko', 'Hongkong', 'Chile']),
+      (AppLanguage.swedish, ['Zambia', 'Åland', 'Österrike']),
+      (AppLanguage.german, ['Oman', 'Österreich', 'Pakistan']),
+      (AppLanguage.turkish, ['Cezayir', 'Çad', 'Danimarka']),
+      (AppLanguage.polish, ['Luksemburg', 'Łotwa', 'Macedonia']),
+      (AppLanguage.ukrainian, ['Данія', 'Еквадор', 'Єгипет', 'Замбія']),
+      (AppLanguage.persian, ['آلمان', 'اردن', 'بلژیک', 'پاکستان', 'تایلند']),
+      // The vowel written first does not sort the word.
+      (AppLanguage.thai, ['กรีซ', 'เกาหลีใต้', 'ไทย', 'ลาว']),
+    ]) {
+      expect(
+        AppStrings.forLanguage(
+          language,
+        ).sortedByName(names.reversed, (name) => name),
+        names,
+        reason: language.name,
+      );
+    }
   });
 
   test('a country is found by a part of its name in the interface language '

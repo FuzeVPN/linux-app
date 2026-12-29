@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'diagnostic_log.dart';
 import 'diagnostics_models.dart';
+import 'platform_features.dart';
 import 'windows_update_models.dart';
 import 'windows_update_trace_codes.dart';
 import 'runtime_storage_diagnostics.dart';
@@ -28,7 +29,7 @@ class LocalDiagnosticTrace {
     var truncated = false;
     var discarded = 0;
     var remainingBytes = maximumBytes;
-    final sourcePath = path ?? DiagnosticLog.filePath;
+    var sourcePath = path ?? DiagnosticLog.filePath;
 
     void acceptLine(String line) {
       if (line.isEmpty) return;
@@ -42,6 +43,9 @@ class LocalDiagnosticTrace {
     }
 
     if (sourcePath != null) {
+      if (PlatformFeatures.isLinux) {
+        sourcePath = await _throughLinkedParents(sourcePath);
+      }
       // The newest file gets the byte budget first; a rotation can still supply
       // the previous incident when the current file is short or absent.
       for (final candidate in [sourcePath, '$sourcePath.previous']) {
@@ -138,6 +142,20 @@ class LocalDiagnosticTrace {
     };
   }
 
+  /// [path] with its directory resolved. A home or state directory is often
+  /// a link to another partition: the log is written through it, and must be
+  /// read through it as well. A link in place of the file stays refused.
+  static Future<String> _throughLinkedParents(String path) async {
+    final file = File(path);
+    try {
+      return '${await file.parent.resolveSymbolicLinks()}'
+          '${Platform.pathSeparator}${file.uri.pathSegments.last}';
+    } on FileSystemException {
+      // No such directory, or one that cannot be read: reported below.
+      return path;
+    }
+  }
+
   static Future<bool> _plainParents(Directory directory) async {
     for (var depth = 0; depth < 64; depth++) {
       if (await FileSystemEntity.type(directory.path, followLinks: false) !=
@@ -229,6 +247,7 @@ class LocalDiagnosticTrace {
   static const _numbers = <String, (int, int)>{
     'duration_ms': (0, 86400000),
     'windows_error': (-0x80000000, 0xffffffff),
+    'errno': (0, 4095),
     'tls_error': (-0x80000000, 0x7fffffff),
     'trust_status': (0, 0xffffffff),
     'http_status': (100, 599),
@@ -278,6 +297,7 @@ class LocalDiagnosticTrace {
       'deferred',
       'device_binding_failed',
       'device_enrollment_started',
+      'discarded',
       'disconnect_acknowledged',
       'disconnect_failed',
       'disconnect_started',
@@ -285,6 +305,7 @@ class LocalDiagnosticTrace {
       'error',
       'failed',
       'fallback',
+      'finished',
       'headers_completed',
       'identity_reset_completed',
       'identity_reset_failed',
@@ -321,6 +342,7 @@ class LocalDiagnosticTrace {
       'resolver_cache_hit',
       'response_received',
       'send_started',
+      'session_clock_ahead',
       'skipped',
       'socket_failed',
       'started',
@@ -415,6 +437,7 @@ class LocalDiagnosticTrace {
       'preferences_security',
       'preferences_selected_location',
       'preferences_theme',
+      'protocol_preparation',
       'read_response',
       'request',
       'response_headers',
@@ -425,6 +448,7 @@ class LocalDiagnosticTrace {
       'session_validation',
       'socket_read',
       'socket_write',
+      'startup_resume',
       'stored_device_binding',
       'stealth_availability',
       'stealth_cache',
@@ -436,6 +460,7 @@ class LocalDiagnosticTrace {
       'tls_handshake',
       'windows_certificate_verification',
       'windows_startup_preference',
+      'wireguard_cache',
       'broker_connection',
       'broker_write',
       'broker_response',
@@ -445,6 +470,7 @@ class LocalDiagnosticTrace {
       ...diagnosticCodes,
       ...browserAuthTraceCodes,
       ...deviceEnrollmentTraceCodes,
+      ...linuxServiceTraceCodes,
       'browser_auth_token',
       'operation_cancelled',
       ...WindowsUpdateTraceCodes.values,

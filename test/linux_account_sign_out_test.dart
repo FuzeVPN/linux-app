@@ -11,6 +11,7 @@ import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/main.dart';
 
 import 'support/audit_fixtures.dart' as fixture;
+import 'support/linux_opening.dart';
 
 class _Api extends fixture.ProbeApi {
   final reply = Completer<void>();
@@ -142,7 +143,8 @@ void main() {
           tokens: SessionTokens(
             accessToken: 'b' * 43,
             expiresAt: DateTime.utc(2099),
-            refreshToken: 'fr1.00000000-0000-4000-8000-000000000001.1.${'s' * 43}',
+            refreshToken:
+                'fr1.00000000-0000-4000-8000-000000000001.1.${'s' * 43}',
             refreshExpiresAt: DateTime.utc(2100),
           ),
         );
@@ -252,4 +254,23 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'signing out under the VPN of another account announces no stop',
+    (tester) async {
+      PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = null);
+      final o = LinuxOpening(tester, launch: false)..heldByAnotherAccount();
+      await o.show();
+      await tester.tap(find.byTooltip('Mon compte'));
+      await o.pass(const Duration(seconds: 1));
+      await tester.tap(find.text('Se déconnecter du compte'));
+      await o.pass(const Duration(seconds: 1));
+      expect(find.text('Se déconnecter du compte ?'), findsNothing);
+      expect(o.app.profile, isNull);
+      expect(o.service.tunnel, 'wireguard');
+      expect(o.app.vpnStatus, VpnStatus.connected);
+      await o.hide();
+    },
+  );
 }

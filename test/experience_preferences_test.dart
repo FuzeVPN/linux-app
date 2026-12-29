@@ -133,6 +133,24 @@ void main() {
     });
   }
 
+  for (final fails in [false, true]) {
+    test('lecture tardive de la langue, en échec = $fails', () async {
+      final gate = _WriteGate();
+      final store = _LaunchStore()
+        ..languageRead = gate
+        ..languageFails = fails;
+      final app = _controller(store: store);
+      addTearDown(app.dispose);
+      final start = app.initialize();
+      await gate.started.future;
+      await app.setLanguage(AppLanguage.german);
+      gate.release.complete();
+      await start;
+      expect(app.language, AppLanguage.german);
+      expect(store.language, 'de');
+    });
+  }
+
   for (final initial in [false, true]) {
     test(
       'préférence modifiée pendant le chargement, initiale = $initial',
@@ -331,6 +349,37 @@ void main() {
       expect(app.selectedLocation, _location1);
       expect(app.favoriteLocationIds, isEmpty);
       expect(api.deviceReads, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final saved in [true, false]) {
+    testWidgets('un favori n’annonce que son propre échec, écrit = $saved', (
+      tester,
+    ) async {
+      final app = _LocationPageController(
+        _ExperienceApi(),
+        saved ? _ExperienceStore() : _FailingStore(),
+      );
+      addTearDown(app.dispose);
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      // Une préférence sans rapport n’a pas pu être lue au lancement.
+      app.autoConnectKnown = false;
+      expect(app.experienceSettingsError, isNotNull);
+      await tester.enterText(
+        find.byKey(const ValueKey('location-search')),
+        _location2.displayName,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ajouter aux favoris'));
+      await tester.pumpAndSettle();
+      expect(app.favoriteLocationIds, saved ? {_location2.id} : isEmpty);
+      expect(find.byType(SnackBar), saved ? findsNothing : findsOneWidget);
+      expect(
+        find.text('Ce favori n’a pas pu être enregistré sur cet ordinateur.'),
+        saved ? findsNothing : findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
@@ -578,6 +627,20 @@ class _LaunchStore extends _ExperienceStore {
   _WriteGate? themeRead;
   bool refuseTheme = false;
   String theme = 'system';
+  _WriteGate? languageRead;
+  bool languageFails = false;
+  String language = 'fr';
+
+  @override
+  Future<String?> appLanguage() async {
+    final old = language;
+    await languageRead?.wait();
+    if (languageFails) throw StateError('unavailable');
+    return old;
+  }
+
+  @override
+  Future<void> saveAppLanguage(String value) async => language = value;
 
   @override
   Future<String?> autoConnectOnLaunch() async {

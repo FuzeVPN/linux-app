@@ -417,14 +417,18 @@ void main() {
     for (final (label, blocked) in [
       ('partial', false),
       ('unknown', null),
+      ('listed addresses only', false),
       ('confirmed', true),
     ]) {
       testWidgets(
         'Quit and the tray respect the $label protection status',
         (tester) async {
+          final inclusion = label == 'listed addresses only';
           final wg = blocked == null
               ? _PresenceOnlyWireGuard()
-              : (fixtures.ProbeWireGuard()..appliedKillSwitch = blocked);
+              : (fixtures.ProbeWireGuard()
+                  ..appliedKillSwitch = blocked || inclusion
+                  ..appliedSplitTunnel = inclusion ? 'include' : 'off');
           wg.protectionActive = true;
           final controller = fixtures.makeController(
             wg: wg,

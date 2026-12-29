@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/brand_config.dart';
+import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
@@ -81,6 +82,10 @@ void main() {
         const support = 'Ouvrir l’assistance Web';
         expect(find.text(support), findsOneWidget);
         expect(find.text('fuzevpn diagnostics'), findsOneWidget);
+        // The log some error messages send the user to.
+        final log = DiagnosticLog.filePath!;
+        expect(log, endsWith('/fuzevpn/diagnostic.log'));
+        expect(find.widgetWithText(SelectableText, log), findsOneWidget);
         await tester.tap(find.widgetWithText(TextButton, support));
         await tester.pumpAndSettle();
         expect(urls, [BrandConfig.support('fr').toString()]);

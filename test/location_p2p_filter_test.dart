@@ -60,11 +60,12 @@ class _P2pController extends ConnectionUxController {
   }
 
   @override
-  Future<void> toggleFavoriteLocation(Location location) async {
+  Future<bool> toggleFavoriteLocation(Location location) async {
     if (!favoriteLocationIds.add(location.id)) {
       favoriteLocationIds.remove(location.id);
     }
     notifyListeners();
+    return true;
   }
 }
 
@@ -199,6 +200,122 @@ void main() {
       );
     } finally {
       semantics.dispose();
+    }
+  });
+
+  testWidgets('an empty filter says why, a search without result what to try', (
+    tester,
+  ) async {
+    final controller = _P2pController()..locations = [_berlin, _london];
+    await _pump(tester, controller);
+    const noFavorite =
+        'Cliquez sur l’étoile d’un serveur pour l’ajouter à vos favoris.';
+    const noP2p =
+        'Aucun serveur n’autorise le P2P pour le moment. Vous pouvez choisir un autre serveur.';
+    const noResult =
+        'Essayez une autre ville, un autre pays ou un autre nom de serveur.';
+    void expectOnly(String message) {
+      for (final candidate in [noFavorite, noP2p, noResult]) {
+        expect(
+          find.text(candidate),
+          candidate == message ? findsOneWidget : findsNothing,
+          reason: candidate,
+        );
+      }
+    }
+
+    await _tap(tester, 'location-filter-favorites');
+    expectOnly(noFavorite);
+    await _tap(tester, 'location-filter-p2p');
+    expectOnly(noP2p);
+    await tester.enterText(_key('location-search'), 'Berlin');
+    await tester.pumpAndSettle();
+    expectOnly(noResult);
+    await tester.tap(find.text('Tous'));
+    await tester.pumpAndSettle();
+    expect(_visibleServers(tester), ['de-berlin']);
+  });
+
+  testWidgets('only a connected VPN is announced as interrupted by a change', (
+    tester,
+  ) async {
+    final controller = _P2pController();
+    await _pump(tester, controller);
+    for (final status in [
+      VpnStatus.disconnected,
+      VpnStatus.blocked,
+      VpnStatus.connected,
+    ]) {
+      controller
+        ..vpnStatus = status
+        ..notifyListeners();
+      await tester.pumpAndSettle();
+      final connected = status == VpnStatus.connected;
+      expect(
+        find.text(
+          'Changer d’emplacement interrompra le VPN pendant la reconnexion.',
+        ),
+        connected ? findsOneWidget : findsNothing,
+        reason: status.name,
+      );
+      expect(
+        find.text('Choisissez un emplacement pour votre prochaine connexion.'),
+        connected ? findsNothing : findsOneWidget,
+        reason: status.name,
+      );
+    }
+  });
+
+  testWidgets('countries and cities follow the alphabet and are found without '
+      'their accents', (tester) async {
+    Location at(String id, String city, String countryCode) => Location(
+      id: id,
+      city: city,
+      countryCode: countryCode,
+      displayName: '$city 1',
+    );
+    final controller = _P2pController()
+      ..locations = [
+        at('us', 'New York', 'US'),
+        at('ch-zu', 'Zürich', 'CH'),
+        at('ch-ge', 'Genève', 'CH'),
+        at('ch-ef', 'Évolène', 'CH'),
+        at('gb', 'London', 'GB'),
+        _berlin,
+      ];
+    await _pump(tester, controller);
+    List<String> inOrder(List<String> keys) {
+      double top(String key) => tester.getTopLeft(_key(key)).dy;
+      return [...keys]..sort((a, b) => top(a).compareTo(top(b)));
+    }
+
+    // Allemagne, États-Unis, Royaume-Uni, Suisse.
+    const countries = [
+      'location-select-country-DE',
+      'location-select-country-US',
+      'location-select-country-GB',
+      'location-select-country-CH',
+    ];
+    expect(inOrder(countries), countries);
+    await _tap(tester, 'location-open-country-CH');
+    const cities = [
+      'location-select-city-CH-évolène',
+      'location-select-city-CH-genève',
+      'location-select-city-CH-zürich',
+    ];
+    expect(inOrder(cities), cities);
+
+    for (final (query, id) in [
+      ('etats', 'us'),
+      ('ETATS-UNIS', 'us'),
+      ('états', 'us'),
+      ('zurich', 'ch-zu'),
+      ('Genève', 'ch-ge'),
+    ]) {
+      await tester.enterText(_key('location-search'), query);
+      await tester.pumpAndSettle();
+      expect(_key('location-server-$id'), findsOneWidget, reason: query);
+      expect(_key('location-server-gb'), findsNothing, reason: query);
     }
   });
 

@@ -34,6 +34,22 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   Future<void> _menuRefreshQueue = Future<void>.value();
   VpnStatus _previousStatus = VpnStatus.disconnected;
   bool _statusUnconfirmed = false;
+  // Whether the tunnel of the last definite observation belonged to another
+  // account.
+  bool _previousElsewhere = false;
+  // The traffic is blocked and it was said: every new attempt under the same
+  // block fails without another notification.
+  bool _blockAnnounced = false;
+  // A command of this window ran since the last state that needs no more
+  // word, or a change of server it started still goes on.
+  bool _commandRan = false;
+  // Linux: an interruption, or a failed attempt, that the connection another
+  // client prepares may explain. Its end decides whether it is announced.
+  VpnNotificationEvent? _heldNotification;
+  // The notification a desktop that keeps them may still display.
+  VpnNotificationEvent? _displayedNotification;
+  // The location it names, if any.
+  String? _displayedLocationId;
   // The intent of the connection item in the menu Windows currently holds.
   // A click acts on it, never on a toggle evaluated at click time: a menu
   // that went stale can then neither start nor stop the VPN the wrong way.
@@ -52,6 +68,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     _controller.addListener(_onControllerChanged);
     _previousStatus = _controller.vpnStatus;
     _statusUnconfirmed = _controller.tunnelStatusUnconfirmed;
+    _previousElsewhere = _controller.runtimeOwnedByAnotherUser;
     try {
       // A stable StatusNotifierItem Id keeps the user's tray settings
       // across launches on Linux; the title names the entry and describes
@@ -119,17 +136,40 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
   }
 
   void _notifyForImportantStatusChange() {
+    if (_controller.automaticAttemptRunning) return;
     final previous = _previousStatus;
     final current = _controller.vpnStatus;
+    if (_controller.isConnectionCommandRunning) _commandRan = true;
+    // Linux: one protocol failed, and the connection may go on with the
+    // next one. Only its end is announced.
+    if (PlatformFeatures.isLinux &&
+        _controller.isConnectionCommandRunning &&
+        (current == VpnStatus.error || current == VpnStatus.blocked)) {
+      return;
+    }
     final wasUnconfirmed = _statusUnconfirmed;
     _statusUnconfirmed = _controller.tunnelStatusUnconfirmed;
     // Keep the last definite observation so a real loss after a failed
     // read is still reported, but a successful read isn't a new connection.
-    if (!_statusUnconfirmed) _previousStatus = current;
+    final elsewhere = _controller.runtimeOwnedByAnotherUser;
+    final anotherAccount = _previousElsewhere || elsewhere;
+    if (!_statusUnconfirmed) {
+      _previousStatus = current;
+      // The owner of a stopped tunnel is forgotten before its status
+      // changes here: the tunnel still shown as connected was theirs.
+      if (elsewhere ||
+          previous != current ||
+          _controller.activeProtocol != null) {
+        _previousElsewhere = elsewhere;
+      }
+    }
     // Desktop notifications use the window channel, independent of the icon.
     if (!_listening) return;
     if (_controller.runtimeVerificationPending) return;
-    final event = vpnNotificationEventFor(
+    if (current == VpnStatus.connected || current == VpnStatus.disconnected) {
+      _blockAnnounced = false;
+    }
+    final change = vpnNotificationEventFor(
       previous: previous,
       current: current,
       initialized: _controller.isInitialized,
@@ -137,14 +177,53 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
       explicitStopRequested: _controller.explicitStopRequested,
       unconfirmed: _statusUnconfirmed,
       wasUnconfirmed: wasUnconfirmed,
+      anotherAccount: anotherAccount,
     );
-    if (event == null) return;
-    final language = _controller.language == AppLanguage.system
-        ? AppLanguageLocale.fromLocale(
-            WidgetsBinding.instance.platformDispatcher.locale,
-          )
-        : _controller.language;
-    final strings = AppStrings.forLanguage(language);
+    // Linux: a change of server leaves the traffic blocked without any
+    // connection that failed: the server refused it, ended it or no longer
+    // answers for it.
+    final settled =
+        !_controller.isConnectionCommandRunning &&
+        !_controller.blockedByServerChange;
+    final leftBlocked =
+        PlatformFeatures.isLinux &&
+        settled &&
+        _commandRan &&
+        current == VpnStatus.blocked &&
+        _controller.isInitialized &&
+        _controller.windowsNotificationsEnabled &&
+        !_controller.explicitStopRequested &&
+        !anotherAccount;
+    if (settled) _commandRan = false;
+    final event = _afterOtherClient(
+      current == VpnStatus.blocked && _blockAnnounced
+          ? null
+          : change ??
+                (leftBlocked ? VpnNotificationEvent.importantError : null),
+      current: current,
+      anotherAccount: anotherAccount,
+    );
+    if (event == null) {
+      final displayed = _displayedNotification;
+      if (displayed != null &&
+          !vpnNotificationStillHolds(
+            displayed,
+            current: current,
+            unconfirmed: _statusUnconfirmed,
+            anotherAccount: elsewhere,
+            destinationChanged:
+                _displayedLocationId != null &&
+                _displayedLocationId != _controller.tunnelLocationId,
+          )) {
+        _displayedNotification = null;
+        unawaited(_window.withdrawNotification());
+      }
+      return;
+    }
+    _displayedNotification = event;
+    _displayedLocationId = null;
+    if (current == VpnStatus.blocked) _blockAnnounced = true;
+    final strings = AppStrings.forLanguage(_controller.language.resolved);
     if (event == VpnNotificationEvent.stopRefused) {
       unawaited(
         _window.showNotification(
@@ -170,8 +249,8 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
     if (event == VpnNotificationEvent.connected) {
       final location = _controller.locations
           .where((item) => item.id == _controller.tunnelLocationId)
-          .firstOrNull
-          ?.displayName;
+          .firstOrNull;
+      _displayedLocationId = location?.id;
       unawaited(
         _window.showNotification(
           title: strings.text('VPN connecté'),
@@ -179,7 +258,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
               ? strings.text('Votre connexion VPN est maintenant protégée.')
               : strings
                     .text('Connexion établie sur {location}.')
-                    .replaceAll('{location}', location),
+                    .replaceAll('{location}', location.displayName),
         ),
       );
       return;
@@ -195,6 +274,18 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
       );
       return;
     }
+    if (event == VpnNotificationEvent.importantError &&
+        _controller.protectionReleasePending) {
+      unawaited(
+        _window.showNotification(
+          title: strings.text('Trafic bloqué'),
+          message: strings.text(
+            'La protection n’a pas pu être retirée. Le service réessaie.',
+          ),
+        ),
+      );
+      return;
+    }
     if (event == VpnNotificationEvent.importantError) {
       unawaited(
         _window.showNotification(
@@ -205,6 +296,35 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
         ),
       );
     }
+  }
+
+  /// [event], unless another client prepares a connection: it may have ended
+  /// the tunnel, or taken the place of the attempt, itself. An interruption is
+  /// then announced only if that client leaves no tunnel.
+  VpnNotificationEvent? _afterOtherClient(
+    VpnNotificationEvent? event, {
+    required VpnStatus current,
+    required bool anotherAccount,
+  }) {
+    if (_statusUnconfirmed) return event;
+    if (_controller.anotherClientConnects) {
+      _heldNotification ??= event;
+      return null;
+    }
+    final held = _heldNotification;
+    _heldNotification = null;
+    final ended =
+        current == VpnStatus.disconnected ||
+        current == VpnStatus.blocked ||
+        current == VpnStatus.error;
+    return held != null &&
+            ended &&
+            !anotherAccount &&
+            !_controller.explicitStopRequested &&
+            _controller.windowsNotificationsEnabled &&
+            vpnNotificationStillHolds(held, current: current)
+        ? held
+        : event;
   }
 
   Future<void> _refreshMenu() {
@@ -247,12 +367,7 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
         verificationPending && _controller.canDisconnectVpn;
     final isBusy = _controller.isConnectionBusy;
     final signedIn = _controller.profile != null;
-    final trayLanguage = _controller.language == AppLanguage.system
-        ? AppLanguageLocale.fromLocale(
-            WidgetsBinding.instance.platformDispatcher.locale,
-          )
-        : _controller.language;
-    final strings = AppStrings.forLanguage(trayLanguage);
+    final strings = AppStrings.forLanguage(_controller.language.resolved);
     // The startup resume runs before the controller is initialized: its
     // live state is shown, as in the window.
     final status = verificationPending || _controller.tunnelStatusUnconfirmed
@@ -270,10 +385,16 @@ class TrayController with tray.TrayListener, WidgetsBindingObserver {
             ),
             VpnStatus.blocked => strings.text('VPN : trafic bloqué'),
             VpnStatus.error => strings.text(
-              _controller.incompleteProtectionNotice ??
-                  'VPN : connexion impossible',
+              _controller.protectionReleasePending
+                  ? 'VPN : protection non retirée, réseau bloqué'
+                  : _controller.incompleteProtectionNotice ??
+                        'VPN : connexion impossible',
             ),
-            VpnStatus.disconnected => strings.text('VPN : non protégé'),
+            VpnStatus.disconnected => strings.text(
+              _controller.connectionPreparedElsewhere
+                  ? 'VPN : préparation'
+                  : 'VPN : non protégé',
+            ),
           };
 
     final items = <tray.MenuItem>[

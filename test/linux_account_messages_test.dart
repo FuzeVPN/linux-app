@@ -311,16 +311,24 @@ Future<int> _get(Uri uri) async {
   }
 }
 
+// Nothing is left to disconnect first.
+const _clockWithoutProtection =
+    'Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Corrigez la date et l’heure, puis réessayez.';
+
 const _linuxTexts = [
   'Le VPN est utilisé par un autre compte de cet ordinateur. Ce compte peut l’arrêter depuis sa session, ou un administrateur peut exécuter « sudo fuzevpn disconnect ».',
   'Ce compte Linux n’est pas autorisé à piloter le VPN. Ouvrez une session locale sur l’ordinateur, ou demandez à un administrateur de vous ajouter au groupe fuzevpn.',
-  'Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl start fuzevpnd ». Si le réseau reste bloqué, exécutez « sudo fuzevpnd --recover-network ».',
+  'Le service FuzeVPN ne répond pas. Démarrez-le avec « sudo systemctl enable --now fuzevpnd ». S’il ne démarre pas et que le réseau reste bloqué, exécutez « sudo systemctl stop fuzevpnd », puis « sudo fuzevpnd --recover-network ».',
   'OpenVPN n’est pas installé sur cet ordinateur. Installez le paquet openvpn (version 2.5 ou plus récente), puis réessayez.',
   'Le serveur VPN n’a pas confirmé la connexion. Le réseau bloque peut-être WireGuard : choisissez un autre emplacement ou le protocole OpenVPN.',
   'Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.',
   'La date ou l’heure de cet ordinateur semble incorrecte, et la connexion sécurisée au service a été refusée. Corrigez l’horloge, puis réessayez.',
   'Le serveur VPN n’a pas confirmé la connexion, et l’horloge de cet ordinateur ne semble pas à l’heure. Déconnectez le VPN pour laisser l’horloge se synchroniser, ou corrigez la date et l’heure, puis reconnectez-vous.',
   'La protection n’a pas pu être retirée : le réseau reste bloqué. Le service réessaie ; si le blocage dure, arrêtez le service avec « sudo systemctl stop fuzevpnd », puis exécutez « sudo fuzevpnd --recover-network ».',
+  'Le VPN est arrêté, mais les réglages DNS de cet ordinateur ne sont pas encore rétablis : certains sites peuvent ne pas s’ouvrir. Le service réessaie ; si cela dure, redémarrez-le avec « sudo systemctl restart fuzevpnd ».',
+  'Ce réseau semble exiger une page de connexion. Connectez-vous sur cette page, puis réessayez.',
+  _clockWithoutProtection,
+  'L’adresse du VPN fait partie d’une plage exclue par le tunnel fractionné. Retirez cette plage, puis réessayez.',
 ];
 
 void main() {
@@ -375,7 +383,8 @@ void main() {
         expect(
           catalog[_linuxTexts[2]],
           allOf(
-            contains('sudo systemctl start fuzevpnd'),
+            contains('sudo systemctl enable --now fuzevpnd'),
+            contains('sudo systemctl stop fuzevpnd'),
             contains('sudo fuzevpnd --recover-network'),
           ),
         );
@@ -393,6 +402,10 @@ void main() {
         expect(
           releasePending.indexOf('sudo systemctl stop fuzevpnd'),
           lessThan(releasePending.indexOf('sudo fuzevpnd --recover-network')),
+        );
+        expect(
+          catalog[_linuxTexts[9]],
+          contains('sudo systemctl restart fuzevpnd'),
         );
       }
     });
@@ -423,66 +436,75 @@ void main() {
   });
 
   group('account', () {
-    test('signing out on Linux asks the service to forget the account', () async {
-      PlatformFeatures.debugLinuxOverride = true;
-      final calls = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(system, (call) async {
-            calls.add(call.method);
-            return null;
-          });
-      final store = _Store();
-      final app = make(_Api(), store, _WireGuard())..isInitialized = true;
-      expect(
-        await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
-        isTrue,
-      );
-      await app.signOut();
-      expect(calls, ['forgetAccount']);
-      expect(app.profile, isNull);
-      expect(store.storedToken, isNull);
-    });
+    test(
+      'signing out on Linux asks the service to forget the account',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(system, (call) async {
+              calls.add(call.method);
+              return null;
+            });
+        final store = _Store();
+        final app = make(_Api(), store, _WireGuard())..isInitialized = true;
+        expect(
+          await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
+          isTrue,
+        );
+        await app.signOut();
+        expect(calls, ['forgetAccount']);
+        expect(app.profile, isNull);
+        expect(store.storedToken, isNull);
+      },
+    );
 
-    test('an older service without forgetAccount does not stop the sign-out', () async {
-      PlatformFeatures.debugLinuxOverride = true;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            system,
-            (call) async => throw PlatformException(code: 'not_implemented'),
-          );
-      final store = _Store();
-      final app = make(_Api(), store, _WireGuard())..isInitialized = true;
-      expect(
-        await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
-        isTrue,
-      );
-      await app.signOut();
-      expect(app.profile, isNull);
-      expect(app.errorMessage, isNull);
-      expect(store.storedToken, isNull);
-    });
+    test(
+      'an older service without forgetAccount does not stop the sign-out',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              system,
+              (call) async => throw PlatformException(code: 'not_implemented'),
+            );
+        final store = _Store();
+        final app = make(_Api(), store, _WireGuard())..isInitialized = true;
+        expect(
+          await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
+          isTrue,
+        );
+        await app.signOut();
+        expect(app.profile, isNull);
+        expect(app.errorMessage, isNull);
+        expect(store.storedToken, isNull);
+      },
+    );
 
-    test('an aborted sign-out leaves the service state of the account', () async {
-      PlatformFeatures.debugLinuxOverride = true;
-      final calls = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(system, (call) async {
-            calls.add(call.method);
-            return null;
-          });
-      final store = _Store();
-      final app = make(_Api(), store, _WireGuard())..isInitialized = true;
-      expect(
-        await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
-        isTrue,
-      );
-      store.failClear = true;
-      await app.signOut();
-      // Still signed in: its boot connection and reconnect data stay.
-      expect(app.profile, isNotNull);
-      expect(store.storedToken, isNotNull);
-      expect(calls, isEmpty);
-    });
+    test(
+      'an aborted sign-out leaves the service state of the account',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(system, (call) async {
+              calls.add(call.method);
+              return null;
+            });
+        final store = _Store();
+        final app = make(_Api(), store, _WireGuard())..isInitialized = true;
+        expect(
+          await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
+          isTrue,
+        );
+        store.failClear = true;
+        await app.signOut();
+        // Still signed in: its boot connection and reconnect data stay.
+        expect(app.profile, isNotNull);
+        expect(store.storedToken, isNotNull);
+        expect(calls, isEmpty);
+      },
+    );
 
     test('Windows sign-out does not call the Linux service', () async {
       final calls = <String>[];
@@ -545,20 +567,23 @@ void main() {
       expect(app.devices, isNotEmpty);
     });
 
-    test('Windows does not check the stored token against the profile', () async {
-      final api = _Api();
-      final store = _Store();
-      final app = make(api, store, _WireGuard())..isInitialized = true;
-      expect(
-        await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
-        isTrue,
-      );
-      final checks = api.meTokens.length;
-      store.storedToken = 'synthetic-token-b';
-      await app.refreshDevices();
-      expect(api.meTokens, hasLength(checks));
-      expect(app.profile?.userId, f.account.userId);
-    });
+    test(
+      'Windows does not check the stored token against the profile',
+      () async {
+        final api = _Api();
+        final store = _Store();
+        final app = make(api, store, _WireGuard())..isInitialized = true;
+        expect(
+          await app.signIn(email: 'a@example.invalid', password: 'synthetic'),
+          isTrue,
+        );
+        final checks = api.meTokens.length;
+        store.storedToken = 'synthetic-token-b';
+        await app.refreshDevices();
+        expect(api.meTokens, hasLength(checks));
+        expect(app.profile?.userId, f.account.userId);
+      },
+    );
   });
 
   group('browser callback owner', () {
@@ -589,13 +614,53 @@ void main() {
     test('the client socket of the callback names its owner', () {
       // 0xC350 = 50000 (client), 0xA1B2 = 41394 (callback server).
       expect(BrowserAuthAttempt.loopbackSocketOwner(table, 50000, 41394), 1001);
-      expect(BrowserAuthAttempt.loopbackSocketOwner(table, 50001, 41394), isNull);
+      expect(
+        BrowserAuthAttempt.loopbackSocketOwner(table, 50001, 41394),
+        isNull,
+      );
       // The server side of the same connection is not the client.
       expect(BrowserAuthAttempt.loopbackSocketOwner(table, 41394, 50000), 1000);
       // Only loopback endpoints count.
-      expect(BrowserAuthAttempt.loopbackSocketOwner(table, 50002, 41394), isNull);
-      expect(BrowserAuthAttempt.loopbackSocketOwner(table6, 50001, 41394), 1000);
+      expect(
+        BrowserAuthAttempt.loopbackSocketOwner(table, 50002, 41394),
+        isNull,
+      );
+      expect(
+        BrowserAuthAttempt.loopbackSocketOwner(table6, 50001, 41394),
+        1000,
+      );
       expect(BrowserAuthAttempt.loopbackSocketOwner('', 50000, 41394), isNull);
+    });
+
+    test('a socket its program has closed names nobody', () {
+      // FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, CLOSING.
+      for (final state in ['04', '05', '06', '07', '08', '0B']) {
+        String closed(String text) => text
+            .replaceAll('A1B2 01 ', 'A1B2 $state ')
+            .replaceAll(RegExp(r'  100[01]  '), '     0  ');
+        final (four, six) = (closed(table), closed(table6));
+        expect(four, contains('A1B2 $state '));
+        expect(
+          BrowserAuthAttempt.loopbackSocketOwner(four, 50000, 41394),
+          isNull,
+          reason: state,
+        );
+        expect(
+          BrowserAuthAttempt.loopbackSocketOwner(six, 50001, 41394),
+          isNull,
+          reason: state,
+        );
+        // The open connection behind it is still found.
+        expect(
+          BrowserAuthAttempt.loopbackSocketOwner(
+            '$four${table.split('\n').skip(1).join('\n')}',
+            50000,
+            41394,
+          ),
+          1001,
+          reason: state,
+        );
+      }
     });
 
     test('the real uid is read from /proc/self/status', () {
@@ -609,43 +674,50 @@ void main() {
       expect(BrowserAuthAttempt.currentUid('Name:\tfuzevpn\n'), isNull);
     });
 
-    test('on Linux another account cannot deliver or consume the callback', () async {
-      PlatformFeatures.debugLinuxOverride = true;
-      final previous = BrowserAuthAttempt.peerOwnedByCurrentUser;
-      addTearDown(() => BrowserAuthAttempt.peerOwnedByCurrentUser = previous);
-      var owned = false;
-      final peers = <int?>[];
-      BrowserAuthAttempt.peerOwnedByCurrentUser = (peer, server) async {
-        peers.add(peer);
-        return owned;
-      };
-      final attempt = await BrowserAuth().start();
-      addTearDown(attempt.dispose);
-      final callback = attempt.redirectUri.replace(
-        queryParameters: {'code': _secret(7), 'state': attempt.state},
-      );
-      final denied = attempt.redirectUri.replace(
-        queryParameters: {'error': 'access_denied', 'state': attempt.state},
-      );
-      expect(await _get(callback), HttpStatus.forbidden);
-      expect(await _get(denied), HttpStatus.forbidden);
-      owned = true;
-      expect(await _get(callback), HttpStatus.ok);
-      expect(await attempt.callback, _secret(7));
-      expect(peers, hasLength(3));
-      expect(peers, everyElement(isNotNull));
-    });
+    test(
+      'on Linux another account cannot deliver or consume the callback',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        final previous = BrowserAuthAttempt.peerOwnedByCurrentUser;
+        addTearDown(() => BrowserAuthAttempt.peerOwnedByCurrentUser = previous);
+        var owned = false;
+        final peers = <int?>[];
+        BrowserAuthAttempt.peerOwnedByCurrentUser = (peer, server) async {
+          peers.add(peer);
+          return owned;
+        };
+        final attempt = await BrowserAuth().start();
+        addTearDown(attempt.dispose);
+        final callback = attempt.redirectUri.replace(
+          queryParameters: {'code': _secret(7), 'state': attempt.state},
+        );
+        final denied = attempt.redirectUri.replace(
+          queryParameters: {'error': 'access_denied', 'state': attempt.state},
+        );
+        expect(await _get(callback), HttpStatus.forbidden);
+        expect(await _get(denied), HttpStatus.forbidden);
+        owned = true;
+        expect(await _get(callback), HttpStatus.ok);
+        expect(await attempt.callback, _secret(7));
+        expect(peers, hasLength(3));
+        expect(peers, everyElement(isNotNull));
+      },
+    );
 
-    test('the socket tables accept this account’s own callback', () async {
-      PlatformFeatures.debugLinuxOverride = true;
-      final attempt = await BrowserAuth().start();
-      addTearDown(attempt.dispose);
-      final callback = attempt.redirectUri.replace(
-        queryParameters: {'code': _secret(9), 'state': attempt.state},
-      );
-      expect(await _get(callback), HttpStatus.ok);
-      expect(await attempt.callback, _secret(9));
-    }, skip: !Platform.isLinux);
+    test(
+      'the socket tables accept this account’s own callback',
+      () async {
+        PlatformFeatures.debugLinuxOverride = true;
+        final attempt = await BrowserAuth().start();
+        addTearDown(attempt.dispose);
+        final callback = attempt.redirectUri.replace(
+          queryParameters: {'code': _secret(9), 'state': attempt.state},
+        );
+        expect(await _get(callback), HttpStatus.ok);
+        expect(await attempt.callback, _secret(9));
+      },
+      skip: !Platform.isLinux,
+    );
   });
 
   group('enrollment transport failures', () {
@@ -691,21 +763,30 @@ void main() {
       );
     });
 
-    test('a certificate refused as not yet valid points to the clock', () async {
-      final controller = await connect(
-        const HandshakeException(
-          'Handshake error in client',
-          OSError('CERTIFICATE_VERIFY_FAILED: certificate is not yet valid', -1),
-        ),
-      );
-      expect(controller.errorMessage, _linuxTexts[6]);
-    });
+    test(
+      'a certificate refused as not yet valid points to the clock',
+      () async {
+        final controller = await connect(
+          const HandshakeException(
+            'Handshake error in client',
+            OSError(
+              'CERTIFICATE_VERIFY_FAILED: certificate is not yet valid',
+              -1,
+            ),
+          ),
+        );
+        expect(controller.errorMessage, _linuxTexts[6]);
+      },
+    );
 
     test('the retained kill switch keeps the clock cause visible', () async {
       final controller = await connect(
         const HandshakeException(
           'Handshake error in client',
-          OSError('CERTIFICATE_VERIFY_FAILED: certificate is not yet valid', -1),
+          OSError(
+            'CERTIFICATE_VERIFY_FAILED: certificate is not yet valid',
+            -1,
+          ),
         ),
         killSwitch: true,
       );
@@ -799,7 +880,7 @@ void main() {
       await refused.quickConnect();
       expect(noFallback.importCalls, 0);
       expect(refused.vpnStatus, VpnStatus.error);
-      expect(refused.errorMessage, _linuxTexts[7]);
+      expect(refused.errorMessage, _clockWithoutProtection);
 
       final timeout = _RefusingWireGuard(
         'tunnel_handshake_timeout',
@@ -822,7 +903,7 @@ void main() {
       await controller.quickConnect();
       expect(openVpn.importCalls, 1);
       expect(controller.vpnStatus, VpnStatus.error);
-      expect(controller.errorMessage, _linuxTexts[7]);
+      expect(controller.errorMessage, _clockWithoutProtection);
     });
 
     testWidgets('a resume refused for the clock under the kill switch gives '
@@ -871,7 +952,7 @@ void main() {
       expect(controller.errorMessage, _linuxTexts[4]);
     });
 
-    test('a partial protection keeps its own text, which says what is not '
+    test('a partial protection says the cause, then what is not '
         'blocked', () async {
       final wireGuard = _HandshakeTimeoutWireGuard(killSwitch: false);
       final controller = make(wireGuard);
@@ -880,6 +961,7 @@ void main() {
       expect(controller.vpnStatus, VpnStatus.error);
       expect(
         controller.errorMessage,
+        '${_linuxTexts[4]}\n'
         'Le VPN est interrompu. Des protections partielles restent actives, mais le trafic réseau n’est pas entièrement bloqué.',
       );
     });
@@ -1101,24 +1183,28 @@ void main() {
       expect(File(path).readAsStringSync(), 'first\r\n');
     }, skip: !Platform.isLinux);
 
-    test('an existing readable log is made private before writing', () async {
-      final folder = '${directory.path}/fuzevpn';
-      final path = '$folder/diagnostic.log';
-      Directory(folder).createSync();
-      File(path).writeAsStringSync('old\r\n');
-      File('$path.previous').writeAsStringSync('older\r\n');
-      for (final entry in [folder, path, '$path.previous']) {
-        final result = await Process.run('chmod', [
-          entry == folder ? '755' : '644',
-          entry,
-        ]);
-        expect(result.exitCode, 0);
-      }
-      await DiagnosticLog.appendToFile(path, 'new', private: true);
-      expect(mode(folder), 0x1c0);
-      expect(mode(path), 0x180);
-      expect(mode('$path.previous'), 0x180);
-      expect(File(path).readAsStringSync(), 'old\r\nnew\r\n');
-    }, skip: !Platform.isLinux);
+    test(
+      'an existing readable log is made private before writing',
+      () async {
+        final folder = '${directory.path}/fuzevpn';
+        final path = '$folder/diagnostic.log';
+        Directory(folder).createSync();
+        File(path).writeAsStringSync('old\r\n');
+        File('$path.previous').writeAsStringSync('older\r\n');
+        for (final entry in [folder, path, '$path.previous']) {
+          final result = await Process.run('chmod', [
+            entry == folder ? '755' : '644',
+            entry,
+          ]);
+          expect(result.exitCode, 0);
+        }
+        await DiagnosticLog.appendToFile(path, 'new', private: true);
+        expect(mode(folder), 0x1c0);
+        expect(mode(path), 0x180);
+        expect(mode('$path.previous'), 0x180);
+        expect(File(path).readAsStringSync(), 'old\r\nnew\r\n');
+      },
+      skip: !Platform.isLinux,
+    );
   });
 }

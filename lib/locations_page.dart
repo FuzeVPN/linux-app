@@ -77,11 +77,16 @@ class _LocationsPageState extends State<_LocationsPage> {
   }
 
   Future<void> _toggleFavorite(Location location) async {
-    final controller = widget.controller;
-    await controller.toggleFavoriteLocation(location);
-    if (!mounted || controller.experienceSettingsError == null) return;
+    final saved = await widget.controller.toggleFavoriteLocation(location);
+    if (!mounted || saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.tr(controller.experienceSettingsError!))),
+      SnackBar(
+        content: Text(
+          context.tr(
+            'Ce favori n’a pas pu être enregistré sur cet ordinateur.',
+          ),
+        ),
+      ),
     );
   }
 
@@ -186,24 +191,22 @@ class _LocationsPageState extends State<_LocationsPage> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final strings = AppLocalizations.of(context).strings;
     final candidateFor = _candidateResolver();
     Widget serverRow(Location location) =>
         _server(location, candidateFor([location]));
     final ordered = controller.orderedLocations;
-    final countries = [...buildLocationDirectory(ordered)]
-      ..sort(
-        (a, b) => _countryName(
-          context,
-          a.countryCode,
-        ).compareTo(_countryName(context, b.countryCode)),
-      );
+    final countries = strings.sortedByName(
+      buildLocationDirectory(ordered),
+      (group) => _countryName(context, group.countryCode),
+    );
     final country = countries
         .where((group) => group.countryCode == _countryCode)
         .firstOrNull;
     final city = country?.cities
         .where((group) => _cityKey(group) == _city)
         .firstOrNull;
-    final query = _query.trim().toLowerCase();
+    final query = foldAccents(_query.trim());
     final searching = query.isNotEmpty;
     final filtering = searching || _filter != _LocationFilter.all;
     final favoriteCount = ordered.where(controller.isFavoriteLocation).length;
@@ -218,18 +221,17 @@ class _LocationsPageState extends State<_LocationsPage> {
                         controller.isFavoriteLocation(location),
                       _LocationFilter.p2p => location.p2pAllowed,
                     } &&
-                    (location.id.toLowerCase().contains(query) ||
-                        location.displayName.toLowerCase().contains(query) ||
-                        location.city.toLowerCase().contains(query) ||
-                        location.countryCode.toLowerCase().contains(query) ||
-                        AppLocalizations.of(
-                          context,
-                        ).strings.countryMatches(location.countryCode, query)),
+                    (foldAccents(location.id).contains(query) ||
+                        foldAccents(location.displayName).contains(query) ||
+                        foldAccents(location.city).contains(query) ||
+                        strings.countryMatches(location.countryCode, query)),
               )
               .toList(growable: false)
         : const <Location>[];
-    final cities = [...?country?.cities]
-      ..sort((a, b) => a.city.compareTo(b.city));
+    final cities = strings.sortedByName(
+      country?.cities ?? const <CityLocationGroup>[],
+      (group) => group.city,
+    );
     final servers = filtering ? matches : city?.locations;
     final rowCount =
         servers?.length ?? (country == null ? countries.length : cities.length);
@@ -300,6 +302,24 @@ class _LocationsPageState extends State<_LocationsPage> {
         : country != null
         ? context.tr('Villes')
         : context.tr('Tous les pays');
+    // An empty filter is not a failed search: nothing else to type.
+    final (emptyIcon, emptyTitle, emptyMessage) = switch (_filter) {
+      _LocationFilter.favorites when !searching => (
+        Icons.star_outline,
+        'Aucun favori',
+        'Cliquez sur l’étoile d’un serveur pour l’ajouter à vos favoris.',
+      ),
+      _LocationFilter.p2p when !searching => (
+        Icons.swap_vert,
+        'Aucun serveur P2P',
+        'Aucun serveur n’autorise le P2P pour le moment. Vous pouvez choisir un autre serveur.',
+      ),
+      _ => (
+        Icons.search_off_outlined,
+        'Aucun emplacement trouvé',
+        'Essayez une autre ville, un autre pays ou un autre nom de serveur.',
+      ),
+    };
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
@@ -312,7 +332,7 @@ class _LocationsPageState extends State<_LocationsPage> {
       subtitle: controller.isLocationMigrationActive
           ? (controller.localizeMigrationNotice(context.tr) ??
                 context.tr('Changement de serveur en cours…'))
-          : controller.requiresExplicitDisconnect
+          : controller.vpnStatus == VpnStatus.connected
           ? context.tr(
               'Changer d’emplacement interrompra le VPN pendant la reconnexion.',
             )
@@ -323,7 +343,11 @@ class _LocationsPageState extends State<_LocationsPage> {
         tooltip: context.tr('Actualiser les emplacements'),
         onPressed: controller.isLoadingLocations
             ? null
-            : controller.refreshLocations,
+            : () {
+                unawaited(controller.refreshLocations());
+                // The page lists what Stealth reaches from another answer.
+                unawaited(controller.refreshStealthAvailability());
+              },
         icon: const Icon(Icons.refresh),
       ),
       child: controller.isLoadingLocations
@@ -514,10 +538,9 @@ class _LocationsPageState extends State<_LocationsPage> {
                 const SizedBox(height: 12),
                 if (rowCount == 0)
                   _NoticeCard(
-                    icon: Icons.search_off_outlined,
-                    title: 'Aucun emplacement trouvé',
-                    message:
-                        'Essayez une autre ville, un autre pays ou un autre nom de serveur.',
+                    icon: emptyIcon,
+                    title: emptyTitle,
+                    message: emptyMessage,
                     actionLabel: _filter == _LocationFilter.all ? null : 'Tous',
                     onAction: _filter == _LocationFilter.all
                         ? null
@@ -586,7 +609,10 @@ class _LocationsPageState extends State<_LocationsPage> {
                         itemCount: rowCount,
                         separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, index) {
-                          final row = rowAt(context, index);
+                          // Every row is off while a choice is being saved.
+                          final row = _KeepsFocusWhileDisabled(
+                            child: rowAt(context, index),
+                          );
                           if (index != 0 && index != rowCount - 1) return row;
                           const radius = Radius.circular(9);
                           return ClipRRect(

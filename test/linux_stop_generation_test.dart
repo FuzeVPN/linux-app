@@ -9,6 +9,7 @@ import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 
 import 'support/audit_fixtures.dart' as audit;
+import 'support/linux_service.dart';
 
 const _wg = DaemonChannel('wireguard');
 const _ovpn = DaemonChannel('openvpn');
@@ -242,6 +243,86 @@ void main() {
       ]);
     },
   );
+
+  test(
+    'a changed device ends the command without counting as a stop',
+    () async {
+      var changes = 0;
+      String? code;
+      messenger.setMockMethodCallHandler(_wireGuard, (call) async {
+        calls.add([call.method, call.arguments]);
+        if (call.method == 'prepareConnection') {
+          return {'stopGeneration': 'service:1'};
+        }
+        if (call.method == 'connectStealth') {
+          throw PlatformException(code: 'device_changed');
+        }
+        return null;
+      });
+      await DaemonChannel.runConnectionCommand(
+        () async {
+          await _wg.invokeMethod<void>('prepareConnection');
+          await _wg.invokeMethod<void>('deviceMoved', {
+            'locationId': 'alpha-01',
+          });
+          for (final (channel, method) in [
+            (_wg, 'connectStealth'),
+            (_wg, 'connectAmneziaWG'),
+            (_wg, 'deviceMoved'),
+            (_ovpn, 'importAndConnect'),
+          ]) {
+            try {
+              await channel.invokeMethod<Object?>(method);
+            } on PlatformException catch (error) {
+              code = error.code;
+            }
+            expect(code, 'device_changed');
+            code = null;
+          }
+        },
+        onCancelled: () => cancellations++,
+        onDeviceChanged: () => changes++,
+        expectedDeviceId: () => 'device-1',
+      );
+      expect(changes, 1);
+      expect(cancellations, 0);
+      expect(calls, [
+        [
+          'prepareConnection',
+          {'trackStop': true},
+        ],
+        [
+          'deviceMoved',
+          {'locationId': 'alpha-01', 'stopGeneration': 'service:1'},
+        ],
+        [
+          'connectStealth',
+          {'expectedDeviceId': 'device-1', 'stopGeneration': 'service:1'},
+        ],
+      ]);
+    },
+  );
+
+  test('the WireGuard connections and the AmneziaWG key name the expected '
+      'device', () async {
+    const methods = [
+      'connect',
+      'connectStealth',
+      'connectAmneziaWG',
+      'getOrCreateAmneziaWGPublicKey',
+      'recreateAmneziaWGIdentity',
+    ];
+    for (final method in methods) {
+      await DaemonChannel.runConnectionCommand(
+        () => _wg.invokeMethod<void>(method),
+        onCancelled: () => cancellations++,
+        expectedDeviceId: () => 'device-1',
+      );
+    }
+    expect(calls.map((call) => call.last), [
+      for (final _ in methods) {'expectedDeviceId': 'device-1'},
+    ]);
+  });
 
   test(
     'callbacks, independent commands and legacy services stay isolated',
@@ -663,13 +744,13 @@ void main() {
           );
           final app = AppController(
             api: audit.ProbeApi(),
-            store: audit.ProbeStore(),
+            // The saved setting, read again when the connection starts.
+            store: audit.ProbeStore()..killSwitchSetting = killSwitch,
             window: audit.ProbeWindow(),
           );
           addTearDown(app.dispose);
           await app.initialize();
           app
-            ..killSwitchEnabled = killSwitch
             ..locations = const [location]
             ..selectedLocation = location
             ..protocolPreference = VpnProtocolPreference.automatic;
@@ -693,4 +774,177 @@ void main() {
       );
     }
   }
+
+  group('one stop per action:', () {
+    // The name, what the user does, and whether it concerns this account only.
+    final actions = <(String, Future<void> Function(AppController), bool)>[
+      ('Disconnect', (app) => app.disconnectVpn(), false),
+      ('sign-out', (app) => app.signOut(), true),
+      (
+        'confirmed sign-out',
+        (app) async =>
+            expect(await app.signOutAccount(app.profile!.userId), isNull),
+        true,
+      ),
+      (
+        'removal of this computer',
+        (app) async => expect(
+          await app.revokeDevice(app.devices.single),
+          DeviceRevocationResult.revoked,
+        ),
+        true,
+      ),
+    ];
+
+    Future<(LinuxComputer, AppController, Future<void>)> connecting({
+      bool earlierService = false,
+    }) async {
+      final c = LinuxComputer()..enrolled('dev_1');
+      if (earlierService) c.service.features = null;
+      final app = await c.openWindow();
+      c.service.holdConnections = true;
+      final attempt = app.quickConnect();
+      await until(() => c.service.connectionHeld);
+      c.events.clear();
+      return (c, app, attempt);
+    }
+
+    Iterable<String> stopsOf(LinuxComputer c) =>
+        c.events.where((event) => event.contains('.disconnect'));
+
+    for (final (name, act, ownOnly) in actions) {
+      final limited = ownOnly ? {'ownOnly': true} : <String, Object?>{};
+
+      test('$name interrupts a connection at once', () async {
+        final (c, app, attempt) = await connecting();
+        await act(app).timeout(const Duration(seconds: 5));
+        await attempt;
+        expect(c.service.stops, [limited]);
+        expect(stopsOf(c), ['wireguard.disconnectAll']);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+        expect(app.requiresExplicitDisconnect, isFalse);
+        expect(app.isConnectionBusy, isFalse);
+      });
+
+      test('$name whose answer is lost is not sent again', () async {
+        final (c, app, attempt) = await connecting();
+        c.service
+          ..failures['disconnectAll'] = 'broker_response_timeout'
+          ..loseAnswers.add('disconnectAll');
+        await act(app).timeout(const Duration(seconds: 5));
+        await attempt;
+        expect(c.service.stops, [limited]);
+        expect(stopsOf(c), ['wireguard.disconnectAll']);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+      });
+
+      test('$name leaves a connection that follows it alone', () async {
+        final (c, app, attempt) = await connecting();
+        c.service.onStopped = () => c.service.connected('openvpn');
+        await act(app).timeout(const Duration(seconds: 5));
+        await attempt;
+        expect(c.service.stops, [limited]);
+        expect(stopsOf(c), ['wireguard.disconnectAll']);
+        expect(c.service.tunnel, 'openvpn');
+        expect(app.vpnStatus, VpnStatus.connected);
+      });
+
+      test('$name stops each protocol of a service without it', () async {
+        final (c, app, attempt) = await connecting(earlierService: true);
+        c.service.failures['disconnectAll'] = 'not_implemented';
+        final acting = act(app);
+        await until(() => stopsOf(c).isNotEmpty);
+        c.service.endConnection();
+        await acting.timeout(const Duration(seconds: 5));
+        await attempt;
+        expect(stopsOf(c).first, 'wireguard.disconnectAll');
+        expect(
+          stopsOf(c).skip(1).toSet(),
+          containsAll(['wireguard.disconnect']),
+        );
+        expect(c.service.stops, isEmpty);
+        expect(c.service.protection, isNull);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+      });
+
+      test('$name of an established tunnel', () async {
+        final c = LinuxComputer()..enrolled('dev_1');
+        c.service.connected('wireguard');
+        final app = await c.openWindow();
+        c.events.clear();
+        await act(app);
+        expect(c.service.stops, [limited]);
+        expect(stopsOf(c), ['wireguard.disconnectAll']);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+      });
+
+      if (!ownOnly) continue;
+
+      test('$name does not interrupt a stop in progress', () async {
+        final c = LinuxComputer()..enrolled('dev_1');
+        c.service.connected('wireguard');
+        final app = await c.openWindow();
+        c.service.stopGate = Completer<void>();
+        final stopping = app.disconnectVpn();
+        await until(() => c.service.stops.isNotEmpty);
+        final acting = act(app);
+        await settle();
+        expect(c.service.stops, [<String, Object?>{}]);
+        c.service.stopGate!.complete();
+        await acting.timeout(const Duration(seconds: 5));
+        await stopping;
+        expect(c.service.stops.skip(1), everyElement(limited));
+        expect(c.service.stops.length, lessThanOrEqualTo(2));
+      });
+
+      for (final earlier in [false, true]) {
+        test('$name never stops the VPN of another account, '
+            'earlier service=$earlier', () async {
+          final c = LinuxComputer()..enrolled('dev_1');
+          c.service
+            ..connected('openvpn')
+            ..ownedByAnother = true;
+          if (earlier) c.service.features = null;
+          final app = await c.openWindow();
+          c.events.clear();
+          await act(app);
+          expect(c.service.stops, earlier ? isEmpty : [limited]);
+          expect(stopsOf(c), hasLength(earlier ? 0 : 1));
+          expect(c.service.tunnel, 'openvpn');
+          expect(app.vpnStatus, isNot(VpnStatus.disconnected));
+          // The rest of the action was carried out.
+          expect(c.binding, isNull);
+        });
+      }
+
+      for (final readable in [true, false]) {
+        test('$name as root, with an earlier service, stops no VPN, '
+            'readable status=$readable', () async {
+          PlatformFeatures.debugRootOverride = true;
+          addTearDown(() => PlatformFeatures.debugRootOverride = false);
+          final c = LinuxComputer()..enrolled('dev_1');
+          // Such a service never tells root that the VPN is not its own.
+          c.service
+            ..connected('openvpn')
+            ..features = null;
+          final app = await c.openWindow();
+          c.events.clear();
+          if (!readable) c.service.failures['status'] = 'broker_unavailable';
+          await act(app);
+          expect(stopsOf(c), isEmpty);
+          expect(c.service.tunnel, 'openvpn');
+          expect(app.vpnStatus, VpnStatus.connected);
+          expect(c.binding, isNull);
+        });
+      }
+
+      test('$name with an earlier service stops its own VPN', () async {
+        final (c, app, attempt) = await connecting(earlierService: true);
+        await act(app).timeout(const Duration(seconds: 5));
+        await attempt;
+        expect(c.service.stops, [<String, Object?>{}]);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+      });
+    }
+  });
 }

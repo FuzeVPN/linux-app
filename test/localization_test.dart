@@ -2,8 +2,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/app_theme.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/l10n/app_localizations.dart';
+import 'package:fuzevpn_linux/main.dart';
+
+import 'connection_ux_test.dart' show ConnectionUxController;
 import 'support/stealth_fakes.dart';
 
 void main() {
@@ -30,6 +34,56 @@ void main() {
     expect(AppStrings.resolveLocale(const Locale('da')), const Locale('da'));
     expect(AppStrings.resolveLocale(const Locale('ja')), const Locale('ja'));
     expect(AppStrings.resolveLocale(const Locale('zz')), const Locale('fr'));
+  });
+
+  test('suit la liste de langues du bureau jusqu’à une langue traduite', () {
+    for (final (locales, expected) in const [
+      ([Locale('ca', 'ES'), Locale('es'), Locale('en')], AppLanguage.spanish),
+      ([Locale('nn', 'NO')], AppLanguage.norwegian),
+      ([Locale('fr'), Locale('en')], AppLanguage.french),
+      ([Locale('zz'), Locale('fr'), Locale('en')], AppLanguage.french),
+      ([Locale('uz', 'AF'), Locale('fa')], AppLanguage.persian),
+      // As a Linux desktop sends them, each region followed by its language.
+      ([Locale('ca', 'ES'), Locale('ca'), Locale('es')], AppLanguage.spanish),
+      ([Locale('uz', 'AF'), Locale('uz'), Locale('fa')], AppLanguage.persian),
+      ([Locale('az', 'IR'), Locale('az'), Locale('fa')], AppLanguage.persian),
+      ([Locale('pa', 'PK'), Locale('pa'), Locale('ur')], AppLanguage.urdu),
+      ([Locale('pa', 'PK'), Locale('pa')], AppLanguage.french),
+      ([Locale('pa', 'PK'), Locale('pa', 'IN')], AppLanguage.punjabi),
+      ([Locale('zz')], AppLanguage.french),
+      (<Locale>[], AppLanguage.french),
+      (null, AppLanguage.french),
+    ]) {
+      expect(AppLanguageLocale.fromLocales(locales), expected);
+    }
+  });
+
+  testWidgets('le mode Système applique la liste à toute l’interface', (
+    tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    for (final (locales, expected) in const [
+      ([Locale('ca', 'ES'), Locale('ja'), Locale('en')], Locale('ja')),
+      ([Locale('nn', 'NO'), Locale('en')], Locale('nb')),
+    ]) {
+      tester.platformDispatcher.localeTestValue = locales.first;
+      tester.platformDispatcher.localesTestValue = locales;
+      final app = ConnectionUxController()..language = AppLanguage.system;
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(Scaffold).first);
+      expect(Localizations.localeOf(context), expected);
+      expect(app.language.resolved.locale, expected);
+      expect(
+        Theme.of(context).textTheme.bodyMedium!.fontFamilyFallback,
+        AppTheme.light(
+          locale: expected,
+        ).textTheme.bodyMedium!.fontFamilyFallback,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+    }
   });
 
   test('traduit les libellés de navigation et du menu Windows', () {

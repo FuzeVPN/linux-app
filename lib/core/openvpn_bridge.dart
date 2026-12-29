@@ -104,6 +104,7 @@ class OpenVpnBridge {
 
   Future<void> importAndConnect(OpenVpnActivation activation) =>
       _channel.invokeMethod<void>('importAndConnect', {
+        'locationId': ?activation.locationId,
         'certificatePem': activation.certificatePem,
         'caCertificatePem': activation.caCertificatePem,
         'tlsCryptV2ClientKey': activation.tlsCryptV2ClientKey,

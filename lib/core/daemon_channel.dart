@@ -86,6 +86,26 @@ class DaemonChannel {
     },
   };
 
+  /// The other calls of the tunnel channels that change neither the tunnel
+  /// nor the protection.
+  static const _routeKeepers = {
+    'resolveApiAddresses',
+    'getPublicKeyForPreparation',
+    'updateStealthEntries',
+    'deviceMoved',
+  };
+
+  static final _routeListeners = <void Function()>{};
+
+  /// [listener] is called after each answer, a failure included, of a call
+  /// that may have changed the way to the API: a connection opened before it
+  /// may lead nowhere, and a request that reuses it only times out.
+  static void addRouteListener(void Function() listener) =>
+      _routeListeners.add(listener);
+
+  static void removeRouteListener(void Function() listener) =>
+      _routeListeners.remove(listener);
+
   /// The time [method] of [channel] may take to answer: [timeout], or
   /// [longOperationTimeout] for a call of a tunnel channel that may wait
   /// for a connection through Stealth.
@@ -112,9 +132,14 @@ class DaemonChannel {
   static Future<void> runConnectionCommand(
     Future<void> Function() action, {
     required void Function() onCancelled,
+    void Function()? onDeviceChanged,
     String? Function()? expectedDeviceId,
   }) async {
-    final command = _ConnectionCommand(onCancelled, expectedDeviceId);
+    final command = _ConnectionCommand(
+      onCancelled,
+      onDeviceChanged,
+      expectedDeviceId,
+    );
     try {
       await runZoned(action, zoneValues: {_ConnectionCommand: command});
     } finally {
@@ -145,6 +170,12 @@ class DaemonChannel {
         !command._activationTried;
   }
 
+  /// Whether the service connected the tunnel of this command after it
+  /// compared its generation: no other client connected since that generation
+  /// was read, and the service did not restart either.
+  static bool get currentActivationVerified =>
+      _command?._activationVerified ?? false;
+
   static bool resumeStopGeneration(
     String? generation, {
     bool prepared = false,
@@ -171,8 +202,12 @@ class DaemonChannel {
 
   /// A user's interruption must not inherit the generation of the command
   /// being interrupted, even if a callback runs in that command's zone.
-  static Future<void> interruptConnection() async {
-    await const DaemonChannel('wireguard')._call('disconnectAll', null);
+  /// [ownOnly] leaves the VPN of every other account alone; a service that
+  /// does not announce it ignores it (WireGuardBridge.stopsOwnOnly).
+  static Future<void> interruptConnection({bool ownOnly = false}) async {
+    await const DaemonChannel(
+      'wireguard',
+    )._call('disconnectAll', ownOnly ? const {'ownOnly': true} : null);
   }
 
   /// Check the same service generation before side effects outside IPC.
@@ -226,6 +261,22 @@ class DaemonChannel {
   }
 
   Future<Object?> _call(String method, Object? arguments) async {
+    final reads = _stateReads[channel];
+    if (reads == null ||
+        reads.contains(method) ||
+        _routeKeepers.contains(method)) {
+      return _exchange(method, arguments);
+    }
+    try {
+      return await _exchange(method, arguments);
+    } finally {
+      for (final listener in [..._routeListeners]) {
+        listener();
+      }
+    }
+  }
+
+  Future<Object?> _exchange(String method, Object? arguments) async {
     if (debugRouteThroughMethodChannels) {
       return _testChannel.invokeMethod<Object?>(method, arguments);
     }
@@ -260,17 +311,19 @@ class DaemonChannel {
       } on SocketException {
         throw PlatformException(code: 'broker_write_failed');
       }
-      final String line;
-      try {
-        line = await _readLine(
-          socket,
-        ).timeout(responseTimeout(channel, method, timeout));
-      } on TimeoutException {
-        throw PlatformException(code: 'broker_response_timeout');
-      }
       final Object? decoded;
       try {
-        decoded = jsonDecode(line);
+        decoded = jsonDecode(
+          await _readLine(
+            socket,
+          ).timeout(responseTimeout(channel, method, timeout)),
+        );
+      } on TimeoutException {
+        throw PlatformException(code: 'broker_response_timeout');
+      } on SocketException {
+        // The service closed the connection before it read the request (it
+        // stops or was killed): the same as a connection closed unanswered.
+        throw PlatformException(code: 'broker_protocol_error');
       } on FormatException {
         throw PlatformException(code: 'broker_protocol_error');
       }
@@ -322,18 +375,26 @@ class DaemonChannel {
 }
 
 class _ConnectionCommand {
-  _ConnectionCommand(this.onCancelled, this.expectedDeviceId);
+  _ConnectionCommand(
+    this.onCancelled,
+    this.onDeviceChanged,
+    this.expectedDeviceId,
+  );
 
   void Function()? onCancelled;
+  void Function()? onDeviceChanged;
   String? Function()? expectedDeviceId;
   String? _generation;
   bool _prepared = false;
   bool _trackedDisconnect = false;
   bool _finished = false;
+  // What the calls of a finished command are answered.
+  String _finishedCode = 'operation_cancelled';
   // Set by the first preparation only: a later one finds the protection of
   // the first in place.
   bool? _armed;
   bool _activationTried = false;
+  bool _activationVerified = false;
 
   static String? generationOf(Object? reply) {
     final value = reply is Map ? reply['stopGeneration'] : null;
@@ -342,6 +403,7 @@ class _ConnectionCommand {
 
   void close() {
     onCancelled = null;
+    onDeviceChanged = null;
     expectedDeviceId = null;
     _generation = null;
   }
@@ -355,10 +417,14 @@ class _ConnectionCommand {
       'prepareIdentityForAccount',
       'getOrCreatePublicKey',
       'recreateIdentityForAccount',
+      'getOrCreateAmneziaWGPublicKey',
+      'recreateAmneziaWGIdentity',
       'getOrCreateCsr',
       'renewCsr',
       'deleteProfile',
       'connect',
+      'connectStealth',
+      'connectAmneziaWG',
       'importAndConnect',
     };
     const activations = {
@@ -375,11 +441,12 @@ class _ConnectionCommand {
         !prepare &&
         !disconnect &&
         method != 'suspendForMigration' &&
+        method != 'deviceMoved' &&
         !deviceMethods.contains(method) &&
         !activations.contains(method)) {
       return call(method, arguments);
     }
-    if (_finished) throw PlatformException(code: 'operation_cancelled');
+    if (_finished) throw PlatformException(code: _finishedCode);
     final generation = _generation;
     // The enrollment may have just persisted a new binding. Read it at
     // dispatch, never from the state before enrollment began.
@@ -429,6 +496,7 @@ class _ConnectionCommand {
         // A successful activation consumes the claim. A failed native
         // attempt (including reconnect=false) may still fall back.
         _finished = true;
+        _activationVerified = generation != null;
         _generation = null;
         _prepared = false;
       }
@@ -437,6 +505,12 @@ class _ConnectionCommand {
       if (error.code == 'operation_cancelled' && !_finished) {
         _finished = true;
         onCancelled?.call();
+      } else if (error.code == 'device_changed' && !_finished) {
+        // Not a stop: the command goes no further with the former device,
+        // and its owner says so once it has ended.
+        _finished = true;
+        _finishedCode = error.code;
+        onDeviceChanged?.call();
       }
       rethrow;
     }

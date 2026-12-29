@@ -5,6 +5,7 @@ import 'package:fuzevpn_linux/core/models.dart';
 /// block are separate values, just as they are in the native lifecycle.
 mixin NativeProtectionStatusFixture {
   bool appliedKillSwitch = true;
+  String appliedSplitTunnel = 'off';
   bool ownedByAnotherUser = false;
   Future<bool> isNetworkProtectionActive();
 
@@ -15,6 +16,7 @@ mixin NativeProtectionStatusFixture {
       killSwitch: appliedKillSwitch,
       phase: active ? 'tunnel' : 'inactive',
       ownedByAnotherUser: ownedByAnotherUser,
+      splitTunnel: appliedSplitTunnel,
     );
   }
 }

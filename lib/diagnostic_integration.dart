@@ -1194,8 +1194,13 @@ extension AppDiagnostics on AppController {
         diagnosticRepairRunning) {
       return;
     }
+    // On Linux the attempts have no end: the fifth one alone stands for the
+    // whole outage.
+    final delays = AppController._reconnectDelays.length;
     if (_automaticReconnectTimer != null &&
-        _automaticReconnectAttempts < AppController._reconnectDelays.length) {
+        (_automaticReconnectAttempts < delays ||
+            (PlatformFeatures.isLinux &&
+                _automaticReconnectAttempts > delays))) {
       return;
     }
     if (vpnStatus != VpnStatus.error &&

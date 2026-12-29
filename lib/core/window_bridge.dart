@@ -514,6 +514,19 @@ class WindowBridge {
     }
   }
 
+  /// Removes the last notification from a desktop that keeps them. The
+  /// Windows runner has no such call.
+  Future<void> withdrawNotification() async {
+    if (!PlatformFeatures.isLinux) return;
+    try {
+      await _channel.invokeMethod<void>('withdrawNotification');
+    } on PlatformException {
+      // Like showNotification.
+    } on MissingPluginException {
+      // Same: no notification service.
+    }
+  }
+
   // The channel has a single native-to-Dart handler: both subscriptions
   // share it, and it is removed once neither is registered.
   static Future<void> Function(WindowsConnectivityEvent event)?

@@ -7,6 +7,7 @@ import 'dart:math';
 import 'api_client.dart';
 import 'diagnostic_log.dart';
 import 'models.dart';
+import 'refusal.dart';
 import 'secure_store.dart';
 
 enum _Answer { renewed, refused, upgradeConflict, upgradeUnknown, unavailable }
@@ -27,9 +28,11 @@ class SessionRenewal {
     required this._api,
     required this._store,
     DateTime Function()? now,
+    Duration Function()? elapsed,
     Future<void> Function(Duration delay)? wait,
     Random? random,
   }) : _now = now ?? DateTime.now,
+       _elapsed = elapsed ?? monotonicClock(),
        _wait = wait ?? Future<void>.delayed,
        _random = random ?? Random.secure();
 
@@ -45,6 +48,7 @@ class SessionRenewal {
   final ApiClient _api;
   final SecureStore _store;
   final DateTime Function() _now;
+  final Duration Function() _elapsed;
   final Future<void> Function(Duration) _wait;
   final Random _random;
 
@@ -69,7 +73,7 @@ class SessionRenewal {
   // arrival: a clock ahead of the server's, or a lifetime within the margin.
   // The clock never renews it again; the server's 401 does.
   String? _clockAhead;
-  DateTime? _retryAt;
+  RetryDeadline? _retryAt;
   Object? _failure;
 
   /// The API gives every access token as 43 base64url characters (32 bytes)
@@ -126,8 +130,20 @@ class SessionRenewal {
   /// Stores a new classic session (sign-in).
   Future<void> save(String token) => _replace(() => _store.saveToken(token));
 
-  /// Removes the stored session (expired or refused).
-  Future<void> clear() => _replace(_store.clearToken);
+  /// Removes the stored session (expired or refused). With [refused], only if
+  /// the store still holds the session of that token: another client may have
+  /// signed in since the request it answers.
+  Future<void> clear({String? refused}) => refused == null
+      ? _replace(_store.clearToken)
+      : _serial(() async {
+          if (!isSameSession(refused, await _store.token())) return;
+          _generation++;
+          _resetState();
+          await _store.clearToken();
+        });
+
+  /// [stored] is [token], or the one this run renewed it with.
+  bool isSameSession(String token, String? stored) => _matches(token, stored);
 
   /// Always serialize the local clear with pending rotations. The remote
   /// request uses only the captured refresh token and cannot modify a later
@@ -362,7 +378,7 @@ class SessionRenewal {
     PendingSessionRequest pending,
     int generation,
   ) async {
-    if (_retryAt case final retryAt? when _now().isBefore(retryAt)) {
+    if (_retryAt case final retryAt? when !retryAt.passed) {
       return (_Answer.unavailable, null);
     }
     for (
@@ -385,7 +401,9 @@ class SessionRenewal {
         if (error.isUnauthorized && status == HttpStatus.unauthorized) {
           return (_Answer.refused, null);
         }
-        if (pending.upgrade && status == HttpStatus.notFound) {
+        if (pending.upgrade &&
+            status == HttpStatus.notFound &&
+            !error.unreadableBody) {
           return (_Answer.upgradeUnknown, null);
         }
         if (pending.upgrade &&
@@ -407,7 +425,7 @@ class SessionRenewal {
           retryAfter ??
           (attempt < _retryDelays.length ? _retryDelays[attempt] : _retryPause);
       if (attempt == _retryDelays.length || delay > _longestWait) {
-        _retryAt = _now().add(delay);
+        _retryAt = RetryDeadline(delay, now: _now, elapsed: _elapsed);
         break;
       }
       await _wait(delay);

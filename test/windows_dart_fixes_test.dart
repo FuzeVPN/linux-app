@@ -62,6 +62,35 @@ void main() {
     );
   }
 
+  test('a change whose stop fails once the tunnel is down says that the '
+      'traffic is not blocked', () async {
+    final wg = _StuckProtectionWireGuard()
+      ..connected = true
+      ..protectionActive = true
+      ..appliedKillSwitch = false;
+    final controller = audit.makeController(wg: wg)
+      ..killSwitchEnabled = false
+      ..profile = audit.account
+      ..currentDeviceId = audit.device.deviceId
+      ..devices = [audit.device]
+      ..locations = [audit.source, audit.target]
+      ..selectedLocation = audit.source
+      ..realDeviceLocation = audit.source
+      ..activeProtocol = VpnProtocol.wireGuard
+      ..vpnStatus = VpnStatus.connected;
+    addTearDown(controller.dispose);
+    await controller.prepareLocationChange(audit.target);
+    await controller.confirmPreparedLocationChange();
+    expect(wg.disconnectCalls, 1);
+    expect(controller.vpnStatus, VpnStatus.error);
+    expect(controller.requiresExplicitDisconnect, isTrue);
+    expect(
+      controller.errorMessage,
+      'Le changement de serveur n’a pas pu être effectué.\n'
+      'Le VPN est interrompu. Des protections partielles restent actives, mais le trafic réseau n’est pas entièrement bloqué.',
+    );
+  });
+
   testWidgets(
     'health loss schedules its first reconnect without a Windows event',
     (tester) async {
@@ -269,6 +298,16 @@ class _FailingCleanupStore extends audit.ProbeStore {
   Future<void> clearLocationMigration() async {
     cleanupCalls.add('migration');
     throw PlatformException(code: 'secure_store_error');
+  }
+}
+
+/// Stops the tunnel, but cannot remove its protection.
+class _StuckProtectionWireGuard extends audit.ProbeWireGuard {
+  @override
+  Future<void> disconnect() async {
+    disconnectCalls++;
+    connected = false;
+    throw PlatformException(code: 'network_protection_release_failed');
   }
 }
 

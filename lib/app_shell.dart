@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'app_controller.dart';
@@ -10,6 +11,7 @@ import 'app_exit.dart';
 import 'app_theme.dart';
 import 'brand_config.dart';
 import 'core/amneziawg_models.dart';
+import 'core/diagnostic_log.dart';
 import 'core/external_browser.dart';
 import 'core/location_directory.dart';
 import 'core/models.dart';
@@ -21,6 +23,7 @@ import 'country_flag_assets.dart';
 import 'fuze_emblem.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/date_time_format.dart';
+import 'l10n/text_folding.dart';
 import 'windows_update_panel.dart';
 
 part 'settings_page.dart';
@@ -43,10 +46,15 @@ class _AppShellState extends State<AppShell> {
   // Keep the active page and its form state when the sidebar becomes a drawer.
   final _contentKey = GlobalKey();
   final _shortcutFocus = FocusNode();
+  final _scaffold = GlobalKey<ScaffoldState>();
   int _searchRequest = 0;
+  // What Settings opens on: its first category, unless a page asks for one.
+  _SettingsCategory _settingsCategory = _SettingsCategory.general;
+  late AppSection _section;
   _SignInRequest? get _signInRequest => _activeSignInRequests[controller];
   bool _authenticationGateScheduled = false;
-  bool _resumeConnectionAfterSignIn = false;
+  // As [_SignInRequest.resumeAfter], until the dialog opens.
+  int? _resumeAfterSignIn;
   String? _dismissedUpdateVersion;
 
   AppController get controller => widget.controller;
@@ -54,6 +62,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    _section = controller.section;
     controller.addListener(_handleControllerChanged);
     _scheduleAuthenticationGate();
   }
@@ -62,6 +71,9 @@ class _AppShellState extends State<AppShell> {
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (controller.section != AppSection.locations) _searchRequest = 0;
+    if (controller.section != AppSection.settings) {
+      _settingsCategory = _SettingsCategory.general;
+    }
     if (oldWidget.controller != controller) {
       oldWidget.controller.removeListener(_handleControllerChanged);
       controller.addListener(_handleControllerChanged);
@@ -76,24 +88,51 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
+  // On leaving a button, don't let focus traversal implicitly choose a
+  // different action (for instance Help) for a following Enter key.
   void _navigateByKeyboard(AppSection section) {
-    // On leaving a button, don't let focus traversal implicitly choose a
-    // different action (for instance Help) for a following Enter key.
-    if (section != controller.section) _shortcutFocus.requestFocus();
+    final menuOpen = _scaffold.currentState?.isDrawerOpen ?? false;
+    if (menuOpen || section != controller.section) {
+      _shortcutFocus.requestFocus();
+    }
+    if (menuOpen) _scaffold.currentState!.closeDrawer();
     controller.selectSection(section);
   }
 
-  void _handleControllerChanged() => _scheduleAuthenticationGate();
+  // The same when a button of the page itself opened another page.
+  void _releasePageFocus() {
+    if (_section == controller.section) return;
+    _section = controller.section;
+    final page = _contentKey.currentContext;
+    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+      ancestor,
+    ) {
+      if (ancestor == page) _shortcutFocus.requestFocus();
+      return ancestor != page;
+    });
+  }
+
+  void openSettings(_SettingsCategory category) {
+    _settingsCategory = category;
+    controller.selectSection(AppSection.settings);
+  }
+
+  void _handleControllerChanged() {
+    _releasePageFocus();
+    _scheduleAuthenticationGate();
+  }
 
   void _scheduleAuthenticationGate() {
     if (!mounted || !_requiresSignIn(controller)) {
-      _resumeConnectionAfterSignIn = false;
+      _resumeAfterSignIn = null;
       return;
     }
-    _resumeConnectionAfterSignIn |= controller.takeSignInConnectionRequest();
+    if (controller.takeSignInConnectionRequest()) {
+      _resumeAfterSignIn = controller.connectionDecisions;
+    }
     if (_signInRequest case final request?) {
-      request.resumeConnection |= _resumeConnectionAfterSignIn;
-      _resumeConnectionAfterSignIn = false;
+      request.resumeAfter = _resumeAfterSignIn ?? request.resumeAfter;
+      _resumeAfterSignIn = null;
       return;
     }
     if (_authenticationGateScheduled) return;
@@ -112,12 +151,12 @@ class _AppShellState extends State<AppShell> {
       _authenticationGateScheduled = false;
       if (!mounted) return;
       if (!_requiresSignIn(controller)) {
-        _resumeConnectionAfterSignIn = false;
+        _resumeAfterSignIn = null;
         return;
       }
-      final resume = _resumeConnectionAfterSignIn;
-      _resumeConnectionAfterSignIn = false;
-      await _showSignInDialog(context, controller, resumeConnection: resume);
+      final resumeAfter = _resumeAfterSignIn;
+      _resumeAfterSignIn = null;
+      await _showSignInDialog(context, controller, resumeAfter: resumeAfter);
       _scheduleAuthenticationGate();
     });
   }
@@ -130,6 +169,7 @@ class _AppShellState extends State<AppShell> {
         final desktop = constraints.maxWidth >= 1040 && textScale <= 1.35;
         if (!desktop) {
           return Scaffold(
+            key: _scaffold,
             appBar: AppBar(
               toolbarHeight: 64,
               title: const _FuzeBrand(),
@@ -158,8 +198,11 @@ class _AppShellState extends State<AppShell> {
           body: SafeArea(
             child: Row(
               children: [
-                _Sidebar(controller: controller, compact: false),
-                Expanded(child: _body()),
+                // Tab goes through the whole menu, then the whole page.
+                FocusTraversalGroup(
+                  child: _Sidebar(controller: controller, compact: false),
+                ),
+                Expanded(child: FocusTraversalGroup(child: _body())),
               ],
             ),
           ),
@@ -226,6 +269,7 @@ class _AppShellState extends State<AppShell> {
               key: _contentKey,
               controller: controller,
               searchRequest: _searchRequest,
+              settingsCategory: _settingsCategory,
             ),
           ),
         ],
@@ -237,16 +281,7 @@ class _AppShellState extends State<AppShell> {
     if (!controller.showsSavedSessionNotice) {
       return const SizedBox.shrink();
     }
-    // Try again is always offered, greyed while a check or a VPN operation
-    // runs. While the VPN state is unknown it checks that state first, which
-    // then verifies the session, as the primary action does.
-    final VoidCallback? retry = controller.canRetrySavedSessionVerification
-        ? controller.retrySavedSessionVerification
-        : controller.runtimeVerificationPending &&
-              controller.isInitialized &&
-              !controller.isConnectionBusy
-        ? controller.retryRuntimeVerification
-        : null;
+    // Try again is always offered, greyed while nothing can be checked.
     return Padding(
       key: const ValueKey('saved-session-verification-notice'),
       padding: const EdgeInsets.all(16),
@@ -260,7 +295,7 @@ class _AppShellState extends State<AppShell> {
             context.tr(message),
         ].join('\n'),
         actionLabel: 'Réessayer',
-        onAction: retry,
+        onAction: _savedSessionRetry(controller),
         showDisabledAction: true,
       ),
     );
@@ -507,6 +542,7 @@ class _NavItemState extends State<_NavItem> {
       child: Tooltip(
         message: displayLabel,
         child: Semantics(
+          button: true,
           selected: selected,
           child: Material(
             color: selected
@@ -628,67 +664,72 @@ class _AccountBlockState extends State<_AccountBlock> {
       padding: const EdgeInsets.all(12),
       child: Tooltip(
         message: context.tr('Mon compte'),
-        child: Material(
-          color: onDark
-              ? AppTheme.ivory.withValues(alpha: 0.04)
-              : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(6),
-          child: InkWell(
+        child: Semantics(
+          button: true,
+          child: Material(
+            color: onDark
+                ? AppTheme.ivory.withValues(alpha: 0.04)
+                : theme.colorScheme.surface,
             borderRadius: BorderRadius.circular(6),
-            onFocusChange: (focused) => setState(() => _focused = focused),
-            focusColor: Colors.transparent,
-            hoverColor: onDark ? AppTheme.ivory.withValues(alpha: 0.05) : null,
-            onTap: () => _openAccountDestination(context, controller),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  width: 2,
-                  color: _focused
-                      ? (onDark ? AppTheme.signal : theme.colorScheme.primary)
-                      : Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onFocusChange: (focused) => setState(() => _focused = focused),
+              focusColor: Colors.transparent,
+              hoverColor: onDark
+                  ? AppTheme.ivory.withValues(alpha: 0.05)
+                  : null,
+              onTap: () => _openAccountDestination(context, controller),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    width: 2,
+                    color: _focused
+                        ? (onDark ? AppTheme.signal : theme.colorScheme.primary)
+                        : Colors.transparent,
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  avatar,
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          // Status labels wrap; a name or email stays on one.
-                          maxLines: signedIn ? 1 : 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: foreground,
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            // Status labels wrap; a name or email stays on one.
+                            maxLines: signedIn ? 1 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: foreground,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          context.tr(
-                            signedIn
-                                ? 'Mon compte'
-                                : sessionPending
-                                ? 'Réessayer'
-                                : 'Se connecter',
+                          const SizedBox(height: 4),
+                          Text(
+                            context.tr(
+                              signedIn
+                                  ? 'Mon compte'
+                                  : sessionPending
+                                  ? 'Réessayer'
+                                  : 'Se connecter',
+                            ),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: foreground.withValues(alpha: 0.58),
+                            ),
                           ),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: foreground.withValues(alpha: 0.58),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: foreground.withValues(alpha: 0.45),
-                  ),
-                ],
+                    Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: foreground.withValues(alpha: 0.45),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -703,10 +744,12 @@ class _Content extends StatelessWidget {
     super.key,
     required this.controller,
     required this.searchRequest,
+    required this.settingsCategory,
   });
 
   final AppController controller;
   final int searchRequest;
+  final _SettingsCategory settingsCategory;
 
   // Keep the fade, but remove a departing page from all input paths on the
   // first frame, even when several pages are still fading at the same time.
@@ -748,6 +791,7 @@ class _Content extends StatelessWidget {
       AppSection.settings => _SettingsPage(
         key: const ValueKey('settings'),
         controller: controller,
+        initialCategory: settingsCategory,
       ),
       AppSection.help when !PlatformFeatures.diagnosticReports =>
         const _LinuxHelpPage(key: ValueKey('help')),
@@ -927,7 +971,7 @@ class _LocationRow extends StatelessWidget {
     enabled: onTap != null,
     selected: selected,
     label:
-        '${location.displayName}, ${location.city}, ${_countryName(context, location.countryCode)}${location.p2pAllowed ? ', ${context.tr('P2P autorisé')}' : ''}${favorite ? ', ${context.tr('Favori')}' : ''}${recent ? ', ${context.tr('Récent')}' : ''}${selected ? ', ${context.tr('Sélectionné')}' : ''}',
+        '${location.displayName}, ${location.city}, ${_countryName(context, location.countryCode)}${location.p2pAllowed ? ', ${context.tr('P2P autorisé')}' : ''}${favorite ? ', ${context.tr('Favori')}' : ''}${recent ? ', ${context.tr('Récent')}' : ''}${selected ? ', ${context.tr('Sélectionné')}' : ''}${unavailableReason == null ? '' : ', $unavailableReason'}',
     child: LayoutBuilder(
       builder: (context, constraints) {
         final showRecent =
@@ -969,36 +1013,39 @@ class _LocationRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 14),
+                    // The label above already reads all of it.
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title ?? location.displayName,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                  color: unavailableReason == null
-                                      ? null
-                                      : Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            unavailableReason ??
-                                (title == null
-                                    ? '${location.city} · ${_countryName(context, location.countryCode)}'
-                                    : location.displayName),
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
+                      child: ExcludeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title ?? location.displayName,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    color: unavailableReason == null
+                                        ? null
+                                        : Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                  ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 3),
+                            Text(
+                              unavailableReason ??
+                                  (title == null
+                                      ? '${location.city} · ${_countryName(context, location.countryCode)}'
+                                      : location.displayName),
+                              style: TextStyle(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     if (location.p2pAllowed)
@@ -1009,9 +1056,11 @@ class _LocationRow extends StatelessWidget {
                     if (showRecent)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 8),
-                        child: _LocationTag(
-                          icon: Icons.history,
-                          label: context.tr('Récent'),
+                        child: ExcludeSemantics(
+                          child: _LocationTag(
+                            icon: Icons.history,
+                            label: context.tr('Récent'),
+                          ),
                         ),
                       ),
                     IconButton(
@@ -1043,6 +1092,23 @@ class _LocationRow extends StatelessWidget {
         );
       },
     ),
+  );
+}
+
+/// Lets [child] keep the keyboard focus while it is disabled. The focus would
+/// otherwise go back to the control visited before, which the next Enter key
+/// would then activate.
+class _KeepsFocusWhileDisabled extends StatelessWidget {
+  const _KeepsFocusWhileDisabled({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(
+      context,
+    ).copyWith(navigationMode: NavigationMode.directional),
+    child: child,
   );
 }
 
@@ -1198,14 +1264,17 @@ Future<void> _requestLocationChange(
       );
       if (confirmed == true && context.mounted && current()) {
         await controller.confirmPreparedLocationChange();
-        final error = controller.locationMigrationError;
-        if (context.mounted &&
-            controller.section == AppSection.locations &&
-            error != null) {
+        if (!context.mounted || controller.section != AppSection.locations) {
+          return;
+        }
+        final failure = controller.localizeLocationChangeFailure(context.tr);
+        if (failure != null) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text(context.tr(error))));
+          ).showSnackBar(SnackBar(content: Text(failure)));
         }
+      } else {
+        controller.cancelPreparedLocationChange(target);
       }
       return;
   }
@@ -1250,6 +1319,7 @@ class _NoticeCard extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.showDisabledAction = false,
+    this.firstAction,
   });
 
   final IconData icon;
@@ -1263,6 +1333,9 @@ class _NoticeCard extends StatelessWidget {
   final VoidCallback? onAction;
   final bool showDisabledAction;
 
+  /// Another way out, before [actionLabel]: its translated text and effect.
+  final (String, VoidCallback)? firstAction;
+
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
@@ -1272,17 +1345,29 @@ class _NoticeCard extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final inlineAction =
+                firstAction == null &&
                 constraints.maxWidth >=
-                660 *
-                    math.max(
-                      1,
-                      MediaQuery.textScalerOf(context).scale(14) / 14,
-                    );
-            final action = onAction == null && !showDisabledAction
+                    660 *
+                        math.max(
+                          1,
+                          MediaQuery.textScalerOf(context).scale(14) / 14,
+                        );
+            final button = onAction == null && !showDisabledAction
                 ? null
                 : OutlinedButton(
                     onPressed: onAction,
                     child: Text(context.tr(actionLabel!)),
+                  );
+            final first = firstAction;
+            final action = first == null
+                ? button
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton(onPressed: first.$2, child: Text(first.$1)),
+                      ?button,
+                    ],
                   );
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1344,6 +1429,14 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
   final AppController controller;
   final DeviceEnrollmentIssue issue;
 
+  /// The action of the card for [kind] is the same connection again.
+  static bool retries(DeviceEnrollmentIssueKind? kind) => const {
+    DeviceEnrollmentIssueKind.openVpnOperationPending,
+    DeviceEnrollmentIssueKind.rateLimited,
+    DeviceEnrollmentIssueKind.unknown,
+    DeviceEnrollmentIssueKind.deviceRemoved,
+  }.contains(kind);
+
   @override
   Widget build(BuildContext context) {
     // Toggling from a retained kill switch would only disconnect. Hide the
@@ -1359,6 +1452,10 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
     // The server refuses to renew a revoked profile: a new key replaces it.
     final VoidCallback? replace = controller.canRenewOpenVpnProfile
         ? controller.replaceRevokedOpenVpnProfile
+        : null;
+    final city = controller.returnableDeviceCity;
+    final removable = controller.devicesReachable
+        ? controller.devices.where(controller.isCurrentDevice).firstOrNull
         : null;
     final (String, VoidCallback?) action = switch (issue.kind) {
       DeviceEnrollmentIssueKind.sessionExpired => (
@@ -1377,7 +1474,15 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
         'Mon compte',
         () => _openAccountDestination(context, controller),
       ),
-      DeviceEnrollmentIssueKind.deviceLimit => (
+      DeviceEnrollmentIssueKind.deviceLocationLocked when removable != null => (
+        'Retirer l’appareil',
+        controller.isConnectionBusy || controller.revokingDeviceId != null
+            ? null
+            : () => _confirmRevocation(context, controller, removable),
+      ),
+      DeviceEnrollmentIssueKind.deviceLimit ||
+      DeviceEnrollmentIssueKind.deviceKeysReplaced ||
+      DeviceEnrollmentIssueKind.deviceLocationLocked => (
         'Gérer mes appareils',
         () => controller.selectSection(AppSection.devices),
       ),
@@ -1408,7 +1513,9 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
       DeviceEnrollmentIssueKind.openVpnOperationPending => ('Réessayer', retry),
       DeviceEnrollmentIssueKind.openVpnSignerUnavailable => (
         'Voir les réglages',
-        () => controller.selectSection(AppSection.settings),
+        () => context.findAncestorStateOfType<_AppShellState>()!.openSettings(
+          _SettingsCategory.connection,
+        ),
       ),
       DeviceEnrollmentIssueKind.nodeUnavailable => (
         'Voir les options',
@@ -1421,6 +1528,7 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
       ),
       DeviceEnrollmentIssueKind.rateLimited => ('Réessayer', retry),
       DeviceEnrollmentIssueKind.unknown => ('Réessayer', retry),
+      DeviceEnrollmentIssueKind.deviceRemoved => ('Connecter', retry),
     };
     final notice =
         issue.kind == DeviceEnrollmentIssueKind.emailVerificationRequired
@@ -1429,15 +1537,26 @@ class _DeviceEnrollmentIssueCard extends StatelessWidget {
     return _NoticeCard(
       icon: Icons.info_outline,
       title: issue.title,
-      message: issue.message,
+      message: issue.localizedMessage(context.tr),
+      messageLocalized: true,
       detail: notice == null
-          ? null
+          ? issue.kind == DeviceEnrollmentIssueKind.deviceExists
+                ? _blockedWebsiteNotice(context, controller)
+                : null
           : context
                 .tr(notice)
                 .replaceAll(
                   '{seconds}',
                   '${controller.verificationEmailRetryAfterSeconds ?? ''}',
                 ),
+      firstAction: city == null
+          ? null
+          : (
+              context
+                  .tr('Revenir à {city}')
+                  .replaceAll('{city}', city.displayName),
+              controller.returnToDeviceCity,
+            ),
       actionLabel: action.$1,
       onAction: action.$2,
       showDisabledAction:
@@ -1489,7 +1608,11 @@ _ConnectionState _connectionState(
     color: Theme.of(context).colorScheme.onSurface,
   ),
   VpnStatus.blocked => _ConnectionState(
-    label: context.tr('Trafic bloqué'),
+    label: context.tr(
+      PlatformFeatures.isLinux
+          ? 'Trafic bloqué par le kill switch'
+          : 'Trafic bloqué',
+    ),
     description: context.tr('Internet est bloqué par les protections du VPN.'),
     icon: Icons.gpp_maybe_outlined,
     color: AppTheme.warningFor(context),
@@ -1687,7 +1810,11 @@ Future<void> _requestConnection(
       await controller.retrySavedSessionVerification();
     case _ConnectionAction.connect:
       if (controller.profile == null) {
-        await _showSignInDialog(context, controller, resumeConnection: true);
+        await _showSignInDialog(
+          context,
+          controller,
+          resumeAfter: controller.connectionDecisions,
+        );
       } else {
         await controller.quickConnect();
       }
@@ -1721,15 +1848,25 @@ Future<T?> _showAccountDialog<T>({
   ),
 );
 
+/// Checks the kept session again. While the VPN state is unknown, that state
+/// is checked first, which then verifies the session, as the primary action
+/// does. Null while a check or a VPN operation runs.
+Future<void> Function()? _savedSessionRetry(AppController controller) =>
+    controller.canRetrySavedSessionVerification
+    ? controller.retrySavedSessionVerification
+    : controller.runtimeVerificationPending &&
+          controller.isInitialized &&
+          !controller.isConnectionBusy
+    ? controller.retryRuntimeVerification
+    : null;
+
 Future<void> _openAccountDestination(
   BuildContext context,
   AppController controller,
 ) async {
   final profile = controller.profile;
   if (controller.savedSessionVerificationPending) {
-    if (controller.canRetrySavedSessionVerification) {
-      await controller.retrySavedSessionVerification();
-    }
+    await _savedSessionRetry(controller)?.call();
     return;
   }
   if (profile == null) {
@@ -1749,7 +1886,7 @@ Future<void> _openAccountDestination(
     await requestAppExit(navigator.context, controller);
   } else if (action == 'signOut') {
     if (controller.profile?.userId != profile.userId) return;
-    if (controller.requiresExplicitDisconnect || controller.isConnectionBusy) {
+    if (controller.signOutStopsVpn) {
       final confirmed = await _showAccountDialog<bool>(
         context: navigator.context,
         controller: controller,
@@ -1798,21 +1935,32 @@ class _AccountDialog extends StatefulWidget {
   State<_AccountDialog> createState() => _AccountDialogState();
 }
 
-class _AccountDialogState extends State<_AccountDialog> {
+class _AccountDialogState extends State<_AccountDialog>
+    with WidgetsBindingObserver {
   final accountScrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.controller.profile?.userId == widget.userId) {
-        unawaited(widget.controller.refreshSubscription());
-      }
-    });
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  void _refresh() {
+    if (mounted && widget.controller.profile?.userId == widget.userId) {
+      unawaited(widget.controller.refreshSubscription());
+    }
+  }
+
+  // The subscription is managed in the browser, from a link of this dialog.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     accountScrollController.dispose();
     super.dispose();
   }
@@ -1864,11 +2012,14 @@ class _AccountDialogState extends State<_AccountDialog> {
                       widget.controller.profile?.userId == widget.userId,
                 ),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () =>
-                      _openWebsite(context, BrandConfig.portalDashboard),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(context.tr('Gérer mon abonnement sur le Web')),
+                _DialogWebsiteLink(
+                  controller: widget.controller,
+                  url: BrandConfig.portalDashboard,
+                  button: (open) => OutlinedButton.icon(
+                    onPressed: open,
+                    icon: const Icon(Icons.open_in_new),
+                    label: Text(context.tr('Gérer mon abonnement sur le Web')),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 const Divider(),
@@ -1995,17 +2146,17 @@ bool _requiresSignIn(AppController controller) =>
 Future<void> _showSignInDialog(
   BuildContext context,
   AppController controller, {
-  bool resumeConnection = false,
+  int? resumeAfter,
 }) {
   if (pendingAppExit(controller) != null) return Future.value();
   if (controller.savedSessionVerificationPending) {
-    return controller.retrySavedSessionVerification();
+    return _savedSessionRetry(controller)?.call() ?? Future.value();
   }
   if (_activeSignInRequests[controller] case final request?) {
-    request.resumeConnection |= resumeConnection;
+    request.resumeAfter = resumeAfter ?? request.resumeAfter;
     return request.completion;
   }
-  final request = _SignInRequest(resumeConnection: resumeConnection);
+  final request = _SignInRequest(resumeAfter: resumeAfter);
   _activeSignInRequests[controller] = request;
   return request.completion = _presentSignInDialog(
     context,
@@ -2038,7 +2189,7 @@ Future<void> _presentSignInDialog(
           content: Text(navigator.context.tr('Vous êtes connecté à FuzeVPN.')),
         ),
       );
-      if (request.resumeConnection &&
+      if (request.resumeAfter == controller.connectionDecisions &&
           controller.profile != null &&
           !controller.isConnectionBusy &&
           !controller.requiresExplicitDisconnect &&
@@ -2055,9 +2206,11 @@ Future<void> _presentSignInDialog(
 }
 
 class _SignInRequest {
-  _SignInRequest({required this.resumeConnection});
+  _SignInRequest({required this.resumeAfter});
 
-  bool resumeConnection;
+  /// [AppController.connectionDecisions] when a connection was asked for,
+  /// which resumes once signed in. Null when none was.
+  int? resumeAfter;
   late Future<void> completion;
 }
 
@@ -2082,7 +2235,7 @@ class _SignInRoute extends DialogRoute<bool> {
         appController.runtimeOwnedByAnotherUser ||
         appController.runtimeVerificationPending ||
         appController.isStoppingVpn) {
-      request.resumeConnection = false;
+      request.resumeAfter = null;
     }
     changedInternalState();
   }
@@ -2124,7 +2277,22 @@ class _SignInDialogState extends State<_SignInDialog> {
       BrowserSignInStatus.completingSignIn;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_closeOnceSignedIn);
+  }
+
+  // The `fuzevpn` command can sign in beside this form.
+  void _closeOnceSignedIn() {
+    if (widget.controller.profile == null || _isSubmitting || _browserActive) {
+      return;
+    }
+    _completeSignIn();
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_closeOnceSignedIn);
     _browserAttempt++;
     if (_isBrowserSubmitting) widget.controller.cancelBrowserSignIn();
     _emailController.clear();
@@ -2401,14 +2569,17 @@ class _SignInDialogState extends State<_SignInDialog> {
                   SizedBox(height: compact ? 2 : 6),
                   Column(
                     children: [
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => _openWebsite(
-                                context,
-                                BrandConfig.portalRegister,
-                              ),
-                        child: Text(context.tr('Créer un compte sur le Web')),
+                      _DialogWebsiteLink(
+                        controller: widget.controller,
+                        url: BrandConfig.portalRegister,
+                        button: (open) => Center(
+                          child: TextButton(
+                            onPressed: busy ? null : open,
+                            child: Text(
+                              context.tr('Créer un compte sur le Web'),
+                            ),
+                          ),
+                        ),
                       ),
                       if (PlatformFeatures.diagnosticReports)
                         Row(
@@ -2605,14 +2776,101 @@ class _SignInDialogState extends State<_SignInDialog> {
   }
 }
 
-Future<void> _openWebsite(BuildContext context, Uri url) async {
-  var opened = false;
+/// The browser is cut off while the protections block everything. Null for the
+/// protection of another account that this one cannot release.
+String? _blockedWebsiteNotice(BuildContext context, AppController controller) =>
+    controller.vpnStatus == VpnStatus.blocked &&
+        (!controller.runtimeOwnedByAnotherUser || controller.runtimeOwnerAway)
+    ? context.tr(
+        'Internet est bloqué par les protections du VPN. Déconnectez le VPN avant d’ouvrir le site Web, puis reconnectez-le.',
+      )
+    : null;
+
+/// A web page opened from a dialog. The dialog covers the messages of the
+/// window, for the eye and for a screen reader: a failure shows here, with
+/// the address to open by hand.
+class _DialogWebsiteLink extends StatefulWidget {
+  const _DialogWebsiteLink({
+    required this.controller,
+    required this.url,
+    required this.button,
+  });
+
+  final AppController controller;
+  final Uri url;
+  final Widget Function(VoidCallback open) button;
+
+  @override
+  State<_DialogWebsiteLink> createState() => _DialogWebsiteLinkState();
+}
+
+class _DialogWebsiteLinkState extends State<_DialogWebsiteLink> {
+  final _errorKey = GlobalKey();
+  bool _failed = false;
+
+  Future<void> _open() async {
+    setState(() => _failed = false);
+    final opened = await _launchWebsite(widget.url);
+    if (!mounted || opened) return;
+    setState(() => _failed = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_errorKey.currentContext case final error?) {
+        unawaited(Scrollable.ensureVisible(error, alignment: 0.5));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blocked = _blockedWebsiteNotice(context, widget.controller);
+    final error = TextStyle(color: Theme.of(context).colorScheme.error);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (blocked != null) ...[
+          _SubscriptionNotice(icon: Icons.gpp_maybe_outlined, message: blocked),
+          const SizedBox(height: 10),
+        ],
+        widget.button(_open),
+        if (_failed) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            key: _errorKey,
+            container: true,
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                Text(
+                  context.tr('Le navigateur n’a pas pu être ouvert.'),
+                  style: error,
+                ),
+                SelectableText(
+                  widget.url.toString(),
+                  textDirection: TextDirection.ltr,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// False when no browser could be started.
+Future<bool> _launchWebsite(Uri url) async {
   try {
-    opened = await ExternalBrowser().open(url);
+    return await ExternalBrowser().open(url);
   } on PlatformException {
     // ShellExecute can report a policy/access error instead of returning false.
+    return false;
   }
-  if (!opened && context.mounted) {
+}
+
+Future<void> _openWebsite(BuildContext context, Uri url) async {
+  if (!await _launchWebsite(url) && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(context.tr('Le navigateur n’a pas pu être ouvert.')),

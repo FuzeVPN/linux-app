@@ -274,27 +274,59 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('ouvre directement l’onglet Appareils depuis la limite', (
-    tester,
-  ) async {
-    final controller = TestController()
+  for (final kind in [
+    DeviceEnrollmentIssueKind.deviceLimit,
+    DeviceEnrollmentIssueKind.deviceKeysReplaced,
+    DeviceEnrollmentIssueKind.deviceLocationLocked,
+  ]) {
+    testWidgets('ouvre directement l’onglet Appareils depuis ${kind.name}', (
+      tester,
+    ) async {
+      final controller = TestController()
+        ..locations = locations
+        ..selectedLocation = locations.first
+        ..isLoadingLocations = false
+        ..deviceEnrollmentIssue = DeviceEnrollmentIssue(
+          kind: kind,
+          title: 'Retirez un appareil existant',
+          message: 'Retirez un appareil existant avant de vous reconnecter.',
+        );
+      await pumpApp(tester, controller);
+
+      expect(find.text('Retirez un appareil existant'), findsOneWidget);
+      await tester.ensureVisible(find.text('Gérer mes appareils'));
+      await tester.tap(find.text('Gérer mes appareils'));
+      await tester.pumpAndSettle();
+
+      expect(controller.section, AppSection.devices);
+      expect(find.text('Appareils'), findsWidgets);
+    });
+  }
+
+  testWidgets('un appareil retiré se rajoute depuis sa carte', (tester) async {
+    final controller = _RetryController()
       ..locations = locations
       ..selectedLocation = locations.first
       ..isLoadingLocations = false
       ..deviceEnrollmentIssue = const DeviceEnrollmentIssue(
-        kind: DeviceEnrollmentIssueKind.deviceLimit,
-        title: 'Retirez un appareil existant',
-        message: 'Retirez un appareil existant avant de vous reconnecter.',
+        kind: DeviceEnrollmentIssueKind.deviceRemoved,
+        title: 'Appareil non enregistré',
+        message: 'Cliquez sur Connecter pour l’ajouter de nouveau.',
       );
     await pumpApp(tester, controller);
-
-    expect(find.text('Retirez un appareil existant'), findsOneWidget);
-    await tester.ensureVisible(find.text('Gérer mes appareils'));
-    await tester.tap(find.text('Gérer mes appareils'));
+    final action = find.descendant(
+      of: find
+          .ancestor(
+            of: find.text('Appareil non enregistré'),
+            matching: find.byType(Row),
+          )
+          .last,
+      matching: find.widgetWithText(OutlinedButton, 'Connecter'),
+    );
+    await tester.ensureVisible(action);
+    await tester.tap(action);
     await tester.pumpAndSettle();
-
-    expect(controller.section, AppSection.devices);
-    expect(find.text('Appareils'), findsWidgets);
+    expect(controller.retries, 1);
   });
 
   test('lit la liste d’appareils sans données WireGuard sensibles', () {
@@ -815,6 +847,16 @@ void main() {
       semantics.dispose();
     },
   );
+}
+
+class _RetryController extends TestController {
+  int retries = 0;
+
+  @override
+  bool get canRetryConnection => true;
+
+  @override
+  Future<void> retryConnection() async => retries++;
 }
 
 class _DelayedSplitTunnelController extends TestController {

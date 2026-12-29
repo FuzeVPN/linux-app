@@ -74,18 +74,8 @@ class _FuzeVpnAppState extends State<FuzeVpnApp> with WidgetsBindingObserver {
       navigatorKey: widget.navigatorKey,
       title: BrandConfig.appName,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(
-        locale: AppStrings.resolveLocale(
-          _controller.language.locale ??
-              WidgetsBinding.instance.platformDispatcher.locale,
-        ),
-      ),
-      darkTheme: AppTheme.dark(
-        locale: AppStrings.resolveLocale(
-          _controller.language.locale ??
-              WidgetsBinding.instance.platformDispatcher.locale,
-        ),
-      ),
+      theme: AppTheme.light(locale: _controller.language.resolved.locale),
+      darkTheme: AppTheme.dark(locale: _controller.language.resolved.locale),
       themeMode: _controller.themeMode,
       locale: _controller.language.locale,
       supportedLocales: AppStrings.supportedLocales,
@@ -93,8 +83,8 @@ class _FuzeVpnAppState extends State<FuzeVpnApp> with WidgetsBindingObserver {
         AppLocalizations.delegate,
         ...appFrameworkLocalizationsDelegates,
       ],
-      localeResolutionCallback: (locale, supportedLocales) =>
-          AppStrings.resolveLocale(locale),
+      localeListResolutionCallback: (locales, supportedLocales) =>
+          AppLanguageLocale.fromLocales(locales).locale,
       home: AppShell(controller: _controller),
     ),
   );

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/dns_filter.dart';
 import 'package:fuzevpn_linux/core/models.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/windows_update_controller.dart';
+import 'package:fuzevpn_linux/main.dart';
 
 import 'support/audit_fixtures.dart' as fixtures;
 
@@ -20,6 +24,14 @@ class _Api extends fixtures.ProbeApi {
   final writes = <bool>[];
   final replies = <Future<DnsFilterSettings>>[];
   Object? nextError;
+  UserProfile owner = fixtures.account;
+  DnsFilterSettings saved = _off;
+
+  @override
+  Future<UserProfile> me(String token) async {
+    await super.me(token);
+    return owner;
+  }
 
   Future<DnsFilterSettings> _next(DnsFilterSettings fallback) {
     final error = nextError;
@@ -31,7 +43,7 @@ class _Api extends fixtures.ProbeApi {
   @override
   Future<DnsFilterSettings> dnsFilter(String token) {
     reads.add(token);
-    return _next(_off);
+    return _next(saved);
   }
 
   @override
@@ -205,4 +217,103 @@ void main() {
       expect(app.adBlockingShown, isFalse);
     });
   });
+
+  group('switch', () {
+    const other = UserProfile(
+      userId: 'other-user',
+      email: 'other@example.invalid',
+      firstName: 'Other',
+      emailVerified: true,
+    );
+    final toggle = find.byKey(const ValueKey('ad-blocker-enabled'));
+
+    const system = MethodChannel('com.fuzevpn/linux_system');
+    TestDefaultBinaryMessenger messenger() =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    setUp(() {
+      PlatformFeatures.debugLinuxOverride = true;
+      messenger().setMockMethodCallHandler(system, (_) async => null);
+    });
+    tearDown(() {
+      PlatformFeatures.debugLinuxOverride = false;
+      messenger().setMockMethodCallHandler(system, null);
+    });
+
+    Future<AppController> open(
+      WidgetTester tester,
+      _Api api,
+      _Store store, {
+      bool panel = true,
+    }) async {
+      final app = _controller(api, store)..profile = null;
+      await tester.pumpWidget(FuzeVpnApp(controller: app));
+      await tester.pumpAndSettle();
+      if (panel) await _openSecurity(tester, app);
+      return app;
+    }
+
+    void expectOn(WidgetTester tester) {
+      final tile = tester.widget<SwitchListTile>(toggle);
+      expect(tile.value, isTrue);
+      expect(tile.onChanged, isNotNull);
+    }
+
+    Future<void> close(WidgetTester tester, AppController app) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+    }
+
+    testWidgets('reads the choice of an account verified later', (
+      tester,
+    ) async {
+      final api = _Api()
+        ..saved = _on
+        ..offline = true;
+      final app = await open(tester, api, _Store());
+      expect(app.profile, isNull);
+      expect(api.reads, isEmpty);
+      api.offline = false;
+      await app.retrySavedSessionVerification();
+      await tester.pumpAndSettle();
+      expect(app.profile, isNotNull);
+      expect(api.reads, hasLength(1));
+      expectOn(tester);
+      await close(tester, app);
+    });
+
+    for (final opened in [true, false]) {
+      testWidgets('reads the choice of a replaced account, open=$opened', (
+        tester,
+      ) async {
+        final api = _Api();
+        final store = _Store();
+        final app = await open(tester, api, store, panel: opened);
+        expect(app.profile?.userId, fixtures.account.userId);
+        // `fuzevpn login` with another account.
+        api
+          ..owner = other
+          ..saved = _on
+          ..reads.clear();
+        store.savedToken = 'other-token';
+        if (opened) {
+          await app.refreshDevices();
+        } else {
+          await _openSecurity(tester, app);
+        }
+        await tester.pumpAndSettle();
+        expect(app.profile?.userId, other.userId);
+        expect(api.reads, ['other-token']);
+        expectOn(tester);
+        await close(tester, app);
+      });
+    }
+  });
+}
+
+Future<void> _openSecurity(WidgetTester tester, AppController app) async {
+  app.selectSection(AppSection.settings);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('settings-category-privacy')));
+  await tester.pumpAndSettle();
 }

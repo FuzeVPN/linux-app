@@ -20,7 +20,8 @@ class _DiagnosticsPage extends StatelessWidget {
 
 /// Linux help: diagnostic reports are not accepted by the API for Linux yet,
 /// so the page leads to Web support. `fuzevpn diagnostics` prints the local
-/// facts a support agent may ask for.
+/// facts a support agent may ask for, and the path below it is the log some
+/// error messages refer to.
 class _LinuxHelpPage extends StatelessWidget {
   const _LinuxHelpPage({super.key});
 
@@ -30,12 +31,16 @@ class _LinuxHelpPage extends StatelessWidget {
     subtitle: 'Vérifiez les éléments utiles avant de contacter l’assistance.',
     maxWidth: 920,
     action: _diagnosticSupportButton(context),
-    child: const _DiagnosticSurface(
+    child: _DiagnosticSurface(
       icon: Icons.terminal,
       title: 'Diagnostic local',
-      child: SelectableText(
-        'fuzevpn diagnostics',
-        textDirection: TextDirection.ltr,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          for (final line in ['fuzevpn diagnostics', ?DiagnosticLog.filePath])
+            SelectableText(line, textDirection: TextDirection.ltr),
+        ],
       ),
     ),
   );

@@ -69,7 +69,10 @@ void main() {
       '${scenario.$1.name} with Windows ${scenario.$2} selects callback text before start',
       () async {
         binding.platformDispatcher.localeTestValue = scenario.$2;
-        binding.platformDispatcher.localesTestValue = [scenario.$2];
+        binding.platformDispatcher.localesTestValue = [
+          const Locale('ca', 'ES'),
+          scenario.$2,
+        ];
         addTearDown(binding.platformDispatcher.clearLocaleTestValue);
         addTearDown(binding.platformDispatcher.clearLocalesTestValue);
         final auth = _AuthPageProbe();

@@ -11,6 +11,7 @@ import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
+import 'package:fuzevpn_linux/core/window_bridge.dart';
 
 import 'support/audit_fixtures.dart' as f;
 import 'support/stealth_fixtures.dart';
@@ -38,30 +39,28 @@ final _wg = DeviceConfiguration(
   allowedIps: const ['0.0.0.0/0'],
 );
 
-AmneziaWgProfile _awg({bool ready = true}) => AmneziaWgProfile.fromJson(
+AmneziaWgProfile _awg() => AmneziaWgProfile.fromJson(
   {
     'schema_version': 1,
     'protocol': 'amneziawg',
     'protocol_version': '3.1',
     'device_id': _device,
     'location_id': _node.id,
-    'state': ready ? 'ready' : 'activating',
-    if (ready) ...{
-      'endpoint': '192.0.2.10:51821',
-      'server_public_key': _serverKey,
-      'ip_families': ['ipv4', 'ipv6'],
-      'addresses': ['10.240.0.2/32', 'fd00::2/128'],
-      'allowed_ips': ['0.0.0.0/0', '::/0'],
-      'dns': ['10.240.0.1'],
-      'mtu': 1280,
-      'persistent_keepalive_seconds': 25,
-      'parameters': {
-        for (var i = 1; i < 5; i++) 'S$i': 16,
-        for (var i = 1; i < 5; i++) 'H$i': '$i',
-        'HeaderProtectionKey': base64.encode(List.filled(32, 7)),
-        'RandomTrailers': true,
-        'DisableCookies': false,
-      },
+    'state': 'ready',
+    'endpoint': '192.0.2.10:51821',
+    'server_public_key': _serverKey,
+    'ip_families': ['ipv4', 'ipv6'],
+    'addresses': ['10.240.0.2/32', 'fd00::2/128'],
+    'allowed_ips': ['0.0.0.0/0', '::/0'],
+    'dns': ['10.240.0.1'],
+    'mtu': 1280,
+    'persistent_keepalive_seconds': 25,
+    'parameters': {
+      for (var i = 1; i < 5; i++) 'S$i': 16,
+      for (var i = 1; i < 5; i++) 'H$i': '$i',
+      'HeaderProtectionKey': base64.encode(List.filled(32, 7)),
+      'RandomTrailers': true,
+      'DisableCookies': false,
     },
   },
   expectedDeviceId: _device,
@@ -75,7 +74,7 @@ class _Store extends f.ProbeStore {
   String? wg;
   String? awg;
   String? stealth;
-  final awgReady = Completer<void>();
+  String? protocol = 'wireguard';
   @override
   Future<String?> currentDeviceId() async => binding;
   @override
@@ -93,10 +92,9 @@ class _Store extends f.ProbeStore {
   @override
   Future<void> saveWireGuardProfile(String value) async => wg = value;
   @override
-  Future<void> saveAmneziaWgProfile(String value) async {
-    awg = value;
-    if (!awgReady.isCompleted) awgReady.complete();
-  }
+  Future<void> saveAmneziaWgProfile(String value) async => awg = value;
+  @override
+  Future<String?> vpnProtocol() async => protocol;
 
   @override
   Future<void> saveStealthCache(String value) async => stealth = value;
@@ -143,14 +141,12 @@ class _Api extends f.ProbeApi {
   Location? at;
   bool hasWireGuard = false;
   bool hasAmnezia = true;
-  bool activating = false;
   bool available = true;
   bool devicesUnavailable = false;
   final events = <String>[];
   Completer<void>? gate;
   Completer<void>? stealthGate;
   ApiException? wgRefusal;
-  ApiException? awgRefusal;
   ApiException? stealthRefusal;
   @override
   Future<List<Location>> locations() async => [_node, f.target];
@@ -220,9 +216,8 @@ class _Api extends f.ProbeApi {
     bool dualStack = false,
   }) async {
     events.add('awg $deviceId $protocolVersion dual=$dualStack');
-    if (awgRefusal != null) throw awgRefusal!;
     hasAmnezia = true;
-    return (profile: _awg(ready: !activating), retryAfterSeconds: 1);
+    return (profile: _awg(), retryAfterSeconds: null);
   }
 
   @override
@@ -253,13 +248,14 @@ class _Client {
   final api = _Api();
   final store = _Store();
   final engine = _Engine();
+  final window = f.ProbeWindow();
   DateTime now = DateTime.utc(2026, 12, 3);
   late final app = AppController(
     api: api,
     store: store,
     wireguard: engine,
     openVpn: f.ProbeOpenVpn(),
-    window: f.ProbeWindow(),
+    window: window,
     now: () => now,
   );
   Future<void> start() async {
@@ -290,7 +286,7 @@ void main() {
   });
   for (final existing in [false, true]) {
     test(
-      'prepare both profiles and Stealth on the same slot (existing=$existing)',
+      'prepare WireGuard and Stealth on the same slot (existing=$existing)',
       () async {
         final c = _Client();
         if (existing) {
@@ -304,19 +300,14 @@ void main() {
           expect(c.app.devices.single.hasWireGuardProfile, isTrue);
           expect(c.app.devices.single.hasOpenVpnProfile, isTrue);
         }
-        expect(c.engine.keys, [
-          (false, existing ? _device : null),
-          (true, _device),
-        ]);
+        expect(c.engine.keys, [(false, existing ? _device : null)]);
         expect(
           c.api.events,
           unorderedEquals([
             existing ? 'wg $_device' : 'new ${_node.id}',
-            'awg $_device 3.1 dual=true',
             'stealth $_device',
           ]),
         );
-        expect(c.store.hint, _device);
         expect(
           WireGuardProfileRecord.decode(
             c.store.wg,
@@ -326,15 +317,6 @@ void main() {
             publicKey: _wgKey,
           )?.configuration.endpoint,
           _wg.endpoint,
-        );
-        expect(
-          AmneziaWgProfileRecord.decode(
-            c.store.awg,
-            userId: f.account.userId,
-            deviceId: _device,
-            protocolVersions: const ['3.1'],
-          )?.publicKey,
-          _awgKey,
         );
         expect(
           StealthCacheRecord.decode(
@@ -355,7 +337,29 @@ void main() {
           c.app.refreshStealthAvailability(),
         ]);
         await settle();
-        expect(c.api.events, hasLength(3));
+        expect(c.api.events, hasLength(2));
+      },
+    );
+  }
+  // The API may refuse to move a device that has this profile.
+  for (final protocol in [null, 'auto', 'wireguard', 'amneziawg', 'openvpn']) {
+    test(
+      'only a connection attaches the AmneziaWG profile: $protocol',
+      () async {
+        final c = _Client()
+          ..store.binding = _device
+          ..store.protocol = protocol
+          ..api.at = _node
+          ..api.hasAmnezia = false;
+        await c.start();
+        await c.app.refreshDevices();
+        await c.app.refreshLocations();
+        await settle();
+        expect(c.api.events, contains('wg $_device'));
+        expect(c.api.events.where((e) => e.startsWith('awg')), isEmpty);
+        expect(c.store.awg, isNull);
+        expect(c.store.hint, isNull);
+        expect(c.app.devices.single.hasAmneziaWgProfile, isFalse);
       },
     );
   }
@@ -375,7 +379,7 @@ void main() {
       expect(c.engine.connectCalls, 0);
       expect(c.engine.prepareCalls, 0);
       expect(c.engine.switches, 0);
-      expect(c.app.devices.single.hasAmneziaWgProfile, isTrue);
+      expect(c.app.devices.single.hasAmneziaWgProfile, isFalse);
       expect(c.app.devices.single.hasWireGuardProfile, isTrue);
       expect(c.app.devices.single.hasOpenVpnProfile, isTrue);
       expect(c.store.stealth, isNotNull);
@@ -487,15 +491,6 @@ void main() {
     expect(c.store.stealth, isNull);
     expect(c.app.errorMessage, isNull);
   });
-  test('Stealth waits for WG but not for AmneziaWG activation', () async {
-    final c = _Client()..api.activating = true;
-    await c.start();
-    expect(c.store.stealth, isNotNull);
-    expect(c.store.awg, isNull);
-    await c.store.awgReady.future.timeout(const Duration(seconds: 5));
-    expect(c.api.events.last, 'read $_device');
-    expect(c.store.awg, isNotNull);
-  });
   test('a blocked entries transaction retries once and no more', () async {
     final c = _Client()
       ..api.stealthRefusal = const ApiException(
@@ -521,6 +516,23 @@ void main() {
     expect(c.api.events.where((e) => e.startsWith('stealth')), hasLength(1));
     expect(c.store.stealth, isNull);
   });
+  for (final status in [400, 404]) {
+    test('an unreadable $status is requested again, at the latest when the '
+        'network returns', () async {
+      final c = _Client()
+        ..api.stealthRefusal = ApiException.fromResponse(
+          statusCode: status,
+          body: null,
+        );
+      await c.start();
+      expect(c.api.events.where((e) => e.startsWith('stealth')), hasLength(1));
+      c.api.stealthRefusal = null;
+      await c.window.listener!(WindowsConnectivityEvent.networkAvailable);
+      await settle();
+      expect(c.api.events.where((e) => e.startsWith('stealth')), hasLength(2));
+      expect(c.store.stealth, isNotNull);
+    });
+  }
   test('an old entries response cannot block the next session', () async {
     final c = _Client()..api.stealthGate = Completer<void>();
     await c.start();
@@ -544,7 +556,7 @@ void main() {
       c.now = DateTime.utc(2026, 12, 5, 9, 59, 59);
       await c.app.refreshDevices();
       await settle();
-      expect(c.api.events, ['wg $_device', 'awg $_device 3.1 dual=true']);
+      expect(c.api.events, ['wg $_device']);
       c.api.events.clear();
       c.now = DateTime.utc(2026, 12, 5, 10);
       await c.app.refreshDevices();
@@ -557,7 +569,7 @@ void main() {
     () async {
       final c = _Client()..api.available = false;
       await c.start();
-      expect(c.api.events, hasLength(2));
+      expect(c.api.events, hasLength(1));
       expect(c.store.stealth, isNull);
       final old = _Client()..engine.unsupported = true;
       await old.start();
@@ -565,23 +577,20 @@ void main() {
       expect(old.engine.switches, 0);
     },
   );
-  test('concurrent refreshes respect both API retry delays', () async {
+  test('concurrent refreshes respect the API retry delay', () async {
     const refusal = ApiException(
       statusCode: 429,
       observedHttpStatus: 429,
       retryAfterSeconds: 90,
       errorCode: 'rate_limited',
     );
-    final c = _Client()
-      ..api.awgRefusal = refusal
-      ..api.stealthRefusal = refusal;
+    final c = _Client()..api.stealthRefusal = refusal;
     await c.start();
     await c.app.refreshDevices();
     await c.app.refreshStealthAvailability();
     await c.app.refreshLocations();
     await settle();
-    expect(c.api.events, hasLength(3));
-    expect(c.store.awg, isNull);
+    expect(c.api.events, hasLength(2));
     expect(c.store.stealth, isNull);
     expect(c.app.errorMessage, isNull);
   });

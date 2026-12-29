@@ -23,11 +23,35 @@ const browserAuthTraceCodes = <String>{
 /// [browserAuthTraceCodes], they do not expand the version-1 catalogue.
 const deviceEnrollmentTraceCodes = <String>{'device_location_locked'};
 
-/// Local trace reference for a server that refused this device's OpenVPN
-/// certificate for a reason other than expiry. Reports keep version 1's
-/// existing `certificate_invalid` category (see [diagnosticCode]).
+/// Local trace references for a server that refused this device's OpenVPN
+/// certificate for a reason other than expiry, or stopped answering once it
+/// had it. Reports keep version 1's existing `certificate_invalid` and
+/// `openvpn_connection_timeout` categories (see [diagnosticCode]).
 const openVpnClientCertificateTraceCodes = <String>{
   'openvpn_client_certificate_rejected',
+  'openvpn_client_certificate_unconfirmed',
+};
+
+/// Local trace references for the codes of the Linux service that version 1
+/// does not know. The window sends the user to the local log for some of
+/// them. test/linux_service_codes_test.dart compares them with the service.
+const linuxServiceTraceCodes = <String>{
+  'autoconnect_account_unavailable',
+  'autoconnect_owned_by_another_user',
+  'autoconnect_stealth_unavailable',
+  'autoconnect_unavailable',
+  'boot_connection_superseded',
+  'captive_portal_suspected',
+  'clock_unsynchronized',
+  'connection_misplaced',
+  'device_changed',
+  'internal_error',
+  'not_implemented',
+  'nothing_to_resume',
+  'service_stopping',
+  'stealth_entries_expired',
+  'stealth_entries_failed',
+  'wireguard_dns_configuration_failed',
 };
 
 /// Version 1 of client-diagnostics-20260916. Never expand this from error text.
@@ -247,6 +271,8 @@ String diagnosticCode(String value) {
     'network_unreachable' => 'network_error',
     'api_resolver_invalid_response' => 'native_operation_failed',
     'openvpn_client_certificate_rejected' => 'certificate_invalid',
+    'openvpn_client_certificate_unconfirmed' => 'openvpn_connection_timeout',
+    'wireguard_dns_configuration_failed' => 'tunnel_failure',
     _ => value,
   };
   return diagnosticCodes.contains(canonical) ? canonical : 'unknown_error';

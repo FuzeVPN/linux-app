@@ -342,6 +342,8 @@ class SplitTunnelSettings {
 
   /// Null for an unreadable record. Invalid entries are dropped rather than
   /// trusted: the native boundary would reject the whole request otherwise.
+  /// [strict] refuses such a record instead: on Linux the service and the
+  /// `fuzevpn` command read the same one, and must not see another list.
   static SplitTunnelSettings? tryParse(String value, {bool strict = false}) {
     final Object? decoded;
     try {
@@ -350,7 +352,7 @@ class SplitTunnelSettings {
       return null;
     }
     if (decoded is! Map || decoded['v'] != 1) return null;
-    if (strict && decoded.length != 6) return null;
+    if (strict && (decoded['v'] is! int || decoded.length != 6)) return null;
     final enabled = decoded['enabled'];
     final lan = decoded['lan'];
     final mode = switch (decoded['mode']) {

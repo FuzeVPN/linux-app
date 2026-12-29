@@ -6,6 +6,7 @@ import 'daemon_channel.dart';
 import 'diagnostic_log.dart';
 
 import 'models.dart';
+import 'platform_features.dart';
 import 'split_tunnel.dart';
 import 'wireguard_profile.dart';
 
@@ -30,6 +31,18 @@ class SecuritySettings {
   final bool dnsProtection;
   final bool webRtcProtection;
   final bool automaticReconnect;
+
+  SecuritySettings copyWith({
+    bool? killSwitch,
+    bool? dnsProtection,
+    bool? webRtcProtection,
+    bool? automaticReconnect,
+  }) => SecuritySettings(
+    killSwitch: killSwitch ?? this.killSwitch,
+    dnsProtection: dnsProtection ?? this.dnsProtection,
+    webRtcProtection: webRtcProtection ?? this.webRtcProtection,
+    automaticReconnect: automaticReconnect ?? this.automaticReconnect,
+  );
 
   String toStorageValue() =>
       'v3|${killSwitch ? 1 : 0}|${dnsProtection ? 1 : 0}|'
@@ -99,6 +112,10 @@ class SecureStore {
   // An opaque hint for the retained AmneziaWG identity. The authenticated
   // device list has to confirm ownership and the active profile before use.
   static const _amneziaWgDeviceId = 'amneziawg_device_id';
+  // The account whose device on this computer was removed. It outlives the
+  // session: nothing registers this computer in that account again before the
+  // user asks for a connection.
+  static const _deviceRemoved = 'device_removed';
   static const _migrationId = 'location_migration_id';
   static const _migrationDeviceId = 'location_migration_device_id';
   static const _migrationTargetLocationId =
@@ -110,7 +127,12 @@ class SecureStore {
   // secret, and the native store only accepts its fixed key list.
   static const _openVpnRenewalDevice = 'openvpn_renewal_device';
   static const _openVpnRenewalCsr = 'openvpn_renewal_csr_sha256';
-  static const _openVpnEntries = [_openVpnRenewalDevice, _openVpnRenewalCsr];
+  static const _openVpnRenewalStored = 'openvpn_renewal_stored_csr_sha256';
+  static const _openVpnEntries = [
+    _openVpnRenewalDevice,
+    _openVpnRenewalCsr,
+    _openVpnRenewalStored,
+  ];
   // One JSON record (StealthCacheRecord): stealth entries carry bearer
   // secrets, which the contract keeps with the WireGuard key.
   static const _stealthCache = 'stealth_cache';
@@ -131,10 +153,11 @@ class SecureStore {
   Future<String?> token() async =>
       (await renewableSession())?.accessToken ?? await _read(_token);
 
-  /// Stores a classic session, which replaces any renewable one.
+  /// Stores a classic session, which replaces any renewable one: removed
+  /// last, so that a write that fails leaves the former session.
   Future<void> saveToken(String value) async {
-    await _delete(_renewableSession);
     await _write(_token, value);
+    await _delete(_renewableSession);
   }
 
   Future<void> clearToken() async {
@@ -158,8 +181,9 @@ class SecureStore {
   Future<void> saveSelectedLocation(String value) =>
       _write(_selectedLocation, value);
 
-  /// A completed remote move must never overwrite a later CLI selection.
-  Future<bool> compareAndSetSelectedLocation(String? expected, String value) =>
+  /// A completed remote move must never overwrite a later CLI selection. A
+  /// null [value] removes the choice, which needs a non-null [expected].
+  Future<bool> compareAndSetSelectedLocation(String? expected, String? value) =>
       _compareAndSet(_selectedLocation, expected, value);
   Future<String?> themeMode() => _read(_themeMode);
   Future<void> saveThemeMode(String value) => _write(_themeMode, value);
@@ -196,40 +220,77 @@ class SecureStore {
     final storedValue = await _read(_securitySettings);
     final stored = SecuritySettings.tryParse(storedValue);
     if (stored != null) {
-      if (!(storedValue?.startsWith('v3|') ?? false)) {
-        try {
-          await saveSecuritySettings(stored);
-        } catch (_) {
-          // Older secure values remain usable if their v3 migration fails.
-        }
-      }
-      return stored;
+      return storedValue!.startsWith('v3|')
+          ? stored
+          : _migrateSecuritySettings(storedValue, stored);
     }
     if (storedValue != null) {
       throw const FormatException('Préférences de sécurité illisibles.');
     }
 
-    // Migrate the remaining legacy preferences once. IPv6 protection is no
-    // longer a preference: it is mandatory in the native tunnel layer.
-    // WebRTC did not have a legacy key, so it receives the secure default.
+    return _migrateSecuritySettings(null, await _legacySecuritySettings());
+  }
+
+  /// The remaining legacy preferences, migrated once. IPv6 protection is no
+  /// longer a preference: it is mandatory in the native tunnel layer.
+  /// WebRTC did not have a legacy key, so it receives the secure default.
+  Future<SecuritySettings> _legacySecuritySettings() async {
     final legacyValues = await Future.wait([
       _readLegacySetting(killSwitch),
       _readLegacySetting(dnsProtection),
       _readLegacySetting(automaticReconnect),
     ]);
-    final migrated = SecuritySettings(
+    return SecuritySettings(
       killSwitch: legacyValues[0] != 'false',
       dnsProtection: legacyValues[1] != 'false',
       webRtcProtection: true,
       automaticReconnect: legacyValues[2] != 'false',
     );
+  }
+
+  /// Returns the settings that stand. The record is shared with the
+  /// `fuzevpn` command on Linux: what it wrote since [stored] was read wins.
+  Future<SecuritySettings> _migrateSecuritySettings(
+    String? stored,
+    SecuritySettings value,
+  ) async {
     try {
-      await saveSecuritySettings(migrated);
+      if (!PlatformFeatures.isLinux) {
+        await saveSecuritySettings(value);
+      } else if (!await _compareAndSet(
+        _securitySettings,
+        stored,
+        value.toStorageValue(),
+      )) {
+        return SecuritySettings.tryParse(await _read(_securitySettings)) ??
+            value;
+      }
     } catch (_) {
       // Reading remains possible even if the one-time migration cannot be
       // committed. The controller will still use the recovered values.
     }
-    return migrated;
+    return value;
+  }
+
+  /// Linux: applies [change] to the record as it is now, so that what the
+  /// `fuzevpn` command wrote meanwhile is kept. An unreadable record starts
+  /// from all protections on and is repaired by this write; a store that
+  /// does not answer refuses the change.
+  Future<SecuritySettings> updateSecuritySettings(
+    SecuritySettings Function(SecuritySettings saved) change,
+  ) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final raw = await _read(_securitySettings);
+      final next = change(
+        raw == null
+            ? await _legacySecuritySettings()
+            : SecuritySettings.tryParse(raw) ?? SecuritySettings.secureDefaults,
+      );
+      if (await _compareAndSet(_securitySettings, raw, next.toStorageValue())) {
+        return next;
+      }
+    }
+    throw StateError('Concurrent security settings update');
   }
 
   Future<void> saveSecuritySettings(SecuritySettings value) =>
@@ -240,7 +301,10 @@ class SecureStore {
   Future<SplitTunnelSettings> splitTunnelSettings() async {
     final stored = await _read(_splitTunnelSettings);
     if (stored == null) return SplitTunnelSettings.disabled;
-    final parsed = SplitTunnelSettings.tryParse(stored);
+    final parsed = SplitTunnelSettings.tryParse(
+      stored,
+      strict: PlatformFeatures.isLinux,
+    );
     if (parsed == null) {
       throw const FormatException('Réglages du tunnel fractionné illisibles.');
     }
@@ -279,6 +343,8 @@ class SecureStore {
     try {
       return await reader();
     } catch (_) {
+      // Linux: a failed read must not become the value the migration writes.
+      if (PlatformFeatures.isLinux) rethrow;
       return null;
     }
   }
@@ -309,6 +375,11 @@ class SecureStore {
   Future<void> saveAmneziaWgDeviceId(String value) =>
       _write(_amneziaWgDeviceId, value);
   Future<void> clearAmneziaWgDeviceId() => _delete(_amneziaWgDeviceId);
+
+  Future<String?> deviceRemoved() => _read(_deviceRemoved);
+  Future<void> saveDeviceRemoved(String userId) =>
+      _write(_deviceRemoved, userId);
+  Future<void> clearDeviceRemoved() => _delete(_deviceRemoved);
 
   Future<void> saveWireGuardProfile(String value) async {
     if (utf8.encode(value).length > _maxWireGuardProfileBytes) {
@@ -448,6 +519,10 @@ class SecureStore {
         retryNotBefore: migration['retry_not_before'] == null
             ? null
             : DateTime.parse(migration['retry_not_before'] as String),
+        retryDelay: switch (int.tryParse(migration['retry_delay'] ?? '')) {
+          final seconds? => Duration(seconds: seconds),
+          null => null,
+        },
       );
     }
     final values = await Future.wait([
@@ -510,6 +585,24 @@ class SecureStore {
         : null;
   }
 
+  /// Whether the server said that it stored that renewal, which revokes the
+  /// certificate it replaces.
+  Future<bool> openVpnRenewalStoredByServer() async {
+    final value = await _openVpnRecord();
+    final fingerprint = value?[_openVpnRenewalStored];
+    return _isSha256(fingerprint) && fingerprint == value?[_openVpnRenewalCsr];
+  }
+
+  Future<void> markOpenVpnRenewalStoredByServer(String csrSha256) =>
+      _updateMigrationState((state) async {
+        if (state[_openVpnRenewalCsr] != csrSha256 ||
+            state[_openVpnRenewalStored] == csrSha256) {
+          return false;
+        }
+        state[_openVpnRenewalStored] = csrSha256;
+        return true;
+      }, keepUnreadable: true);
+
   Future<void> saveOpenVpnRenewalDeviceId(
     String deviceId, {
     String? csrSha256,
@@ -532,6 +625,7 @@ class SecureStore {
       _updateMigrationState((state) async {
         final device = state.remove(_openVpnRenewalDevice);
         final fingerprint = state.remove(_openVpnRenewalCsr);
+        state.remove(_openVpnRenewalStored);
         return device != null || fingerprint != null;
       }, keepUnreadable: true);
 
@@ -605,6 +699,7 @@ class SecureStore {
         'user': value.userId,
         'selection': ?value.selectionAtStart,
         'retry_not_before': ?value.retryNotBefore?.toUtc().toIso8601String(),
+        'retry_delay': ?value.retryDelay?.inSeconds.toString(),
       };
 
   static String _encodeLocationIds(Iterable<String> values) => values

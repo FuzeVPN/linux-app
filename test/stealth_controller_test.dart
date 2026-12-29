@@ -75,7 +75,7 @@ const _allFailed =
 const _apiUnreachable =
     'Impossible de joindre le service de connexion. Vérifiez votre connexion Internet puis réessayez.';
 const _portal =
-    'Ce réseau semble exiger une page de connexion. Déconnectez le VPN pour lever la protection, connectez-vous sur cette page, puis reconnectez le VPN.';
+    'Ce réseau semble exiger une page de connexion. Connectez-vous sur cette page, puis réessayez.';
 
 // Before the fixtures' refresh_after (2026-12-05T10:00Z).
 final _fresh = DateTime.utc(2026, 12, 3, 10);
@@ -120,6 +120,7 @@ class _Api extends f.ProbeApi {
     stealthAvailabilityJson()..['location_ids'] = ['frankfurt-01', 'warsaw-01'],
   );
   int availabilityCalls = 0;
+  Object? availabilityFailure;
   // One result per entries request: StealthEntries, or a failure to throw.
   final entriesResults = <Object>[];
   final entriesRequests = <({String deviceId, List<String> transports})>[];
@@ -208,6 +209,7 @@ class _Api extends f.ProbeApi {
   @override
   Future<StealthAvailability> stealthAvailability(String token) async {
     availabilityCalls++;
+    if (availabilityFailure case final failure?) throw failure;
     return availability;
   }
 
@@ -386,6 +388,7 @@ class _LinuxApi extends _Api {
 
   final amneziaBindings = <String>[];
   final wireGuardBindings = <String>[];
+  Object? amneziaFailure;
   int newDevices = 0;
   int openVpnProfiles = 0;
   String profileLocation = _allModes.id;
@@ -443,7 +446,7 @@ class _LinuxApi extends _Api {
     bool dualStack = false,
   }) async {
     amneziaBindings.add(deviceId);
-    if (registerFailure case final failure?) throw failure;
+    if (amneziaFailure ?? registerFailure case final failure?) throw failure;
     return (
       profile: AmneziaWgProfile.fromJson(
         readyProfileJson(deviceId: deviceId)..['location_id'] = profileLocation,
@@ -754,6 +757,36 @@ void main() {
       expect(harness.api.registerCalls, 0);
       expect(harness.wireGuard.stealthCalls, isEmpty);
     });
+
+    test('Automatique n’essaie jamais OpenVPN sous Linux', () async {
+      PlatformFeatures.debugLinuxOverride = true;
+      const openVpnOnly = Location(
+        id: 'madrid-01',
+        city: 'Madrid',
+        countryCode: 'ES',
+        displayName: 'Madrid 1',
+        supportedProtocols: {VpnProtocol.openVpn},
+      );
+      final harness = _Harness();
+      final app = harness.controller(
+        preference: VpnProtocolPreference.automatic,
+        selected: openVpnOnly,
+      )..locations = const [openVpnOnly];
+
+      await app.quickConnect();
+      expect(
+        app.errorMessage,
+        'Cet emplacement n’est pas compatible avec le protocole choisi. Sélectionnez un autre emplacement.',
+      );
+
+      await app.retryConnection();
+      expect(
+        app.errorMessage,
+        'Aucun protocole compatible n’est disponible sur cet emplacement.',
+      );
+      expect(app.vpnStatus, VpnStatus.error);
+      expect(harness.api.registerCalls, 0);
+    });
   });
 
   group('connexion Stealth explicite', () {
@@ -935,6 +968,54 @@ void main() {
       );
       expect(app.vpnStatus, VpnStatus.connected);
       expect(harness.wireGuard.stealthCalls, hasLength(1));
+    });
+
+    // The body of the refusal was cut, or is not text.
+    for (final status in [400, 401, 403, 404, 409]) {
+      test(
+        '$status illisible avec un cache valable : il est utilisé',
+        () async {
+          final (app, harness) = await connectWith(
+            ApiException.fromResponse(statusCode: status, body: null),
+            cachedLocation: 'frankfurt-01',
+            now: _refreshDue,
+          );
+          expect(app.vpnStatus, VpnStatus.connected);
+          expect(harness.wireGuard.stealthCalls, hasLength(1));
+        },
+      );
+    }
+
+    for (final status in [400, 404]) {
+      test(
+        '$status illisible sans cache : redemandé à l’essai suivant',
+        () async {
+          final (app, harness) = await connectWith(
+            ApiException.fromResponse(statusCode: status, body: null),
+          );
+          expect(app.vpnStatus, VpnStatus.error);
+          expect(harness.wireGuard.stealthCalls, isEmpty);
+          await app.quickConnect();
+          expect(app.vpnStatus, VpnStatus.connected);
+          expect(harness.api.entriesRequests, hasLength(2));
+        },
+      );
+    }
+
+    test('404 illisible à la lecture de l’offre : le mode reste', () async {
+      final harness = _Harness();
+      final app = harness.controller();
+      await app.refreshStealthAvailability();
+      expect(app.stealthOffered, isTrue);
+      harness.api.availabilityFailure = ApiException.fromResponse(
+        statusCode: 404,
+        body: null,
+      );
+      final calls = harness.api.availabilityCalls;
+      await app.refreshStealthAvailability();
+      expect(harness.api.availabilityCalls, calls + 1);
+      expect(app.stealthOffered, isTrue);
+      expect(app.stealthStatus, isNot(StealthStatus.unsupportedService));
     });
 
     test('429 : rien n’est redemandé avant Retry-After', () async {
@@ -1195,6 +1276,27 @@ void main() {
       });
     }
 
+    // Every server and every protocol would fail the same way on a computer
+    // that refuses the DNS of the VPN: only the message can help.
+    for (final killSwitch in [false, true]) {
+      test('aucun repli quand le DNS du VPN est refusé, '
+          'kill switch : $killSwitch', () async {
+        transport
+          ..armsProtection = killSwitch
+          ..directFailure = 'wireguard_dns_configuration_failed';
+        app.killSwitchEnabled = killSwitch;
+        await app.quickConnect();
+        expect(transport.attempts, [wg]);
+        expect(app.vpnStatus, killSwitch ? VpnStatus.blocked : VpnStatus.error);
+        expect(
+          app.errorMessage,
+          'Le DNS du VPN n’a pas pu être écrit dans le fichier '
+          '/etc/resolv.conf. Vérifiez que ce fichier n’est pas verrouillé, '
+          'puis réessayez.',
+        );
+      });
+    }
+
     test('la première inscription est partagée par les trois étapes', () async {
       store.binding = null;
       app
@@ -1263,6 +1365,38 @@ void main() {
         expect(app.stealthActive, isFalse);
       },
     );
+
+    // The help of these two messages must not stop at « choisissez
+    // Automatique »: they also show when it is the current choice.
+    for (final (cause, calls, message) in [
+      (
+        'délai dépassé',
+        [wg, awg],
+        'Le serveur AmneziaWG n’a pas confirmé la connexion. Ce réseau bloque peut-être UDP : choisissez un autre emplacement ou un autre protocole.',
+      ),
+      (
+        'refus de l’API',
+        [wg],
+        'Ce protocole n’est pas disponible sur cet emplacement.',
+      ),
+    ]) {
+      test('sans Furtif, Automatique finit sur AmneziaWG, $cause', () async {
+        transport.engine = null;
+        app = await makeClient();
+        transport.directFailure = timeout;
+        if (calls.contains(awg)) {
+          transport.amneziaFailure = timeout;
+        } else {
+          api.amneziaFailure = _http(409, 'amneziawg_version_unsupported');
+        }
+        await app.quickConnect();
+        expect(transport.attempts, calls);
+        expect(api.amneziaBindings, ['dev_1']);
+        expect(app.vpnStatus, VpnStatus.error);
+        expect(app.errorMessage, message);
+        expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      });
+    }
 
     test(
       'si seul WireGuard est bloqué, AmneziaWG démarre en premier',
@@ -1446,22 +1580,27 @@ void main() {
       killSwitch: false,
     );
 
-    test('WireGuard, puis OpenVPN, puis Stealth', () async {
-      final harness = _Harness();
-      harness.wireGuard.directFailure = 'tunnel_handshake_timeout';
-      harness.openVpn.importFailure = 'openvpn_connection_timeout';
-      final app = automatic(harness);
+    for (final code in [
+      'openvpn_connection_timeout',
+      'openvpn_client_certificate_unconfirmed',
+    ]) {
+      test('WireGuard, puis OpenVPN ($code), puis Stealth', () async {
+        final harness = _Harness();
+        harness.wireGuard.directFailure = 'tunnel_handshake_timeout';
+        harness.openVpn.importFailure = code;
+        final app = automatic(harness);
 
-      await app.quickConnect();
+        await app.quickConnect();
 
-      expect(harness.wireGuard.connectCalls, 1);
-      expect(harness.openVpn.importCalls, 1);
-      expect(harness.wireGuard.stealthCalls, hasLength(1));
-      expect(app.vpnStatus, VpnStatus.connected);
-      expect(app.activeProtocol, VpnProtocol.wireGuard);
-      expect(app.stealthActive, isTrue);
-      expect(app.protocolPreference, VpnProtocolPreference.automatic);
-    });
+        expect(harness.wireGuard.connectCalls, 1);
+        expect(harness.openVpn.importCalls, 1);
+        expect(harness.wireGuard.stealthCalls, hasLength(1));
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.activeProtocol, VpnProtocol.wireGuard);
+        expect(app.stealthActive, isTrue);
+        expect(app.protocolPreference, VpnProtocolPreference.automatic);
+      });
+    }
 
     for (final code in [
       'key_unavailable',
@@ -2113,6 +2252,22 @@ void main() {
       await check(app);
       expect(harness.api.entriesRequests, hasLength(1));
       harness.clock = _refreshDue.add(const Duration(minutes: 10));
+      await check(app);
+      expect(harness.api.entriesRequests, hasLength(1));
+      harness.clock = _refreshDue.add(const Duration(minutes: 31));
+      await check(app);
+      expect(harness.api.entriesRequests, hasLength(2));
+    });
+
+    test('un 400 illisible n’arrête pas le renouvellement', () async {
+      final harness = _Harness(cachedLocation: 'frankfurt-01');
+      final app = harness.controller();
+      await app.quickConnect();
+      harness.api.entriesResults.add(
+        ApiException.fromResponse(statusCode: 400, body: null),
+      );
+
+      harness.clock = _refreshDue;
       await check(app);
       expect(harness.api.entriesRequests, hasLength(1));
       harness.clock = _refreshDue.add(const Duration(minutes: 31));

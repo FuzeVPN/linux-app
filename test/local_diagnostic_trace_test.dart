@@ -2,8 +2,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 import 'package:fuzevpn_linux/core/local_diagnostic_trace.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 
 String line(int second, {String event = 'started', String fields = ''}) =>
     '2026-10-05T20:34:${second.toString().padLeft(2, '0')}.001Z '
@@ -310,6 +313,67 @@ void main() {
     },
   );
 
+  test('what the shared session and the connection write is kept', () async {
+    final before = DiagnosticLog.recentLines.length;
+    await DiagnosticLog.record(area: 'account', event: 'session_clock_ahead');
+    for (final (area, stage) in [
+      ('wireguard', 'protocol_preparation'),
+      ('wireguard', 'startup_resume'),
+      ('openvpn', 'startup_resume'),
+      ('storage', 'wireguard_cache'),
+    ]) {
+      await DiagnosticLog.recordFailure(
+        area: area,
+        event: 'failed',
+        error: PlatformException(code: 'broker_unavailable'),
+        stage: stage,
+      );
+    }
+    final result = await LocalDiagnosticTrace.collect(
+      path: path,
+      currentLines: DiagnosticLog.recentLines.skip(before),
+    );
+    expect(result['events'], hasLength(5));
+    expect(result['discarded_lines'], 0);
+  });
+
+  test('every identifier written by the application is known', () {
+    final named = RegExp(r"\b(area|event|stage): '([a-z0-9_]+)'");
+    final helper = RegExp(
+      r"_traceController(?:Phase|Failure)\(\s*([^,)]+),"
+      r"\s*'([a-z0-9_]+)'(?:,\s*'([a-z0-9_]+)')?",
+    );
+    final literal = RegExp("'([a-z0-9_]+)'");
+    final written = <(String, String)>{};
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      final source = file.readAsStringSync();
+      for (final match in named.allMatches(source)) {
+        written.add((match.group(1)!, match.group(2)!));
+      }
+      for (final match in helper.allMatches(source)) {
+        for (final area in literal.allMatches(match.group(1)!)) {
+          written.add(('area', area.group(1)!));
+        }
+        written.add(('stage', match.group(2)!));
+        if (match.group(3) case final event?) written.add(('event', event));
+      }
+    }
+    expect(written, contains(('stage', 'startup_resume')));
+    expect(written, contains(('event', 'session_clock_ahead')));
+    expect([
+      for (final (key, value) in written)
+        if (LocalDiagnosticTrace.sanitizeEvent({
+              'timestamp': '2026-10-05T20:34:01Z',
+              'area': 'account',
+              'event': 'failed',
+              key: value,
+            }) ==
+            null)
+          '$key=$value',
+    ], isEmpty);
+  });
+
   test(
     'expected operation cancellation remains exact without a false failure code',
     () async {
@@ -329,5 +393,30 @@ void main() {
       expect(result['discarded_lines'], 1);
       expect(jsonEncode(result), isNot(contains('native_operation_failed')));
     },
+  );
+
+  test(
+    'the log is read through a linked directory, as it is written',
+    () async {
+      PlatformFeatures.debugLinuxOverride = true;
+      addTearDown(() => PlatformFeatures.debugLinuxOverride = false);
+      await Directory('${directory.path}/data/home').create(recursive: true);
+      await Link(
+        '${directory.path}/home',
+      ).create('${directory.path}/data/home');
+      final linked = '${directory.path}/home/state/diagnostic.log';
+      await DiagnosticLog.appendToFile(linked, line(1), private: true);
+      var result = await LocalDiagnosticTrace.collect(path: linked);
+      expect(result['status'], 'ok');
+      expect(result['events'], hasLength(1));
+
+      // The file itself may still not be a link.
+      final elsewhere = await File(linked).rename('${directory.path}/private');
+      await Link(linked).create(elsewhere.path);
+      result = await LocalDiagnosticTrace.collect(path: linked);
+      expect(result['status'], 'rejected');
+      expect(result['events'], isEmpty);
+    },
+    skip: Platform.isWindows,
   );
 }

@@ -16,5 +16,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   DaemonChannel.debugRouteThroughMethodChannels = true;
   ExternalBrowser.debugToolkitOnly = true;
   PlatformFeatures.debugLinuxOverride = false;
+  PlatformFeatures.debugRootOverride = false;
   await testMain();
 }

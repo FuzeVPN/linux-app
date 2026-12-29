@@ -8,6 +8,25 @@ abstract final class PlatformFeatures {
 
   static bool get isLinux => debugLinuxOverride ?? Platform.isLinux;
 
+  /// Tests may force the account that runs the window.
+  static bool? debugRootOverride;
+
+  /// Linux: the window runs with the rights of root, which no rule of the
+  /// service on the owner of a VPN stops. Unknown counts as root.
+  static bool get runsAsRoot {
+    if (debugRootOverride case final forced?) return forced;
+    try {
+      // Real, effective, saved and file system uids.
+      final uids = File('/proc/self/status')
+          .readAsLinesSync()
+          .firstWhere((line) => line.startsWith('Uid:'))
+          .split(RegExp(r'\s+'));
+      return uids[2] == '0';
+    } catch (_) {
+      return isLinux;
+    }
+  }
+
   /// Windows updates itself; Linux packages are updated by APT or DNF from
   /// the FuzeVPN repositories.
   static bool get inAppUpdates => !isLinux;

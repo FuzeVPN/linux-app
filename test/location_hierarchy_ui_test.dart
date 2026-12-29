@@ -88,11 +88,12 @@ class _HierarchyController extends ConnectionUxController {
   }
 
   @override
-  Future<void> toggleFavoriteLocation(Location location) async {
+  Future<bool> toggleFavoriteLocation(Location location) async {
     if (!favoriteLocationIds.add(location.id)) {
       favoriteLocationIds.remove(location.id);
     }
     notifyListeners();
+    return true;
   }
 
   void publish(List<Location> next) {
