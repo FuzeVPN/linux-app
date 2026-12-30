@@ -238,6 +238,7 @@ class _Store extends f.ProbeStore {
   String? savedProtocol;
   int saves = 0;
   int clears = 0;
+  void Function()? onStealthCacheRead;
 
   @override
   Future<String?> vpnProtocol() async => protocol;
@@ -248,7 +249,11 @@ class _Store extends f.ProbeStore {
   @override
   Future<String?> selectedLocation() async => _frankfurt.id;
   @override
-  Future<String?> readStealthCache() async => record;
+  Future<String?> readStealthCache() async {
+    onStealthCacheRead?.call();
+    return record;
+  }
+
   @override
   Future<void> saveStealthCache(String value) async {
     saves++;
@@ -290,6 +295,7 @@ class _WireGuard extends f.ProbeWireGuard {
   bool statusUnavailable = false;
   bool viaStealth = false;
   bool armsProtection = true;
+  void Function()? onPrepare;
 
   @override
   Future<StealthEngineInfo?> stealthEngine() async => engine;
@@ -317,6 +323,7 @@ class _WireGuard extends f.ProbeWireGuard {
   Future<void> prepareNetworkProtection() async {
     prepareCalls++;
     if (armsProtection) protectionActive = true;
+    onPrepare?.call();
   }
 
   @override
@@ -349,6 +356,10 @@ class _WireGuard extends f.ProbeWireGuard {
 
 class _OpenVpn extends f.ProbeOpenVpn {
   String? importFailure;
+  void Function()? onPrepare;
+
+  @override
+  Future<void> prepareNetworkProtection() async => onPrepare?.call();
 
   @override
   Future<bool> isAvailable() async => true;
@@ -1334,6 +1345,41 @@ void main() {
       expect(api.entriesRequests, hasLength(1));
     });
 
+    test(
+      'Furtif en premier ne relit pas le cache avant l’enrôlement',
+      () async {
+        network.blocked.addAll([
+          VpnProtocolPreference.wireGuard,
+          VpnProtocolPreference.amneziaWg,
+        ]);
+        await app.refreshStealthAvailability();
+        var readsBeforeEnrollment = 0;
+        store.onStealthCacheRead = () {
+          if (api.wireGuardBindings.isEmpty) readsBeforeEnrollment++;
+        };
+        await app.quickConnect();
+        expect(readsBeforeEnrollment, 1);
+        expect(api.wireGuardBindings, ['dev_1']);
+        expect(transport.attempts, [stealth]);
+        expect(app.stealthActive, isTrue);
+      },
+    );
+
+    test('Furtif redevient disponible pendant les essais directs', () async {
+      network.blocked.addAll([
+        VpnProtocolPreference.wireGuard,
+        VpnProtocolPreference.amneziaWg,
+      ]);
+      api.availabilityFailure = _http(503, 'service_unavailable');
+      network.onBlocked = () => api.availabilityFailure = null;
+      transport
+        ..directFailure = timeout
+        ..amneziaFailure = timeout;
+      await app.quickConnect();
+      expect(transport.attempts, [wg, awg, stealth]);
+      expect(app.stealthActive, isTrue);
+    });
+
     // P14 after P08: both direct steps were learned blocked and Stealth is
     // not available. The chain retries WireGuard, which now works: that
     // success must clear its block, as a manual one does. Otherwise, once
@@ -1579,6 +1625,78 @@ void main() {
       selected: selected,
       killSwitch: false,
     );
+
+    group('avec kill switch', () {
+      const wg = VpnProtocol.wireGuard;
+      const ovpn = VpnProtocol.openVpn;
+      late _Harness h;
+      late AppController app;
+      late List<VpnProtocol> owners;
+
+      setUp(() {
+        owners = [];
+        h = _Harness();
+        h.wireGuard.directFailure = 'wireguard_start_failed';
+        h.openVpn.importFailure = 'openvpn_connection_timeout';
+        h.wireGuard.onPrepare = () {
+          owners.add(wg);
+          h.openVpn.protectionActive = false;
+        };
+        h.openVpn.onPrepare = () {
+          owners.add(ovpn);
+          h.wireGuard.protectionActive = false;
+          h.openVpn.protectionActive = true;
+        };
+        app = h.controller(preference: VpnProtocolPreference.automatic)
+          ..currentDeviceId = null;
+      });
+
+      test('WireGuard reprend la protection à OpenVPN pour Stealth', () async {
+        await app.quickConnect();
+        expect(owners, [wg, ovpn, wg]);
+        expect(h.wireGuard.connectCalls, 1);
+        expect(h.openVpn.importCalls, 1);
+        expect(h.api.entriesRequests.single.deviceId, 'dev_1');
+        expect(h.wireGuard.disconnectCalls, 0);
+        expect(h.openVpn.disconnectCalls, 0);
+        expect(h.wireGuard.protectionActive, isTrue);
+        expect(h.openVpn.protectionActive, isFalse);
+        expect(app.vpnStatus, VpnStatus.connected);
+        expect(app.stealthActive, isTrue);
+        expect(app.selectedLocation, _frankfurt);
+      });
+
+      test('un arrêt à l’annonce de Stealth empêche le transfert', () async {
+        Future<void>? stopping;
+        app.addListener(() {
+          if (h.openVpn.importCalls == 1 &&
+              app.vpnProtocol == wg &&
+              app.vpnStatus == VpnStatus.preparing) {
+            stopping ??= app.disconnectVpn();
+          }
+        });
+        await app.quickConnect();
+        expect(stopping, isNotNull);
+        await stopping;
+        expect(owners, [wg, ovpn]);
+        expect(h.api.entriesRequests, isEmpty);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+        expect(app.isConnectionBusy, isFalse);
+      });
+
+      test('le premier enrôlement ne suffit pas pour Stealth', () async {
+        h.api.availability = StealthAvailability.fromJson(
+          stealthAvailabilityJson()..['location_ids'] = [_warsaw.id],
+        );
+        await app.quickConnect();
+        expect(h.openVpn.importCalls, 1);
+        expect(owners, [wg, ovpn]);
+        expect(h.api.entriesRequests, isEmpty);
+        expect(app.selectedLocation, _frankfurt);
+        expect(app.vpnStatus, VpnStatus.blocked);
+        expect(h.openVpn.protectionActive, isTrue);
+      });
+    });
 
     for (final code in [
       'openvpn_connection_timeout',

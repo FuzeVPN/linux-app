@@ -39,11 +39,14 @@ Chaque essai attend jusqu'à 8 secondes pour la poignée de main.
 Si elle réussit, le service vérifie que des données reviennent par le
 tunnel. Après 15 secondes sans réponse, il considère la connexion figée.
 
-L'application retient pour ce serveur les étapes bloquées sur le réseau
-actuel. Elle les essaie quand même si les autres échouent. Elle reprend à la
-première étape quand le réseau change ou après 24 heures. Le choix manuel **Furtif** lance uniquement l'étape 3. Chaque
-connexion en mode Furtif repart de la première entrée, même si le relais
-a fonctionné la fois précédente.
+L'application mémorise les échecs de négociation de WireGuard et d'AmneziaWG
+pour ce serveur sur le réseau actuel. Elle réessaie les protocoles différés
+si les autres échouent. L'ordre initial revient au changement de réseau ou
+après 24 heures. Un refus du compte ou de l'appareil interrompt les essais.
+
+Le choix manuel **Furtif** lance uniquement l'étape 3. Chaque connexion
+en mode Furtif repart de la première entrée, même si le relais a fonctionné
+la fois précédente.
 
 ## Un appareil, plusieurs protocoles
 
@@ -187,6 +190,7 @@ l'ouverture de session et la connexion au VPN à l'ouverture de l'application.
 | [Architecture](docs/architecture.md) | Composants, protocole local, kill switch, routage, DNS, AmneziaWG, mode Furtif, sécurité |
 | [Dépannage](docs/erreurs-linux.fr.md) | Les messages d'erreur de la fenêtre et leur solution |
 | [Développement](docs/developpement.md) | Prérequis, compilation, Xray-core, tests |
+| [Revue de qualité 1.0.7](docs/audit-qualite-1.0.7.md) | Modifications, mesures de performance, tests de non-régression et limites |
 | [Distribution](docs/distribution.md) | Paquets, dépôts APT/DNF, clé de signature, publication |
 | [Guide du paquet Linux](packaging/README.Linux.md) | Démarrage du service, tunnel fractionné et dépannage (en anglais) |
 

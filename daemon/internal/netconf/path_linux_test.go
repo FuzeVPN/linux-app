@@ -73,6 +73,46 @@ func addNetwork(t *testing.T, name, gateway string, addresses ...string) int {
 	return index
 }
 
+// Compare runs on the same host with the same interfaces and routes.
+func BenchmarkReadPhysicalPath(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := ReadPhysicalPath(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestPhysicalPathReadsAddressesOnceAcrossBridges(t *testing.T) {
+	savedLinks, savedAddrs := listLinks, listAddrs
+	t.Cleanup(func() { listLinks, listAddrs = savedLinks, savedAddrs })
+	var links, addresses int
+	listLinks = func() ([]netlink.Link, error) {
+		links++
+		return []netlink.Link{
+			&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 101, Name: "br-one"}},
+			&netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 102, Name: "br-two"}},
+		}, nil
+	}
+	listAddrs = func(link netlink.Link, family int) ([]netlink.Addr, error) {
+		addresses++
+		if link != nil || family != unix.AF_UNSPEC {
+			t.Fatalf("expected all addresses, got link %v and family %d", link, family)
+		}
+		return nil, nil
+	}
+	if _, err := ReadPhysicalPath(); err != nil {
+		t.Fatal(err)
+	}
+	if links != 1 || addresses != 1 {
+		t.Errorf("got %d interface and %d address dumps, want one of each", links, addresses)
+	}
+	listAddrs = func(netlink.Link, int) ([]netlink.Addr, error) { return nil, netlink.ErrDumpInterrupted }
+	if _, err := ReadPhysicalPath(); !errors.Is(err, ErrUnread) || !errors.Is(err, netlink.ErrDumpInterrupted) {
+		t.Errorf("interrupted address dump: %v", err)
+	}
+}
+
 // The filter of any interface concerns every address of the computer, the
 // interfaces a network is served on follow the routes, and the tunnel is
 // neither.

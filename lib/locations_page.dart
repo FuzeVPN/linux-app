@@ -18,6 +18,68 @@ class _LocationsPage extends StatefulWidget {
 /// One list filter at a time; a server can still match several of them.
 enum _LocationFilter { all, favorites, p2p }
 
+/// Keep ordering and search data for the current page only. The controller's
+/// collections can change in place. Protocols, selection and translated names
+/// are checked separately, as they can change without a new catalogue.
+class _LocationCatalogue {
+  _LocationCatalogue(AppController controller)
+    : _published = List.of(controller.locations),
+      _favorites = Set.of(controller.favoriteLocationIds),
+      _recent = List.of(controller.recentLocationIds),
+      ordered = controller.orderedLocations;
+
+  final List<Location> _published;
+  final Set<String> _favorites;
+  final List<String> _recent;
+  final List<Location> ordered;
+  late final countries = buildLocationDirectory(ordered);
+  late final favoriteCount = ordered.where(_isFavorite).length;
+  late final p2pCount = ordered.where((item) => item.p2pAllowed).length;
+
+  bool isCurrent(AppController controller) =>
+      listEquals(_published, controller.locations) &&
+      setEquals(_favorites, controller.favoriteLocationIds) &&
+      listEquals(_recent, controller.recentLocationIds);
+
+  CountryLocationGroup? country(String? code) => code == null
+      ? null
+      : countries.where((group) => group.countryCode == code).firstOrNull;
+
+  bool _isFavorite(Location item) => _favorites.contains(item.id);
+
+  // Only fold fields of servers actually searched. A country name depends on
+  // the current language, so share its match only within one search.
+  final _terms = <Location, (String, String, String)>{};
+
+  List<Location> search(
+    _LocationFilter filter,
+    String query,
+    AppStrings strings,
+  ) {
+    final countryMatches = <String, bool>{};
+    bool matches(Location item) {
+      final included = switch (filter) {
+        _LocationFilter.all => true,
+        _LocationFilter.favorites => _isFavorite(item),
+        _LocationFilter.p2p => item.p2pAllowed,
+      };
+      if (!included || query.isEmpty) return included;
+      final (id, name, city) = _terms[item] ??= (
+        foldAccents(item.id),
+        foldAccents(item.displayName),
+        foldAccents(item.city),
+      );
+      final code = item.countryCode;
+      return id.contains(query) ||
+          name.contains(query) ||
+          city.contains(query) ||
+          (countryMatches[code] ??= strings.countryMatches(code, query));
+    }
+
+    return ordered.where(matches).toList(growable: false);
+  }
+}
+
 class _LocationsPageState extends State<_LocationsPage> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
@@ -26,10 +88,12 @@ class _LocationsPageState extends State<_LocationsPage> {
   _LocationFilter _filter = _LocationFilter.all;
   String? _countryCode;
   String? _city;
+  late _LocationCatalogue _catalogue;
 
   @override
   void initState() {
     super.initState();
+    _catalogue = _LocationCatalogue(widget.controller);
     // FocusNode defers this until the field is mounted, including after a
     // pending catalogue load. Normal navigation keeps its usual tab order.
     if (widget.searchRequest > 0) _searchFocus.requestFocus();
@@ -41,11 +105,14 @@ class _LocationsPageState extends State<_LocationsPage> {
     if (widget.searchRequest != oldWidget.searchRequest) {
       _searchFocus.requestFocus();
     }
+    if (widget.controller == oldWidget.controller &&
+        _catalogue.isCurrent(widget.controller)) {
+      return;
+    }
+    _catalogue = _LocationCatalogue(widget.controller);
     // A refreshed catalogue may remove the last available server in a city
     // or country. Return to the closest remaining level, never a stale row.
-    final country = buildLocationDirectory(
-      widget.controller.locations,
-    ).where((group) => group.countryCode == _countryCode).firstOrNull;
+    final country = _catalogue.country(_countryCode);
     if (country == null) {
       _countryCode = null;
       _city = null;
@@ -195,44 +262,25 @@ class _LocationsPageState extends State<_LocationsPage> {
     final candidateFor = _candidateResolver();
     Widget serverRow(Location location) =>
         _server(location, candidateFor([location]));
-    final ordered = controller.orderedLocations;
-    final countries = strings.sortedByName(
-      buildLocationDirectory(ordered),
-      (group) => _countryName(context, group.countryCode),
-    );
-    final country = countries
-        .where((group) => group.countryCode == _countryCode)
-        .firstOrNull;
-    final city = country?.cities
-        .where((group) => _cityKey(group) == _city)
-        .firstOrNull;
     final query = foldAccents(_query.trim());
     final searching = query.isNotEmpty;
     final filtering = searching || _filter != _LocationFilter.all;
-    final favoriteCount = ordered.where(controller.isFavoriteLocation).length;
-    final p2pCount = ordered.where((location) => location.p2pAllowed).length;
-    final matches = filtering
-        ? ordered
-              .where(
-                (location) =>
-                    switch (_filter) {
-                      _LocationFilter.all => true,
-                      _LocationFilter.favorites =>
-                        controller.isFavoriteLocation(location),
-                      _LocationFilter.p2p => location.p2pAllowed,
-                    } &&
-                    (foldAccents(location.id).contains(query) ||
-                        foldAccents(location.displayName).contains(query) ||
-                        foldAccents(location.city).contains(query) ||
-                        strings.countryMatches(location.countryCode, query)),
-              )
-              .toList(growable: false)
-        : const <Location>[];
-    final cities = strings.sortedByName(
+    final country = filtering ? null : _catalogue.country(_countryCode);
+    final city = country?.cities
+        .where((group) => _cityKey(group) == _city)
+        .firstOrNull;
+    final servers = filtering
+        ? _catalogue.search(_filter, query, strings)
+        : city?.locations;
+    // A flat search needs neither sort. Browsing uses only the visible level.
+    late final countries = strings.sortedByName(
+      _catalogue.countries,
+      (group) => strings.countryName(group.countryCode),
+    );
+    late final cities = strings.sortedByName(
       country?.cities ?? const <CityLocationGroup>[],
       (group) => group.city,
     );
-    final servers = filtering ? matches : city?.locations;
     final rowCount =
         servers?.length ?? (country == null ? countries.length : cities.length);
     Widget rowAt(BuildContext context, int index) {
@@ -285,9 +333,8 @@ class _LocationsPageState extends State<_LocationsPage> {
       );
     }
 
-    final visibleLocations = filtering
-        ? matches
-        : city?.locations ?? country?.locations ?? ordered;
+    final visibleLocations =
+        servers ?? country?.locations ?? _catalogue.ordered;
     // The title names what the list shows: the chosen filter (a search with
     // Tous covers every country) or the current level of the country > city >
     // server directory.
@@ -423,6 +470,9 @@ class _LocationsPageState extends State<_LocationsPage> {
                         ),
                       );
                       final gold = AppTheme.premiumFor(context);
+                      final ordered = _catalogue.ordered;
+                      final favoriteCount = _catalogue.favoriteCount;
+                      final p2pCount = _catalogue.p2pCount;
                       final filters =
                           _SettingsSegmentedControl<_LocationFilter>(
                             segments: [

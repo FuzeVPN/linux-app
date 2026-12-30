@@ -100,6 +100,9 @@ type wgPlan struct {
 	port       uint16
 	allowed    []netip.Prefix
 	tunnelIPv6 bool
+	// Optional transport parameters validated before taking the engine lock.
+	amnezia *amneziaPlan
+	stealth *stealthPlan
 }
 
 // insideReserved reports whether p lies entirely in a range that is never
@@ -377,8 +380,9 @@ func (p wgPlan) handshakeProbe() netip.Addr {
 // hosts of that network, or take over traffic that must stay outside the
 // tunnel.
 func addressConflict(addresses []netip.Prefix, local []netip.Prefix, opts Options) bool {
+	outside := keptOutside(local, opts)
 	for _, address := range addresses {
-		for _, network := range keptOutside(local, opts) {
+		for _, network := range outside {
 			if network.Addr().BitLen() == address.Addr().BitLen() && network.Contains(address.Addr()) {
 				return true
 			}
@@ -764,104 +768,6 @@ func (e *Engine) connectWireGuard(parent context.Context, caller ipc.Caller, arg
 	return e.connectWireGuardWith(parent, caller, args, opts, nil)
 }
 
-// errNothingToResume is what a reconnection gets when the configuration it
-// read went away, or was replaced, while it waited for the engine lock: a
-// disconnect released it, or another connection came first. It answers
-// false, as when there is nothing to reconnect, and never reaches a client.
-var errNothingToResume = &ipc.Error{Code: "nothing_to_resume", Message: "Nothing to reconnect."}
-
-// reconnected is the answer of a reconnection whose connection returned
-// ipcErr.
-func reconnected(ipcErr *ipc.Error) (any, *ipc.Error) {
-	switch {
-	case ipcErr == errNothingToResume:
-		return false, nil
-	case ipcErr != nil:
-		return nil, ipcErr
-	}
-	return true, nil
-}
-
-// resumeOptions returns the options of the protection of protocol in place,
-// or fallback without one. A reconnection uses them: the clients prepare the
-// protection with the current settings before they ask for it, and the
-// options cached with an older configuration must never replace them.
-func (e *Engine) resumeOptions(protocol Protocol, fallback Options) Options {
-	e.state.RLock()
-	defer e.state.RUnlock()
-	if e.prot != nil && e.prot.Protocol == protocol {
-		return e.prot.Options
-	}
-	return fallback
-}
-
-// armedOptions returns the options of the protection in place, whatever its
-// protocol, or fallback without one. The connections the service makes by
-// itself use them: the protection in place is the kill switch restored
-// from the previous run, the one of the tunnel that was lost, or the one an
-// earlier attempt of the same run armed (a client that arms one stops the
-// run), and it is at least as recent as the options recorded with the
-// connection, which must never replace it (a kill switch removed by the
-// service alone).
-func (e *Engine) armedOptions(fallback Options) Options {
-	e.state.RLock()
-	defer e.state.RUnlock()
-	if e.prot != nil {
-		return e.prot.Options
-	}
-	return fallback
-}
-
-type armedOptionsKey struct{}
-
-// withArmedOptions returns ctx telling a connection to keep the options of
-// the protection in place (armedOptions), read once the engine lock is held.
-func withArmedOptions(ctx context.Context) context.Context {
-	return context.WithValue(ctx, armedOptionsKey{}, true)
-}
-
-func keepsArmedOptions(ctx context.Context) bool {
-	kept, _ := ctx.Value(armedOptionsKey{}).(bool)
-	return kept
-}
-
-// startingOptions returns the options of a connection of protocol, once the
-// engine lock is held and before it changes anything: those of the protection
-// in place for an attempt of the service (armedOptions). A client starts from
-// those of the protection in place, if it has the same protocol, for a
-// reconnection (resumeOptions), and from opts for a new connection, which
-// ends the resumption of a restored one; it never lowers what is in force
-// (keepInForce). current is that of connectWireGuardWith.
-func (e *Engine) startingOptions(ctx context.Context, caller ipc.Caller, protocol Protocol, opts Options, current func() bool) (Options, *ipc.Error) {
-	switch {
-	case current != nil && !current():
-		return opts, errNothingToResume
-	case keepsArmedOptions(ctx):
-		return e.armedOptions(opts), nil
-	case current != nil:
-		opts = e.resumeOptions(protocol, opts)
-	default:
-		if err := e.forgetRestoredResumeFor(caller); err != nil {
-			return opts, err
-		}
-	}
-	opts, _ = e.keepInForce(opts)
-	return opts, nil
-}
-
-// claimProtectionLocked gives the protection to caller before a connection.
-// The tunnel uses the identity of caller, so the protection, the tunnel and
-// its reconnection cache belong to the same account: root connecting with
-// its own FuzeVPN identity takes over the protection of another account,
-// whereas a prepareConnection of root alone keeps the owner (prepareLocked).
-func (e *Engine) claimProtectionLocked(caller ipc.Caller) {
-	e.state.Lock()
-	if e.prot != nil {
-		e.prot.Owner = caller.UID
-	}
-	e.state.Unlock()
-}
-
 // connectKey returns the identity of uid in ids (WireGuard or AmneziaWG) and
 // its private key for a connection. An account the vault cannot verify now
 // (directory service not answering) gives storage_failure, as in
@@ -898,37 +804,9 @@ func (e *Engine) connectWireGuardWith(parent context.Context, caller ipc.Caller,
 // and transport that carry the tunnel when args send it through the Stealth
 // engine (nil for a direct tunnel).
 func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, args wgConnectArgs, opts Options, current func() bool) (_ *stealthResult, ipcErr *ipc.Error) {
-	plan, ok := args.plan()
-	if !ok {
-		return nil, errInvalidConfig
-	}
-	var stealthPlan *stealthPlan
-	var awgPlan *amneziaPlan
-	if args.AmneziaWG != nil {
-		ap, ok := args.AmneziaWG.plan()
-		if !ok || args.Stealth != nil || !amneziaTunnelPlan(plan) {
-			return nil, errInvalidConfig
-		}
-		awgPlan = &ap
-	}
-	if args.Stealth != nil {
-		sp, ok := args.Stealth.plan()
-		if !ok {
-			return nil, errInvalidConfig
-		}
-		// Checked at every connection: a reconnection, the boot connection
-		// and a resume replay entries that may have expired since.
-		if sp.expired(stealthNow()) {
-			return nil, errStealthExpired
-		}
-		stealthPlan = &sp
-	}
-	if !ipv6Enabled() && slices.ContainsFunc(plan.addresses, func(p netip.Prefix) bool { return p.Addr().Is6() }) {
-		slog.Warn("IPv6 is disabled on this computer; WireGuard connects over IPv4 only")
-		if plan, ok = plan.withoutIPv6(); !ok {
-			slog.Warn("WireGuard configuration refused: IPv6 is disabled and it has no IPv4 address")
-			return nil, errInvalidConfig
-		}
+	plan, ipcErr := args.connectionPlan()
+	if ipcErr != nil {
+		return nil, ipcErr
 	}
 	ctx, done, ipcErr := e.beginOperation(parent, caller)
 	if ipcErr != nil {
@@ -949,12 +827,7 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 		return nil, errExcludedRange
 	}
 	if addressConflict(plan.addresses, e.localSubnets(), Options{}) {
-		// The boot connection reports its attempts itself, once per cause
-		// (runBoot): this one may last as long as the local network does.
-		report := slog.Warn
-		if keepsArmedOptions(parent) {
-			report = slog.Debug
-		}
+		report := connectionReport(ctx)
 		report("WireGuard configuration refused: a tunnel address lies in a local network")
 		return nil, errNetworkConflict
 	}
@@ -963,236 +836,38 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	if ipcErr != nil {
 		return nil, ipcErr
 	}
-	if ipcErr := e.replaceOptionsLocked(ctx, caller, opts); ipcErr != nil {
+	if ipcErr := e.replaceTunnelLocked(ctx, caller, WireGuard, opts, current != nil); ipcErr != nil {
 		return nil, ipcErr
 	}
-	// Leave OpenVPN and the previous WireGuard tunnel completely (tunnel,
-	// routes, DNS, endpoint exception) before any step that can fail: a
-	// failure must never leave a tunnel up without its routes, which would
-	// keep reporting fresh handshakes while the traffic leaves outside it.
-	e.stopOpenVPNLocked()
-	e.stopWireGuardLocked()
-	if recovering(parent) {
-		// The recovery replays the WireGuard cache: it stays for the next
-		// attempt, and for a reconnection asked by a client.
-		e.forgetReconnectLocked(OpenVPN)
-	} else if current == nil {
-		e.forgetReconnectLocked(WireGuard, OpenVPN)
-	}
-	e.state.Lock()
-	e.endpoints = nil
-	e.state.Unlock()
-	e.claimProtectionLocked(caller)
-	e.lowerToPreparedLocked(ctx)
-	if ipcErr := e.prepareLocked(ctx, caller, WireGuard, opts); ipcErr != nil {
+	server, ipcErr := e.wireGuardEndpointLocked(ctx, plan)
+	if ipcErr != nil {
 		return nil, ipcErr
 	}
-	// fail stops what this connection started and keeps the protection in
-	// its prepared phase, without the exception of the endpoint.
-	fail := func(ipcErr *ipc.Error) *ipc.Error {
+	tunnel, result, ipcErr := e.activateWireGuardLocked(ctx, caller.UID, args, plan, server, key, opts)
+	if ipcErr != nil {
+		// Stop every partial activation, including the Stealth reservation.
+		// Diagnose failed handshakes only once protection is prepared again.
 		e.stopWireGuardLocked()
 		e.state.Lock()
 		e.endpoints = nil
 		e.state.Unlock()
 		e.lowerToPreparedLocked(ctx)
-		return ipcErr
-	}
-	endpoints, err := resolveMarked(ctx, plan.host, e.cfg.Mark)
-	if err != nil || len(endpoints) == 0 {
-		if ctx.Err() != nil {
-			return nil, errTunnel
-		}
-		// In the prepared phase: a sign-in page may hold the network, and
-		// the reconnections the service makes reach no API that could tell.
-		// Then the name may not resolve because this computer is offline.
-		if portal := e.portalOr(ctx, nil); portal != nil {
-			return nil, portal
-		}
-		return nil, e.offlineOr(ctx, errEndpoint)
-	}
-	endpoint := endpoints[0]
-	if stealthPlan == nil && awgPlan == nil {
-		// The routing of the previous tunnel is gone: this is the network.
-		endpoint = routableEndpoint(endpoints, plan.port, e.cfg.Mark)
-	}
-	if plan.servesDNS(endpoint) {
-		if _, err := netip.ParseAddr(plan.host); err == nil {
-			// Given by address: no other answer will come.
-			slog.Warn("WireGuard configuration refused: a DNS server is the endpoint")
-			return nil, errInvalidConfig
-		}
-		// As for a tunnel address in a local network: the boot connection
-		// reports it once per cause (runBoot).
-		report := slog.Warn
-		if keepsArmedOptions(parent) {
-			report = slog.Debug
-		}
-		report("WireGuard configuration refused: the name of the endpoint resolves to a DNS server of the VPN")
-		return nil, errNetworkConflict
-	}
-	server := netip.AddrPortFrom(endpoint, plan.port)
-	// peer is where WireGuard sends its packets: the server, or the Stealth
-	// engine on the loopback, which carries them to the server.
-	peer, routeEndpoints, keepalive := server, []netip.AddrPort{server}, 25*time.Second
-	var stealthBase stealth.StartConfig
-	var firstTry *stealthTry
-	if stealthPlan == nil {
-		e.state.Lock()
-		e.endpoints = []firewall.Endpoint{{Addr: endpoint, Port: plan.port, Protocol: "udp"}}
-		e.state.Unlock()
-	} else {
-		// From the first entry again, whichever carried the last tunnel.
-		// The routes are looked up now that the previous tunnel and its
-		// routing are gone: through its table, an address family this
-		// network lacks would look routable.
-		*stealthPlan = stealthPlan.usable(e.cfg.Mark)
-		listen, reservation, err := stealthListen()
-		if err != nil {
-			slog.Error("no local port for the stealth engine", "error", err)
-			return nil, fail(errTunnel)
-		}
-		// No endpoint exception or UDP rule for the server: the engine marks
-		// every packet it sends.
-		peer, routeEndpoints, keepalive = listen, nil, stealthPlan.keepalive
-		stealthBase = stealth.StartConfig{Listen: listen, Destination: server, Mark: e.cfg.Mark, MaxConnections: stealthPlan.maxConnections}
-		e.state.Lock()
-		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation, entries: stealthPlan.entries()}
-		e.state.Unlock()
-	}
-	// Guarded before the interface holds them.
-	e.state.Lock()
-	e.tunnelAddrs = plan.hostAddresses()
-	e.state.Unlock()
-	if err := e.applyFirewall(ctx); err != nil {
-		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
-	}
-	if stealthPlan != nil {
-		// The port reservation cannot relay packets. Start listening only
-		// after nft has confirmed the guard against unmarked local senders.
-		// The first engine is up before WireGuard: the first handshake
-		// then goes through at once instead of after a retry.
-		if firstTry, err = e.startStealthLocked(ctx, stealthBase, stealthPlan.attempts[0], time.Time{}); err != nil {
-			if stealthPortLost(err) {
-				slog.Error("stealth engine cannot listen on its local port", "error", err)
-				return nil, fail(errTunnel)
-			}
-			slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(stealthPlan.attempts[0]), "error", err)...)
-		}
-	}
-
-	tunnelCfg := wg.Config{
-		PrivateKey:          key,
-		PeerPublicKey:       plan.peer,
-		Endpoint:            peer,
-		Addresses:           plan.addresses,
-		AllowedIPs:          plan.allowed,
-		Mark:                e.cfg.Mark,
-		PersistentKeepalive: keepalive,
-	}
-	if awgPlan != nil {
-		params := awgPlan.params
-		tunnelCfg.Amnezia, tunnelCfg.MTU, tunnelCfg.PersistentKeepalive = &params, awgPlan.mtu, awgPlan.keepalive
-	}
-	// A status sample may miss a failed transport entirely. Record the
-	// actual start in order, without the node, entry ID or endpoint.
-	if !keepsArmedOptions(parent) {
-		switch {
-		case stealthPlan != nil:
-			slog.Info("WireGuard attempt", "mode", "stealth",
-				"first_entry", stealthPlan.attempts[0].Entry.ID == args.Stealth.Entries[0].EntryID)
-		case awgPlan != nil:
-			slog.Info("WireGuard attempt", "mode", "amneziawg")
-		default:
-			slog.Info("WireGuard attempt", "mode", "wireguard")
-		}
-	}
-	tunnel, err := wg.Up(tunnelCfg)
-	if err != nil {
-		slog.Error("WireGuard interface not created", "amneziawg", awgPlan != nil, "error", err)
-		return nil, fail(errTunnel)
-	}
-	e.state.Lock()
-	e.wgTunnel = tunnel
-	e.wgConfirmed, e.localFaults, e.detoured = false, 0, false
-	e.wgAmnezia = tunnel.Amnezia
-	e.wgOwner = caller.UID
-	e.state.Unlock()
-
-	if err := e.applyRoutesLocked(wireGuardRoutes(plan, routeEndpoints, opts)); err != nil {
-		slog.Error("WireGuard routing failed", "error", err)
-		return nil, fail(errTunnel)
-	}
-	if err := e.promoteLocked(ctx, wg.InterfaceName, plan.hostAddresses(), plan.tunnelIPv6); err != nil {
-		return nil, fail(&ipc.Error{Code: "network_protection_failed", Message: "The network protection could not be enabled."})
-	}
-	if err := applyWireGuardDNS(e.dns, wg.InterfaceName, plan.dns); err != nil {
-		slog.Error("WireGuard DNS failed", "error", err)
-		// Its own code: another server or protocol would fail the same way.
-		return nil, fail(&ipc.Error{Code: "wireguard_dns_configuration_failed", Message: "The VPN DNS servers could not be configured."})
-	}
-	confirm := func(ctx context.Context) (bool, error) {
-		return waitInitialTraffic(ctx, tunnel.Kernel, initialTrafficReader(tunnel), plan.probeDNS)
-	}
-	var result *stealthResult
-	if stealthPlan == nil {
-		ready := e.waitHandshake(ctx, tunnel, plan.handshakeProbe())
-		if ready {
-			ready, err = confirm(ctx)
-			if err != nil {
-				return nil, fail(errTunnel)
-			}
-		} else if _, err := tunnel.Stats(); err != nil {
-			return nil, fail(errTunnel)
-		}
-		if !ready {
-			if ctx.Err() != nil {
-				return nil, fail(errTunnel)
-			}
-			// Back in the prepared phase: a sign-in page may hold the
-			// network, or the clock may be wrong (contract C8).
-			return nil, e.handshakeFailure(ctx, caller.UID, fail(errHandshake))
-		}
-	} else {
-		probe := plan.handshakeProbe()
-		watch := handshakeWatch{
-			last: func() time.Time {
-				stats, err := tunnel.Stats()
-				if err != nil {
-					return time.Time{}
-				}
-				return stats.LastHandshake
-			},
-			probe:   func() { sendHandshakeProbe(probe) },
-			confirm: confirm,
-			restart: func() error { return tunnel.RestartPeer(tunnelCfg) },
-		}
-		attempt, err := e.runStealthAttemptsLocked(ctx, *stealthPlan, stealthBase, firstTry, watch)
-		if err != nil {
-			// A lost local port stops the tunnel at once: its endpoint must
-			// not stay on a socket the service does not own.
-			if ctx.Err() != nil || !errors.Is(err, errStealthNoHandshake) {
-				if err == errStealthExpired {
-					return nil, fail(errStealthExpired)
-				}
-				return nil, fail(errTunnel)
-			}
-			// Back in the prepared phase, as after a handshake timeout.
-			fail(nil)
+		switch ipcErr {
+		case errHandshake:
+			return nil, e.handshakeFailure(ctx, caller.UID, errHandshake)
+		case errStealthFailed:
 			return nil, e.stealthFailure(ctx, caller.UID)
+		default:
+			return nil, ipcErr
 		}
-		result = &stealthResult{EntryID: attempt.Entry.ID, Transport: attempt.Transport.Type}
 	}
+
 	public, _ := id.PublicKey()
 	if current != nil || keepsArmedOptions(parent) {
 		args = e.savedEntries(caller.UID, id.AccountID, args)
 	}
 	e.wireGuardConnectedLocked(&wgReconnectCache{uid: caller.UID, account: id.AccountID, publicKey: public, args: args, opts: opts})
-	if current == nil && !keepsArmedOptions(parent) {
-		e.deviceAtLocked(caller.UID, args.LocationID)
-	}
-	if !keepsArmedOptions(parent) {
-		e.clientConnectedLocked()
-	}
+	e.recordConnectionLocked(ctx, caller.UID, args.LocationID, current != nil)
 	if err := e.saveLastWireGuard(caller.UID, args, opts); err != nil {
 		slog.Warn("WireGuard resumption state not saved", "error", err)
 	}
@@ -1202,6 +877,254 @@ func (e *Engine) connectWireGuardVia(parent context.Context, caller ipc.Caller, 
 	}
 	e.announceConnected(ctx, caller)
 	return result, nil
+}
+
+// profilePlan validates the stored profile for both boot and manual use.
+// Stealth entries are checked separately so callers can report expiration.
+func (args wgConnectArgs) profilePlan() (wgPlan, bool) {
+	plan, ok := args.plan()
+	if !ok || args.AmneziaWG == nil {
+		return plan, ok
+	}
+	ap, ok := args.AmneziaWG.plan()
+	if !ok || args.Stealth != nil || !amneziaTunnelPlan(plan) {
+		return wgPlan{}, false
+	}
+	plan.amnezia = &ap
+	return plan, true
+}
+
+// connectionPlan adapts a profile to this attempt before taking the engine lock.
+func (args wgConnectArgs) connectionPlan() (wgPlan, *ipc.Error) {
+	plan, ok := args.profilePlan()
+	if !ok {
+		return wgPlan{}, errInvalidConfig
+	}
+	if args.Stealth != nil {
+		sp, ok := args.Stealth.plan()
+		if !ok {
+			return wgPlan{}, errInvalidConfig
+		}
+		// Checked at every connection: a reconnection, the boot connection
+		// and a resume replay entries that may have expired since.
+		if sp.expired(stealthNow()) {
+			return wgPlan{}, errStealthExpired
+		}
+		plan.stealth = &sp
+	}
+	if !ipv6Enabled() && slices.ContainsFunc(plan.addresses, func(p netip.Prefix) bool { return p.Addr().Is6() }) {
+		slog.Warn("IPv6 is disabled on this computer; WireGuard connects over IPv4 only")
+		if plan, ok = plan.withoutIPv6(); !ok {
+			slog.Warn("WireGuard configuration refused: IPv6 is disabled and it has no IPv4 address")
+			return wgPlan{}, errInvalidConfig
+		}
+	}
+	return plan, nil
+}
+
+// wireGuardEndpointLocked resolves the endpoint after the previous tunnel's
+// routing is gone and before opening any exception for the new server.
+func (e *Engine) wireGuardEndpointLocked(ctx context.Context, plan wgPlan) (netip.AddrPort, *ipc.Error) {
+	endpoints, err := resolveMarked(ctx, plan.host, e.cfg.Mark)
+	if err != nil || len(endpoints) == 0 {
+		if ctx.Err() != nil {
+			return netip.AddrPort{}, errTunnel
+		}
+		// In the prepared phase: a sign-in page may hold the network, and
+		// the reconnections the service makes reach no API that could tell.
+		// Then the name may not resolve because this computer is offline.
+		if portal := e.portalOr(ctx, nil); portal != nil {
+			return netip.AddrPort{}, portal
+		}
+		return netip.AddrPort{}, e.offlineOr(ctx, errEndpoint)
+	}
+	endpoint := endpoints[0]
+	if plan.stealth == nil && plan.amnezia == nil {
+		// The routing of the previous tunnel is gone: this is the network.
+		endpoint = routableEndpoint(endpoints, plan.port, e.cfg.Mark)
+	}
+	if plan.servesDNS(endpoint) {
+		if _, err := netip.ParseAddr(plan.host); err == nil {
+			// Given by address: no other answer will come.
+			slog.Warn("WireGuard configuration refused: a DNS server is the endpoint")
+			return netip.AddrPort{}, errInvalidConfig
+		}
+		report := connectionReport(ctx)
+		report("WireGuard configuration refused: the name of the endpoint resolves to a DNS server of the VPN")
+		return netip.AddrPort{}, errNetworkConflict
+	}
+	return netip.AddrPortFrom(endpoint, plan.port), nil
+}
+
+// activateWireGuardLocked owns transport setup through traffic confirmation.
+// Any error returns to a single rollback in connectWireGuardVia.
+func (e *Engine) activateWireGuardLocked(ctx context.Context, uid uint32, args wgConnectArgs, plan wgPlan, server netip.AddrPort, key wgtypes.Key, opts Options) (*wg.Tunnel, *stealthResult, *ipc.Error) {
+	if plan.stealth != nil {
+		// Start at the first entry again. Only now, without the previous
+		// tunnel's routes, can we tell which addresses are reachable.
+		usable := plan.stealth.usable(e.cfg.Mark)
+		plan.stealth = &usable
+	}
+	transport, failure := e.prepareWireGuardTransportLocked(ctx, plan, server)
+	if failure != nil {
+		return nil, nil, failure
+	}
+	tunnelCfg := wg.Config{
+		PrivateKey:          key,
+		PeerPublicKey:       plan.peer,
+		Endpoint:            transport.peer,
+		Addresses:           plan.addresses,
+		AllowedIPs:          plan.allowed,
+		Mark:                e.cfg.Mark,
+		PersistentKeepalive: transport.keepalive,
+	}
+	if plan.amnezia != nil {
+		params := plan.amnezia.params
+		tunnelCfg.Amnezia, tunnelCfg.MTU, tunnelCfg.PersistentKeepalive = &params, plan.amnezia.mtu, plan.amnezia.keepalive
+	}
+	// A status sample may miss a failed transport entirely. Record the
+	// actual start in order, without the node, entry ID or endpoint.
+	if !keepsArmedOptions(ctx) {
+		switch {
+		case plan.stealth != nil:
+			slog.Info("WireGuard attempt", "mode", "stealth",
+				"first_entry", plan.stealth.attempts[0].Entry.ID == args.Stealth.Entries[0].EntryID)
+		case plan.amnezia != nil:
+			slog.Info("WireGuard attempt", "mode", "amneziawg")
+		default:
+			slog.Info("WireGuard attempt", "mode", "wireguard")
+		}
+	}
+	tunnel, err := wg.Up(tunnelCfg)
+	if err != nil {
+		slog.Error("WireGuard interface not created", "amneziawg", plan.amnezia != nil, "error", err)
+		return nil, nil, errTunnel
+	}
+	e.state.Lock()
+	e.wgTunnel = tunnel
+	e.wgConfirmed, e.localFaults, e.detoured = false, 0, false
+	e.wgAmnezia = tunnel.Amnezia
+	e.wgOwner = uid
+	e.state.Unlock()
+
+	if err := e.applyRoutesLocked(wireGuardRoutes(plan, transport.endpoints, opts)); err != nil {
+		slog.Error("WireGuard routing failed", "error", err)
+		return nil, nil, errTunnel
+	}
+	if err := e.promoteLocked(ctx, wg.InterfaceName, plan.hostAddresses(), plan.tunnelIPv6); err != nil {
+		return nil, nil, errEnableProtection
+	}
+	if err := applyWireGuardDNS(e.dns, wg.InterfaceName, plan.dns); err != nil {
+		slog.Error("WireGuard DNS failed", "error", err)
+		// Its own code: another server or protocol would fail the same way.
+		return nil, nil, &ipc.Error{Code: "wireguard_dns_configuration_failed", Message: "The VPN DNS servers could not be configured."}
+	}
+	result, failure := e.confirmWireGuardLocked(ctx, plan, transport, tunnel, tunnelCfg)
+	return tunnel, result, failure
+}
+
+// wgTransport is the path to the server. With Stealth, the peer is a local
+// listener and the marked transport needs no direct route to the server.
+type wgTransport struct {
+	peer      netip.AddrPort
+	endpoints []netip.AddrPort
+	keepalive time.Duration
+	base      stealth.StartConfig
+	first     *stealthTry
+}
+
+func (e *Engine) prepareWireGuardTransportLocked(ctx context.Context, plan wgPlan, server netip.AddrPort) (wgTransport, *ipc.Error) {
+	transport := wgTransport{peer: server, endpoints: []netip.AddrPort{server}, keepalive: 25 * time.Second}
+	if plan.stealth == nil {
+		e.state.Lock()
+		e.endpoints = []firewall.Endpoint{{Addr: server.Addr(), Port: plan.port, Protocol: "udp"}}
+		e.state.Unlock()
+	} else {
+		listen, reservation, err := stealthListen()
+		if err != nil {
+			slog.Error("no local port for the stealth engine", "error", err)
+			return wgTransport{}, errTunnel
+		}
+		// No endpoint exception or UDP rule for the server: the engine marks
+		// every packet it sends.
+		transport.peer, transport.endpoints, transport.keepalive = listen, nil, plan.stealth.keepalive
+		transport.base = stealth.StartConfig{Listen: listen, Destination: server, Mark: e.cfg.Mark, MaxConnections: plan.stealth.maxConnections}
+		e.state.Lock()
+		e.wgStealth = &stealthTunnel{listen: listen, reservation: reservation, entries: plan.stealth.entries()}
+		e.state.Unlock()
+	}
+	// Guarded before the interface holds them.
+	e.state.Lock()
+	e.tunnelAddrs = plan.hostAddresses()
+	e.state.Unlock()
+	if err := e.applyFirewall(ctx); err != nil {
+		return wgTransport{}, errEnableProtection
+	}
+	if plan.stealth != nil {
+		// The port reservation cannot relay packets. Start listening only
+		// after nft has confirmed the guard against unmarked local senders.
+		// The first engine is up before WireGuard: the first handshake
+		// then goes through at once instead of after a retry.
+		first, err := e.startStealthLocked(ctx, transport.base, plan.stealth.attempts[0], time.Time{})
+		transport.first = first
+		if err != nil {
+			if stealthPortLost(err) {
+				slog.Error("stealth engine cannot listen on its local port", "error", err)
+				return wgTransport{}, errTunnel
+			}
+			slog.Warn("stealth attempt failed: engine not started", append(stealthAttemptAttrs(plan.stealth.attempts[0]), "error", err)...)
+		}
+	}
+	return transport, nil
+}
+
+func (e *Engine) confirmWireGuardLocked(ctx context.Context, plan wgPlan, transport wgTransport, tunnel *wg.Tunnel, tunnelCfg wg.Config) (*stealthResult, *ipc.Error) {
+	confirm := func(ctx context.Context) (bool, error) {
+		return waitInitialTraffic(ctx, tunnel.Kernel, initialTrafficReader(tunnel), plan.probeDNS)
+	}
+	if plan.stealth == nil {
+		if e.waitHandshake(ctx, tunnel, plan.handshakeProbe()) {
+			ready, err := confirm(ctx)
+			if err != nil {
+				return nil, errTunnel
+			}
+			if ready {
+				return nil, nil
+			}
+		} else if _, err := tunnel.Stats(); err != nil {
+			return nil, errTunnel
+		}
+		if ctx.Err() != nil {
+			return nil, errTunnel
+		}
+		return nil, errHandshake
+	}
+
+	probe := plan.handshakeProbe()
+	watch := handshakeWatch{
+		last: func() time.Time {
+			stats, err := tunnel.Stats()
+			if err != nil {
+				return time.Time{}
+			}
+			return stats.LastHandshake
+		},
+		probe:   func() { sendHandshakeProbe(probe) },
+		confirm: confirm,
+		restart: func() error { return tunnel.RestartPeer(tunnelCfg) },
+	}
+	attempt, err := e.runStealthAttemptsLocked(ctx, *plan.stealth, transport.base, transport.first, watch)
+	if err == nil {
+		return &stealthResult{EntryID: attempt.Entry.ID, Transport: attempt.Transport.Type}, nil
+	}
+	// A lost local port stops the tunnel immediately, without a new attempt.
+	if ctx.Err() == nil && errors.Is(err, errStealthNoHandshake) {
+		return nil, errStealthFailed
+	}
+	if err == errStealthExpired {
+		return nil, errStealthExpired
+	}
+	return nil, errTunnel
 }
 
 // waitHandshake sends traffic into the tunnel until the first handshake.
@@ -1443,44 +1366,6 @@ func (e *Engine) wireGuardConnectedLocked(cache *wgReconnectCache) {
 	e.wgResumeLast = false
 	e.tunnelLost = false
 	e.state.Unlock()
-}
-
-// clientConnectedLocked follows a connection of either protocol that a client
-// asked for, not one the service made by itself: the earlier commands are
-// superseded, and the last disconnect no longer holds.
-func (e *Engine) clientConnectedLocked() {
-	e.attempts.Add(1)
-	e.forgetStopLocked()
-}
-
-// forgetReconnectLocked drops the reconnection caches of protocols once the
-// tunnels they describe were stopped by a newer request: a new connection
-// (not a reconnection, which replays the cache and keeps it for its next
-// attempt) or a suspension for a migration. Until a connection succeeds, a
-// reconnection then resumes nothing instead of the configuration that was
-// left, on another server or without the disguise the newer request asked
-// for (as setWireGuardResumeLocked does for wireguard-last.json). The engine
-// lock is held.
-func (e *Engine) forgetReconnectLocked(protocols ...Protocol) {
-	e.state.Lock()
-	defer e.state.Unlock()
-	for _, protocol := range protocols {
-		if protocol == WireGuard {
-			e.wgReconnect = nil
-		} else {
-			e.ovpnReconnect = nil
-		}
-	}
-}
-
-// connectedSince reports whether a connection of either protocol succeeded
-// since connections was seen. Only a connection holding the engine lock
-// changes the count, so the answer given to a caller holding that lock does
-// not change until it lets go.
-func (e *Engine) connectedSince(seen uint64) bool {
-	e.state.RLock()
-	defer e.state.RUnlock()
-	return e.connections != seen
 }
 
 // setWireGuardResumeLocked records whether a *subsequent* service may

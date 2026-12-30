@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/core/diagnostics_models.dart';
 import 'package:fuzevpn_linux/core/platform_features.dart';
 
+import 'support/controller_sources.dart';
 import 'support/linux_report_contract.dart';
 
 /// Every word written in the sources of the reports, and the codes of the
@@ -13,15 +14,23 @@ import 'support/linux_report_contract.dart';
 Set<String> _candidates() {
   final literal = RegExp('[\'"]([A-Za-z0-9_.-]+)[\'"]');
   return {
-    for (final path in [
-      'lib/core/diagnostics_models.dart',
-      'lib/core/diagnostics_support.dart',
-      'lib/core/linux_diagnostics.dart',
-      'lib/diagnostic_integration.dart',
-      'lib/app_controller.dart',
+    for (final source in [
+      for (final path in [
+        'lib/core/account_session.dart',
+        'lib/core/browser_sign_in.dart',
+        'lib/core/diagnostic_checks.dart',
+        'lib/core/diagnostics_models.dart',
+        'lib/core/diagnostics_support.dart',
+        'lib/core/experience_preferences.dart',
+        'lib/core/linux_diagnostics.dart',
+        'lib/core/migration_polling.dart',
+        'lib/core/native_protection.dart',
+        'lib/core/service_status.dart',
+      ])
+        File(path).readAsStringSync(),
+      ...controllerSources(),
     ])
-      for (final match in literal.allMatches(File(path).readAsStringSync()))
-        match.group(1)!,
+      for (final match in literal.allMatches(source)) match.group(1)!,
     for (final package in ['engine', 'ipc', 'ovpn'])
       for (final file in Directory('daemon/internal/$package').listSync())
         if (file is File &&

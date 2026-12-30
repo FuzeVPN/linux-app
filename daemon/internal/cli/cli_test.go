@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/api"
@@ -81,5 +82,25 @@ func TestMatchLocation(t *testing.T) {
 	}
 	if got, _ := matchLocation(locations, "frank", only("frankfurt-02")); got.ID != "frankfurt-02" {
 		t.Errorf("frank: got %q", got.ID)
+	}
+}
+
+func BenchmarkMatchLocation(b *testing.B) {
+	locations := make([]api.Location, 500)
+	for i := range locations {
+		locations[i] = api.Location{
+			ID: fmt.Sprintf("paris-%03d", i), City: "Paris", CountryCode: "FR", DisplayName: "Paris",
+		}
+	}
+	usable := func(l api.Location) bool { return l.ID == "paris-499" }
+	for _, query := range []string{"paris-499", "fr", "pari"} {
+		b.Run(query, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, ok := matchLocation(locations, query, usable); !ok || !usable(got) {
+					b.Fatalf("unexpected match for %q: %q", query, got.ID)
+				}
+			}
+		})
 	}
 }

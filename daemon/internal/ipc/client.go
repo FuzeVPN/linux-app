@@ -3,7 +3,6 @@
 package ipc
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,8 +50,7 @@ func (c Client) Call(ctx context.Context, channel, method string, args any, out 
 	if _, err := conn.Write(append(request, '\n')); err != nil {
 		return Errorf("broker_write_failed", "request not delivered")
 	}
-	reader := bufio.NewReaderSize(conn, 64*1024)
-	line, err := readLine(reader, MaxMessageBytes)
+	line, err := readLine(conn, MaxMessageBytes)
 	if err != nil {
 		// The deadline of the connection may end the read before the timer of
 		// the context, set for the same instant, has fired.

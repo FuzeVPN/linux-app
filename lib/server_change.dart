@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 part of 'app_controller.dart';
 
-/// What carries a WireGuard tunnel.
-typedef _WireGuardTransport = ({bool stealth, bool amneziaWg});
-
 /// A change of server from the tunnel in place: what the user is asked to
 /// confirm, then what puts the former server back if the API refuses the new
 /// one. Both ways to move a device use it. A connection that has to move the
@@ -20,8 +17,7 @@ class _ServerChange {
     required this.epoch,
     required this.migration,
     required this.source,
-    required this.stealth,
-    required this.amneziaWg,
+    required this.transport,
   });
 
   final String targetId;
@@ -35,8 +31,7 @@ class _ServerChange {
   /// city is worked out again right before that tunnel is stopped.
   final VpnProtocol? protocol;
   Location? source;
-  final bool stealth;
-  final bool amneziaWg;
+  final WireGuardTransport transport;
 
   /// The confirmation is for a change under this choice: one made elsewhere
   /// meanwhile (`fuzevpn set protocol`) withdraws it.
@@ -142,7 +137,6 @@ extension _ServerChanges on AppController {
       return false;
     }
     await _startDeviceConnection(
-      identityWasReset: false,
       skipLocationMigrationCheck: true,
       forcedProtocol: protocolPreference == VpnProtocolPreference.automatic
           ? null
@@ -361,15 +355,16 @@ extension _ServerChanges on AppController {
     }
     final issue = deviceEnrollmentIssue;
     final reason = locationMigrationError ?? _refusedChangeReason(issue);
-    _connectionTargetLocation =
-        locations.where((item) => item.id == source.id).firstOrNull ?? source;
+    _connectionStateMachine.retarget(
+      operationId,
+      locations.where((item) => item.id == source.id).firstOrNull ?? source,
+    );
     if (!_transitionConnection(operationId, VpnStatus.preparing)) return;
     await _startDeviceConnection(
-      identityWasReset: false,
       // Never a second change: this one only takes the former tunnel back.
       skipLocationMigrationCheck: true,
       forcedProtocol: change.protocol,
-      restored: (stealth: change.stealth, amneziaWg: change.amneziaWg),
+      restored: change.transport,
       operationId: operationId,
     );
     if (!_acceptConnectionOperation(operationId)) return;
@@ -394,12 +389,7 @@ extension _ServerChanges on AppController {
         _trackedMigration ??
         await _safe<StoredLocationMigration?>(_store.locationMigration());
     if (!_acceptConnectionOperation(operationId)) return true;
-    if (marker == null ||
-        currentDeviceId == null ||
-        marker.userId != profile?.userId ||
-        marker.deviceId != currentDeviceId) {
-      return false;
-    }
+    if (!_matchesDevice(marker)) return false;
     await _resumeStoredLocationMigration(
       operationId: operationId,
       stored: marker,

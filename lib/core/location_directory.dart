@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'models.dart';
 import 'platform_features.dart';
+import 'transport_policy.dart';
 
 /// A country and its currently published locations, in catalogue order.
 class CountryLocationGroup {
@@ -39,27 +40,22 @@ List<CountryLocationGroup> buildLocationDirectory(
 
   return List.unmodifiable(
     countryLocations.entries.map((country) {
-      final cityLocations = <String, List<Location>>{};
-      final cityLabels = <String, String>{};
+      final cities = <String, ({String label, List<Location> servers})>{};
       for (final location in country.value) {
-        final trimmedCity = location.city.trim();
-        final city = trimmedCity.isEmpty
-            ? location.displayName.trim()
-            : trimmedCity;
-        final cityKey = city.toLowerCase();
-        cityLabels.putIfAbsent(cityKey, () => city);
-        (cityLocations[cityKey] ??= []).add(location);
+        final city = location.city.trim();
+        final label = city.isEmpty ? location.displayName.trim() : city;
+        final group = cities[label.toLowerCase()] ??= (
+          label: label,
+          servers: [],
+        );
+        group.servers.add(location);
       }
       return CountryLocationGroup(
         countryCode: country.key,
-        cities: cityLocations.entries
-            .map(
-              (city) => CityLocationGroup(
-                city: cityLabels[city.key]!,
-                locations: city.value,
-              ),
-            )
-            .toList(),
+        cities: [
+          for (final city in cities.values)
+            CityLocationGroup(city: city.label, locations: city.servers),
+        ],
         locations: country.value,
       );
     }),
@@ -85,45 +81,10 @@ Location? preferredLocationForGroup(
   required bool openVpnRuntimeAvailable,
   Set<String>? stealthLocationIds,
   Set<String>? amneziaWgLocationIds,
-}) {
-  bool supportsPreference(Location location) => switch (protocolPreference) {
-    VpnProtocolPreference.automatic when PlatformFeatures.isLinux =>
-      location.supportedProtocols.contains(VpnProtocol.wireGuard) ||
-          location.offersAmneziaWg(amneziaWgLocationIds),
-    VpnProtocolPreference.automatic =>
-      location.supportedProtocols.contains(VpnProtocol.wireGuard) ||
-          (openVpnRuntimeAvailable &&
-              location.supportedProtocols.contains(VpnProtocol.openVpn)),
-    VpnProtocolPreference.wireGuard => location.supportedProtocols.contains(
-      VpnProtocol.wireGuard,
-    ),
-    VpnProtocolPreference.openVpn =>
-      openVpnRuntimeAvailable &&
-          location.supportedProtocols.contains(VpnProtocol.openVpn),
-    VpnProtocolPreference.stealth =>
-      location.supportedProtocols.contains(VpnProtocol.wireGuard) &&
-          (stealthLocationIds?.contains(location.id) ?? true),
-    VpnProtocolPreference.amneziaWg => location.offersAmneziaWg(
-      amneziaWgLocationIds,
-    ),
-  };
-
-  if (selectedLocationId != null) {
-    for (final location in orderedCandidates) {
-      if (location.id == selectedLocationId && supportsPreference(location)) {
-        return location;
-      }
-    }
-  }
-  if (protocolPreference == VpnProtocolPreference.automatic) {
-    for (final location in orderedCandidates) {
-      if (location.supportedProtocols.contains(VpnProtocol.wireGuard)) {
-        return location;
-      }
-    }
-  }
-  for (final location in orderedCandidates) {
-    if (supportsPreference(location)) return location;
-  }
-  return null;
-}
+}) => TransportPolicy(
+  preference: protocolPreference,
+  linux: PlatformFeatures.isLinux,
+  openVpnRuntimeAvailable: openVpnRuntimeAvailable,
+  stealthLocationIds: stealthLocationIds,
+  amneziaWgLocationIds: amneziaWgLocationIds,
+).preferredLocation(orderedCandidates, selectedId: selectedLocationId);

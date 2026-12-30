@@ -257,7 +257,7 @@ extension _PrepareProtocols on AppController {
       !isLocationMigrationActive &&
       _trackedMigration == null &&
       !_amneziaWgHintReadPending &&
-      _unsavedDeviceId == null &&
+      !_binding.unsaved &&
       (vpnStatus == VpnStatus.disconnected ||
           vpnStatus == VpnStatus.connected) &&
       (subscription?.hasAccess ?? true);
@@ -439,14 +439,14 @@ extension _PrepareProtocols on AppController {
   ) async {
     final id = currentDeviceId;
     final epoch = _sessionEpoch;
-    final binding = _deviceBindingEpoch;
+    final binding = _binding;
     if (id == null) {
       if (await _store.amneziaWgDeviceId() != null) return;
       final removed = await _deviceRemovalKept();
       if (removed == true && current()) _noticeDeviceRemoved();
       if (removed != false) return;
     }
-    if (!current() || binding != _deviceBindingEpoch) return;
+    if (!current() || binding != _binding) return;
     final key = await _wireguard.publicKeyForPreparation(
       accountId: owner,
       amneziaWg: false,
@@ -454,61 +454,48 @@ extension _PrepareProtocols on AppController {
     );
     final name = id == null ? await _deviceName() : null;
     final token = await _preparationToken(id, target.id);
-    if (token == null || !current() || binding != _deviceBindingEpoch) return;
+    if (token == null || !current() || binding != _binding) return;
     if (id != null) {
       if (!await _deviceIsIn(target, token: token, deviceId: id) ||
           await _preparationToken(id, target.id) != token ||
           !current() ||
-          binding != _deviceBindingEpoch) {
+          binding != _binding) {
         return;
       }
     }
     final dual =
         target.supportsIpv6 &&
         (id == null || _currentDevice?.hasWireGuardProfile == false);
-    Future<DeviceConfiguration?> request(bool dualStack) async {
-      if (id != null) {
-        return _api.attachWireGuardProfile(
-          token: token,
-          deviceId: id,
-          publicKey: key,
-          ipFamilies: dualStack ? dualStackIpFamilies : null,
-        );
-      }
-      final placed = await _placeDevice(
-        target,
-        () => _api.registerDevice(
-          token: token,
-          name: name!,
-          publicKey: key,
-          locationId: target.id,
-          ipFamilies: dualStack ? dualStackIpFamilies : null,
-        ),
-        current: () => current() && binding == _deviceBindingEpoch,
-      );
-      return placed?.answer;
-    }
+    Future<({DeviceConfiguration answer, int doubts})?> request(
+      bool dualStack,
+    ) => _requestWireGuardProfile(
+      token: token,
+      target: target,
+      publicKey: key,
+      attachTo: id,
+      name: name,
+      dual: dualStack,
+      current: () => current() && binding == _binding,
+    );
 
     DeviceConfiguration? configuration;
     try {
-      configuration = await request(dual);
+      configuration = (await request(dual))?.answer;
     } on ApiException catch (error) {
       if (!dual ||
-          error.statusCode != HttpStatus.serviceUnavailable ||
-          error.errorCode != 'ipv6_unavailable' ||
-          (error.retryAfterSeconds ?? 0) > 0 ||
+          !error.canRetryWithIpv4 ||
           await _preparationToken(id, target.id) != token ||
           !current() ||
-          binding != _deviceBindingEpoch) {
+          binding != _binding) {
         rethrow;
       }
-      configuration = await request(false);
+      configuration = (await request(false))?.answer;
     }
     if (configuration == null) return;
     final deviceId = configuration.deviceId;
     bool sameOwner() =>
         _isCurrentSession(epoch, owner) &&
-        binding == _deviceBindingEpoch &&
+        binding == _binding &&
         !_isRevokingCurrentDevice;
     if (!sameOwner() || deviceId.isEmpty || (id != null && id != deviceId)) {
       return;
@@ -537,7 +524,7 @@ extension _PrepareProtocols on AppController {
       } catch (_) {
         if (sameOwner()) {
           currentDeviceId = deviceId;
-          _unsavedDeviceId = deviceId;
+          _binding.unsaved = true;
           realDeviceLocation = target;
         }
         rethrow;

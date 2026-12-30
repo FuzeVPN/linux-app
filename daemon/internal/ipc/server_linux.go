@@ -330,8 +330,7 @@ func (s *Server) serveConn(ctx context.Context, conn *net.UnixConn) {
 	// Serve waits for every connection before it returns: one that has sent
 	// no request yet must not hold the stop of the service until its deadline.
 	stopReading := context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Now()) })
-	reader := bufio.NewReaderSize(conn, 64*1024)
-	line, err := readLine(reader, MaxMessageBytes)
+	line, err := readLine(conn, MaxMessageBytes)
 	stopReading()
 	if err != nil {
 		if ctx.Err() != nil {

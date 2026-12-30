@@ -283,6 +283,53 @@ void main() {
       o.close();
     });
 
+    for (final event in [
+      ServiceTunnelEvent.connectedElsewhere,
+      ServiceTunnelEvent.disconnectedElsewhere,
+    ]) {
+      testWidgets('a late online probe cannot take over after $event', (
+        tester,
+      ) async {
+        final o = _Loss(tester, protocol: 'auto');
+        o.service.stealthEngine = o.server.stealthOffered = true;
+        await o.connected();
+        await o.run(o.app.refreshStealthAvailability());
+        o.unreachable();
+        await o.lost(serviceTries: true);
+        final gate = Completer<void>();
+        var probing = false;
+        o.service
+          ..networkGate = gate
+          ..onCall = (method) {
+            if (method == 'connectivity') probing = true;
+          };
+        await o.pass(const Duration(seconds: 65));
+        expect(probing, isTrue);
+        o.expectNoCommand();
+
+        final otherOwner = event == ServiceTunnelEvent.connectedElsewhere;
+        o.service.generation++;
+        if (otherOwner) {
+          o.heldByAnotherAccount();
+        } else {
+          o.service
+            ..reconnecting = false
+            ..protection = null
+            ..stopped = true;
+        }
+        await o.announce(event);
+        o.reachable();
+        gate.complete();
+        await o.pass(_minute * 2);
+        o.expectNoCommand();
+        expect(o.app.runtimeOwnedByAnotherUser, otherOwner);
+        expect(o.app.tunnelLocationId, isNull);
+        expect(o.service.tunnel, otherOwner ? 'wireguard' : null);
+        if (!otherOwner) expect(o.app.vpnStatus, VpnStatus.disconnected);
+        o.close();
+      });
+    }
+
     for (final (description, change) in <(String, void Function(_Loss))>[
       (
         'another city was chosen',
@@ -675,6 +722,48 @@ void main() {
   });
 
   group('the network changes while the tunnel is up:', () {
+    for (final (change, protocol) in [
+      ('another owner', VpnProtocol.wireGuard),
+      ('another protocol', VpnProtocol.openVpn),
+    ]) {
+      for (final read in [1, 2]) {
+        testWidgets('resume discovers $change on status read $read', (
+          tester,
+        ) async {
+          final o = _Loss(tester);
+          await o.connected();
+          final seen = <VpnStatus>{};
+          o.app.addListener(() => seen.add(o.app.vpnStatus));
+          await o.computer.connectivity(
+            o.app,
+            WindowsConnectivityEvent.systemResumed,
+          );
+          final otherOwner = protocol == VpnProtocol.wireGuard;
+          var reads = 0;
+          o.service.onStatus = () {
+            if (++reads != read) return;
+            if (otherOwner) {
+              o.heldByAnotherAccount();
+            } else {
+              o.service
+                ..connected('openvpn')
+                ..transport = null;
+            }
+          };
+          // After the resume timer, before the next periodic health check.
+          await o.pass(const Duration(seconds: 3));
+          o.expectNoCommand();
+          // Only the first observation precedes the local command.
+          if (read == 1) expect(seen, {VpnStatus.connected});
+          expect(o.app.vpnStatus, VpnStatus.connected);
+          expect(o.app.activeProtocol, protocol);
+          expect(o.app.runtimeOwnedByAnotherUser, otherOwner);
+          expect(o.app.tunnelLocationId, isNull);
+          o.close();
+        });
+      }
+    }
+
     for (final (name, event) in [
       ('network', WindowsConnectivityEvent.networkAvailable),
       ('resume', WindowsConnectivityEvent.systemResumed),

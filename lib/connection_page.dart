@@ -722,13 +722,16 @@ class _ConnectionSummary extends StatefulWidget {
 }
 
 class _ConnectionSummaryState extends State<_ConnectionSummary> {
-  late final _VisibleSeconds _seconds;
+  _VisibleSeconds? _seconds;
   TrafficStatistics? _traffic;
   bool _trafficReading = false;
 
   @override
   void initState() {
     super.initState();
+    // The summary's key changes on connection and disconnection. Leave no
+    // periodic timer running while there is no tunnel to sample.
+    if (widget.controller.vpnStatus != VpnStatus.connected) return;
     _seconds = _VisibleSeconds((second) {
       // Counters are read every 2 seconds, only while this page shows a
       // connected tunnel. The connection time counts in _ConnectionDuration:
@@ -738,12 +741,12 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
   }
 
   // What the page shows of the counters, null when it shows none.
-  (String, String)? _trafficLabels(TrafficStatistics? traffic) {
+  ({String received, String sent})? _trafficLabels(TrafficStatistics? traffic) {
     if (traffic == null) return null;
     final locale = Localizations.localeOf(context);
     return (
-      formatByteCount(traffic.received, locale, context.tr),
-      formatByteCount(traffic.sent, locale, context.tr),
+      received: formatByteCount(traffic.received, locale, context.tr),
+      sent: formatByteCount(traffic.sent, locale, context.tr),
     );
   }
 
@@ -761,7 +764,9 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
           controller.vpnStatus != VpnStatus.connected) {
         return;
       }
-      // Counters that read the same need no new frame.
+      // Avoid formatting unchanged samples. Different counts can also round
+      // to the same labels, but keep the latest values for a locale change.
+      if (traffic == _traffic) return;
       if (_trafficLabels(traffic) == _trafficLabels(_traffic)) {
         _traffic = traffic;
         return;
@@ -774,7 +779,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
 
   @override
   void dispose() {
-    _seconds.dispose();
+    _seconds?.dispose();
     super.dispose();
   }
 
@@ -806,7 +811,7 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
             VpnProtocolPreference.stealth => stealthName,
             VpnProtocolPreference.amneziaWg => 'AmneziaWG',
           };
-    final traffic = connected ? _traffic : null;
+    final traffic = connected ? _trafficLabels(_traffic) : null;
     final locationInfo = Row(
       children: [
         Container(
@@ -920,21 +925,13 @@ class _ConnectionSummaryState extends State<_ConnectionSummary> {
                   key: const ValueKey('connection-traffic-received'),
                   icon: Icons.arrow_downward_rounded,
                   label: context.tr('Reçu'),
-                  value: formatByteCount(
-                    traffic.received,
-                    Localizations.localeOf(context),
-                    context.tr,
-                  ),
+                  value: traffic.received,
                 ),
                 _ConnectionDetail(
                   key: const ValueKey('connection-traffic-sent'),
                   icon: Icons.arrow_upward_rounded,
                   label: context.tr('Envoyé'),
-                  value: formatByteCount(
-                    traffic.sent,
-                    Localizations.localeOf(context),
-                    context.tr,
-                  ),
+                  value: traffic.sent,
                 ),
               ],
             ],

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/FuzeVPN/linux-app/daemon/internal/ipc"
 	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
@@ -177,12 +178,16 @@ func (a *App) updateSplit(ctx context.Context, edit func(*prefs.Split) error) (s
 		if err != nil {
 			return prefs.Split{}, false, err
 		}
-		before := fmt.Sprint(split.Effective())
+		mode, ranges, lan := split.Effective()
+		// An edit can remove a range in place, reusing the backing array.
+		ranges = slices.Clone(ranges)
 		if err := edit(&split); err != nil {
 			return prefs.Split{}, false, err
 		}
 		if saved, err := a.saveSplit(ctx, expected, split); saved || err != nil {
-			return split, fmt.Sprint(split.Effective()) != before, err
+			nextMode, nextRanges, nextLAN := split.Effective()
+			changed = mode != nextMode || lan != nextLAN || !slices.Equal(ranges, nextRanges)
+			return split, changed, err
 		}
 	}
 	return prefs.Split{}, false, errSplitConflict
@@ -217,8 +222,7 @@ func (a *App) protocolPreference(ctx context.Context) (string, error) {
 	if !found {
 		return "auto", nil
 	}
-	switch raw {
-	case "wireguard", "openvpn", "auto", "stealth", "amneziawg":
+	if knownProtocol(raw) {
 		return raw, nil
 	}
 	return "", fmt.Errorf("unknown saved protocol. Choose one with fuzevpn set protocol")

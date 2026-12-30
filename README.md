@@ -39,10 +39,13 @@ Each attempt allows up to 8 seconds for the handshake. Once it succeeds,
 the service checks for incoming traffic through the tunnel. After 15
 seconds without a response, it considers the connection stalled.
 
-The app remembers blocked steps on the current network for that server.
-It still tries them if the others fail. It starts over when the network changes or after 24 hours. Selecting
-Stealth directly runs only step 3. Every Stealth connection starts at the
-first entry, even if a relay worked last time.
+The app remembers missed WireGuard and AmneziaWG handshakes for that server
+on the current network. It retries the deferred protocols if the others fail.
+The original order returns when the network changes or after 24 hours.
+An account or device refusal stops the attempt.
+
+Selecting Stealth directly runs only step 3. Every Stealth connection starts
+at the first entry, even if a relay worked last time.
 
 ## One device, multiple protocols
 
@@ -172,10 +175,11 @@ opens.
 The [Linux package guide](packaging/README.Linux.md) covers service startup,
 split tunneling and troubleshooting in English.
 
-The guides are written in French: [architecture](docs/architecture.md),
-[development](docs/developpement.md), [distribution](docs/distribution.md) and
-[troubleshooting](docs/erreurs-linux.fr.md), which lists the error messages of
-the window with their solutions.
+The French guides cover [architecture](docs/architecture.md),
+[development](docs/developpement.md), [distribution](docs/distribution.md)
+and [troubleshooting](docs/erreurs-linux.fr.md). The
+[1.0.7 quality review](docs/audit-qualite-1.0.7.md) documents performance
+measurements, regression tests and their limits.
 
 ## Licence
 

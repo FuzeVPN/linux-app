@@ -1,5 +1,75 @@
 # Développement
 
+## Où modifier le client
+
+| Changement | Points d’entrée |
+| --- | --- |
+| Démarrage de la fenêtre | `lib/main.dart` attend la disponibilité de l’icône pour le lancement réduit. `lib/app_startup.dart` ordonne les préférences, l’abonnement au service, la vérification du tunnel et les appels distants. |
+| Compte et reprise | `lib/core/account_session.dart` associe la session au profil, invalide les réponses obsolètes et attend la fin de l’écriture de connexion avant tout effacement. `lib/saved_session.dart` applique les changements de compte. `lib/core/session_renewal.dart` ordonne les renouvellements et les écritures. `lib/core/browser_sign_in.dart` gère une tentative dans le navigateur. |
+| Préférences | `lib/core/experience_preferences.dart` ordonne les écritures locales. `lib/core/dns_filter_controller.dart` suit la demande de filtrage du compte et sa valeur confirmée. |
+| Choix du transport | `lib/core/transport_policy.dart` choisit le serveur compatible, distingue reprise et restauration exacte, puis fixe l’ordre des replis Linux avec `TransportPolicy.linuxFallbacks`. `ConnectionFallback` distingue l’essai du transport suivant de l’usage exclusif du cache Stealth. |
+| Enrôlement | `lib/device_city.dart` conserve la liaison locale et distingue l’ajout d’un profil du placement d’un appareil. La préparation en arrière-plan et la connexion passent par `_requestWireGuardProfile`. `_registerDevice` valide la réponse avant de publier la liaison et `_saveDeviceBinding` vérifie sa persistance. |
+| Changement de serveur | `lib/server_change.dart` décrit le changement. `lib/location_migration.dart` vérifie le compte, l’appareil et la sélection avant confirmation. `lib/core/migration_polling.dart` gère les délais de suivi, les pauses et la reprise après un `Retry-After`. |
+| Commandes VPN | `lib/core/connection_state_machine.dart` possède la commande courante. Une annulation invalide ses résultats immédiatement. Sa fin reste attendue pendant la vérification de l’état natif. |
+| Communication native | `lib/core/tunnel_bridge.dart` porte les commandes communes aux deux protocoles. Les ponts `wireguard_bridge.dart` et `openvpn_bridge.dart` conservent leurs propres canaux, identités et opérations d’activation. |
+| État du tunnel | `lib/core/service_event_timeline.dart` distingue les arrêts externes des réponses à nos propres commandes. `lib/service_events.dart` traite les annonces et `lib/tunnel_monitor.dart` effectue les contrôles périodiques. |
+| État de la protection | `lib/core/service_status.dart` décode `system.status` et détermine si les deux lectures de protection restent nécessaires. `lib/core/native_protection.dart` conserve les observations par protocole et distingue absence, présence et état inconnu. |
+| Reconnexion | `lib/core/reconnect_schedule.dart` fixe les délais et la priorité du service. `lib/automatic_recovery.dart` vérifie les deux observations et la génération du service Linux. `lib/reconnect.dart` choisit la reprise native, la reconstruction ou le renouvellement du certificat. |
+| Diagnostics | `lib/core/diagnostic_checks.dart` classe les résultats d’une collecte et associe les détails réservés à l’affichage local. `lib/diagnostic_integration.dart` vérifie la session, le consentement et la validité de la collecte. |
+| Connexion | `lib/automatic_connection.dart` exécute les essais Linux sur la même destination. Dans `lib/app_controller.dart`, `_tryWindowsFallbacks` gère les transferts de protection et `_nativeConnectionFailure` vérifie le tunnel avant de conclure à l’échec. Les fichiers `wireguard_connection.dart`, `amneziawg_connection.dart`, `stealth_connection.dart` et `openvpn_connection.dart` portent les traitements propres à chaque protocole. |
+| Service Linux | `daemon/internal/engine/connection.go` partage le remplacement du tunnel et la gestion des reprises. `wireguard.go` et `openvpn.go` gardent les étapes propres à chaque moteur. |
+| Commandes | `daemon/internal/cli/cli.go` distribue les commandes. `settings.go`, `status.go` et `connect.go` gèrent respectivement les réglages, l’état et le choix du serveur. |
+
+Les composants ci-dessus dans `lib/core/` sont testables sans construire
+`AppController`. Les extensions privées du contrôleur partagent encore son état.
+Pour un résultat asynchrone, vérifier que l’opération, la
+session ou le tunnel dont il dépend est encore courant avant de l’appliquer.
+Les tests de contrat qui inspectent les sources du contrôleur peuvent lire
+toutes ses parties via `controllerSources()` dans `test/support/`. Les modules
+de diagnostic indépendants sont inclus dans `linux_diagnostics_contract_test.dart`.
+La [revue de qualité de la version 1.0.7](audit-qualite-1.0.7.md) détaille
+les mesures de performance, leur périmètre et les limites du découpage.
+
+### Contrôles lors d’un changement de compte ou de tunnel
+
+- Un arrêt empêche l’activation du tunnel. Si le serveur a déjà accepté
+  une première création, conserver son identifiant pour le compte d’origine.
+  Pour un appareil déjà lié, revérifier la commande après la relecture du
+  compte. Voir `linux_device_lifecycle_test.dart`.
+- Un autre client peut avoir remplacé le tunnel sans annonce. Contrôler le
+  propriétaire et le protocole à la sortie de veille, puis dans la commande
+  avant toute reprise. Vérifier les deux lectures dans
+  `automatic_recovery_test.dart` et les replis dans `transport_policy_test.dart`.
+- Sous Linux, un délai de négociation dépassé peut repousser un transport
+  direct en fin de liste. Un refus de profil ne change pas cet historique.
+  Garder la première demande de rafraîchissement du catalogue jusqu’à
+  l’échec de la commande et l’abandonner après un succès ou un arrêt.
+  Voir `automatic_refusals_test.dart`.
+- Sous Windows, conserver la ville de l’appareil au début de la connexion
+  pour décider si Stealth est autorisé. Un écouteur peut arrêter la commande
+  pendant l’annonce du changement de protocole. Vérifier la commande avant
+  de transférer la protection. Voir `stealth_controller_test.dart`.
+- Une vérification `/me` ne se partage qu’entre appels portant la même
+  session. Une déconnexion explicite doit conserver le compte et sa migration
+  si la suppression locale échoue. Voir `linux_shared_account_test.dart` et
+  `auth_session_regression_test.dart`.
+- Toute évolution de `system.status` doit rester compatible avec les
+  réponses de `statusFor` dans `daemon/internal/engine/protection.go`.
+  Les options demandées et le blocage effectif peuvent différer.
+  `service_status_test.dart` et `service_state_reconciliation_test.dart`
+  couvrent le décodage et comptent les appels de repli.
+- Un arrêt invalide la demande de reconnexion. La migration déjà acceptée
+  continue. `_confirmMigrationDestination` vérifie le lieu de l’appareil
+  avant d’effacer le marqueur. Seul un état `ready` autorise ensuite une
+  reconnexion. Une réponse explicite `404 not_found` ne l’autorise jamais.
+  Vérifier la reprise et les sélections concurrentes dans
+  `migration_polling_test.dart` et `location_migration_lifecycle_test.dart`.
+- Un arrêt du service dont la réponse se perd peut déjà avoir réussi.
+  Relire l’état sans renvoyer la commande. L’absence de réponse sur un
+  protocole ne confirme pas la libération de ses filtres. Voir
+  `linux_stop_generation_test.dart`, `connection_cancel_test.dart` et
+  `native_protection_test.dart`.
+
 ## Prérequis
 
 | Outil | Version |

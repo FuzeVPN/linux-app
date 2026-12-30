@@ -2274,6 +2274,17 @@ l'enchaînement continue, elle affiche une préparation, pas l'échec d'une
 étape. Un refus d'une étape s'affiche seulement si aucune n'aboutit. Le
 choix d'un serveur complet pour un protocole n'est retiré que dans ce cas.
 
+La [politique de transport](../lib/core/transport_policy.dart) choisit le
+serveur et ordonne les replis. Le [contrôleur](../lib/automatic_connection.dart)
+vérifie les moteurs au moment de les utiliser. Si les deux transports directs
+sont différés, il vérifie d'abord Furtif. Une réponse positive sert
+immédiatement. Une réponse négative est réévaluée après les essais directs,
+qui peuvent avoir rendu un profil utilisable.
+
+Lorsqu'une étape signale un problème de capacité, le contrôleur conserve
+la première demande de rafraîchissement du catalogue jusqu'à l'échec final.
+Une connexion réussie ou une annulation abandonne cette demande.
+
 Quand le serveur refuse une clé révoquée ou que le service ne peut pas la
 lire, « Créer une nouvelle identité » remplace seulement la clé concernée,
 WireGuard ou AmneziaWG, même en mode Automatique. L'autre clé reste en place,

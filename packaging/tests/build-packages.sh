@@ -28,9 +28,19 @@ echo root-licence > "modules/with nested/LICENSE"
 echo nested-licence > "modules/with nested/vendored/LICENSE.txt"
 echo 'toolchain go1.27.5' > daemon/go.mod
 export MODULES="$work/modules" GO_VERSION=go1.27.5
+# The build and its licence inventory must agree even on a host with cgo.
+export CGO_ENABLED=1
 
 uname() { echo "$MACHINE"; }
 go() {
+    if [[ "$1" == build || "$1" == list ]]; then
+        local arch=amd64
+        if [[ "$MACHINE" == aarch64 ]]; then arch=arm64; fi
+        [[ "$GOOS" == linux && "$GOARCH" == "$arch" && "$CGO_ENABLED" == 0 ]] || {
+            echo "unexpected go $1 target: $GOOS/$GOARCH CGO_ENABLED=$CGO_ENABLED" >&2
+            return 1
+        }
+    fi
     case "$1 $2" in
         'env GOVERSION') echo "$GO_VERSION" ;;
         'list -deps')
@@ -43,6 +53,7 @@ go() {
 }
 gpg() { :; }
 flutter() {
+    echo "$*" >> flutter.log
     if [[ "$1" == build ]]; then
         local arch=x64
         if [[ "$MACHINE" == aarch64 ]]; then arch=arm64; fi
@@ -92,6 +103,7 @@ build_and_check() {
     shift
     local packages=(fuzevpn-core)
     if [[ $# == 0 ]]; then packages+=(fuzevpn); fi
+    : > flutter.log
     bash tools/build-packages.sh "$@" >log
     local manifest="SHA256SUMS-$arch"
     (
@@ -105,8 +117,15 @@ build_and_check() {
         sha256sum --quiet -c "$manifest"
     )
     if [[ $# == 0 ]]; then
+        # Resolve the locked dependencies exactly once, before the build.
+        diff -u - flutter.log <<EOF
+pub get --enforce-lockfile
+build linux --release --no-pub --dart-define=FUZEVPN_VERSION=$VERSION
+EOF
         local xml=build/pkg/com.fuzevpn.FuzeVPN.metainfo.xml
         grep -Fq "<release version=\"$VERSION\" date=\"$RELEASE_DATE\"/>" "$xml"
+    else
+        test ! -s flutter.log
     fi
 }
 GO_VERSION=go1.27.5

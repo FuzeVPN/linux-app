@@ -59,31 +59,55 @@ func matchLocation(locations []api.Location, query string, usable func(api.Locat
 	if q == "" {
 		return api.Location{}, false
 	}
-	tiers := []func(api.Location) bool{
-		func(l api.Location) bool { return strings.ToLower(l.ID) == q },
-		func(l api.Location) bool { return strings.ToLower(l.City) == q || strings.ToLower(l.DisplayName) == q },
-		func(l api.Location) bool { return strings.ToLower(l.CountryCode) == q },
-		func(l api.Location) bool {
-			return utf8.RuneCountInString(q) > 2 && strings.Contains(words(l.ID+" "+l.City+" "+l.DisplayName), words(q))
-		},
+	exact := []func(*api.Location) bool{
+		func(l *api.Location) bool { return strings.ToLower(l.ID) == q },
+		func(l *api.Location) bool { return strings.ToLower(l.City) == q || strings.ToLower(l.DisplayName) == q },
+		func(l *api.Location) bool { return strings.ToLower(l.CountryCode) == q },
 	}
-	for tier, matches := range tiers {
-		var found []api.Location
-		for _, l := range locations {
-			if matches(l) {
-				found = append(found, l)
+	for _, matches := range exact {
+		var first *api.Location
+		for i := range locations {
+			l := &locations[i]
+			if !matches(l) {
+				continue
+			}
+			if usable == nil || usable(*l) {
+				return *l, true
+			}
+			if first == nil {
+				first = l
 			}
 		}
-		if len(found) == 0 {
+		if first != nil {
+			return *first, true
+		}
+	}
+	if utf8.RuneCountInString(q) <= 2 {
+		return api.Location{}, false
+	}
+
+	// Prefixes must be unambiguous even after finding a usable match.
+	prefix := words(q)
+	var first, preferred *api.Location
+	for i := range locations {
+		l := &locations[i]
+		if !strings.Contains(words(l.ID+" "+l.City+" "+l.DisplayName), prefix) {
 			continue
 		}
-		if tier == len(tiers)-1 && slices.ContainsFunc(found, func(l api.Location) bool { return !sameCity(l, found[0]) }) {
+		if first == nil {
+			first = l
+		} else if !sameCity(*l, *first) {
 			return api.Location{}, false
 		}
-		if i := slices.IndexFunc(found, func(l api.Location) bool { return usable == nil || usable(l) }); i > 0 {
-			return found[i], true
+		if preferred == nil && (usable == nil || usable(*l)) {
+			preferred = l
 		}
-		return found[0], true
+	}
+	if preferred != nil {
+		return *preferred, true
+	}
+	if first != nil {
+		return *first, true
 	}
 	return api.Location{}, false
 }
@@ -175,6 +199,15 @@ var errUnknownProtocol = errors.New("protocol is auto, wireguard, openvpn, steal
 // otherProtocol tells how to connect in spite of a saved protocol that the
 // command line does not support.
 const otherProtocol = "Use fuzevpn connect --protocol wireguard, or change the saved protocol with: fuzevpn set protocol auto"
+
+// A shared preference can also name a protocol reserved for the GUI.
+func knownProtocol(protocol string) bool {
+	switch validateConnectProtocol(protocol) {
+	case nil, errStealthUnsupported, errAmneziaWGUnsupported:
+		return true
+	}
+	return false
+}
 
 func validateConnectProtocol(protocol string) error {
 	switch protocol {

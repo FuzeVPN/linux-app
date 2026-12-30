@@ -1,39 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 part of 'app_controller.dart';
 
-/// The options the Linux service holds for the connection in progress. They
-/// may differ from the saved settings, which apply to the next connection:
-/// only a disconnection gives up an option in force.
-class _OptionsInForce {
-  const _OptionsInForce({
-    required this.killSwitch,
-    required this.dnsProtection,
-    required this.webRtcProtection,
-    required this.splitTunnelMode,
-  });
-
-  /// From `system.status.protection`. The three flags read false while the
-  /// firewall table is not `enforced`, which gives none of them up.
-  factory _OptionsInForce.fromStatus(Map<Object?, Object?> protection) {
-    bool held(String flag) =>
-        protection[flag] != false || protection['enforced'] == false;
-    return _OptionsInForce(
-      killSwitch: held('killSwitch'),
-      dnsProtection: held('dnsProtection'),
-      webRtcProtection: held('webRtcProtection'),
-      splitTunnelMode: switch (protection['splitTunnel']) {
-        final String mode => mode,
-        _ => 'off',
-      },
-    );
-  }
-
-  final bool killSwitch;
-  final bool dnsProtection;
-  final bool webRtcProtection;
-  final String splitTunnelMode;
-}
-
 /// What this window knows of the two saved records and of the options of the
 /// connection in progress.
 class _ConnectionSettings {
@@ -52,7 +19,7 @@ class _ConnectionSettings {
   String? securityReadError;
   String? splitTunnelReadError;
 
-  _OptionsInForce? inForce;
+  OptionsInForce? inForce;
 
   /// The split tunnel in force, ranges included: the service reports its mode
   /// only. Null when this window did not see it chosen.
@@ -66,8 +33,7 @@ class _ConnectionSettings {
 
 extension _SavedConnectionSettings on AppController {
   /// The bridges talk to the real service, which holds the options.
-  bool get _serviceHoldsOptions =>
-      PlatformFeatures.isLinux && _sharedTunnelService;
+  bool get _serviceHoldsOptions => _usesLinuxService;
 
   /// The kill switch of this connection stops all the traffic, not only the
   /// DNS and the listed addresses as an inclusion does.
@@ -79,8 +45,7 @@ extension _SavedConnectionSettings on AppController {
   }
 
   /// What the running service holds. Null from a service without this status.
-  Future<({_OptionsInForce? inForce, bool reconnecting, bool keepsOptions})?>
-  _readServiceOptions() async {
+  Future<ServiceOptions?> _readServiceOptions() async {
     final Map<Object?, Object?>? status;
     try {
       status = await AppController._systemService
@@ -89,20 +54,7 @@ extension _SavedConnectionSettings on AppController {
       if (error.code == 'not_implemented') return null;
       rethrow;
     }
-    if (status == null) return null;
-    final protection = status['protection'];
-    if (protection != null && protection is! Map) {
-      throw const FormatException('État de protection réseau invalide.');
-    }
-    return (
-      inForce: protection is Map
-          ? _OptionsInForce.fromStatus(protection)
-          : null,
-      reconnecting: status['reconnecting'] == true,
-      // The service that reports `preparing` also adds what is in force to
-      // the options it receives.
-      keepsOptions: status.containsKey('preparing'),
-    );
+    return serviceOptions(status);
   }
 
   /// Gives the bridges the options of this attempt, the same ones for its
@@ -132,7 +84,7 @@ extension _SavedConnectionSettings on AppController {
           : _connectionSettings.splitTunnelInForce ?? split;
       _connectionSettings.splitTunnelInForce = split;
     }
-    _connectionSettings.inForce = _OptionsInForce(
+    _connectionSettings.inForce = OptionsInForce(
       killSwitch: security.killSwitch || (held?.killSwitch ?? false),
       dnsProtection: security.dnsProtection || (held?.dnsProtection ?? false),
       webRtcProtection:
@@ -190,9 +142,7 @@ extension _SavedConnectionSettings on AppController {
   void _forgetUnusedOptions() {
     if (activeProtocol == null &&
         _retainedProtectionProtocol == null &&
-        VpnProtocol.values.every(
-          (protocol) => _nativeProtectionPresence[protocol] == false,
-        )) {
+        _protection.presence.absent) {
       _connectionSettings.released();
     }
   }
@@ -207,7 +157,7 @@ extension _SavedConnectionSettings on AppController {
   }
 
   /// [saved]: the split tunnel record known when [held] was read.
-  void _noteOptionsInForce(_OptionsInForce? held, SplitTunnelSettings saved) {
+  void _noteOptionsInForce(OptionsInForce? held, SplitTunnelSettings saved) {
     if (held == null) {
       _connectionSettings.released();
       return;

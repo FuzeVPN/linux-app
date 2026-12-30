@@ -114,6 +114,48 @@ func TestOpenVPNRenewCSRStartsANewIdentity(t *testing.T) {
 	}
 }
 
+// A replay check or a failed connection must leave both keys available.
+// Only the candidate returned for a successful renewal uses the new key.
+func TestOpenVPNProfileDefersRenewal(t *testing.T) {
+	e, next := openVPNTestEngine(t), openVPNTestEngine(t)
+	active := openVPNFailureTestArgs(t, e, "198.51.100.20")
+	renewal := openVPNFailureTestArgs(t, next, "198.51.100.20")
+	caller := disconnectTestUser
+	id, err := e.ovpnIDs.Load(caller.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := next.ovpnIDs.Load(caller.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.Pending = &pending.Active
+	if err := e.ovpnIDs.Save(caller.UID, id); err != nil {
+		t.Fatal(err)
+	}
+
+	_, socket := openVPNRunPaths("/run/fuzevpn-test")
+	for _, args := range []ovpnActivationArgs{active, renewal} {
+		if err := e.openVPNReplayable(e.vault, caller, args); err != nil {
+			t.Fatalf("replay check: %v", err)
+		}
+		_, candidate, failure := e.openVPNProfileLocked(caller.UID, args, netip.MustParseAddr(args.Endpoint), false, socket)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		if !candidate.Active.MatchesCertificate(args.CertificatePEM) || candidate.Active.CertificatePEM != args.CertificatePEM {
+			t.Fatal("candidate did not pair the certificate with the matching key")
+		}
+		if (candidate.Pending == nil) != (args.CertificatePEM == renewal.CertificatePEM) {
+			t.Fatal("only the renewal candidate should consume the pending key")
+		}
+		stored, err := e.ovpnIDs.Load(caller.UID)
+		if err != nil || stored.Active != id.Active || stored.Pending == nil || *stored.Pending != *id.Pending {
+			t.Fatalf("the stored keys changed before confirmation: %v", err)
+		}
+	}
+}
+
 func TestIPv6EnabledAt(t *testing.T) {
 	write := func(t *testing.T, root, path, content string) {
 		t.Helper()

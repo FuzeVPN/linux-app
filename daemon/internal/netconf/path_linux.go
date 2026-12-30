@@ -54,7 +54,7 @@ func readSetting(path string) string {
 
 // ReadPhysicalPath reads the physical interfaces. Its errors are ErrUnread.
 func ReadPhysicalPath() (PhysicalPath, error) {
-	links, err := Dump(netlink.LinkList)
+	links, err := Dump(listLinks)
 	if err != nil {
 		return PhysicalPath{}, fmt.Errorf("interface list: %w: %w", ErrUnread, err)
 	}
@@ -62,11 +62,10 @@ func ReadPhysicalPath() (PhysicalPath, error) {
 	if err != nil {
 		return PhysicalPath{}, fmt.Errorf("route list: %w: %w", ErrUnread, err)
 	}
-	bridges, _, err := Bridges()
-	if err != nil {
-		return PhysicalPath{}, fmt.Errorf("bridge list: %w: %w", ErrUnread, err)
-	}
-	addrs, err := Dump(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, unix.AF_UNSPEC) })
+	// Only the role is needed here. Bridges would read the links and
+	// routes again and request the addresses of each local bridge.
+	roles := classifyBridges(links, uplink)
+	addrs, err := Dump(func() ([]netlink.Addr, error) { return listAddrs(nil, unix.AF_UNSPEC) })
 	if err != nil {
 		return PhysicalPath{}, fmt.Errorf("address list: %w: %w", ErrUnread, err)
 	}
@@ -80,8 +79,7 @@ func ReadPhysicalPath() (PhysicalPath, error) {
 		}
 		loopback := attrs.Flags&net.FlagLoopback != 0
 		strict = strict || !loopback && strictReversePath(all, readSetting("net/ipv4/conf/"+attrs.Name+"/rp_filter"))
-		serves := !loopback && !uplink[attrs.Index] && firewall.SafeBridgeName(attrs.Name) &&
-			!slices.ContainsFunc(bridges, func(b Bridge) bool { return b.Name == attrs.Name })
+		serves := !loopback && !uplink[attrs.Index] && roles[attrs.Index] != localBridge && firewall.SafeBridgeName(attrs.Name)
 		for _, addr := range addrs {
 			if addr.LinkIndex != attrs.Index || addr.IPNet == nil {
 				continue

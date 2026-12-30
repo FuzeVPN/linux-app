@@ -1,11 +1,47 @@
 // SPDX-License-Identifier: MPL-2.0
 part of 'app_controller.dart';
 
+extension _EnrollmentFailure on ApiException {
+  bool get ipv6Unavailable =>
+      statusCode == HttpStatus.serviceUnavailable &&
+      errorCode == 'ipv6_unavailable';
+  bool get canRetryWithIpv4 => ipv6Unavailable && (retryAfterSeconds ?? 0) <= 0;
+}
+
+/// One local binding, including the interval with no device. Replacing it
+/// invalidates outstanding work even if the same id later comes back.
+final class _DeviceBinding {
+  _DeviceBinding(this.id);
+
+  final String? id;
+  bool unsaved = false;
+  String? get storedId => unsaved ? null : id;
+  String? get unsavedId => unsaved ? id : null;
+
+  // Only an enrollment by this command can change devices mid-chain.
+  ({int? operationId})? enrollment;
+
+  Future<bool> save(
+    SecureStore store, {
+    required bool shared,
+    String? expected,
+  }) async {
+    if (shared) return store.compareAndSetCurrentDeviceId(expected, id!);
+    await store.saveCurrentDeviceId(id!);
+    return true;
+  }
+}
+
 /// The device of this computer and its city, as the window last read them,
 /// are only a copy. The `fuzevpn` command shares both, and a request stopped
 /// before its answer may still have moved the device. Linux checks them
 /// before a connection instead of assuming them.
 extension _DeviceCity on AppController {
+  void _bindEnrolledDevice(String id, int? operationId) {
+    currentDeviceId = id;
+    _binding.enrollment = (operationId: operationId);
+  }
+
   bool get _deviceCityDoubtful => _deviceCityChecks < _deviceCityDoubts;
 
   /// The city of this device, or null while it is unknown or in doubt.
@@ -45,7 +81,7 @@ extension _DeviceCity on AppController {
       try {
         final stored = await _store.currentDeviceId();
         if (!_acceptConnectionOperation(operationId)) return false;
-        needed = (stored ?? _unsavedDeviceId) != currentDeviceId;
+        needed = (stored ?? _binding.unsavedId) != currentDeviceId;
       } catch (error) {
         if (!_acceptConnectionOperation(operationId)) return false;
         // The service compares the device again before it uses it.
@@ -148,7 +184,7 @@ extension _DeviceCity on AppController {
         !const {
           'tunnel_handshake_timeout',
           'stealth_entries_failed',
-        }.contains(_nativeConnectionFailure?.code)) {
+        }.contains(_command?.failure)) {
       return false;
     }
     final city = _requestedLocation?.id;
@@ -234,6 +270,40 @@ extension _DeviceCity on AppController {
       );
     }
     return device.location;
+  }
+
+  /// Attachment never moves a device. A registration can, so announce the
+  /// city before every POST, including a retry without IPv6.
+  Future<({DeviceConfiguration answer, int doubts})?> _requestWireGuardProfile({
+    required String token,
+    required Location target,
+    required String publicKey,
+    required String? attachTo,
+    required String? name,
+    required bool dual,
+    required bool Function() current,
+  }) async {
+    final families = dual ? dualStackIpFamilies : null;
+    if (attachTo != null) {
+      final answer = await _api.attachWireGuardProfile(
+        token: token,
+        deviceId: attachTo,
+        publicKey: publicKey,
+        ipFamilies: families,
+      );
+      return (answer: answer, doubts: 0);
+    }
+    return _placeDevice(
+      target,
+      () => _api.registerDevice(
+        token: token,
+        name: name!,
+        publicKey: publicKey,
+        locationId: target.id,
+        ipFamilies: families,
+      ),
+      current: current,
+    );
   }
 
   /// Sends [request], which lets the API place this device in [target]. The
@@ -647,7 +717,7 @@ extension _DeviceCity on AppController {
   /// preparation. Only a list read with success confirms the removal, which is
   /// then kept: nothing registers this computer again by itself.
   Future<void> _confirmDeviceRemoval(bool Function() current) async {
-    final binding = _deviceBindingEpoch;
+    final binding = _binding;
     await _refreshDevices(background: true);
     if (!current() ||
         !devicesReachable ||
@@ -656,7 +726,7 @@ extension _DeviceCity on AppController {
       return;
     }
     if (!_deviceRemoved &&
-        (binding != _deviceBindingEpoch ||
+        (binding != _binding ||
             await _safe(_keepDeviceRemoval(null)) != true ||
             !current())) {
       return;

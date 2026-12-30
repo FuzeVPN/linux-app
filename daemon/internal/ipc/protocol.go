@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 )
 
 // DefaultSocketPath is where fuzevpnd listens. The directory is created by
@@ -89,17 +90,30 @@ type Peer interface {
 // IsRoot reports whether the caller runs as root.
 func (c Caller) IsRoot() bool { return c.UID == 0 }
 
-func readLine(reader *bufio.Reader, limit int) ([]byte, error) {
+// readLine reads the only message on this side of the connection. A short
+// line borrows the reader's buffer until the next read. Both callers decode
+// it immediately and never reuse the buffered reader.
+func readLine(src io.Reader, limit int) ([]byte, error) {
+	reader := bufio.NewReader(src)
 	var line []byte
 	for {
 		chunk, isPrefix, err := reader.ReadLine()
 		if err != nil {
 			return nil, err
 		}
-		line = append(line, chunk...)
-		if len(line) > limit {
+		if len(chunk) > limit-len(line) {
 			return nil, errors.New("request too large")
 		}
+		if !isPrefix && line == nil {
+			return chunk, nil
+		}
+		// Only fragmented messages need a second buffer. Start with one
+		// store value (64 KiB), then double up to the protocol limit.
+		if len(line)+len(chunk) > cap(line) {
+			size := min(limit, max(64*1024, 2*cap(line)))
+			line = append(make([]byte, 0, size), line...)
+		}
+		line = append(line, chunk...)
 		if !isPrefix {
 			return line, nil
 		}

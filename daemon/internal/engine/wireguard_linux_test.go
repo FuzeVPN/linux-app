@@ -42,6 +42,31 @@ func wgTestArgs(t *testing.T) wgConnectArgs {
 	}
 }
 
+func TestWireGuardProfileAndConnectionPlans(t *testing.T) {
+	awg := amneziaTestArgs(t)
+	if plan, ok := awg.profilePlan(); !ok || plan.amnezia == nil {
+		t.Fatal("valid AmneziaWG profile lost its transport")
+	}
+	awg.Stealth = stealthTestStealth(t)
+	if _, ok := awg.profilePlan(); ok {
+		t.Fatal("boot accepted two simultaneous transports")
+	}
+	if _, err := awg.connectionPlan(); err != errInvalidConfig {
+		t.Fatalf("manual connection with two transports: %v", err)
+	}
+
+	// A stored profile can still be read when its entries expired. Starting
+	// a fresh attempt must then report expiration, not a damaged profile.
+	expired := stealthTestArgs(t)
+	expired.Stealth.ValidUntil = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	if _, ok := expired.profilePlan(); !ok {
+		t.Fatal("expired Stealth entries invalidated the stored profile")
+	}
+	if _, err := expired.connectionPlan(); err != errStealthExpired {
+		t.Fatalf("manual connection with expired entries: %v", err)
+	}
+}
+
 func TestPlanAcceptsServiceConfiguration(t *testing.T) {
 	plan, ok := wgTestArgs(t).plan()
 	if !ok {

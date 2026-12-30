@@ -107,6 +107,12 @@ echo "==> Service and command line tool"
     xray_build="-X github.com/xtls/xray-core/core.build=676eaf6"
     go build -trimpath -ldflags "$ldflags $xray_build" -o "$ROOT/build/pkg/$PKG_ARCH/fuzevpnd" ./cmd/fuzevpnd
     go build -trimpath -ldflags "$ldflags" -o "$ROOT/build/pkg/$PKG_ARCH/fuzevpn" ./cmd/fuzevpn
+
+    # Keep package selection identical to both builds, including cgo.
+    # Each row records a module, its directory and the package directory.
+    go list -deps -f \
+        '{{if and .Module (not .Module.Main)}}{{printf "%s\t%s\t%s" .Module.Path .Module.Dir .Dir}}{{end}}' \
+        ./cmd/fuzevpnd ./cmd/fuzevpn | sort -u > "$ROOT/build/pkg/go-packages"
 )
 
 echo "==> Licences of the Go modules compiled into the binaries"
@@ -122,12 +128,6 @@ copy_licences() {
     mkdir -p "$2"
     cp "${files[@]}" "$2/"
 }
-# One line for each package compiled in: its module, the directory of the
-# module and its own.
-(
-    cd daemon
-    GOOS=linux GOARCH=$GOARCH go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{"\t"}}{{.Dir}}{{end}}{{end}}' ./cmd/fuzevpnd ./cmd/fuzevpn | sort -u
-) > build/pkg/go-packages
 declare -A licences_read=()
 while IFS=$'\t' read -r module directory package; do
     target="build/pkg/licenses/${module//\//_}"

@@ -81,6 +81,27 @@ void main() {
   });
 
   test(
+    'memory keeps the latest lines and sorts ties by canonical key',
+    () async {
+      final result = await LocalDiagnosticTrace.collect(
+        path: path,
+        currentLines: [
+          line(1),
+          line(2),
+          for (var i = 0; i < LocalDiagnosticTrace.maximumEvents; i++)
+            line(3, fields: 'request_id=${i.isEven ? 2 : 10}'),
+        ],
+      );
+      expect(result['discarded_lines'], 2);
+      expect(result['truncated'], isTrue);
+      expect(
+        (result['events'] as List).map((event) => (event as Map)['request_id']),
+        [10, 2],
+      );
+    },
+  );
+
+  test(
     'malformed UTF-8 rejects disk source without dropping memory events',
     () async {
       await File(path).writeAsBytes([0xff, 0xfe, 0xc3, 0x28]);

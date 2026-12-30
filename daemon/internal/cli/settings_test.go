@@ -13,6 +13,56 @@ import (
 	"github.com/FuzeVPN/linux-app/daemon/internal/prefs"
 )
 
+func TestSecuritySettingChecksOnlyAffectedProtections(t *testing.T) {
+	for _, tc := range []struct {
+		name, encoded, effect string
+		status                bool
+	}{
+		{"kill-switch", "v3|0|1|1|1", afterDisconnect, true},
+		{"auto-reconnect", "v3|1|1|1|0", nextConnection, false},
+	} {
+		d, app := startFakeDaemon(t)
+		d.handle("system.status", statusWith(map[string]any{"killSwitch": true}, nil))
+		if rc := app.Run([]string{"set", tc.name, "off"}); rc != 0 {
+			t.Fatal(errOut(app))
+		}
+		if got := d.get(prefs.SecurityKey); got != tc.encoded || !d.called("store.compareAndSet") || d.called("store.write") {
+			t.Errorf("%s: saved %q", tc.name, got)
+		}
+		if d.called("system.status") != tc.status || out(app) != tc.name+" set to off. "+tc.effect+"\n" {
+			t.Errorf("%s: status requested %t, output %q", tc.name, d.called("system.status"), out(app))
+		}
+	}
+}
+
+func TestProtocolPreferenceDefaultsOnlyWhenAbsent(t *testing.T) {
+	d, app := startFakeDaemon(t)
+	if got, err := app.protocolPreference(t.Context()); got != "auto" || err != nil {
+		t.Fatalf("absent preference: %q, %v", got, err)
+	}
+	for _, raw := range []string{"", "WireGuard", " wireguard ", "future"} {
+		d.set("vpn_protocol", raw)
+		if got, err := app.protocolPreference(t.Context()); got != "" || err == nil {
+			t.Errorf("read %q as %q, error %v", raw, got, err)
+		}
+		if rc := app.Run([]string{"set", "protocol", raw}); rc != 2 || d.called("store.write") {
+			t.Errorf("set %q: exit %d, wrote %t", raw, rc, d.called("store.write"))
+		}
+	}
+}
+
+func TestSplitChangeComparesEffectiveRangesBeforeInPlaceEdit(t *testing.T) {
+	d, app := startFakeDaemon(t)
+	d.set(prefs.SplitKey, `{"v":1,"enabled":true,"mode":"exclude","exclude":["10.1.0.0/16"],"include":[],"lan":false}`)
+	_, changed, err := app.updateSplit(t.Context(), func(split *prefs.Split) error {
+		split.Exclude[0] = "10.2.0.0/16"
+		return nil
+	})
+	if err != nil || !changed {
+		t.Errorf("changed %t, error %v", changed, err)
+	}
+}
+
 // Every change made between the reading and the writing of another one is
 // kept, whichever command or window made it.
 func TestConcurrentSecurityEdits(t *testing.T) {
