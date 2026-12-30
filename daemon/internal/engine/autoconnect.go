@@ -1884,14 +1884,8 @@ func (e *Engine) readBootConnection(records accountRecords, uid uint32, last *la
 	}
 	// A damaged but still decodable record can omit connection fields.
 	// Leave Stealth lifetime checks to the caller for its specific error.
-	plan, valid := saved.Args.plan()
-	if !valid {
+	if _, valid := saved.Args.profilePlan(); !valid {
 		return false, false, nil
-	}
-	if awg := saved.Args.AmneziaWG; awg != nil {
-		if _, valid := awg.plan(); !valid || saved.Args.Stealth != nil || !amneziaTunnelPlan(plan) {
-			return false, false, nil
-		}
 	}
 	*last = saved
 	return true, true, nil

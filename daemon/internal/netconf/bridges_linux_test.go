@@ -12,6 +12,30 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
+func TestClassifyBridges(t *testing.T) {
+	bridge := func(index int, name string) netlink.Link {
+		return &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: index, Name: name}}
+	}
+	port := func(index, master int, kind string) netlink.Link {
+		return &netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Index: index, MasterIndex: master}, LinkType: kind}
+	}
+	links := []netlink.Link{
+		bridge(1, "docker0"), bridge(2, "br-routed"), bridge(3, "br-physical"),
+		bridge(4, "br-empty"), bridge(5, "bridge-name-too-long"),
+		port(6, 1, "veth"), port(7, 1, "tun"), port(8, 1, "tuntap"),
+		port(9, 1, "dummy"), port(10, 1, "vxlan"),
+		port(11, 2, "veth"), port(12, 3, "veth"), port(13, 3, "device"),
+	}
+	want := map[int]bridgeRole{1: localBridge, 2: uplinkBridge, 3: uplinkBridge, 4: localBridge}
+	for range 2 {
+		got := classifyBridges(links, map[int]bool{2: true, 6: true})
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("bridge roles = %v, want %v", got, want)
+		}
+		slices.Reverse(links)
+	}
+}
+
 // F-40: the subnet decides, not the address. A private address announced
 // with too short a mask gives a subnet that holds public addresses.
 func TestBridgeSubnet(t *testing.T) {

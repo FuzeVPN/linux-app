@@ -1332,22 +1332,18 @@ func uplinkInterfaces() (map[int]bool, error) {
 	return uplink, nil
 }
 
-// Bridges lists the bridges of this computer. local are those that only
-// connect local containers or virtual machines (docker0, br-<id>, virbr0,
-// lxdbr0...): no physical port is enslaved to them, and no route leaves this
-// computer through them (leadsOutside). uplinks are the others, among them
-// the bridge that attaches virtual machines to the physical network; one
-// whose name the protection cannot write (firewall.SafeBridgeName) is left
-// out.
-func Bridges() (local []Bridge, uplinks []firewall.UplinkBridge, err error) {
-	links, err := Dump(listLinks)
-	if err != nil {
-		return nil, nil, err
-	}
-	uplink, err := uplinkInterfaces()
-	if err != nil {
-		return nil, nil, err
-	}
+type bridgeRole uint8
+
+const (
+	notBridge bridgeRole = iota
+	localBridge
+	uplinkBridge
+)
+
+// classifyBridges uses a single reading of the links and routes. A bridge
+// is local only if it has no physical port and no route out of this computer.
+// The role is indexed by interface, independent of the order of its ports.
+func classifyBridges(links []netlink.Link, uplink map[int]bool) map[int]bridgeRole {
 	physicalPort := map[int]bool{}
 	for _, link := range links {
 		attrs := link.Attrs()
@@ -1361,12 +1357,39 @@ func Bridges() (local []Bridge, uplinks []firewall.UplinkBridge, err error) {
 			physicalPort[attrs.MasterIndex] = true
 		}
 	}
+	roles := map[int]bridgeRole{}
 	for _, link := range links {
 		attrs := link.Attrs()
 		if link.Type() != "bridge" || len(attrs.Name) > 15 {
 			continue
 		}
 		if physicalPort[attrs.Index] || uplink[attrs.Index] {
+			roles[attrs.Index] = uplinkBridge
+		} else {
+			roles[attrs.Index] = localBridge
+		}
+	}
+	return roles
+}
+
+// Bridges lists the local bridges with their private subnets, and the
+// uplink bridges whose name and MAC the protection can use.
+func Bridges() (local []Bridge, uplinks []firewall.UplinkBridge, err error) {
+	links, err := Dump(listLinks)
+	if err != nil {
+		return nil, nil, err
+	}
+	uplink, err := uplinkInterfaces()
+	if err != nil {
+		return nil, nil, err
+	}
+	roles := classifyBridges(links, uplink)
+	for _, link := range links {
+		attrs := link.Attrs()
+		switch roles[attrs.Index] {
+		case notBridge:
+			continue
+		case uplinkBridge:
 			if firewall.SafeBridgeName(attrs.Name) && len(attrs.HardwareAddr) == 6 {
 				uplinks = append(uplinks, firewall.UplinkBridge{Name: attrs.Name, MAC: attrs.HardwareAddr.String()})
 			}
