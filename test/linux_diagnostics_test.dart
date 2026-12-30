@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
+import 'package:fuzevpn_linux/brand_config.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/diagnostic_log.dart';
 import 'package:fuzevpn_linux/core/linux_diagnostics.dart';
@@ -29,7 +30,7 @@ Map<String, Object?> _accepted(String body) {
   final report = jsonDecode(body) as Map<String, Object?>;
   expect(contractRefusals(report), isEmpty, reason: body);
   expect(report['platform'], 'linux');
-  expect(report['app_version'], '1.0.7');
+  expect(report['app_version'], BrandConfig.appVersion);
   return report;
 }
 
