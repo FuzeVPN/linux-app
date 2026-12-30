@@ -69,21 +69,23 @@ jobs:
           set -o pipefail
           tests="$RUNNER_TEMP/go-tests"
           mkdir -p "$tests"
-          for pkg in $(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...); do
-            go test -race -c -o "$tests/$(basename "$pkg").test" "$pkg"
-          done
+          # Compile together so Go reports package discovery errors and
+          # rejects colliding test binary names before writing the files.
+          go test -race -c -o "$tests/" ./...
           status=0
           for binary in "$tests"/*.test; do
             name=$(basename "$binary")
             echo "::group::$name"
-            if ! sh -ec 'cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v'                 sh "$binary" 2>&1 | tee "$tests/$name.user.log"; then
+            if ! sh -ec 'cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v' \
+                sh "$binary" 2>&1 | tee "$tests/$name.user.log"; then
               status=1
             fi
             echo "::endgroup::"
             echo "::group::$name (root)"
             # unshare -n: the tests change nftables, links and routing only
             # in a namespace that disappears with them, never on the runner.
-            if ! sudo unshare -n sh -ec 'ip link set lo up; cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v'                 sh "$binary" 2>&1 | tee "$tests/$name.root.log"; then
+            if ! sudo unshare -n sh -ec 'ip link set lo up; cd "$(mktemp -d)"; exec "$1" -test.count=1 -test.v' \
+                sh "$binary" 2>&1 | tee "$tests/$name.root.log"; then
               status=1
             fi
             echo "::endgroup::"
@@ -237,9 +239,6 @@ jobs:
       - name: Build packages
         run: |
           flutter config --enable-linux-desktop
-          # As in the interface job; build-packages.sh then builds with
-          # --no-pub, so the packages hold what pubspec.lock names.
-          flutter pub get --enforce-lockfile
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION="${GITHUB_REF_NAME#v}"
           fi
@@ -256,7 +255,13 @@ jobs:
           # sed reads the whole list. head would close the pipe, and the
           # pipefail of this shell would then fail the step.
           for deb in dist/*.deb; do dpkg-deb --info "$deb"; dpkg-deb --contents "$deb" | sed -n '1,40p'; done
-          ldd build/linux/*/release/bundle/fuzevpn-gui | grep -E "not found" && exit 1 || true
+          # ldd may report missing libraries or symbol versions and exit 0.
+          if ! deps=$(LC_ALL=C ldd build/linux/*/release/bundle/fuzevpn-gui 2>&1) ||
+              [[ "$deps" == *"not found"* ]]; then
+            echo "::error::Failed to verify fuzevpn-gui libraries"
+            echo "$deps" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages-${{ matrix.arch }}
@@ -366,13 +371,12 @@ jobs:
           if [ -d /etc/yum.repos.d ]; then test -f /etc/yum.repos.d/fuzevpn.repo; fi
           if [ -d /etc/yum.repos.d ]; then test -f /usr/share/selinux/packages/fuzevpnd.cil; fi
           if [ -d /etc/yum.repos.d ]; then test -f /usr/lib/systemd/system-preset/80-fuzevpn.preset; fi
-          # A missing library or symbol version of this distribution. ldd
-          # reports both on stdout and may still exit 0; bash -e ignores a
-          # failed "!" pipeline, so the check fails the step explicitly.
+          # Check again against the libraries of the target distribution.
           if command -v ldd >/dev/null; then
-            missing=$(ldd /usr/lib/fuzevpn/gui/fuzevpn-gui 2>&1 || true)
-            if grep "not found" <<<"$missing"; then
-              echo "::error::fuzevpn-gui has missing libraries"
+            if ! deps=$(LC_ALL=C ldd "$gui/fuzevpn-gui" 2>&1) ||
+                [[ "$deps" == *"not found"* ]]; then
+              echo "::error::Failed to verify fuzevpn-gui libraries"
+              echo "$deps" >&2
               exit 1
             fi
           fi
