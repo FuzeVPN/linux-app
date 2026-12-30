@@ -18,13 +18,13 @@ import 'wireguard_bridge.dart';
 import 'windows_update_models.dart';
 import 'windows_tls_trust.dart';
 
+const _apiTraceZoneKey = #fuzeApiTraceRequest;
+
 /// A deliberately small representation of an API error.
 ///
 /// It keeps only the stable fields the UI is allowed to act upon. Response
 /// bodies, headers other than Retry-After, credentials and VPN configuration
 /// are intentionally discarded.
-const _apiTraceZoneKey = #fuzeApiTraceRequest;
-
 class ApiException implements Exception, DiagnosticFailureDetails {
   const ApiException({
     required this.statusCode,
@@ -127,6 +127,11 @@ class ApiException implements Exception, DiagnosticFailureDetails {
   /// An intermediary status or an inconsistent body cannot revoke a session.
   bool get isUnauthorized =>
       statusCode == HttpStatus.unauthorized && errorCode == 'unauthorized';
+
+  /// A synthesized status from the resolver or bridge cannot end a session.
+  bool get hasLocalCause =>
+      observedHttpStatus == null && localErrorCode != null;
+  bool get rejectsSession => isUnauthorized && !hasLocalCause;
 
   /// [body] is null when it could not be read. The status and the server's
   /// delay arrived before it and still count.
@@ -849,11 +854,11 @@ class ApiClient {
   }) async {
     var canonicalCode = false;
     try {
-      canonicalCode =
-          RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code) &&
-          base64Url.decode('$code=').length == 32 &&
-          base64Url.encode(base64Url.decode('$code=')).replaceAll('=', '') ==
-              code;
+      if (RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code)) {
+        final bytes = base64Url.decode('$code=');
+        canonicalCode =
+            bytes.length == 32 && base64Url.encode(bytes) == '$code=';
+      }
     } on FormatException {
       // Retain no rejected input in the error or diagnostic record.
     }
@@ -883,16 +888,16 @@ class ApiClient {
         'code_verifier': codeVerifier,
       },
     );
+    final invalid = ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'browser_auth_invalid_response',
+      observedHttpStatus: response.statusCode,
+    );
     if (response.statusCode != HttpStatus.created) {
       await _readResponseBody(response);
-      throw ApiException(
-        statusCode: 502,
-        errorCode: 'browser_auth_invalid_response',
-        observedHttpStatus: response.statusCode,
-      );
+      throw invalid;
     }
-    try {
-      final body = await _readJsonObject(response);
+    return _readValidatedJson(response, (body) {
       final expiresAt = body['expires_at'];
       if (expiresAt is! String ||
           expiresAt.length > 64 ||
@@ -900,19 +905,7 @@ class ApiClient {
         throw const FormatException('Invalid browser session response.');
       }
       return AuthSession.fromJson(body);
-    } on FormatException {
-      throw ApiException(
-        statusCode: 502,
-        errorCode: 'browser_auth_invalid_response',
-        observedHttpStatus: response.statusCode,
-      );
-    } on TypeError {
-      throw ApiException(
-        statusCode: 502,
-        errorCode: 'browser_auth_invalid_response',
-        observedHttpStatus: response.statusCode,
-      );
-    }
+    }, invalid: invalid);
   }
 
   Future<List<Location>> locations() async {
@@ -984,11 +977,10 @@ class ApiClient {
     HttpClientResponse response, {
     String? expectedDeviceId,
     List<IpFamily>? ipFamilies,
-  }) async {
-    try {
-      final configuration = DeviceConfiguration.fromJson(
-        await _readJsonObject(response),
-      );
+  }) => _readValidatedJson(
+    response,
+    (body) {
+      final configuration = DeviceConfiguration.fromJson(body);
       if (expectedDeviceId != null &&
           configuration.deviceId != expectedDeviceId) {
         throw const FormatException('Appareil WireGuard inattendu.');
@@ -998,18 +990,12 @@ class ApiClient {
         throw const FormatException('Configuration double pile absente.');
       }
       return configuration;
-    } on FormatException {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_device_configuration',
-      );
-    } on TypeError {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_device_configuration',
-      );
-    }
-  }
+    },
+    invalid: const ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'invalid_device_configuration',
+    ),
+  );
 
   Future<DeviceList> devices(String token) async {
     final response = await _request('GET', '/v1/devices', token: token);
@@ -1040,16 +1026,9 @@ class ApiClient {
       token: token,
       body: {'location_id': locationId},
     );
-    if (response.statusCode != HttpStatus.ok &&
-        response.statusCode != HttpStatus.accepted) {
-      await _readResponseBody(response);
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_migration_response',
-      );
-    }
     return _readLocationMigration(
       response,
+      acceptedStatuses: const {HttpStatus.ok, HttpStatus.accepted},
       expectedDeviceId: deviceId,
       expectedTarget: locationId,
     );
@@ -1065,15 +1044,9 @@ class ApiClient {
       '/v1/devices/${Uri.encodeComponent(deviceId)}/location-migrations/${Uri.encodeComponent(migrationId)}',
       token: token,
     );
-    if (response.statusCode != HttpStatus.ok) {
-      await _readResponseBody(response);
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_migration_response',
-      );
-    }
     return _readLocationMigration(
       response,
+      acceptedStatuses: const {HttpStatus.ok},
       expectedDeviceId: deviceId,
       expectedMigrationId: migrationId,
     );
@@ -1081,22 +1054,21 @@ class ApiClient {
 
   Future<LocationMigration> _readLocationMigration(
     HttpClientResponse response, {
+    required Set<int> acceptedStatuses,
     required String expectedDeviceId,
     String? expectedTarget,
     String? expectedMigrationId,
   }) async {
-    if (!_hasNoStore(response)) {
+    const invalid = ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'invalid_migration_response',
+    );
+    if (!acceptedStatuses.contains(response.statusCode) ||
+        !_hasNoStore(response)) {
       await _readResponseBody(response);
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_migration_response',
-      );
+      throw invalid;
     }
-    try {
-      final decoded = jsonDecode(await _readResponseBody(response));
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException();
-      }
+    return _readValidatedJson(response, (decoded) {
       final migration = LocationMigration.fromJson(
         decoded,
         expectedDeviceId: expectedDeviceId,
@@ -1112,17 +1084,7 @@ class ApiClient {
         throw const FormatException();
       }
       return migration;
-    } on FormatException {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_migration_response',
-      );
-    } on TypeError {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_migration_response',
-      );
-    }
+    }, invalid: invalid);
   }
 
   Future<DeviceProfiles> deviceProfiles({
@@ -1200,13 +1162,15 @@ class ApiClient {
           'ip_families': ipFamilies.map((family) => family.apiValue).toList(),
       },
     );
+    const invalid = ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'invalid_activation_response',
+    );
     if (response.statusCode != HttpStatus.created || !_hasNoStore(response)) {
       await _readResponseBody(response);
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_activation_response',
-      );
+      throw invalid;
     }
+    // Keep JSON decoding errors separate from a rejected activation model.
     final body = await _readJsonObject(response);
     try {
       final activation = OpenVpnActivation.fromJson(
@@ -1219,15 +1183,9 @@ class ApiClient {
       }
       return activation;
     } on FormatException {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_activation_response',
-      );
+      throw invalid;
     } on TypeError {
-      throw const ApiException(
-        statusCode: 502,
-        errorCode: 'invalid_activation_response',
-      );
+      throw invalid;
     }
   }
 
@@ -1282,26 +1240,15 @@ class ApiClient {
     HttpClientResponse response,
     T Function(Map<String, dynamic> json) parse,
   ) async {
+    const invalid = ApiException(
+      statusCode: HttpStatus.badGateway,
+      errorCode: 'invalid_stealth_response',
+    );
     if (response.statusCode != HttpStatus.ok || !_hasNoStore(response)) {
       await _readResponseBody(response);
-      throw const ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'invalid_stealth_response',
-      );
+      throw invalid;
     }
-    try {
-      return parse(await _readJsonObject(response));
-    } on FormatException {
-      throw const ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'invalid_stealth_response',
-      );
-    } on TypeError {
-      throw const ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'invalid_stealth_response',
-      );
-    }
+    return _readValidatedJson(response, parse, invalid: invalid);
   }
 
   /// The AmneziaWG part of `GET /v1/locations` (public): the locations
@@ -1422,9 +1369,9 @@ class ApiClient {
       _retryAfterHeader(response),
       now: _retryAfterClock(),
     );
-    try {
+    return _readValidatedJson(response, (json) {
       final profile = AmneziaWgProfile.fromJson(
-        await _readJsonObject(response),
+        json,
         expectedDeviceId: expectedDeviceId,
         expectedLocationId: expectedLocationId,
         protocolVersions: protocolVersions,
@@ -1441,11 +1388,7 @@ class ApiClient {
         }
       }
       return (profile: profile, retryAfterSeconds: retryAfter);
-    } on FormatException {
-      throw invalid;
-    } on TypeError {
-      throw invalid;
-    }
+    }, invalid: invalid);
   }
 
   // An intermediary may add its own line to a header the API already sent.
@@ -1477,13 +1420,7 @@ class ApiClient {
       body: {'request_id': requestId},
       retryUnauthorized: false,
     );
-    try {
-      return SessionTokens.fromJson(await _readJsonObject(response));
-    } on FormatException {
-      throw _invalidApiResponse(response);
-    } on TypeError {
-      throw _invalidApiResponse(response);
-    }
+    return _readValidatedJson(response, SessionTokens.fromJson);
   }
 
   /// Ends a renewable session with its refresh token: no body, idempotent.
@@ -1512,13 +1449,7 @@ class ApiClient {
 
   Future<UserProfile> me(String token) async {
     final response = await _request('GET', '/v1/me', token: token);
-    try {
-      return UserProfile.fromJson(await _readJsonObject(response));
-    } on FormatException {
-      throw _invalidApiResponse(response);
-    } on TypeError {
-      throw _invalidApiResponse(response);
-    }
+    return _readValidatedJson(response, UserProfile.fromJson);
   }
 
   Future<DnsFilterSettings> dnsFilter(String token) async {
@@ -1546,19 +1477,14 @@ class ApiClient {
       '/v1/billing/subscription',
       token: token,
     );
-    try {
-      return Subscription.fromJson(await _readJsonObject(response));
-    } on FormatException {
-      throw const ApiException(
+    return _readValidatedJson(
+      response,
+      Subscription.fromJson,
+      invalid: const ApiException(
         statusCode: HttpStatus.badGateway,
         errorCode: 'subscription_response_invalid',
-      );
-    } on TypeError {
-      throw const ApiException(
-        statusCode: HttpStatus.badGateway,
-        errorCode: 'subscription_response_invalid',
-      );
-    }
+      ),
+    );
   }
 
   Future<DiagnosticReceipt> submitDiagnostic({
@@ -1854,6 +1780,22 @@ class ApiClient {
       );
     }
     return response;
+  }
+
+  /// For routes that translate malformed JSON and invalid model fields into
+  /// the same API error. Transport failures and body limits keep their codes.
+  Future<T> _readValidatedJson<T>(
+    HttpClientResponse response,
+    T Function(Map<String, dynamic>) parse, {
+    ApiException? invalid,
+  }) async {
+    try {
+      return parse(await _readJsonObject(response));
+    } on FormatException {
+      throw invalid ?? _invalidApiResponse(response);
+    } on TypeError {
+      throw invalid ?? _invalidApiResponse(response);
+    }
   }
 
   Future<Map<String, dynamic>> _readJsonObject(

@@ -110,6 +110,15 @@ class _SwitchingWireGuard extends audit.ProbeWireGuard {
 }
 
 class _UnavailableWireGuard extends audit.ProbeWireGuard {
+  Completer<void>? protectionGate;
+  @override
+  Future<NetworkProtectionStatus> networkProtectionStatus() async {
+    final gate = protectionGate;
+    protectionGate = null;
+    if (gate != null) await gate.future;
+    return super.networkProtectionStatus();
+  }
+
   bool unavailable = false;
   bool tunnelUnavailable = false;
   bool failNextRead = false;
@@ -127,6 +136,16 @@ class _UnavailableWireGuard extends audit.ProbeWireGuard {
     if (unavailable) throw StateError('unavailable');
     return super.isNetworkProtectionActive();
   }
+}
+
+class _PendingLogin extends audit.ProbeApi {
+  final request = Completer<AuthSession>();
+
+  @override
+  Future<AuthSession> login({
+    required String email,
+    required String password,
+  }) => request.future;
 }
 
 void main() {
@@ -181,6 +200,121 @@ void main() {
       expect(protocolCalls, isNot(contains('disconnect')));
       expect(app.activeProtocol, VpnProtocol.openVpn);
       expect(app.vpnStatus, VpnStatus.connected);
+    } finally {
+      app.dispose();
+      for (final channel in [system, wg, ovpn]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    }
+  });
+
+  testWidgets('each reconciliation reads protection from one complete status '
+      'or falls back to both protocol bridges', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const system = MethodChannel('com.fuzevpn/linux_system');
+    const wg = MethodChannel('com.fuzevpn/windows_wireguard');
+    const ovpn = MethodChannel('com.fuzevpn/windows_openvpn');
+    final reads = <String>[];
+    // The fields returned by fuzevpnd's system.status with no live tunnel.
+    final status = <String, Object?>{
+      'protection': null,
+      'tunnel': null,
+      'autoConnect': false,
+      'autoConnectReady': null,
+      'releasePending': false,
+      'resolverPending': false,
+      'killSwitchGapAtStart': false,
+      'reconnecting': false,
+      'connectionLost': false,
+      'stopped': false,
+      'preparing': false,
+      'resumable': false,
+    };
+    const protection = {
+      'protocol': 'wireguard',
+      'phase': 'prepared',
+      'killSwitch': true,
+      'dnsProtection': true,
+      'webRtcProtection': true,
+      'splitTunnel': 'off',
+      'ownedByAnotherUser': false,
+      'ownerAway': false,
+      'enforced': true,
+    };
+    messenger.setMockMethodCallHandler(system, (call) async {
+      if (call.method != 'status') return <String, Object>{};
+      reads.add('status');
+      return status;
+    });
+    for (final (channel, name) in [(wg, 'wireguard'), (ovpn, 'openvpn')]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isAvailable') return true;
+        reads.add('$name.${call.method}');
+        if (call.method != 'networkProtectionStatus') return null;
+        // The legacy reads confirm a full block, unlike the partial snapshot.
+        final active = channel == wg;
+        return {
+          'active': active,
+          'phase': active ? 'prepared' : 'inactive',
+          'killSwitch': active,
+        };
+      });
+    }
+    final window = _Window();
+    final app = AppController(
+      api: audit.ProbeApi(),
+      store: audit.ProbeStore(),
+      window: window,
+    );
+    Future<void> reconcile({String? missing}) async {
+      reads.clear();
+      await window.announce(ServiceTunnelEvent.reconcile);
+      expect(reads, [
+        'status',
+        if (missing != null) ...[
+          'wireguard.networkProtectionStatus',
+          'openvpn.networkProtectionStatus',
+        ],
+      ], reason: missing);
+    }
+
+    try {
+      await app.initialize();
+      status['protection'] = {
+        ...protection,
+        'ownedByAnotherUser': true,
+        'ownerAway': true,
+      };
+      await reconcile();
+      expect(app.vpnStatus, VpnStatus.blocked);
+      expect(app.runtimeOwnedByAnotherUser, isTrue);
+      expect(app.runtimeOwnerAway, isTrue);
+
+      status['protection'] = {
+        ...protection,
+        'protocol': 'openvpn',
+        'splitTunnel': 'include',
+      };
+      await reconcile();
+      expect(app.runtimeOwnedByAnotherUser, isFalse);
+      expect(app.runtimeOwnerAway, isFalse);
+      expect(app.partialProtectionInPlace, isNotNull);
+
+      for (final key in ['releasePending', 'resolverPending']) {
+        status.remove(key);
+        await reconcile(missing: key);
+        expect(app.vpnStatus, VpnStatus.blocked);
+        status[key] = false;
+      }
+      status['protection'] = {...protection}..remove('phase');
+      await reconcile(missing: 'protection.phase');
+      expect(app.vpnStatus, VpnStatus.blocked);
+
+      status['protection'] = null;
+      status['releasePending'] = true;
+      await reconcile();
+      expect(app.protectionReleasePending, isTrue);
+      expect(app.partialProtectionInPlace, isNull);
     } finally {
       app.dispose();
       for (final channel in [system, wg, ovpn]) {
@@ -720,6 +854,49 @@ void main() {
       }
     },
   );
+  for (final healthCheck in [false, true]) {
+    testWidgets(
+      'a login during a pending protection read, health check=$healthCheck',
+      (tester) async {
+        final api = _PendingLogin();
+        final window = _Window();
+        final wg = _UnavailableWireGuard();
+        final app = audit.makeController(api: api, window: window, wg: wg);
+        try {
+          await app.initialize();
+          if (healthCheck) {
+            await app.quickConnect();
+            wg.connected = false;
+            await app.checkTunnelHealthNow();
+          } else {
+            wg.connected = wg.protectionActive = true;
+          }
+          final gate = wg.protectionGate = Completer<void>();
+          final reading = healthCheck
+              ? app.checkTunnelHealthNow()
+              : window.announce(ServiceTunnelEvent.reconcile);
+          await tester.pump();
+          expect(wg.protectionGate, isNull);
+          final login = app.signIn(email: 'a@example.invalid', password: '');
+          gate.complete();
+          await reading;
+          // A superseded observation cannot publish a half-read tunnel. The
+          // machine's actual filters must still be shown after a tunnel loss.
+          expect(app.activeProtocol, isNull);
+          expect(
+            app.vpnStatus,
+            healthCheck ? VpnStatus.blocked : VpnStatus.disconnected,
+          );
+          expect(app.canDisconnectVpn, healthCheck);
+          api.request.completeError(StateError('simulated cancellation'));
+          expect(await login, isFalse);
+        } finally {
+          app.dispose();
+        }
+      },
+    );
+  }
+
   for (final unavailable in [false, true]) {
     testWidgets('F61 interruption avec état indisponible = $unavailable', (
       tester,

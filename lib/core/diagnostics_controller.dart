@@ -185,40 +185,49 @@ class DiagnosticsController extends ChangeNotifier {
       _preparedReport = null;
       _receipts.clear();
     }
-    _sessionReady = () async {
-      try {
-        await _store.bindSession(
-          accountId: _accountId,
-          generation: generation,
-          purgePrevious: purgePrevious,
-        );
-        if (!_current(generation) || !hasSession) return;
-        await _reload(generation);
-        if (!_current(generation)) return;
-        // Reauthentication of this same account permits paused reports again.
-        for (final report in _stored.reports.where((r) => r.pausedForAuth)) {
-          await _store.updateReport(
-            generation: generation,
-            reportId: report.reportId,
-            nextAttemptAt: report.nextAttemptAt,
-            terminalCode: report.terminalCode,
-          );
-        }
-        await _reload(generation);
-      } catch (error) {
-        if (_current(generation)) {
-          lastFailure = _failure(error, 'diagnostics_storage_failed');
-        }
-      }
-      _notify();
-    }();
+    final restoring = _restoreSession(generation, purgePrevious);
+    _sessionReady = restoring;
     _notify();
     unawaited(
-      _sessionReady.then((_) {
-        if (_current(generation)) return resumePending();
+      restoring.then((pending) {
+        if (pending && _current(generation)) return resumePending();
       }),
     );
     return _sessionReady;
+  }
+
+  /// An empty queue needs just one read. Delivery always reads fresh state,
+  /// including consent, and can retry a transient storage failure.
+  Future<bool> _restoreSession(int generation, bool purgePrevious) async {
+    try {
+      await _store.bindSession(
+        accountId: _accountId,
+        generation: generation,
+        purgePrevious: purgePrevious,
+      );
+      if (!_current(generation) || !hasSession) return false;
+      await _reload(generation);
+      if (!_current(generation)) return false;
+      // Reauthentication of this same account permits paused reports again.
+      final paused = _stored.reports.where((r) => r.pausedForAuth);
+      if (paused.isEmpty) return _stored.reports.isNotEmpty;
+      for (final report in paused) {
+        await _store.updateReport(
+          generation: generation,
+          reportId: report.reportId,
+          nextAttemptAt: report.nextAttemptAt,
+          terminalCode: report.terminalCode,
+        );
+        if (!_current(generation)) return false;
+      }
+      await _reload(generation);
+      return _stored.reports.isNotEmpty;
+    } catch (error) {
+      if (!_current(generation)) return false;
+      lastFailure = _failure(error, 'diagnostics_storage_failed');
+      _notify();
+      return true;
+    }
   }
 
   Future<void> suspendSession({bool purge = false}) =>

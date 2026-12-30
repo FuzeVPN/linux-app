@@ -13,7 +13,7 @@ import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
 import 'location_migration_test.dart' hide main;
 import 'support/audit_fixtures.dart'
-    show ProbeWindow, ProbeStore, ProbeWireGuard;
+    show ProbeWindow, ProbeStore, ProbeWireGuard, account;
 
 const paris = Location(
   id: 'paris-01',
@@ -49,12 +49,18 @@ VpnDevice device(Location location) => VpnDevice(
   createdAt: null,
 );
 
+const _otherSession = 'synthetic-other-session';
+final _otherDevice = device(frankfurt1);
+
 class LocalApi extends MigrationApi {
   LocalApi() : super(device: null);
   Completer<void>? deviceGate;
 
   @override
   Future<DeviceList> devices(String token) async {
+    if (token == _otherSession) {
+      return DeviceList(limit: 2, devices: [_otherDevice]);
+    }
     final gate = deviceGate;
     if (gate != null) await gate.future;
     return super.devices(token);
@@ -62,7 +68,8 @@ class LocalApi extends MigrationApi {
 
   List<String> destinations = [];
   @override
-  Future<UserProfile> me(String token) async => testProfile;
+  Future<UserProfile> me(String token) async =>
+      token == _otherSession ? account : testProfile;
   @override
   Future<List<Location>> locations() async => [frankfurt1, frankfurt2, paris];
   @override
@@ -82,6 +89,7 @@ class LocalApi extends MigrationApi {
 
 class LocalStore extends ProbeStore {
   StoredLocationMigration? savedMove;
+  Completer<void>? clearMoveGate;
   String saved = frankfurt1.id;
   String protocol = 'openvpn';
   bool olderService = false;
@@ -92,6 +100,7 @@ class LocalStore extends ProbeStore {
   bool failSignOut = false;
   bool failMarker = false;
   bool failRead = false;
+  bool useOtherSession = false;
   void Function()? onTokenRead;
   @override
   Future<void> clearToken() async {
@@ -102,6 +111,7 @@ class LocalStore extends ProbeStore {
   Future<String?> token() async {
     onTokenRead?.call();
     if (failRead) throw StateError('read unavailable');
+    if (useOtherSession) return _otherSession;
     return super.token();
   }
 
@@ -134,6 +144,8 @@ class LocalStore extends ProbeStore {
   Future<void> clearLocationMigration() async {
     savedMove = null;
     if (changeProtocolAfterWrite) protocol = 'wireguard';
+    final gate = clearMoveGate;
+    if (gate != null) await gate.future;
   }
 }
 
@@ -298,25 +310,56 @@ void main() {
       }
     });
   }
+  // Earlier versions wrote the new selection only after confirmation.
+  Future<_Fixture> resumeOldMove() async {
+    final c = _Fixture();
+    c.store.savedMove = StoredLocationMigration(
+      migrationId: marker.migrationId,
+      deviceId: marker.deviceId,
+      targetLocationId: marker.targetLocationId,
+      userId: marker.userId,
+      selectionAtStart: frankfurt1.id,
+    );
+    c.api.pollResults = [
+      move(LocationMigrationStatus.draining),
+      move(LocationMigrationStatus.ready),
+    ];
+    await c.boot();
+    return c;
+  }
+
+  testWidgets(
+    'M1 a device refresh during cleanup cannot replay the selection',
+    (tester) async {
+      final c = await resumeOldMove();
+      try {
+        final gate = Completer<void>();
+        c.store.clearMoveGate = gate;
+        c.api.device = device(frankfurt2);
+        await tester.pump(const Duration(seconds: 2));
+        expect(c.store.saved, frankfurt2.id);
+        expect(c.store.savedMove, isNull);
+        // The CLI chooses the starting city again while the list is reloaded.
+        c.store.saved = frankfurt1.id;
+        await c.app.refreshDevices();
+        gate.complete();
+        await tester.pump();
+        expect(c.app.isLocationMigrationActive, isFalse);
+        await tester.pump(const Duration(seconds: 3));
+        expect(c.store.saved, frankfurt1.id);
+        expect(c.app.realDeviceLocation?.id, frankfurt2.id);
+        expect(c.ovpn.importCalls, 0);
+      } finally {
+        c.app.dispose();
+      }
+    },
+  );
+
   for (final change in ['before write', 'during write', 'older service']) {
     testWidgets('M1 a remote move cannot replace a CLI choice: $change', (
       tester,
     ) async {
-      // A move started from a choice that is still saved until it ends, as
-      // the window left it before it wrote the new city first.
-      final c = _Fixture();
-      c.store.savedMove = StoredLocationMigration(
-        migrationId: marker.migrationId,
-        deviceId: marker.deviceId,
-        targetLocationId: marker.targetLocationId,
-        userId: marker.userId,
-        selectionAtStart: frankfurt1.id,
-      );
-      c.api.pollResults = [
-        move(LocationMigrationStatus.draining),
-        move(LocationMigrationStatus.ready),
-      ];
-      await c.boot();
+      final c = await resumeOldMove();
       try {
         expect(c.app.isLocationMigrationActive, isTrue);
         if (change == 'before write') c.store.saved = paris.id;
@@ -382,6 +425,91 @@ void main() {
       expect(c.app.activeProtocol, VpnProtocol.wireGuard);
       expect(c.wg.disconnectCalls, stopsBeforeEvent);
       expect(c.ovpn.importCalls, 0);
+    } finally {
+      c.app.dispose();
+    }
+  });
+  for (final action in ['cancel reconnect', 'CLI stop', 'select Paris']) {
+    testWidgets('M2 $action while awaiting marker removal', (tester) async {
+      final c = _Fixture();
+      await c.begin();
+      try {
+        final gate = Completer<void>();
+        c.store.clearMoveGate = gate;
+        c.api.device = device(frankfurt2);
+        await tester.pump(const Duration(seconds: 2));
+        // The store removed the marker but has not acknowledged it yet.
+        expect(c.store.savedMove, isNull);
+        expect(c.app.migrationReconnectPending, isTrue);
+        switch (action) {
+          case 'cancel reconnect':
+            c.app.cancelMigrationReconnect();
+          case 'CLI stop':
+            await c.window.announce(ServiceTunnelEvent.disconnectedElsewhere);
+          case 'select Paris':
+            await c.app.selectLocation(paris);
+        }
+        expect(c.app.migrationReconnectPending, isFalse);
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+
+        final choice = action == 'select Paris' ? paris : frankfurt2;
+        expect(c.app.isLocationMigrationActive, isFalse);
+        expect(c.app.realDeviceLocation?.id, frankfurt2.id);
+        expect(c.app.selectedLocation?.id, choice.id);
+        expect(c.store.saved, choice.id);
+        expect(c.api.pollCalls, 1);
+        expect(c.ovpn.importCalls, 0);
+        expect(c.wg.connectCalls, 0);
+      } finally {
+        c.app.dispose();
+      }
+    });
+  }
+  testWidgets('M2 CLI account switch during migration confirmation', (
+    tester,
+  ) async {
+    final c = _Fixture();
+    await c.begin();
+    try {
+      final gate = Completer<void>();
+      c.api
+        ..device = device(frankfurt2)
+        ..deviceGate = gate;
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.app.locationMigration?.status, LocationMigrationStatus.ready);
+      expect(c.app.isLoadingDevices, isTrue);
+
+      // The new account uses the same device ID but has its own pending move.
+      final otherMove = StoredLocationMigration(
+        migrationId: 'migration-2',
+        deviceId: marker.deviceId,
+        targetLocationId: paris.id,
+        userId: account.userId,
+        selectionAtStart: paris.id,
+      );
+      c.store
+        ..useOtherSession = true
+        ..saved = paris.id
+        ..savedMove = otherMove;
+      await c.app.refreshDevices();
+      await tester.pump();
+      expect(c.app.profile, account);
+      expect(c.app.devices.single, same(_otherDevice));
+
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 130));
+      expect(c.app.profile, account);
+      expect(c.app.currentDeviceId, marker.deviceId);
+      expect(c.app.realDeviceLocation?.id, frankfurt1.id);
+      expect(c.store.saved, paris.id);
+      expect(c.store.savedMove, same(otherMove));
+      expect(c.app.migrationReconnectPending, isFalse);
+      expect(c.api.pollCalls, 1);
+      expect(c.ovpn.importCalls, 0);
+      expect(c.wg.connectCalls, 0);
     } finally {
       c.app.dispose();
     }

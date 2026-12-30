@@ -211,8 +211,7 @@ extension _LaunchConnection on AppController {
     }
     if (_deferForMissingCatalogue()) return;
     await _runConnectionCommand(
-      (operationId) =>
-          _quickConnect(operationId, disconnect: false, fromLaunch: true),
+      (operationId) => _quickConnect(operationId, fromLaunch: true),
       initialState: VpnStatus.preparing,
     );
   }
@@ -388,12 +387,12 @@ extension _LaunchConnection on AppController {
 
   /// What the service does now, null when it does not answer. A service that
   /// does not tell leaves what this window read of it.
-  Future<_TunnelInPlace?> _readServiceState() async {
+  Future<TunnelInPlace?> _readServiceState() async {
     if (_serviceHoldsOptions) {
       try {
         final status = await AppController._systemService
             .invokeMapMethod<Object?, Object?>('status');
-        if (status != null) return _tunnelInPlace(status);
+        if (status != null) return tunnelInPlace(status);
       } on PlatformException catch (error) {
         if (error.code != 'not_implemented') return null;
       } on MissingPluginException {
@@ -416,7 +415,7 @@ extension _LaunchConnection on AppController {
   }
 
   /// Nobody holds a tunnel nor is about to: this window may act.
-  bool _nobodyConnects(_TunnelInPlace service) {
+  bool _nobodyConnects(TunnelInPlace service) {
     final silent =
         service.reason == 'serverSilent' || service.reason == 'replaced';
     final busy =
@@ -455,7 +454,7 @@ extension _LaunchConnection on AppController {
     request.followsStop = service.stopped == true;
     bool waitsForNetwork() => request.waitsForNetwork =
         service.reason == 'serverSilent' &&
-        _nativeConnectionFailure?.code == AppController._offlineFailureCode;
+        _command?.failure == AppController._offlineFailureCode;
     final protocol = _retainedProtectionProtocol;
     if (resumes &&
         protocol != null &&
@@ -483,7 +482,7 @@ extension _LaunchConnection on AppController {
       if (!_transitionConnection(operationId, VpnStatus.preparing)) return;
       // This attempt has its own failure.
       errorMessage = null;
-      await _quickConnect(operationId, disconnect: false, fromLaunch: true);
+      await _quickConnect(operationId, fromLaunch: true);
     } finally {
       // An attempt that the service gave up is made again. A stop cancels the
       // request itself.
@@ -522,12 +521,10 @@ extension _LaunchConnection on AppController {
     }
     var restored = false;
     try {
-      restored = protocol == VpnProtocol.wireGuard
-          ? await _wireguard.reconnect()
-          : await _openVpn.reconnect();
+      restored = await _bridge(protocol).reconnect();
     } on PlatformException catch (error) {
       _traceControllerFailure(
-        protocol == VpnProtocol.openVpn ? 'openvpn' : 'wireguard',
+        protocol._diagnosticArea,
         'startup_resume',
         error,
       );

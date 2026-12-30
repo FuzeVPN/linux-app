@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fuzevpn_linux/app_controller.dart';
@@ -8,6 +6,7 @@ import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/wireguard_bridge.dart';
+import 'support/controller_sources.dart';
 import 'support/stealth_fakes.dart';
 
 void main() {
@@ -323,7 +322,7 @@ void main() {
 
 
   test('un résultat Flutter obsolète ne déclenche pas de déconnexion', () {
-    final controller = File('lib/app_controller.dart').readAsStringSync();
+    final controller = controllerSources().join('\n');
 
     expect(controller, isNot(contains('_safe<void>(_wireguard.disconnect())')));
     expect(controller, isNot(contains('_safe<void>(_openVpn.disconnect())')));

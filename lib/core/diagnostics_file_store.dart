@@ -336,7 +336,7 @@ class _Entry {
   _Entry({
     required this.id,
     required this.body,
-    required this.size,
+    this._size,
     required this.createdAt,
     required this.expiresAt,
     required this.manual,
@@ -351,7 +351,12 @@ class _Entry {
 
   /// The exact JSON the report was frozen as.
   final String body;
-  final int size;
+
+  // Only admission needs the byte count. Reads validate the body through
+  // toState(), and metadata changes need no UTF-8 conversion at all.
+  int? _size;
+  int get size => _size ??= utf8.encode(body).length;
+
   final int createdAt;
   final int expiresAt;
   final bool manual;
@@ -510,7 +515,6 @@ class _Queue {
             _Entry(
               id: id,
               body: body,
-              size: utf8.encode(body).length,
               createdAt: createdAt,
               expiresAt: expiresAt,
               manual: manual,

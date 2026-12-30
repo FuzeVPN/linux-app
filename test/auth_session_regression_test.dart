@@ -63,6 +63,16 @@ const dualSource = Location(
 );
 
 class Api extends f.ProbeApi {
+  bool failDevices = false;
+  Object? loginFailure;
+  Object? validationFailure;
+
+  @override
+  Future<DeviceList> devices(String token) {
+    if (failDevices) throw StateError('offline');
+    return super.devices(token);
+  }
+
   bool rejectSubscription = false;
   bool rejectSavedProfile = false;
   Completer<void>? registerGate;
@@ -73,6 +83,7 @@ class Api extends f.ProbeApi {
   @override
   Future<UserProfile> me(String token) async {
     meTokens.add(token);
+    if (validationFailure case final error?) throw error;
     if (rejectSavedProfile && token == 'synthetic-account-a') {
       throw const ApiException(
         statusCode: 401,
@@ -87,7 +98,11 @@ class Api extends f.ProbeApi {
   Future<AuthSession> login({
     required String email,
     required String password,
-  }) async => const AuthSession(accessToken: 'synthetic-account-b');
+  }) async {
+    if (loginFailure case final error?) throw error;
+    return const AuthSession(accessToken: 'synthetic-account-b');
+  }
+
   @override
   Future<Subscription> subscription(String token) {
     if (rejectSubscription) {
@@ -196,6 +211,153 @@ AppController make(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (validation, error, expected) in [
+    (
+      false,
+      const ApiException(statusCode: 401, errorCode: 'invalid_credentials'),
+      'Vérifiez votre adresse e-mail',
+    ),
+    (
+      true,
+      const ApiException(statusCode: 401, errorCode: 'invalid_credentials'),
+      'Votre connexion a été acceptée',
+    ),
+    (
+      true,
+      const ApiException(statusCode: 401, errorCode: 'unauthorized'),
+      'Votre session a expiré',
+    ),
+    (
+      false,
+      const ApiException(statusCode: 429, errorCode: 'rate_limited'),
+      'Trop de tentatives de connexion',
+    ),
+    (
+      false,
+      PlatformException(code: 'secure_storage_unavailable'),
+      'Le stockage protégé',
+    ),
+  ]) {
+    test('sign-in failure depends on the stage and cause: $expected', () async {
+      final api = Api()
+        ..loginFailure = validation ? null : error
+        ..validationFailure = validation ? error : null;
+      final store = Store();
+      final app = make(api, store);
+      addTearDown(app.dispose);
+      expect(
+        await app.signIn(email: accountB.email, password: 'synthetic'),
+        isFalse,
+      );
+      expect(app.errorMessage, contains(expected));
+      expect(store.storedToken, 'synthetic-account-a');
+    });
+  }
+
+  test(
+    'an interactive account change cannot expose the former device list',
+    () async {
+      final api = Api()..failDevices = true;
+      final app = make(api, Store())
+        ..profile = f.account
+        ..devices = [f.device]
+        ..realDeviceLocation = f.source
+        ..pendingTargetLocation = f.target;
+      addTearDown(app.dispose);
+      final exposed = <VpnDevice>[];
+      app.addListener(() {
+        if (app.profile == accountB) exposed.addAll(app.devices);
+      });
+      expect(
+        await app.signIn(email: accountB.email, password: 'synthetic'),
+        isTrue,
+      );
+      expect(app.profile, accountB);
+      expect(app.devicesReachable, isFalse);
+      expect(app.devices, isEmpty);
+      expect(exposed, isEmpty);
+      expect(app.realDeviceLocation, isNull);
+      expect(app.pendingTargetLocation, isNull);
+    },
+  );
+
+  test('concurrent sign-outs clear once and exclude a new login', () async {
+    final api = Api();
+    final store = Store()..tokenDeleteGate = Completer<void>();
+    final app = make(api, store)
+      ..profile = f.account
+      ..currentDeviceId = f.device.deviceId;
+    addTearDown(app.dispose);
+
+    final first = app.signOut();
+    await store.tokenDeleteStarted.future;
+    final repeat = app.signOut();
+    expect(
+      await app.signIn(email: accountB.email, password: 'synthetic'),
+      isFalse,
+    );
+    expect(api.meTokens, isEmpty);
+    expect(store.deviceDeletes, 0);
+    store.tokenDeleteGate!.complete();
+    await Future.wait([first, repeat]);
+    expect(store.tokenDeletes, 1);
+    expect(store.deviceDeletes, 1);
+    expect(app.profile, isNull);
+    expect(store.storedToken, isNull);
+  });
+
+  test(
+    'retrying a failed session clear does not stop the tunnel twice',
+    () async {
+      final store = Store()..failTokenDelete = true;
+      final wg = WireGuard()
+        ..connected = true
+        ..protectionActive = true
+        ..loseDisconnectAcknowledgement = true;
+      final app = make(Api(), store, wireguard: wg)
+        ..profile = f.account
+        ..currentDeviceId = f.device.deviceId
+        ..activeProtocol = VpnProtocol.wireGuard
+        ..vpnStatus = VpnStatus.connected;
+      addTearDown(app.dispose);
+
+      final failure = await app.signOutAccount(f.account.userId);
+      expect(failure, contains('Réessayez la déconnexion du compte'));
+      expect(app.vpnStatus, VpnStatus.disconnected);
+      expect(app.activeProtocol, isNull);
+      expect(wg.disconnectCalls, 1);
+      expect(app.profile, f.account);
+      expect(app.currentDeviceId, f.device.deviceId);
+      expect(store.deviceDeletes, 0);
+
+      store.failTokenDelete = false;
+      expect(await app.signOutAccount(f.account.userId), isNull);
+      expect(wg.disconnectCalls, 1);
+      expect(store.tokenDeletes, 2);
+      expect(store.deviceDeletes, 1);
+      expect(app.profile, isNull);
+      expect(store.storedToken, isNull);
+    },
+  );
+
+  test('device cleanup failure cannot undo a completed sign-out', () async {
+    final store = Store()..failDeviceDelete = true;
+    final app = make(Api(), store)
+      ..profile = f.account
+      ..currentDeviceId = f.device.deviceId
+      ..devices = [f.device]
+      ..realDeviceLocation = f.source;
+    addTearDown(app.dispose);
+
+    expect(await app.signOutAccount(f.account.userId), isNull);
+    expect(store.storedToken, isNull);
+    expect(store.deviceDeletes, 1);
+    expect(app.profile, isNull);
+    expect(app.currentDeviceId, isNull);
+    expect(app.devices, isEmpty);
+    expect(app.realDeviceLocation, isNull);
+  });
 
   for (final failingTokenDelete in [true, false]) {
     test(

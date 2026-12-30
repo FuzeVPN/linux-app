@@ -5,43 +5,15 @@ import 'amneziawg_models.dart';
 import 'daemon_channel.dart';
 import 'models.dart';
 import 'platform_features.dart';
-import 'split_tunnel.dart';
-import 'traffic_statistics.dart';
+import 'tunnel_bridge.dart';
 
 /// The Linux service (fuzevpnd) implements this bridge. Private keys stay in
 /// the service's per-account store and are never returned to Dart.
-class WireGuardBridge {
+class WireGuardBridge extends TunnelBridge {
+  WireGuardBridge() : super(_channel);
+
   static const _channel = DaemonChannel('wireguard');
   static const _system = DaemonChannel('system');
-  bool _killSwitch = true;
-  bool _dnsProtection = true;
-  bool _webRtcProtection = true;
-
-  void configureNetworkProtection({
-    required bool killSwitch,
-    required bool dnsProtection,
-    required bool webRtcProtection,
-  }) {
-    _killSwitch = killSwitch;
-    _dnsProtection = dnsProtection;
-    _webRtcProtection = webRtcProtection;
-  }
-
-  bool _automaticReconnect = true;
-
-  /// The automatic reconnection setting, sent with each connection: the
-  /// service brings a lost tunnel back by itself, also once this window is
-  /// closed, unless the setting is off.
-  void configureAutomaticReconnect(bool enabled) {
-    _automaticReconnect = enabled;
-  }
-
-  /// Split-tunnel arguments sent with both prepare and connect calls.
-  Map<String, Object> _splitTunnel = const {};
-
-  void configureSplitTunnel(SplitTunnelSettings settings) {
-    _splitTunnel = settings.channelArguments;
-  }
 
   /// Ensures the device identity is permanently bound to [accountId]. The
   /// native runner deletes a previous account's identity before making a new
@@ -82,27 +54,6 @@ class WireGuardBridge {
       throw PlatformException(code: 'key_unavailable');
     }
     return key;
-  }
-
-  Future<bool> isConnected() async =>
-      await _channel.invokeMethod<bool>('isConnected') ?? false;
-
-  Future<bool> isNetworkProtectionActive() async =>
-      await _channel.invokeMethod<bool>('isNetworkProtectionActive') ?? false;
-
-  /// Counters of the current tunnel, read passively: never starts a runtime.
-  /// Null when no verified tunnel can be read.
-  Future<TrafficStatistics?> trafficStatistics() async =>
-      TrafficStatistics.fromChannel(
-        await _channel.invokeMethod<Object?>('trafficStatistics'),
-      );
-
-  Future<NetworkProtectionStatus> networkProtectionStatus() async {
-    final value = await _channel.invokeMapMethod<Object?, Object?>(
-      'networkProtectionStatus',
-    );
-    if (value == null) throw const FormatException('État réseau absent.');
-    return NetworkProtectionStatus.fromMap(value);
   }
 
   /// The service resolves only the fixed API hostname with its own marked
@@ -150,22 +101,6 @@ class WireGuardBridge {
       return false;
     }
   }
-
-  /// Arms a fail-closed Windows network policy before the native tunnel
-  /// service starts. The policy is promoted to the real WireGuard interface by
-  /// [connect] once Windows exposes that interface.
-  Future<void> prepareNetworkProtection() =>
-      _channel.invokeMethod('prepareConnection', {
-        'killSwitch': _killSwitch,
-        'dnsProtection': _dnsProtection,
-        'webRtcProtection': _webRtcProtection,
-        ..._splitTunnel,
-      });
-
-  /// Reuses the last native configuration without a control-plane request.
-  /// False means no configuration is available; failures remain exceptions.
-  Future<bool> reconnect() async =>
-      await _channel.invokeMethod<bool>('reconnect') ?? false;
 
   Future<void> connect(DeviceConfiguration configuration) =>
       _channel.invokeMethod('connect', _connectArguments(configuration));
@@ -245,11 +180,7 @@ class WireGuardBridge {
     'serverPublicKey': configuration.serverPublicKey,
     'endpoint': configuration.endpoint,
     'allowedIps': configuration.allowedIps,
-    'killSwitch': _killSwitch,
-    'dnsProtection': _dnsProtection,
-    'webRtcProtection': _webRtcProtection,
-    'autoReconnect': _automaticReconnect,
-    ..._splitTunnel,
+    ...connectionOptions,
   };
 
   /// Whether the current WireGuard tunnel goes through the stealth engine.
@@ -313,14 +244,8 @@ class WireGuardBridge {
     }
   }
 
-  Future<void> disconnect() => _channel.invokeMethod('disconnect');
-
   /// Stops the Linux service's active or prepared protocol in one request.
   Future<void> disconnectAll() => _channel.invokeMethod<void>('disconnectAll');
-
-  /// Stops the adapter without releasing the prepared WFP policy.
-  Future<void> suspendForMigration() =>
-      _channel.invokeMethod<void>('suspendForMigration');
 
   /// Linux: the API may be about to place this device in [locationId]. The
   /// service then stops counting on a connection made in another city.

@@ -163,6 +163,51 @@ void main() {
       },
     );
 
+    check('two capacity refusals refresh the catalogue once', (o, it) async {
+      refuseWireGuard(it, refusal(409, 'server_full'));
+      it.server.refusals['attach amneziawg'] = refusal(
+        503,
+        'capacity_unavailable',
+      );
+      final app = await opened(o);
+      final reads = it.server.catalogueReads;
+      await o.run(app.quickConnect());
+      expect(attempts(it), isEmpty);
+      expect(
+        app.deviceEnrollmentIssue?.kind,
+        DeviceEnrollmentIssueKind.capacityUnavailable,
+      );
+      expect(it.server.catalogueReads, reads + 1);
+    });
+
+    check(
+      'stopping AmneziaWG discards the pending WireGuard catalogue refresh',
+      (o, it) async {
+        refuseWireGuard(it, refusal(409, 'server_full'));
+        final app = await opened(o);
+        final reads = it.server.catalogueReads;
+        it.service.holdConnections = true;
+        final connecting = app.quickConnect();
+        await until(() => it.service.connectionHeld);
+        expect(attempts(it), [_awg]);
+        it.service.holdConnections = false;
+        await o.run(app.disconnectVpn());
+        await connecting;
+        expect(app.vpnStatus, VpnStatus.disconnected);
+        expect(it.server.catalogueReads, reads);
+
+        // A later failure must not run the previous command's deferred refresh.
+        refuseWireGuard(it, refusal(403, 'email_verification_required'));
+        await o.run(app.quickConnect());
+        expect(
+          app.deviceEnrollmentIssue?.kind,
+          DeviceEnrollmentIssueKind.emailVerificationRequired,
+        );
+        expect(it.server.catalogueReads, reads);
+        expect(app.selectedLocation?.id, alpha.id);
+      },
+    );
+
     check('a limit leaves the Stealth entries received earlier usable', (
       o,
       it,

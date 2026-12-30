@@ -6,7 +6,7 @@ part of 'app_controller.dart';
 /// and no other one is rebuilt automatically.
 typedef _FormerTunnel = ({
   VpnProtocol protocol,
-  _WireGuardTransport transport,
+  WireGuardTransport transport,
   String? cityId,
 });
 
@@ -14,20 +14,11 @@ typedef _FormerTunnel = ({
 /// include a stop of the user.
 enum _MissedEvents { serviceRestarted, historyLost, generationChanged }
 
-/// What the state of the service allows this window to do about a lost tunnel.
-enum _RecoveryStep { observe, takeOver, act }
-
 class _Recovery {
   _MissedEvents? missed;
 
   /// A look at the service is running: nothing schedules another one.
   bool looking = false;
-
-  /// Since when the service tries by itself, and since when the tunnel in
-  /// place carries nothing, both without interruption.
-  Duration? serviceTriesSince;
-  Duration? silentSince;
-  Duration? networkTestedAt;
 
   /// The generation of the attempt that runs.
   int? attempt;
@@ -37,18 +28,6 @@ class _Recovery {
 /// never try at the same time. The service comes first, and this window takes
 /// over when it does not succeed.
 extension _AutomaticRecovery on AppController {
-  static const _serviceHeadStart = Duration(seconds: 60);
-  static const _observationInterval = Duration(seconds: 5);
-  static const _longestDelay = Duration(minutes: 5);
-
-  Duration get _nextReconnectDelay {
-    const delays = AppController._reconnectDelays;
-    final attempts = _automaticReconnectAttempts;
-    return attempts < delays.length
-        ? Duration(seconds: delays[attempts])
-        : _longestDelay;
-  }
-
   /// The tunnel shown as connected here, also while its state cannot be read.
   _FormerTunnel? get _shownTunnel {
     final protocol = activeProtocol;
@@ -62,13 +41,9 @@ extension _AutomaticRecovery on AppController {
     if (vpnStatus != VpnStatus.connected && _formerTunnel != null) {
       return _formerTunnel;
     }
-    final wireGuard = protocol == VpnProtocol.wireGuard;
     return (
       protocol: protocol,
-      transport: (
-        stealth: wireGuard && _stealthActive,
-        amneziaWg: wireGuard && _amneziaWgActive,
-      ),
+      transport: _observedTransport,
       cityId: _knownTunnelLocationIds[protocol],
     );
   }
@@ -82,10 +57,7 @@ extension _AutomaticRecovery on AppController {
     _formerTunnel = tunnel;
     if (!automaticReconnectEnabled) return;
     _cancelAutomaticReconnect();
-    _automaticReconnectIntent = tunnel.protocol;
-    _reconnectThroughStealth = tunnel.transport.stealth;
-    _reconnectThroughAmneziaWg = tunnel.transport.amneziaWg;
-    _ignoreConnectivityEventsUntil = _elapsed();
+    _reconnect.lost(tunnel.protocol, tunnel.transport);
   }
 
   /// No other city was chosen since a tunnel to [city].
@@ -110,8 +82,7 @@ extension _AutomaticRecovery on AppController {
     if (former.protocol == VpnProtocol.openVpn) return true;
     return transport == null
         ? !serviceRestarted
-        : transport.stealth == former.transport.stealth &&
-              transport.amneziaWg == former.transport.amneziaWg;
+        : WireGuardTransport.observed(transport) == former.transport;
   }
 
   /// A tunnel towards the requested city is about to replace the one of
@@ -126,14 +97,12 @@ extension _AutomaticRecovery on AppController {
     if (_recovery.missed != _MissedEvents.historyLost) {
       _recovery.missed = missed;
     }
-    _recovery.serviceTriesSince = null;
-    _automaticReconnectTimer?.cancel();
-    _automaticReconnectTimer = null;
+    _reconnect.missedEvents();
   }
 
   /// Whether the user may have stopped the VPN during [missed]. An earlier
   /// service does not tell: only its restart is not a stop.
-  bool _mayHideStop(_MissedEvents missed, _TunnelInPlace service) =>
+  bool _mayHideStop(_MissedEvents missed, TunnelInPlace service) =>
       service.stopped ?? missed != _MissedEvents.serviceRestarted;
 
   /// Nothing else schedules the next look at the service when the state, a
@@ -171,62 +140,23 @@ extension _AutomaticRecovery on AppController {
     }
   }
 
-  _RecoveryStep _recoveryStep(_TunnelInPlace service) {
-    final recovery = _recovery;
-    if (!service.reconnecting) recovery.serviceTriesSince = null;
-    final silent =
-        service.reason == 'serverSilent' || service.reason == 'replaced';
-    if (!silent) recovery.silentSince = null;
-    if (service.ownedByAnotherUser ||
-        _trackedMigration != null ||
-        isLocationMigrationActive) {
-      return _RecoveryStep.observe;
-    }
-    if (!service.announces) return _RecoveryStep.act;
-    if (service.preparing) return _RecoveryStep.observe;
-    if (service.reconnecting) {
-      final since = recovery.serviceTriesSince ??= _elapsed();
-      return _elapsed() - since < _serviceHeadStart
-          ? _RecoveryStep.observe
-          : _RecoveryStep.takeOver;
-    }
-    if (service.reason == 'connecting' || service.reason == 'interfaceLost') {
-      return _RecoveryStep.observe;
-    }
-    if (silent) {
-      // The server may answer again within a moment.
-      final since = recovery.silentSince ??= _elapsed();
-      if (_elapsed() - since < _observationInterval) {
-        return _RecoveryStep.observe;
-      }
-    }
-    return _RecoveryStep.act;
-  }
-
-  /// The same for a tunnel that is up: its transport is chosen again for this
-  /// network, unless another client is preparing its own connection.
-  _RecoveryStep _nextStep(_TunnelInPlace service, {required bool tunnelUp}) =>
-      !tunnelUp
-      ? _recoveryStep(service)
-      : service.preparing
-      ? _RecoveryStep.observe
-      : _RecoveryStep.act;
+  RecoveryStep _nextStep(TunnelInPlace service, {required bool tunnelUp}) =>
+      _reconnect.stepFor(
+        service,
+        tunnelUp: tunnelUp,
+        migrating: _trackedMigration != null || isLocationMigrationActive,
+      );
 
   /// One turn of the recovery: looks at the service, then acts or looks again
   /// later. [scheduled] is the stop generation when this turn was decided.
   Future<void> _recoverTunnel(
     Future<({String? generation})?>? scheduled,
   ) async {
-    _automaticReconnectTimer = null;
     final recovery = _recovery;
-    final protocol = _automaticReconnectIntent;
-    if (_disposed ||
+    final protocol = _reconnect.protocol;
+    if (!_automaticReconnectAllowed ||
         protocol == null ||
         recovery.looking ||
-        !automaticReconnectEnabled ||
-        _userStoppedVpn ||
-        _disconnectUnconfirmed ||
-        runtimeOwnedByAnotherUser ||
         _window.hasPendingServiceStop(_lastConnectRequest)) {
       return;
     }
@@ -242,22 +172,22 @@ extension _AutomaticRecovery on AppController {
     bool current() =>
         !_disposed &&
         revision == _tunnelRevision &&
-        protocol == _automaticReconnectIntent &&
+        protocol == _reconnect.protocol &&
         shown == (vpnStatus == VpnStatus.connected) &&
-        _automaticReconnectTimer == null &&
+        !_reconnect.scheduled &&
         !isConnectionBusy;
     recovery.looking = true;
-    final _TunnelInPlace? service;
+    final TunnelInPlace? service;
     ({String? generation})? now;
-    var step = _RecoveryStep.observe;
-    var rebuilds = false;
+    var step = RecoveryStep.observe;
     try {
       final before = await scheduled;
       if (scheduled != null) now = await _scheduledReconnectState();
       service = await _readServiceState();
       if (!current()) return;
-      if (service != null &&
-          (service.connected == shown || service.ownedByAnotherUser)) {
+      if (service != null && service.connected != shown) {
+        step = RecoveryStep.reconcile;
+      } else if (service != null) {
         if (service.stopped != null &&
             (before == null || before.generation != now?.generation)) {
           recovery.missed ??= _MissedEvents.generationChanged;
@@ -269,49 +199,55 @@ extension _AutomaticRecovery on AppController {
           return;
         }
         step = _nextStep(service, tunnelUp: shown);
-        rebuilds = await _canRebuildFormerTunnel(protocol);
-        if (step == _RecoveryStep.takeOver &&
-            !(rebuilds && await _networkProven())) {
-          step = _RecoveryStep.observe;
+        // Only a takeover requires a proven network and a rebuildable tunnel.
+        if (step == RecoveryStep.takeOver &&
+            (!await _canRebuildFormerTunnel(protocol) ||
+                !current() ||
+                !await _networkProven())) {
+          step = RecoveryStep.observe;
         }
         if (!current()) return;
       }
     } finally {
       recovery.looking = false;
     }
-    if (service != null &&
-        service.connected != shown &&
-        !service.ownedByAnotherUser) {
+    if (step == RecoveryStep.reconcile) {
       await _handleServiceTunnelEvent(ServiceTunnelEvent.reconcile, const []);
       return;
     }
-    if (service == null || step == _RecoveryStep.observe) {
+    if (service == null || step == RecoveryStep.observe) {
       _scheduleAutomaticReconnect(
-        delay: _observationInterval,
+        delay: ReconnectSchedule.observationInterval,
         scheduledState: service?.stopped == null
             ? scheduled
             : Future.value(now),
       );
       return;
     }
-    final possible =
+    // A replay needs no device lookup. For a rebuild the command rechecks
+    // the binding after reading shared preferences.
+    final canResume =
         shown ||
-        rebuilds ||
+        step == RecoveryStep.takeOver ||
         (service.announces
             ? service.resumable
             : _retainedProtectionProtocol != null ||
                   (profile != null && selectedLocation != null));
-    if (!possible) {
-      // Only the user can go on, with Retry.
-      if (currentDeviceId == null && await _deviceRemovalKept() == true) {
-        if (!current()) return;
+    if (!canResume) {
+      final removed = currentDeviceId == null
+          ? await _deviceRemovalKept()
+          : false;
+      if (!current()) return;
+      if (removed == true) {
         _cancelAutomaticReconnect();
         _noticeDeviceRemoved();
         return;
       }
-      _automaticReconnectAttempts++;
-      _scheduleAutomaticReconnect();
-      return;
+      if (removed == null || !_formerTunnelMatches(protocol)) {
+        _reconnect.countAttempt();
+        _scheduleAutomaticReconnect();
+        return;
+      }
     }
     final before = service.stopped != null ? now : await scheduled;
     if (!current()) return;
@@ -325,7 +261,7 @@ extension _AutomaticRecovery on AppController {
           operationId,
           protocol: protocol,
           tunnelUp: shown,
-          takesOver: step == _RecoveryStep.takeOver,
+          takesOver: step == RecoveryStep.takeOver,
           tracked: scheduled != null,
           before: before,
         ),
@@ -340,7 +276,7 @@ extension _AutomaticRecovery on AppController {
     }
     // This attempt gave way, and a tunnel that is up is not watched.
     if (shown && vpnStatus == VpnStatus.connected) {
-      _scheduleAutomaticReconnect(delay: _observationInterval);
+      _scheduleAutomaticReconnect(delay: ReconnectSchedule.observationInterval);
     }
   }
 
@@ -366,22 +302,28 @@ extension _AutomaticRecovery on AppController {
             (before == null ||
                 before.generation != DaemonChannel.currentStopGeneration));
     if (stopped && service?.stopped == null) {
-      _cancelCommandFromService?.call();
+      _cancelCommandFromService(_command);
       return;
     }
     final step = service == null
-        ? _RecoveryStep.act
+        ? RecoveryStep.observe
         : _nextStep(service, tunnelUp: tunnelUp);
+    final replaced = step == RecoveryStep.reconcile;
     if (stopped ||
         service == null ||
-        protocol != _automaticReconnectIntent ||
+        protocol != _reconnect.protocol ||
         (service.announces && service.connected != tunnelUp) ||
-        step == _RecoveryStep.observe ||
-        (step == _RecoveryStep.takeOver && !takesOver)) {
+        replaced ||
+        step == RecoveryStep.observe ||
+        (step == RecoveryStep.takeOver && !takesOver)) {
+      // The next observation will already see the new protocol. Discard
+      // the previous destination and retry intent before adopting it.
+      if (replaced) _cancelAutomaticReconnect();
       _serviceObservationPending = true;
       await _restoreNetworkStateAfterFailedDisconnect(
         null,
         operationId: operationId,
+        unconfirmedLocation: replaced,
         restoringStartupState: true,
       );
       if (_acceptConnectionOperation(operationId) && activeProtocol == null) {
@@ -389,7 +331,7 @@ extension _AutomaticRecovery on AppController {
       }
       return;
     }
-    _automaticReconnectAttempts++;
+    _reconnect.countAttempt();
     await _performAutomaticReconnect(
       operationId,
       protocol: protocol,
@@ -399,7 +341,11 @@ extension _AutomaticRecovery on AppController {
 
   /// The former tunnel is the one the user still wants, and this window can
   /// connect it by itself.
-  Future<bool> _canRebuildFormerTunnel(VpnProtocol protocol) async {
+  Future<bool> _canRebuildFormerTunnel(VpnProtocol protocol) async =>
+      _formerTunnelMatches(protocol) &&
+      (currentDeviceId != null || await _deviceRemovalKept() == false);
+
+  bool _formerTunnelMatches(VpnProtocol protocol) {
     final former = _formerTunnel;
     final city = former?.protocol == protocol ? former!.cityId : null;
     return PlatformFeatures.isLinux &&
@@ -410,16 +356,13 @@ extension _AutomaticRecovery on AppController {
         _stillChosen(city) &&
         locations.any((location) => location.id == city) &&
         _trackedMigration == null &&
-        !isLocationMigrationActive &&
-        (currentDeviceId != null || await _deviceRemovalKept() == false);
+        !isLocationMigrationActive;
   }
 
   /// Taking over ends the attempts of the service: only once this window has
   /// a reason to go further. One test a minute.
   Future<bool> _networkProven() async {
-    final tested = _recovery.networkTestedAt;
-    if (tested != null && _elapsed() - tested < _serviceHeadStart) return false;
-    _recovery.networkTestedAt = _elapsed();
+    if (!_reconnect.beginNetworkTest()) return false;
     _api.resetConnections();
     final token = await _safe(_accessToken());
     if (token != null &&
@@ -432,7 +375,7 @@ extension _AutomaticRecovery on AppController {
         protocolPreference != VpnProtocolPreference.automatic) {
       return false;
     }
-    final otherTransport = former.transport.stealth
+    final otherTransport = former.transport == WireGuardTransport.stealth
         ? _wireGuardProfileRecord?.locationId == former.cityId
         : _usableStealthCacheFor(former.cityId) != null;
     return otherTransport &&
@@ -444,13 +387,13 @@ extension _AutomaticRecovery on AppController {
     VpnProtocol protocol,
   ) async {
     final former = _formerTunnel!;
-    _connectionTargetLocation = locations.firstWhere(
-      (location) => location.id == former.cityId,
+    _connectionStateMachine.retarget(
+      operationId,
+      locations.firstWhere((location) => location.id == former.cityId),
     );
     deviceEnrollmentIssue = null;
     final automatic = protocolPreference == VpnProtocolPreference.automatic;
     await _startDeviceConnection(
-      identityWasReset: false,
       forcedProtocol: automatic ? null : protocol,
       restored: automatic || protocol == VpnProtocol.openVpn
           ? null
@@ -465,9 +408,9 @@ extension _AutomaticRecovery on AppController {
     int operationId,
     VpnProtocol protocol, {
     required bool resumable,
+    required bool rebuild,
   }) async {
-    if (await _canRebuildFormerTunnel(protocol)) {
-      if (!_acceptConnectionOperation(operationId)) return;
+    if (rebuild) {
       await _rebuildFormerTunnel(operationId, protocol);
       if (!_acceptConnectionOperation(operationId) ||
           vpnStatus == VpnStatus.connected ||
@@ -497,7 +440,7 @@ extension _AutomaticRecovery on AppController {
         AppController._apiUnreachableFailureCode,
         AppController._apiBlockedFailureCode,
         AppController._apiClockFailureCode,
-      }.contains(_nativeConnectionFailure?.code) &&
+      }.contains(_command?.failure) &&
       const {
         null,
         DeviceEnrollmentIssueKind.unknown,

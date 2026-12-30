@@ -14,6 +14,7 @@ import 'package:fuzevpn_linux/app_controller.dart';
 import 'package:fuzevpn_linux/core/api_client.dart';
 import 'package:fuzevpn_linux/core/models.dart';
 import 'package:fuzevpn_linux/core/openvpn_bridge.dart';
+import 'package:fuzevpn_linux/core/platform_features.dart';
 import 'package:fuzevpn_linux/core/secure_store.dart';
 import 'package:fuzevpn_linux/core/split_tunnel.dart';
 import 'package:fuzevpn_linux/core/window_bridge.dart';
@@ -757,6 +758,30 @@ void main() {
     });
   });
 
+  test('Un arrêt partagé compte pour une décision sous Linux', () async {
+    final previous = PlatformFeatures.debugLinuxOverride;
+    PlatformFeatures.debugLinuxOverride = true;
+    addTearDown(() => PlatformFeatures.debugLinuxOverride = previous);
+    final h = _Harness(killSwitch: true)
+      ..attachTunnel(VpnProtocol.wireGuard, killSwitch: true);
+    addTearDown(h.controller.dispose);
+    h.controller
+      ..activeProtocol = VpnProtocol.wireGuard
+      ..vpnStatus = VpnStatus.connected;
+    final before = h.controller.connectionDecisions;
+    h.wireGuard.disconnectGate.arm();
+    final stopping = h.controller.disconnectVpn();
+    await h.wireGuard.disconnectGate.reached;
+    final joined = h.controller.disconnectVpn();
+    h.wireGuard.disconnectGate.open();
+    await stopping;
+    expect(joined, same(stopping));
+    expect(h.wireGuard.disconnectCalls, 1);
+    expect(h.controller.connectionDecisions, before + 1);
+    h.expectReleased();
+    h.guard.expectResting();
+  });
+
   for (final killSwitch in [true, false]) {
     final mode = _label(killSwitch);
 
@@ -1407,6 +1432,18 @@ void main() {
           expect(h.wireGuard.connectCalls, 0);
         } else {
           expect(h.since(mark), hasLength(2));
+          expect(h.controller.vpnStatus, VpnStatus.error);
+          expect(h.controller.errorMessage, _unconfirmedMessage);
+          expect(h.controller.requiresExplicitDisconnect, isTrue);
+          expect(h.controller.canDisconnectVpn, isTrue);
+
+          // Both native statuses are still unreadable after startup.
+          // A second stop must also wait for evidence of release.
+          final retryMark = h.log.length;
+          final retry = h.controller.disconnectVpn();
+          await _settle(tester, h.controller);
+          await retry;
+          expect(h.since(retryMark), ['wg.disconnect', 'ovpn.disconnect']);
           expect(h.controller.vpnStatus, VpnStatus.error);
           expect(h.controller.errorMessage, _unconfirmedMessage);
           expect(h.controller.requiresExplicitDisconnect, isTrue);

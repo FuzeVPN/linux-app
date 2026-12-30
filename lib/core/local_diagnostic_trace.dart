@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -24,7 +25,7 @@ class LocalDiagnosticTrace {
     String? path,
     Iterable<String> currentLines = const [],
   }) async {
-    final events = <Map<String, Object?>>[];
+    final unique = <String, Map<String, Object?>>{};
     var status = 'absent';
     var truncated = false;
     var discarded = 0;
@@ -38,7 +39,7 @@ class LocalDiagnosticTrace {
         discarded++;
         status = 'rejected';
       } else {
-        events.add(event);
+        unique[jsonEncode(event)] = event;
       }
     }
 
@@ -102,11 +103,11 @@ class LocalDiagnosticTrace {
 
     // This queue is bounded independently of the injected iterable. Preserve
     // only its latest lines without constructing an unbounded intermediate list.
-    final recent = <String>[];
+    final recent = Queue<String>();
     for (final line in currentLines) {
-      recent.add(line);
+      recent.addLast(line);
       if (recent.length > maximumEvents) {
-        recent.removeAt(0);
+        recent.removeFirst();
         truncated = true;
         discarded++;
       }
@@ -115,18 +116,13 @@ class LocalDiagnosticTrace {
       acceptLine(line);
     }
 
-    final unique = <String, Map<String, Object?>>{};
-    for (final event in events) {
-      unique[jsonEncode(event)] = event;
-    }
-    final ordered = unique.values.toList()
+    // Reuse the canonical keys to order events with equal timestamps.
+    final ordered = unique.entries.toList()
       ..sort((a, b) {
-        final timestamp = (a['timestamp'] as String).compareTo(
-          b['timestamp'] as String,
+        final timestamp = (a.value['timestamp'] as String).compareTo(
+          b.value['timestamp'] as String,
         );
-        return timestamp != 0
-            ? timestamp
-            : jsonEncode(a).compareTo(jsonEncode(b));
+        return timestamp != 0 ? timestamp : a.key.compareTo(b.key);
       });
     if (ordered.length > maximumEvents) {
       final dropped = ordered.length - maximumEvents;
@@ -138,7 +134,7 @@ class LocalDiagnosticTrace {
       'status': status,
       'truncated': truncated,
       'discarded_lines': discarded,
-      'events': ordered,
+      'events': [for (final entry in ordered) entry.value],
     };
   }
 
@@ -172,6 +168,8 @@ class LocalDiagnosticTrace {
   static final _timestamp = RegExp(
     r'^20[0-9]{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$',
   );
+  static final _integer = RegExp(r'^-?\d{1,11}$');
+  static final _eventKeys = [..._identifiers.keys, ..._numbers.keys];
 
   static Map<String, Object?>? _parse(String line) {
     if (line.length > 2048) return null;
@@ -190,7 +188,7 @@ class LocalDiagnosticTrace {
         values[key] = value;
       } else {
         final range = _numbers[key];
-        if (range == null || !RegExp(r'^-?\d{1,11}$').hasMatch(value)) {
+        if (range == null || !_integer.hasMatch(value)) {
           return null;
         }
         final number = int.tryParse(value);
@@ -245,7 +243,7 @@ class LocalDiagnosticTrace {
     // file has reordered its fields.
     return {
       'timestamp': timestamp.toIso8601String(),
-      for (final key in [..._identifiers.keys, ..._numbers.keys])
+      for (final key in _eventKeys)
         if (input.containsKey(key)) key: input[key],
     };
   }

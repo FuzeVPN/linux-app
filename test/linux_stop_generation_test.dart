@@ -812,6 +812,40 @@ void main() {
     Iterable<String> stopsOf(LinuxComputer c) =>
         c.events.where((event) => event.contains('.disconnect'));
 
+    for (final lost in [false, true]) {
+      test(
+        'sign-out shows OpenVPN when it replaces WireGuard, lost=$lost',
+        () async {
+          final c = LinuxComputer()..enrolled('dev_1', openVpn: true);
+          c.service.connected('wireguard');
+          final app = await c.openWindow();
+          expect(app.activeProtocol, VpnProtocol.wireGuard);
+          app.tunnelLocationId = 'previous-city';
+          app.connectedAt = DateTime.utc(2025);
+          c.events.clear();
+          c.service.onStopped = () => c.service.connected('openvpn');
+          if (lost) {
+            c.service
+              ..failures['disconnectAll'] = 'broker_response_timeout'
+              ..loseAnswers.add('disconnectAll');
+          }
+
+          await app.signOut();
+
+          expect(c.service.stops, [
+            {'ownOnly': true},
+          ]);
+          expect(stopsOf(c), ['wireguard.disconnectAll']);
+          expect(c.service.tunnel, 'openvpn');
+          expect(app.profile, isNull);
+          expect(app.activeProtocol, VpnProtocol.openVpn);
+          expect(app.vpnStatus, VpnStatus.connected);
+          expect(app.tunnelLocationId, isNull);
+          expect(app.connectedAt, isNot(DateTime.utc(2025)));
+        },
+      );
+    }
+
     for (final (name, act, ownOnly) in actions) {
       final limited = ownOnly ? {'ownOnly': true} : <String, Object?>{};
 

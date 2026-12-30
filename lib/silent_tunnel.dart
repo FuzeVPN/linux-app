@@ -1,58 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 part of 'app_controller.dart';
 
-/// The tunnel of the service, and why it is not connected. No reason: it is,
-/// or an older service does not tell. An older service does not tell who is
-/// preparing a connection either ([announces]), nor whether the user stopped
-/// the VPN ([stopped]). [detoured] completes the reason interfaceLost: nothing
-/// is missing, but another program takes the traffic.
-typedef _TunnelInPlace = ({
-  VpnProtocol? protocol,
-  bool connected,
-  String? reason,
-  bool detoured,
-  bool announces,
-  bool preparing,
-  bool reconnecting,
-  bool resumable,
-  bool protected,
-  bool ownedByAnotherUser,
-  bool? stopped,
-});
-
-_TunnelInPlace _tunnelInPlace(Map<Object?, Object?> status) {
-  final protection = status['protection'];
-  final tunnel = status['tunnel'];
-  final reason = tunnel is Map && tunnel['connected'] == false
-      ? tunnel['reason']
-      : null;
-  return (
-    protocol: switch (tunnel is Map ? tunnel['protocol'] : null) {
-      'wireguard' => VpnProtocol.wireGuard,
-      'openvpn' => VpnProtocol.openVpn,
-      _ => null,
-    },
-    connected: tunnel is Map && tunnel['connected'] == true,
-    reason: reason is String ? reason : null,
-    detoured: tunnel is Map && tunnel['detoured'] == true,
-    announces: status.containsKey('preparing'),
-    preparing: status['preparing'] == true,
-    reconnecting: status['reconnecting'] == true,
-    resumable: status['resumable'] == true,
-    protected: protection is Map,
-    ownedByAnotherUser:
-        protection is Map && protection['ownedByAnotherUser'] == true,
-    stopped: switch (status['stopped']) {
-      final bool stopped => stopped,
-      _ => null,
-    },
-  );
-}
-
 /// The tunnel that the service keeps, without any protection, although it
 /// carries nothing: only a stop or another connection removes it. An older
 /// service does not tell.
-VpnProtocol? _unprotectedTunnel(_TunnelInPlace? service) =>
+VpnProtocol? _unprotectedTunnel(TunnelInPlace? service) =>
     service == null ||
         service.protected ||
         service.connected ||
@@ -62,7 +14,7 @@ VpnProtocol? _unprotectedTunnel(_TunnelInPlace? service) =>
 
 /// Another client of the service prepares or opens a connection. An older
 /// service does not tell.
-bool _preparesConnection(_TunnelInPlace service) =>
+bool _preparesConnection(TunnelInPlace service) =>
     !service.connected &&
     !service.ownedByAnotherUser &&
     (service.reason == 'connecting' ||
@@ -70,7 +22,7 @@ bool _preparesConnection(_TunnelInPlace service) =>
             (service.protocol == null || service.reason == 'replaced')));
 
 /// The service is bringing a tunnel back at this very moment.
-bool _serviceConnects(_TunnelInPlace service) =>
+bool _serviceConnects(TunnelInPlace service) =>
     service.reconnecting &&
     service.reason == 'connecting' &&
     !service.preparing &&
@@ -82,7 +34,7 @@ extension _SilentTunnel on AppController {
   /// Why nothing is connected, although a protection or a tunnel is in place.
   /// That the traffic is blocked is the state itself, which the page shows
   /// with this text.
-  String _withoutTunnelMessage(_TunnelInPlace? service) {
+  String _withoutTunnelMessage(TunnelInPlace? service) {
     final blocked = _retainedProtectionBlocksTraffic;
     if (service != null && _preparesConnection(service)) {
       return blocked
@@ -137,7 +89,7 @@ extension _SilentTunnel on AppController {
 
   /// The failure of the last command, which outlives what the service says.
   /// Only a connection that another client prepares comes first.
-  String? _failureBeside(_TunnelInPlace? service) {
+  String? _failureBeside(TunnelInPlace? service) {
     if (!PlatformFeatures.isLinux) return _failureCause;
     final reason = _reasonIn(_failureCause);
     if (reason == null || (service != null && _preparesConnection(service))) {
@@ -165,7 +117,7 @@ extension _SilentTunnel on AppController {
   bool get _hidesFailure => _failureCause != null && anotherClientConnects;
 
   /// The window still shows what the service said before.
-  bool _showsFormerServiceState(_TunnelInPlace service) =>
+  bool _showsFormerServiceState(TunnelInPlace service) =>
       service.announces &&
       !service.connected &&
       (_retainsTunnelOnly != (_unprotectedTunnel(service) != null) ||
@@ -176,12 +128,12 @@ extension _SilentTunnel on AppController {
               errorMessage !=
                   (_failureBeside(service) ?? _withoutTunnelMessage(service))));
 
-  Future<_TunnelInPlace?> _readTunnelInPlace() async {
+  Future<TunnelInPlace?> _readTunnelInPlace() async {
     if (!_serviceHoldsOptions) return null;
     final status = await _safe(
       AppController._systemService.invokeMapMethod<Object?, Object?>('status'),
     );
-    return status == null ? null : _tunnelInPlace(status);
+    return status == null ? null : tunnelInPlace(status);
   }
 
   /// Runs [requests], the part of an attempt that begins with requests to the
@@ -305,7 +257,7 @@ extension _SilentTunnel on AppController {
   /// blocked, and the service lets the API through. Nothing is stopped when
   /// the tunnel changed meanwhile. False when the attempt ended.
   Future<bool> _suspendTunnelInPlace(
-    _TunnelInPlace tunnel,
+    TunnelInPlace tunnel,
     int? operationId,
   ) async {
     final protocol = tunnel.protocol!;

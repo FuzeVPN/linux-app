@@ -37,6 +37,7 @@ class _Store extends fixture.ProbeStore {
 
 class _Api extends fixture.ProbeApi {
   List<VpnDevice> devicesOnServer = [fixture.device, _other];
+  void Function()? onRegistered;
   final removed = Completer<void>();
   final reading = Completer<void>();
   bool failRead = false;
@@ -62,6 +63,7 @@ class _Api extends fixture.ProbeApi {
       ipFamilies: ipFamilies,
     );
     devicesOnServer.add(fixture.device);
+    onRegistered?.call();
     return config;
   }
 
@@ -84,6 +86,28 @@ class _Api extends fixture.ProbeApi {
     if (failRead) throw StateError('unavailable');
     await readReply?.future;
     return DeviceList(limit: 2, devices: [...devicesOnServer]);
+  }
+}
+
+class _EnrollmentStore extends _Store {
+  _EnrollmentStore(this.binding);
+
+  String? binding;
+  int writes = 0;
+  final verifying = Completer<void>();
+
+  @override
+  Future<String?> token() {
+    if (read != null && !verifying.isCompleted) verifying.complete();
+    return super.token();
+  }
+
+  @override
+  Future<String?> currentDeviceId() async => binding;
+  @override
+  Future<void> saveCurrentDeviceId(String value) async {
+    writes++;
+    binding = value;
   }
 }
 
@@ -229,6 +253,38 @@ void main() {
     expect(c.currentDeviceId, _other.deviceId);
     expect([wg.connected, wg.resets, wg.awg], [true, 0, 0]);
   });
+
+  for (final bound in [true, false]) {
+    test(
+      'stop during post-registration session check (bound=$bound)',
+      () async {
+        final store = _EnrollmentStore(bound ? _other.deviceId : null);
+        final api = _Api()
+          ..devicesOnServer = [_other]
+          ..onRegistered = () => store.read = Completer<String?>();
+        final wg = _Wireguard();
+        final app = fixture.makeController(api: api, store: store, wg: wg);
+        addTearDown(app.dispose);
+        await app.initialize();
+        expect(app.currentDeviceId, store.binding);
+
+        final connect = app.quickConnect();
+        await Future.any([connect, store.verifying.future]);
+        expect(store.verifying.isCompleted, isTrue);
+        final stop = app.disconnectVpn();
+        store.read!.complete(store.saved);
+        await Future.wait([connect, stop]);
+
+        // Only a first registration owns a new quota slot after cancellation.
+        final expected = bound ? _other.deviceId : fixture.device.deviceId;
+        expect(store.writes, bound ? 0 : 1);
+        expect(store.binding, expected);
+        expect(app.currentDeviceId, expected);
+        expect(wg.connectCalls, 0);
+        expect(app.vpnStatus, VpnStatus.disconnected);
+      },
+    );
+  }
 
   for (final protocol in VpnProtocol.values) {
     test(

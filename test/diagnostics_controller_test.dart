@@ -12,6 +12,65 @@ import 'diagnostics_api_test.dart' show syntheticReceipt;
 import 'diagnostics_models_test.dart' show syntheticReport;
 
 void main() {
+  test('restoring an empty queue reads once and keeps consent fresh', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    fixture.store.consent = true;
+    await fixture.controller.sessionChanged(
+      accountId: 'a',
+      tokenProvider: () async => 'token-a',
+    );
+    await _settle();
+    expect(fixture.store.reads, 1);
+    expect(fixture.controller.automaticConsent, isTrue);
+
+    fixture.store.consent = false;
+    await fixture.controller.resumePending();
+    expect(fixture.controller.automaticConsent, isFalse);
+    expect(fixture.api.calls, isEmpty);
+  });
+
+  test(
+    'pending delivery rechecks consent after restoring the session',
+    () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      fixture.store.consent = true;
+      fixture.store.entries.add(
+        QueuedDiagnosticReport(
+          report: syntheticReport(manual: false, createdAt: fixture.now),
+          expiresAt: fixture.now.add(const Duration(hours: 24)),
+        ),
+      );
+      fixture.controller.addListener(() {
+        if (fixture.controller.automaticConsent) fixture.store.consent = false;
+      });
+      await fixture.controller.sessionChanged(
+        accountId: 'a',
+        tokenProvider: () async => 'token-a',
+      );
+      await _settle();
+      expect(fixture.store.reads, 2);
+      expect(fixture.controller.automaticConsent, isFalse);
+      expect(fixture.api.calls, isEmpty);
+    },
+  );
+
+  test('a failed initial queue read still gets a retry', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    fixture.store.failNextRead = true;
+    fixture.store.consent = true;
+    await fixture.controller.sessionChanged(
+      accountId: 'a',
+      tokenProvider: () async => 'token-a',
+    );
+    await _settle();
+    expect(fixture.store.reads, 2);
+    expect(fixture.controller.automaticConsent, isTrue);
+    expect(fixture.api.calls, isEmpty);
+  });
+
   test(
     'cancellation while persisting a manual report cannot resurrect delivery',
     () async {
@@ -655,6 +714,7 @@ class _MemoryStore extends DiagnosticsStore {
   String? account;
   int generation = 0;
   bool consent = false;
+  bool failNextRead = false;
   bool failMark = false;
   bool failConsent = false;
   bool failRemove = false;
@@ -688,6 +748,10 @@ class _MemoryStore extends DiagnosticsStore {
   Future<DiagnosticsStoreState> readState(int generation) async {
     reads++;
     guard(generation);
+    if (failNextRead) {
+      failNextRead = false;
+      throw const DiagnosticsFailure('diagnostics_storage_failed');
+    }
     return DiagnosticsStoreState(
       automaticConsent: consent,
       reports: List.of(entries),

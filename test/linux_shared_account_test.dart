@@ -44,12 +44,16 @@ class _Store extends f.ProbeStore {
   bool failSessionRead = false;
   bool replaceOnDelete = false;
   bool switchAfterRead = false;
+  Completer<void>? holdTokenRead;
   Completer<void>? readGate;
 
   @override
   Future<String?> token() async {
     if (failSessionRead) throw StateError('unavailable');
     final value = session;
+    final gate = holdTokenRead;
+    holdTokenRead = null;
+    if (gate != null) await gate.future;
     if (switchAfterRead) {
       switchAfterRead = false;
       session = 'synthetic-B';
@@ -100,6 +104,8 @@ class _Api extends f.ProbeApi {
   final returnRegistration = Completer<void>();
   Completer<void>? resumeDevices;
   Completer<void>? readStarted;
+  final pendingOwners = <String, Completer<UserProfile>>{};
+  final checked = <String>[];
 
   /// Called by the request of this name, whose first session is refused.
   String? refused;
@@ -117,6 +123,8 @@ class _Api extends f.ProbeApi {
 
   @override
   Future<UserProfile> me(String token) async {
+    checked.add(token);
+    if (pendingOwners[token] case final owner?) return owner.future;
     _refuseFirstSession('me', token);
     return token == 'synthetic-B' ? _other : f.account;
   }
@@ -441,6 +449,106 @@ void main() {
       await unmount(t);
     });
   }
+
+  for (final staleFailure in [true, false]) {
+    test('a second CLI login supersedes a pending owner check, '
+        'stale failure=$staleFailure', () async {
+      await app.initialize();
+      final first = Completer<UserProfile>();
+      final second = Completer<UserProfile>();
+      api.pendingOwners.addAll({'synthetic-B': first, 'synthetic-C': second});
+      store.session = 'synthetic-B';
+      final loading = app.refreshDevices();
+      await pumpEventQueue();
+      store.session = 'synthetic-C';
+      final checking = app.refreshSubscription();
+      await pumpEventQueue();
+      if (staleFailure) {
+        first.completeError(StateError('superseded'));
+      } else {
+        first.complete(_other);
+      }
+      await loading;
+      final sameCheck = app.refreshDevices();
+      await pumpEventQueue();
+      second.complete(f.account);
+      await Future.wait([checking, sameCheck]);
+      expect(api.checked.where((s) => s == 'synthetic-C'), hasLength(1));
+      expect(app.profile, f.account);
+      expect(app.subscription, isNotNull);
+      expect(store.session, 'synthetic-C');
+    });
+  }
+
+  test(
+    'a delayed refusal cannot expire a newer lookup during its reread',
+    () async {
+      await app.initialize();
+      final first = Completer<UserProfile>();
+      final second = Completer<UserProfile>();
+      final reread = Completer<void>();
+      api.pendingOwners.addAll({'synthetic-B': first, 'synthetic-C': second});
+      store.session = 'synthetic-B';
+      final loading = app.refreshDevices();
+      await pumpEventQueue();
+      store.holdTokenRead = reread;
+      first.completeError(
+        const ApiException(
+          statusCode: 401,
+          observedHttpStatus: 401,
+          errorCode: 'unauthorized',
+        ),
+      );
+      await pumpEventQueue();
+      expect(store.holdTokenRead, isNull);
+      store.session = 'synthetic-C';
+      final checking = app.refreshSubscription();
+      await pumpEventQueue();
+      reread.complete();
+      await loading;
+      second.complete(f.account);
+      await checking;
+      expect(app.profile, f.account);
+      expect(app.subscription, isNotNull);
+      expect(app.takeSignInPrompt(), isFalse);
+      expect(store.session, 'synthetic-C');
+    },
+  );
+
+  test('returning to the original login invalidates a delayed owner', () async {
+    await app.initialize();
+    final pending = Completer<UserProfile>();
+    api.pendingOwners['synthetic-B'] = pending;
+    store.session = 'synthetic-B';
+    final loading = app.refreshDevices();
+    await pumpEventQueue();
+    store.session = 'synthetic-A';
+    await app.refreshSubscription();
+    pending.complete(_other);
+    await loading;
+    expect(app.profile, f.account);
+    expect(app.subscription, isNotNull);
+  });
+
+  test('a valid device response cannot cross a CLI account change', () async {
+    api.server = [f.device];
+    await app.initialize();
+    api.readStarted = Completer<void>();
+    api.resumeDevices = Completer<void>();
+    final oldRead = app.refreshDevices();
+    await api.readStarted!.future;
+    store.session = 'synthetic-B';
+    api.server = [_otherComputer];
+    await app.refreshSubscription();
+    await pumpEventQueue();
+    expect(app.profile, _other);
+    expect(app.devices.single, _otherComputer);
+    api.resumeDevices!.complete();
+    await oldRead;
+    expect(app.profile, _other);
+    expect(app.devices.single, _otherComputer);
+    expect(app.isLoadingDevices, isFalse);
+  });
 
   test('C05 a final 401 for this account requests sign-in', () async {
     await app.initialize();

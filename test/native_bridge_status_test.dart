@@ -16,6 +16,49 @@ void main() {
   });
 
   test(
+    'suspending, resuming and stopping use the selected bridge only',
+    () async {
+      final calls = <(String, String, Object?)>[];
+      for (final channel in [wireGuardChannel, openVpnChannel]) {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add((channel.name, call.method, call.arguments));
+          return call.method == 'reconnect' ? true : null;
+        });
+      }
+      final wg = WireGuardBridge()
+        ..configureNetworkProtection(
+          killSwitch: false,
+          dnsProtection: true,
+          webRtcProtection: false,
+        );
+      final ovpn = OpenVpnBridge()..configureAutomaticReconnect(false);
+      for (final (channel, bridge) in [
+        (wireGuardChannel, wg),
+        (openVpnChannel, ovpn),
+      ]) {
+        await bridge.prepareNetworkProtection();
+        await bridge.suspendForMigration();
+        expect(await bridge.reconnect(), isTrue);
+        await bridge.disconnect();
+        expect(calls.map((entry) => entry.$1), everyElement(channel.name));
+        expect(calls.map((entry) => entry.$2), [
+          'prepareConnection',
+          'suspendForMigration',
+          'reconnect',
+          'disconnect',
+        ]);
+        expect(calls.first.$3, {
+          'killSwitch': bridge == ovpn,
+          'dnsProtection': true,
+          'webRtcProtection': bridge == ovpn,
+        });
+        expect(calls.skip(1).map((entry) => entry.$3), everyElement(isNull));
+        calls.clear();
+      }
+    },
+  );
+
+  test(
     'only an explicit native empty address list authorizes pre-runtime DNS',
     () async {
       messenger.setMockMethodCallHandler(wireGuardChannel, (_) async => null);

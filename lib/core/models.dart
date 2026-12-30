@@ -110,6 +110,11 @@ enum IpFamily { ipv4, ipv6 }
 
 const dualStackIpFamilies = <IpFamily>[IpFamily.ipv4, IpFamily.ipv6];
 
+bool _isDualStack(List<IpFamily> families) =>
+    families.length == 2 &&
+    families[0] == IpFamily.ipv4 &&
+    families[1] == IpFamily.ipv6;
+
 IpFamily? ipFamilyFromApi(String value) => switch (value) {
   'ipv4' => IpFamily.ipv4,
   'ipv6' => IpFamily.ipv6,
@@ -312,6 +317,18 @@ VpnProtocol? vpnProtocolFromApi(String value) => switch (value) {
 
 final _amneziaWgVersionPattern = RegExp(r'^[0-9]{1,3}(\.[0-9]{1,3}){1,2}$');
 
+/// Catalogues may advertise protocols and address families newer than this
+/// client. Collect known values in server order, in one pass per list.
+Set<T> _knownValues<T>(List<dynamic> values, T? Function(String) parse) {
+  final known = <T>{};
+  for (final value in values) {
+    if (value is! String) continue;
+    final parsed = parse(value);
+    if (parsed != null) known.add(parsed);
+  }
+  return known;
+}
+
 /// `protocol_capabilities.amneziawg` of a location of `GET /v1/locations`
 /// (contract `amneziawg-api.md`): the protocol versions the location's node
 /// runs and the IP families its profiles carry. AmneziaWG is advertised
@@ -353,11 +370,7 @@ class AmneziaWgCapability {
         families.any((f) => f is! String)) {
       return null;
     }
-    final known = families
-        .cast<String>()
-        .map(ipFamilyFromApi)
-        .whereType<IpFamily>()
-        .toSet();
+    final known = _knownValues(families, ipFamilyFromApi);
     if (!known.contains(IpFamily.ipv4)) return null;
     return AmneziaWgCapability(
       protocolVersions: List.unmodifiable(versions.cast<String>()),
@@ -401,16 +414,10 @@ class Location {
 
   factory Location.fromJson(Map<String, dynamic> json) {
     final advertised = json['supported_protocols'] as List? ?? const [];
-    final protocols = advertised
-        .whereType<String>()
-        .map(vpnProtocolFromApi)
-        .whereType<VpnProtocol>()
-        .toSet();
-    final families = (json['supported_ip_families'] as List? ?? const [])
-        .whereType<String>()
-        .map(ipFamilyFromApi)
-        .whereType<IpFamily>()
-        .toSet();
+    final families = _knownValues(
+      json['supported_ip_families'] as List? ?? const [],
+      ipFamilyFromApi,
+    );
     return Location(
       id: json['id'] as String,
       city: json['city'] as String,
@@ -420,7 +427,7 @@ class Location {
       // A newer API may list protocols this client cannot use.
       supportedProtocols: advertised.isEmpty
           ? const {VpnProtocol.wireGuard}
-          : protocols,
+          : _knownValues(advertised, vpnProtocolFromApi),
       supportedIpFamilies: families.isEmpty ? const {IpFamily.ipv4} : families,
       p2pAllowed: json['p2p_allowed'] == true,
       amneziaWg: AmneziaWgCapability.fromLocationJson(json),
@@ -463,13 +470,13 @@ List<String> _stringList(Object? value) {
   if (value is! List || value.any((item) => item is! String)) {
     throw const FormatException('Configuration réseau invalide.');
   }
-  return value.cast<String>().toList(growable: false);
+  return List<String>.unmodifiable(value);
 }
 
 _TunnelIpConfiguration _parseTunnelIpConfiguration(
   Map<String, dynamic> json, {
   required String address,
-  required List<String> historicalAllowedIps,
+  required List<String> allowedIps,
 }) {
   if (!_isIpv4Cidr(address)) {
     throw const FormatException('Configuration réseau invalide.');
@@ -480,7 +487,7 @@ _TunnelIpConfiguration _parseTunnelIpConfiguration(
   if (!hasAddresses && !hasFamilies) {
     return _TunnelIpConfiguration(
       addresses: List.unmodifiable([address]),
-      allowedIps: List.unmodifiable(historicalAllowedIps),
+      allowedIps: allowedIps,
       ipFamilies: const [IpFamily.ipv4],
     );
   }
@@ -490,9 +497,6 @@ _TunnelIpConfiguration _parseTunnelIpConfiguration(
 
   final addresses = _stringList(json['addresses']);
   final rawFamilies = _stringList(json['ip_families']);
-  final allowedIps = json.containsKey('allowed_ips')
-      ? _stringList(json['allowed_ips'])
-      : historicalAllowedIps;
 
   if (rawFamilies.length == 1 &&
       rawFamilies[0] == 'ipv4' &&
@@ -501,8 +505,8 @@ _TunnelIpConfiguration _parseTunnelIpConfiguration(
       allowedIps.length == 1 &&
       allowedIps[0] == '0.0.0.0/0') {
     return _TunnelIpConfiguration(
-      addresses: List.unmodifiable(addresses),
-      allowedIps: List.unmodifiable(allowedIps),
+      addresses: addresses,
+      allowedIps: allowedIps,
       ipFamilies: const [IpFamily.ipv4],
     );
   }
@@ -512,7 +516,6 @@ _TunnelIpConfiguration _parseTunnelIpConfiguration(
       rawFamilies[1] != 'ipv6' ||
       addresses.length != 2 ||
       addresses[0] != address ||
-      !_isIpv4Cidr(addresses[0]) ||
       !_isUlaIpv6HostCidr(addresses[1]) ||
       allowedIps.length != 2 ||
       allowedIps[0] != '0.0.0.0/0' ||
@@ -520,8 +523,8 @@ _TunnelIpConfiguration _parseTunnelIpConfiguration(
     throw const FormatException('Configuration réseau invalide.');
   }
   return _TunnelIpConfiguration(
-    addresses: List.unmodifiable(addresses),
-    allowedIps: List.unmodifiable(allowedIps),
+    addresses: addresses,
+    allowedIps: allowedIps,
     ipFamilies: dualStackIpFamilies,
   );
 }
@@ -565,10 +568,7 @@ class DeviceConfiguration {
 
   List<String> get effectiveAddresses =>
       addresses.isEmpty ? List.unmodifiable([address]) : addresses;
-  bool get supportsIpv6 =>
-      ipFamilies.length == 2 &&
-      ipFamilies[0] == IpFamily.ipv4 &&
-      ipFamilies[1] == IpFamily.ipv6;
+  bool get supportsIpv6 => _isDualStack(ipFamilies);
 
   factory DeviceConfiguration.fromJson(Map<String, dynamic> json) {
     final address = json['address'] as String;
@@ -583,16 +583,15 @@ class DeviceConfiguration {
         )) {
       throw const FormatException('Configuration réseau invalide.');
     }
-    final historicalAllowedIps = _stringList(json['allowed_ips']);
     final tunnel = _parseTunnelIpConfiguration(
       json,
       address: address,
-      historicalAllowedIps: historicalAllowedIps,
+      allowedIps: _stringList(json['allowed_ips']),
     );
     return DeviceConfiguration(
       deviceId: json['device_id'] as String,
       address: address,
-      dns: List.unmodifiable(dns),
+      dns: dns,
       serverPublicKey: json['server_public_key'] as String,
       endpoint: json['endpoint'] as String,
       allowedIps: tunnel.allowedIps,
@@ -803,10 +802,7 @@ class OpenVpnActivation {
 
   List<String> get effectiveAddresses =>
       addresses.isEmpty ? List.unmodifiable([address]) : addresses;
-  bool get supportsIpv6 =>
-      ipFamilies.length == 2 &&
-      ipFamilies[0] == IpFamily.ipv4 &&
-      ipFamilies[1] == IpFamily.ipv6;
+  bool get supportsIpv6 => _isDualStack(ipFamilies);
 
   factory OpenVpnActivation.fromJson(
     Map<String, dynamic> json, {
@@ -866,24 +862,15 @@ class OpenVpnActivation {
         .toList(growable: false);
 
     final address = requiredValue('address');
-    final cidr = address.split('/');
-    final prefix = cidr.length == 2 ? int.tryParse(cidr[1]) : null;
-    if (cidr.length != 2 ||
-        prefix == null ||
-        prefix < 0 ||
-        prefix > 32 ||
-        InternetAddress.tryParse(cidr.first)?.type !=
-            InternetAddressType.IPv4 ||
-        json['remote_cert_tls_server'] != true) {
+    if (!_isIpv4Cidr(address) || json['remote_cert_tls_server'] != true) {
       throw const FormatException('Profil OpenVPN invalide.');
     }
-    final historicalAllowedIps = json.containsKey('allowed_ips')
-        ? _stringList(json['allowed_ips'])
-        : const <String>[];
     final tunnel = _parseTunnelIpConfiguration(
       json,
       address: address,
-      historicalAllowedIps: historicalAllowedIps,
+      allowedIps: json.containsKey('allowed_ips')
+          ? _stringList(json['allowed_ips'])
+          : const [],
     );
     final notAfterRaw = requiredValue('not_after');
     final notAfter = DateTime.tryParse(notAfterRaw);
@@ -943,12 +930,10 @@ class AuthSession {
 
   factory AuthSession.fromJson(Map<String, dynamic> json) {
     final accessToken = json['access_token'];
-    if (accessToken is! String ||
-        RegExp(r'^[\x21-\x7e]{1,8192}$').stringMatch(accessToken) !=
-            accessToken) {
+    if (!_isSessionToken(accessToken)) {
       throw const FormatException('Réponse d’authentification invalide.');
     }
-    return AuthSession(accessToken: accessToken);
+    return AuthSession(accessToken: accessToken as String);
   }
 }
 

@@ -35,52 +35,6 @@ String _updateReportCode(String code) => switch (code) {
   _ => code,
 };
 
-class DiagnosticCheckView {
-  const DiagnosticCheckView(
-    this.label,
-    this.result,
-    this.ageMs, {
-    this.id = 'unknown',
-    this.code,
-    this.windowsError,
-    this.httpStatus,
-    String? tlsReason,
-    this.note,
-    // Keep a public named argument while validating its private backing field.
-    // ignore: prefer_initializing_formals
-  }) : _tlsReason = tlsReason;
-  final String id;
-  final String label;
-  final String result;
-  final int? ageMs;
-  final String? code;
-  final int? windowsError;
-  final int? httpStatus;
-  final String? _tlsReason;
-
-  /// Why a skipped check did not run, as a catalogue key.
-  final String? note;
-  String? get tlsReason =>
-      DiagnosticLog.tlsFailureReasons.contains(_tlsReason) ? _tlsReason : null;
-}
-
-// A local error reference is deliberately narrower than arbitrary exception
-// text. These additional native references are not part of the API v1 schema.
-const _localDiagnosticCodes = {
-  'api_resolver_invalid_response',
-  'maintenance_in_progress',
-  'network_unreachable',
-  'runtime_detection_failed',
-  'runtime_owned_by_another_user',
-};
-
-String? _localDiagnosticCode(String? code) => code == null
-    ? null
-    : diagnosticReportCodes.contains(code) ||
-          _localDiagnosticCodes.contains(code)
-    ? code
-    : 'unknown_error';
-
 // How a connection ends without a fault of the application: another client or
 // another account decided otherwise, or there is nothing left to do. The
 // service names them since Linux reports hold its codes.
@@ -100,69 +54,6 @@ const _ordinaryOutcomes = {
   'maintenance_in_progress',
   ..._linuxOrdinaryOutcomes,
 };
-
-String _diagnosticApiCheckLabel(String? code, int? httpStatus) {
-  if (httpStatus != null) return 'Accès aux services FuzeVPN';
-  return switch (code) {
-    'api_bootstrap_unavailable' ||
-    'api_resolution_unavailable' ||
-    'api_resolver_invalid_response' ||
-    'endpoint_resolution_failed' => 'Résolution réseau',
-    'storage_access_denied' ||
-    'storage_corrupt' ||
-    'storage_decryption_failed' ||
-    'storage_error' ||
-    'storage_failure' ||
-    'storage_io_error' ||
-    'storage_unavailable' ||
-    'secure_storage_corrupt' ||
-    'secure_storage_read_failed' ||
-    'secure_storage_write_failed' => 'Stockage protégé',
-    'broker_unavailable' ||
-    'broker_busy' ||
-    'broker_write_failed' ||
-    'broker_response_timeout' ||
-    'broker_protocol_error' ||
-    'runtime_detection_failed' ||
-    'runtime_status_unavailable' ||
-    'runtime_unavailable' ||
-    'runtime_owned_by_another_user' ||
-    'service_configuration_mismatch' ||
-    'service_unavailable' ||
-    'native_bridge_unavailable' ||
-    'native_operation_failed' ||
-    'maintenance_in_progress' => 'Moteur VPN',
-    'permission_denied' => 'Autorisations',
-    'network_unreachable' ||
-    'network_error' ||
-    'network_unavailable' ||
-    'network_timeout' ||
-    'request_timeout' ||
-    'tls_handshake_failed' ||
-    'api_transport_unsupported' ||
-    'invalid_api_response' ||
-    'invalid_response' => 'Connexion de l’application',
-    _ => 'Vérification technique',
-  };
-}
-
-// Native detail is for the local view only. The versioned report retains its
-// existing code schema and never includes raw exception text or details.
-class _LocalDiagnosticApiFailure {
-  const _LocalDiagnosticApiFailure(
-    this.code,
-    this.windowsError,
-    this.httpStatus,
-    this.tlsReason,
-  );
-  final String code;
-  final int? windowsError;
-  final int? httpStatus;
-  final String? tlsReason;
-}
-
-final _diagnosticApiFailures = Expando<_LocalDiagnosticApiFailure>();
-final _diagnosticNativeFailures = Expando<_LocalDiagnosticApiFailure>();
 
 class DiagnosticDeliveryView {
   const DiagnosticDeliveryView(
@@ -536,96 +427,14 @@ extension AppDiagnostics on AppController {
     });
   }
 
-  List<DiagnosticCheckView> get diagnosticChecks {
-    final values = diagnosticResults?['checks'];
-    if (values is! List) return const [];
-    final checks = values
-        .whereType<Map>()
-        .map(
-          (check) => DiagnosticCheck.fromMap(Map<String, Object?>.from(check)),
-        )
-        .toList(growable: false);
-    final runtime = diagnosticResults?['runtime'];
-    final snapshot = diagnosticResults?['snapshot'];
-    // FuzeVPN's own protection can hold traffic without a live runtime; its
-    // skipped checks then prove nothing about the policy Windows enforces.
-    final protectionHeld =
-        requiresExplicitDisconnect && vpnStatus != VpnStatus.connected;
-    final presence = runtime is Map ? runtime['presence'] : null;
-    // A skipped tunnel check proves that no tunnel is active, unless the
-    // runtime belongs to another Windows user.
-    final tunnelSkipped =
-        !protectionHeld &&
-        (presence == 'present' || presence == 'absent') &&
-        !(runtime is Map && runtime['owned_by_another_user'] == true) &&
-        checks.any(
-          (check) =>
-              check.id == 'tunnel_connection' && check.result == 'skipped',
-        );
-    // Only a present runtime with readable filters proves that nothing else
-    // is enforced; an absent one may have left a persisted policy.
-    final noTunnel = tunnelSkipped && presence == 'present';
-    final killSwitchOff =
-        snapshot is Map && snapshot['kill_switch_requested'] == false;
-    return checks
-        .map((check) {
-          final failure = check.id == 'api_reachability'
-              ? _diagnosticApiFailures[this]
-              : check.id == 'service_availability'
-              ? _diagnosticNativeFailures[this]
-              : null;
-          final code = _localDiagnosticCode(failure?.code ?? check.code);
-          return DiagnosticCheckView(
-            switch (check.id) {
-              'api_reachability' =>
-                check.result == 'passed'
-                    ? 'Accès aux services FuzeVPN'
-                    : _diagnosticApiCheckLabel(code, failure?.httpStatus),
-              'service_availability' => 'Moteur VPN',
-              'driver_availability' => 'Pilote VPN',
-              'secure_storage' => 'Stockage protégé',
-              'tunnel_configuration' => 'Configuration du tunnel',
-              'tunnel_connection' => 'État du tunnel',
-              'handshake' => 'Échange avec le serveur VPN',
-              'routing' => 'Routes du tunnel',
-              'dns' => 'Configuration DNS',
-              'ipv4' => 'Configuration IPv4',
-              'ipv6' => 'Configuration IPv6',
-              'kill_switch' => 'Kill switch',
-              'webrtc' => 'Protection WebRTC',
-              'certificate' => 'Certificat VPN',
-              'cleanup' => 'Nettoyage du tunnel',
-              'connectivity' => 'Accès Internet',
-              'permissions' => 'Autorisations',
-              _ => 'Vérification technique',
-            },
-            check.result,
-            check.ageMs,
-            id: check.id,
-            code: code,
-            windowsError: failure?.windowsError,
-            httpStatus: failure?.httpStatus,
-            tlsReason: failure?.tlsReason,
-            note: check.result != 'skipped'
-                ? null
-                : switch (check.id) {
-                    'tunnel_connection' when tunnelSkipped =>
-                      'Aucun tunnel VPN n’est actif.',
-                    'kill_switch' || 'connectivity'
-                        when protectionHeld && !killSwitchOff =>
-                      'Trafic bloqué par le kill switch',
-                    'kill_switch' when killSwitchOff && !protectionHeld =>
-                      'Désactivé',
-                    'kill_switch' ||
-                    'driver_availability' ||
-                    'service_availability' when noTunnel =>
-                      'Nécessite une connexion VPN active.',
-                    _ => null,
-                  },
-          );
-        })
-        .toList(growable: false);
-  }
+  // FuzeVPN's own protection can hold traffic without a live runtime.
+  bool get _diagnosticProtectionHeld =>
+      requiresExplicitDisconnect && vpnStatus != VpnStatus.connected;
+
+  List<DiagnosticCheckView> get diagnosticChecks => _diagnosticChecks.views(
+    diagnosticResults,
+    protectionHeld: _diagnosticProtectionHeld,
+  );
 
   bool get canRepairDiagnosticCleanup {
     final runtime = diagnosticResults?['runtime'];
@@ -660,6 +469,7 @@ extension AppDiagnostics on AppController {
     if (account == null || _disposed || _isSigningOut) return;
     if (diagnostics.accountId != null && diagnostics.accountId != account) {
       _diagnosticGeneration++;
+      _diagnosticChecks = DiagnosticChecks();
       preparedDiagnosticReport = null;
       diagnosticResults = null;
       _diagnosticSupport = null;
@@ -724,6 +534,7 @@ extension AppDiagnostics on AppController {
 
   void _suspendDiagnostics({required bool purge}) {
     _diagnosticGeneration++;
+    _diagnosticChecks = DiagnosticChecks();
     preparedDiagnosticReport = null;
     diagnosticResults = null;
     _diagnosticSupport = null;
@@ -797,7 +608,7 @@ extension AppDiagnostics on AppController {
     if (_disposed || generation != _diagnosticGeneration || isConnectionBusy) {
       throw const DiagnosticsFailure('diagnostic_cancelled');
     }
-    _diagnosticNativeFailures[this] = null;
+    final observations = DiagnosticChecks();
     try {
       final native = await _diagnosticsBridge.collectSnapshot().timeout(
         const Duration(seconds: 8),
@@ -816,154 +627,30 @@ extension AppDiagnostics on AppController {
         stage: 'native_snapshot',
         error: error,
       );
-      final details = error is PlatformException ? error.details : null;
-      final nativeCode = details is Map ? details['win32_error'] : null;
-      final windowsError =
-          nativeCode is int && nativeCode >= 0 && nativeCode <= 0xffffffff
-          ? nativeCode
-          : null;
-      final code = _localDiagnosticCode(
-        error is PlatformException
-            ? error.code
-            : error is TimeoutException
-            ? 'request_timeout'
-            : 'native_bridge_unavailable',
-      )!;
-      _diagnosticNativeFailures[this] = _LocalDiagnosticApiFailure(
-        code,
-        windowsError,
-        null,
-        null,
-      );
-      result['runtime'] = <String, Object?>{'presence': 'unknown'};
-      result['checks'] = <Object?>[
-        {
-          'id': 'service_availability',
-          'result': 'unknown',
-          'code': diagnosticReportCode(code),
-        },
-        {'id': 'tunnel_connection', 'result': 'unknown'},
-        {'id': 'kill_switch', 'result': 'unknown'},
-      ];
+      result.addAll(observations.serviceUnavailable(error));
     }
     if (_disposed || generation != _diagnosticGeneration || isConnectionBusy) {
       throw const DiagnosticsFailure('diagnostic_cancelled');
     }
     final checks = <Object?>[...?result['checks'] as List?];
     final clock = Stopwatch()..start();
-    _diagnosticApiFailures[this] = null;
-    // The same unauthenticated request measures Internet access: any HTTP
-    // reply proves it, only a network-level failure disproves it, and a local
-    // resolver, broker or storage failure leaves it unmeasured.
-    var connectivity = 'skipped';
-    String? connectivityCode;
+    Object? apiError;
     try {
       await _api.locations();
-      connectivity = 'passed';
-      checks.add(
-        DiagnosticCheck(
-          id: 'api_reachability',
-          result: 'passed',
-          durationMs: clock.elapsedMilliseconds,
-          ageMs: 0,
-        ).toJson(),
-      );
     } catch (error) {
-      final code = _localDiagnosticCode(switch (error) {
-        ApiException error => error.diagnosticErrorCode,
-        PlatformException error => error.code,
-        TlsException _ => 'tls_handshake_failed',
-        SocketException _ => 'network_unreachable',
-        TimeoutException _ => 'request_timeout',
-        FormatException _ => 'invalid_api_response',
-        _ => 'unexpected_error',
-      })!;
-      final nativeCode = switch (error) {
-        ApiException error => error.windowsError,
-        SocketException error => error.osError?.errorCode,
-        _ => null,
-      };
-      final windowsError =
-          nativeCode != null &&
-              nativeCode >= -0x80000000 &&
-              nativeCode <= 0xffffffff
-          ? nativeCode
-          : null;
-      final observedStatus = error is ApiException
-          ? error.observedHttpStatus
-          : null;
-      final httpStatus =
-          observedStatus != null &&
-              observedStatus >= 100 &&
-              observedStatus <= 599
-          ? observedStatus
-          : null;
-      // Dart's TLS osError code belongs to the TLS implementation, not Win32.
-      // Only a canonical reason from its bounded allowlist reaches the UI.
-      final tlsReason = error is TlsException
-          ? DiagnosticLog.tlsFailureReason(error)
-          : null;
-      _diagnosticApiFailures[this] = _LocalDiagnosticApiFailure(
-        code,
-        windowsError,
-        httpStatus,
-        tlsReason,
-      );
-      final localUnavailable =
-          httpStatus == null &&
-          (error is PlatformException ||
-              error is ApiException && error.localErrorCode != null ||
-              const {
-                'Moteur VPN',
-                'Stockage protégé',
-                'Résolution réseau',
-                'Autorisations',
-                'Vérification technique',
-              }.contains(_diagnosticApiCheckLabel(code, null)) ||
-              code == 'api_transport_unsupported' ||
-              code == 'unknown_error' ||
-              code == 'unexpected_error');
-      if (httpStatus != null) {
-        connectivity = 'passed';
-      } else if (!localUnavailable &&
-          const {
-            'network_unreachable',
-            'network_error',
-            'network_unavailable',
-            'network_timeout',
-            'request_timeout',
-          }.contains(code)) {
-        connectivity = 'failed';
-        connectivityCode = code;
-      }
-      checks.add(
-        DiagnosticCheck(
-          id: 'api_reachability',
-          result: localUnavailable ? 'unknown' : 'failed',
-          code: code == 'runtime_detection_failed'
-              ? 'runtime_status_unavailable'
-              : code,
-          durationMs: clock.elapsedMilliseconds,
-          ageMs: 0,
-        ).toJson(),
-      );
+      apiError = error;
     }
     if (_disposed || generation != _diagnosticGeneration || isConnectionBusy) {
       throw const DiagnosticsFailure('diagnostic_cancelled');
     }
-    // While FuzeVPN's filters hold traffic they decide this request, so it
-    // says nothing about the Internet connection itself.
-    if (requiresExplicitDisconnect && vpnStatus != VpnStatus.connected) {
-      connectivity = 'skipped';
-      connectivityCode = null;
-    }
-    checks.add(
-      DiagnosticCheck(
-        id: 'connectivity',
-        result: connectivity,
-        code: connectivityCode,
-      ).toJson(),
+    checks.addAll(
+      observations.apiChecks(
+        error: apiError,
+        durationMs: clock.elapsedMilliseconds,
+        protectionHeld: _diagnosticProtectionHeld,
+      ),
     );
+    _diagnosticChecks = observations;
     final snapshot = <String, Object?>{
       ...?result['snapshot'] as Map<String, Object?>?,
       'kill_switch_requested': killSwitchEnabled,
@@ -1059,30 +746,18 @@ extension AppDiagnostics on AppController {
           _cancelAutomaticReconnect();
           try {
             await _disconnectActiveTunnel();
-            final states = await Future.wait([
-              _safe<bool>(_wireguard.isConnected()),
-              _safe<bool>(_openVpn.isConnected()),
-              _safe<NetworkProtectionStatus>(
-                _wireguard.networkProtectionStatus(),
-              ),
-              _safe<NetworkProtectionStatus>(
-                _openVpn.networkProtectionStatus(),
-              ),
-            ]);
-            confirmed =
-                states[0] == false &&
-                states[1] == false &&
-                states[2] is NetworkProtectionStatus &&
-                states[3] is NetworkProtectionStatus &&
-                !(states[2] as NetworkProtectionStatus).active &&
-                !(states[3] as NetworkProtectionStatus).active &&
-                !(states[2] as NetworkProtectionStatus).ownedByAnotherUser &&
-                !(states[3] as NetworkProtectionStatus).ownedByAnotherUser;
-            if (!_acceptConnectionOperation(operationId)) {
-              confirmed = false;
-              return;
-            }
-            if (confirmed) {
+            // A repair needs an explicit status for both protocols. A
+            // legacy presence bit alone cannot establish ownership.
+            final presence = await _readNativePresence((protocol) async {
+              final status = await _safe(
+                _bridge(protocol).networkProtectionStatus(),
+              );
+              return status == null
+                  ? null
+                  : status.active || status.ownedByAnotherUser;
+            });
+            if (!_acceptConnectionOperation(operationId)) return;
+            if (presence.idle) {
               confirmed = _markNativeDisconnected(operationId: operationId);
             } else {
               await _restoreNetworkStateAfterFailedDisconnect(
@@ -1233,15 +908,7 @@ extension AppDiagnostics on AppController {
         diagnosticRepairRunning) {
       return;
     }
-    // On Linux the attempts have no end: the fifth one alone stands for the
-    // whole outage.
-    final delays = AppController._reconnectDelays.length;
-    if (_automaticReconnectTimer != null &&
-        (_automaticReconnectAttempts < delays ||
-            (PlatformFeatures.isLinux &&
-                _automaticReconnectAttempts > delays))) {
-      return;
-    }
+    if (_reconnect.deferDiagnostic) return;
     if (vpnStatus != VpnStatus.error &&
         vpnStatus != VpnStatus.blocked &&
         !(_diagnosticOperation == 'disconnect' &&
@@ -1251,8 +918,7 @@ extension AppDiagnostics on AppController {
     final error = _diagnosticCandidate;
     if (error != null) {
       _emitDiagnosticError(error);
-    } else if (_automaticReconnectAttempts >=
-        AppController._reconnectDelays.length) {
+    } else if (_reconnect.initialAttemptsExhausted) {
       _emitDiagnosticFailure(
         'tunnel_failure',
         operation: 'restore',
