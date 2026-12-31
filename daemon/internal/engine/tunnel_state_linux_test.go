@@ -43,6 +43,9 @@ type fakeOpenVPN struct {
 	exited  bool
 	// onStop, when set, runs in Stop before the interface goes.
 	onStop func()
+	// followed, when set, receives once the supervision waits for a change:
+	// it calls Done only then.
+	followed chan struct{}
 }
 
 func (f *fakeOpenVPN) Snapshot() ovpn.Status {
@@ -86,7 +89,13 @@ func (f *fakeOpenVPN) Alive() bool {
 		return true
 	}
 }
-func (f *fakeOpenVPN) Done() <-chan struct{}                      { return f.done }
+func (f *fakeOpenVPN) Done() <-chan struct{} {
+	select {
+	case f.followed <- struct{}{}:
+	default:
+	}
+	return f.done
+}
 func (f *fakeOpenVPN) State() string                              { return "CONNECTED" }
 func (f *fakeOpenVPN) Counters() (received, sent uint64, ok bool) { return 2048, 1024, true }
 func (f *fakeOpenVPN) ConnectedAt() time.Time                     { return time.Unix(1_700_000_000, 0) }
@@ -109,7 +118,7 @@ var openVPNStateTestAddress = netip.MustParseAddr("10.8.0.2")
 // returns the activation to connect with.
 func openVPNStateTest(t *testing.T, e *Engine, address netip.Addr) (f *fakeOpenVPN, args ovpnActivationArgs, dns *[]string) {
 	t.Helper()
-	f = &fakeOpenVPN{changed: make(chan struct{}), done: make(chan struct{}),
+	f = &fakeOpenVPN{changed: make(chan struct{}), done: make(chan struct{}), followed: make(chan struct{}, 1),
 		status: ovpn.Status{Connected: true, Connections: 1, Addresses: ovpn.TunnelAddresses{IPv4: address}}}
 	args = openVPNFailureTestArgs(t, e, "203.0.113.10")
 	// The profile only accepts a management socket under /run, where nothing
@@ -308,6 +317,18 @@ func (s *tunnelStateTest) waitEvent(t *testing.T, seq int64) int64 {
 	return last
 }
 
+// waitSupervision waits for the end of the first pass of the supervision of
+// OpenVPN. When late, that pass announces the end of the connection by itself,
+// before the service acts on it.
+func (s *tunnelStateTest) waitSupervision(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.openVPN.followed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("OpenVPN is not supervised")
+	}
+}
+
 // tunnelStateTestBreak breaks the interface of a tunnel behind the service.
 func tunnelStateTestBreak(t *testing.T, s *tunnelStateTest, how string) {
 	t.Helper()
@@ -336,6 +357,7 @@ func tunnelStateTestBreak(t *testing.T, s *tunnelStateTest, how string) {
 			err = client.ConfigureDevice(s.iface, wgtypes.Config{ReplacePeers: true})
 		}
 	case "process killed":
+		s.waitSupervision(t)
 		s.openVPN.exit()
 	default:
 		t.Fatalf("unknown failure %q", how)
@@ -859,6 +881,7 @@ func TestOpenVPNReconnectionIsConfiguredAgain(t *testing.T) {
 		dns <- fmt.Sprint(name, servers)
 		return nil
 	}
+	s.waitSupervision(t)
 	_, seq := tunnelStateTestEvents(s.e, 0)
 	s.openVPN.set(func(status *ovpn.Status) { status.Connected = false })
 	seq = s.waitEvent(t, seq)
@@ -896,21 +919,25 @@ func TestOpenVPNSupervisionRemovesTheTunnel(t *testing.T) {
 			})
 		}},
 		{"certificate refused", false, func(t *testing.T, s *tunnelStateTest) {
+			s.waitSupervision(t)
 			s.openVPN.set(func(status *ovpn.Status) {
 				status.Connected, status.Failure = false, "openvpn_client_certificate_rejected"
 			})
 		}},
 		{"profile refused by the module of the kernel", false, func(t *testing.T, s *tunnelStateTest) {
+			s.waitSupervision(t)
 			s.openVPN.set(func(status *ovpn.Status) {
 				status.Connected, status.Failure = false, "openvpn_dco_profile_incompatible"
 			})
 		}},
 		{"interface that OpenVPN cannot create again", true, func(t *testing.T, s *tunnelStateTest) {
+			s.waitSupervision(t)
 			s.openVPN.set(func(status *ovpn.Status) {
 				status.Connected, status.Failure = false, "openvpn_adapter_failed"
 			})
 		}},
 		{"interface that OpenVPN cannot configure", true, func(t *testing.T, s *tunnelStateTest) {
+			s.waitSupervision(t)
 			s.openVPN.set(func(status *ovpn.Status) {
 				status.Connected, status.Failure = false, "openvpn_network_configuration_failed"
 			})
