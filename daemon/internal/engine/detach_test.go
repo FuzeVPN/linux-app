@@ -256,12 +256,11 @@ func TestOperationsStayBoundToTheirRequestOtherwise(t *testing.T) {
 }
 
 type queuedTestResult struct {
-	ctx  context.Context
-	done func()
-	err  *ipc.Error
+	cancelled bool // the operation began with a cancelled context
+	err       *ipc.Error
 }
 
-// queueTestOperation starts an operation of uid and returns once it waits
+// queueTestOperation starts an operation of uid and returns once it is queued
 // for the engine lock, which the test holds.
 func queueTestOperation(t *testing.T, e *Engine, parent context.Context, uid uint32) <-chan queuedTestResult {
 	t.Helper()
@@ -274,7 +273,14 @@ func queueTestOperation(t *testing.T, e *Engine, parent context.Context, uid uin
 	result := make(chan queuedTestResult, 1)
 	go func() {
 		ctx, done, err := e.beginOperation(parent, ipc.Caller{UID: uid})
-		result <- queuedTestResult{ctx, done, err}
+		if err != nil {
+			result <- queuedTestResult{err: err}
+			return
+		}
+		// Ends by itself: the operations take the lock in any order.
+		cancelled := ctx.Err() != nil
+		done()
+		result <- queuedTestResult{cancelled: cancelled}
 	}()
 	for deadline := time.Now().Add(10 * time.Second); queued() != before+1; {
 		if time.Now().After(deadline) {
@@ -285,8 +291,8 @@ func queueTestOperation(t *testing.T, e *Engine, parent context.Context, uid uin
 	return result
 }
 
-// queuedTestOutcome waits for the operation and lets go of the lock if it
-// began. It reports whether it began, and fails when it began cancelled.
+// queuedTestOutcome waits for the end of the operation. It reports whether it
+// began, and fails when it began cancelled.
 func queuedTestOutcome(t *testing.T, name string, result <-chan queuedTestResult) (began bool, err *ipc.Error) {
 	t.Helper()
 	select {
@@ -294,10 +300,9 @@ func queuedTestOutcome(t *testing.T, name string, result <-chan queuedTestResult
 		if got.err != nil {
 			return false, got.err
 		}
-		if got.ctx.Err() != nil {
+		if got.cancelled {
 			t.Errorf("%s: began with a cancelled context", name)
 		}
-		got.done()
 		return true, nil
 	case <-time.After(30 * time.Second):
 		t.Fatalf("%s: still waiting for the engine lock", name)
