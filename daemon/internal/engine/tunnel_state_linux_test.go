@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -973,5 +974,59 @@ func TestOpenVPNSupervisionRemovesTheTunnel(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// slowOpenVPN is a fakeOpenVPN whose first reading waits for release before it
+// returns what it read.
+type slowOpenVPN struct {
+	*fakeOpenVPN
+	late          atomic.Bool
+	read, release chan struct{}
+}
+
+func (f *slowOpenVPN) Connected() bool {
+	connected := f.fakeOpenVPN.Connected()
+	if f.late.CompareAndSwap(false, true) {
+		close(f.read)
+		<-f.release
+	}
+	return connected
+}
+
+// The watchdog and the supervision of OpenVPN announce the changes at the same
+// time. The one that read the tunnel first must not have the last word: the
+// next silence of the server would then not be announced.
+func TestLateReadingDoesNotHideTheNextChange(t *testing.T) {
+	e := stopTestEngine(t)
+	f := &slowOpenVPN{
+		fakeOpenVPN: &fakeOpenVPN{changed: make(chan struct{}), done: make(chan struct{})},
+		read:        make(chan struct{}), release: make(chan struct{}),
+	}
+	e.prot = &protection{Protocol: OpenVPN, Phase: firewall.PhaseTunnel}
+	e.ovpnProc, e.ovpnConfirmed, e.iface, e.route = f, true, ovpn.InterfaceName, &netconf.RouteSpec{}
+	late, other := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(late)
+		e.announceTunnelChange() // reads a silent server
+	}()
+	<-f.read
+	f.set(func(s *ovpn.Status) { s.Connected = true })
+	go func() {
+		defer close(other)
+		e.announceTunnelChange()
+	}()
+	select {
+	case <-other:
+	case <-time.After(200 * time.Millisecond): // it waits for the first one
+	}
+	close(f.release)
+	<-late
+	<-other
+	_, seq := tunnelStateTestEvents(e, 0)
+	f.set(func(s *ovpn.Status) { s.Connected = false })
+	e.announceTunnelChange()
+	if names, _ := tunnelStateTestEvents(e, seq); len(names) != 1 || names[0] != "statusChanged" {
+		t.Fatalf("events %v once the server is silent again, want one statusChanged", names)
 	}
 }

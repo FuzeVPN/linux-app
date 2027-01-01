@@ -279,6 +279,9 @@ type Engine struct {
 	// the clients (announceTunnelChange, which tells detoured apart), empty
 	// while it is connected.
 	announcedReason string
+	// announceMu is held by announceTunnelChange from the reading of the
+	// tunnel to the event. It is taken before state, never after.
+	announceMu sync.Mutex
 
 	// wgResumeLast allows a reconnection to resume wireguard-last.json: set
 	// only for a WireGuard protection restored at startup, until it is
