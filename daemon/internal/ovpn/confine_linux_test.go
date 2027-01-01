@@ -333,18 +333,33 @@ func TestRunDirIsNeverALink(t *testing.T) {
 	}
 }
 
+// traversableDir returns a directory for the test that any account may
+// traverse, in the same place as t.TempDir. That one is below a directory
+// closed to the other accounts, which the test would have to open.
+func traversableDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "fuzevpn-ovpn-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(dir, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // fakeOpenVPN installs a program in place of OpenVPN that writes who it runs
 // as in the file "report" of the directory of its profile, then fails as
-// OpenVPN does on a profile it refuses. The directories above it may be
-// traversed by any account.
+// OpenVPN does on a profile it refuses. Any account may traverse its
+// directory.
 func fakeOpenVPN(t *testing.T) (runDir string) {
 	t.Helper()
-	dir := t.TempDir()
-	for parent := dir; parent != filepath.Clean(os.TempDir()) && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-		if err := os.Chmod(parent, 0o711); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := traversableDir(t)
 	// It also counts the processes of its account, itself included but not
 	// those already killed, and leaves a process behind, which keeps its
 	// output open, when the file "leave" is next to it.
@@ -391,6 +406,33 @@ exit 1
 		t.Fatal(err)
 	}
 	return filepath.Join(dir, "run", "openvpn")
+}
+
+// The folders above the temporary directory of a test can be those of the
+// system, as /var/tmp when GOTMPDIR is in it: run as root, a test that changes
+// their modes closes them to every other account.
+func TestFakeOpenVPNKeepsTheModesOfTheFoldersAbove(t *testing.T) {
+	above := filepath.Join(t.TempDir(), "above")
+	if err := os.Mkdir(above, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOTMPDIR", above)
+	before, err := os.Stat(above)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("program", func(t *testing.T) {
+		if runDir := fakeOpenVPN(t); !strings.HasPrefix(runDir, above+"/") {
+			t.Errorf("run directory %s, want it below %s", runDir, above)
+		}
+	})
+	after, err := os.Stat(above)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode() != before.Mode() {
+		t.Fatalf("folder above the test: %v, want %v", after.Mode(), before.Mode())
+	}
 }
 
 // leaveBehind makes the program of fakeOpenVPN leave a process behind, and

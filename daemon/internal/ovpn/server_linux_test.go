@@ -73,14 +73,9 @@ func TestClientAgainstLocalServer(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	dir := t.TempDir()
-	// The account of OpenVPN traverses the directories above its own, as it
+	// The account of OpenVPN traverses the directory above its own, as it
 	// does /run/fuzevpn.
-	for parent := dir; parent != filepath.Clean(os.TempDir()) && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-		if err := os.Chmod(parent, 0o711); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := traversableDir(t)
 	withConfinement(t, testPasswd, nil)
 	if account, reason := confinement(); account == nil {
 		t.Skipf("this root cannot confine a process: %s", reason)
@@ -593,12 +588,7 @@ func TestConfinedClientConnectsInOneNamespace(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	dir := t.TempDir()
-	for parent := dir; parent != filepath.Clean(os.TempDir()) && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-		if err := os.Chmod(parent, 0o711); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := traversableDir(t)
 	withConfinement(t, testPasswd, nil)
 	if account, reason := confinement(); account == nil {
 		t.Skipf("this root cannot confine a process: %s", reason)
