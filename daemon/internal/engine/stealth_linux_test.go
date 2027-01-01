@@ -750,39 +750,43 @@ func TestStealthAttemptsLimits(t *testing.T) {
 		}
 	})
 	t.Run("operation budget", func(t *testing.T) {
-		stealthTestBudgets(t, 100*time.Millisecond, 250*time.Millisecond)
 		e := wgTestEngine(t)
-		f := &stealthFake{}
-		stubStealth(t, f)
-		start := time.Now()
-		if _, ok, _ := stealthTestRun(t, e, context.Background(), f, func(stealth.Attempt) bool { return false }); ok {
-			t.Fatal("attempt succeeded without a handshake")
-		}
-		if n := len(f.steps()); n != 3 {
-			t.Fatalf("%d attempts within the budget of the operation, want 3", n)
-		}
-		if elapsed := time.Since(start); elapsed > time.Second {
-			t.Fatalf("attempts went on for %v", elapsed)
-		}
-		// The engine of the last attempt is left to the stop of the tunnel.
-		if f.engines[len(f.engines)-1].closed.Load() {
-			t.Fatal("engine of the last attempt closed before the tunnel")
-		}
+		synctest.Test(t, func(t *testing.T) {
+			stealthTestBudgets(t, 100*time.Millisecond, 250*time.Millisecond)
+			f := &stealthFake{}
+			stubStealth(t, f)
+			start := time.Now()
+			if _, ok, _ := stealthTestRun(t, e, context.Background(), f, func(stealth.Attempt) bool { return false }); ok {
+				t.Fatal("attempt succeeded without a handshake")
+			}
+			if n := len(f.steps()); n != 3 {
+				t.Fatalf("%d attempts within the budget of the operation, want 3", n)
+			}
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Fatalf("attempts went on for %v", elapsed)
+			}
+			// The engine of the last attempt is left to the stop of the tunnel.
+			if f.engines[len(f.engines)-1].closed.Load() {
+				t.Fatal("engine of the last attempt closed before the tunnel")
+			}
+		})
 	})
 	t.Run("cancelled", func(t *testing.T) {
-		stealthTestBudgets(t, 10*time.Second, time.Minute)
 		e := wgTestEngine(t)
-		f := &stealthFake{}
-		stubStealth(t, f)
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		defer cancel()
-		start := time.Now()
-		if _, ok, _ := stealthTestRun(t, e, ctx, f, func(stealth.Attempt) bool { return false }); ok {
-			t.Fatal("cancelled attempts succeeded")
-		}
-		if elapsed := time.Since(start); elapsed > 2*time.Second || len(f.steps()) != 1 {
-			t.Fatalf("cancelled after %v and %d attempts", elapsed, len(f.steps()))
-		}
+		synctest.Test(t, func(t *testing.T) {
+			stealthTestBudgets(t, 10*time.Second, time.Minute)
+			f := &stealthFake{}
+			stubStealth(t, f)
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			if _, ok, _ := stealthTestRun(t, e, ctx, f, func(stealth.Attempt) bool { return false }); ok {
+				t.Fatal("cancelled attempts succeeded")
+			}
+			if elapsed := time.Since(start); elapsed > 2*time.Second || len(f.steps()) != 1 {
+				t.Fatalf("cancelled after %v and %d attempts", elapsed, len(f.steps()))
+			}
+		})
 	})
 	t.Run("engine already running", func(t *testing.T) {
 		stealthTestBudgets(t, 100*time.Millisecond, time.Minute)
