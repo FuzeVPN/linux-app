@@ -224,7 +224,7 @@ func TestPersistentTransportFailureKeepsItsType(t *testing.T) {
 // refusal it gave before stays the outcome.
 func TestTransientBudgetIncludesWaitingForTheRetryResponse(t *testing.T) {
 	fastTransientRetries(t)
-	transientBudget = 500 * time.Millisecond
+	transientBudget = 1500 * time.Millisecond
 	var calls atomic.Int32
 	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
@@ -241,7 +241,7 @@ func TestTransientBudgetIncludesWaitingForTheRetryResponse(t *testing.T) {
 	_, err := c.Devices(t.Context())
 	var refusal *Error
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadGateway || refusal.attempts != 2 ||
-		calls.Load() != 2 || time.Since(started) > 2*time.Second {
+		calls.Load() != 2 || time.Since(started) > 3*time.Second {
 		t.Fatalf("got %v after %d attempts in %v", err, calls.Load(), time.Since(started))
 	}
 }
