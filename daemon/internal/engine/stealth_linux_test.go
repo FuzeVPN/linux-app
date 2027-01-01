@@ -883,33 +883,35 @@ func TestStealthHandshakeDuringSwitchKeepsItsAttempt(t *testing.T) {
 		"handled after the stop": func(tunnel *stealthTestTunnel) { time.AfterFunc(5*time.Millisecond, tunnel.handshake) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			stealthTestBudgets(t, 100*time.Millisecond, time.Minute)
-			stealthSwitchSettle = 50 * time.Millisecond
 			e := wgTestEngine(t)
-			tunnel := newStealthTestTunnel()
-			f := &stealthFake{onClose: func(a stealth.Attempt) {
-				if a.Entry.ID == "ent_a" && a.Transport.Type == stealth.TransportRaw {
-					deliver(tunnel)
+			synctest.Test(t, func(t *testing.T) {
+				stealthTestBudgets(t, 100*time.Millisecond, time.Minute)
+				stealthSwitchSettle = 50 * time.Millisecond
+				tunnel := newStealthTestTunnel()
+				f := &stealthFake{onClose: func(a stealth.Attempt) {
+					if a.Entry.ID == "ent_a" && a.Transport.Type == stealth.TransportRaw {
+						deliver(tunnel)
+					}
+				}}
+				stubStealth(t, f)
+				attempt, _, err := stealthTestRunWatch(t, e, context.Background(), tunnel.watch(func() {}))
+				if err != nil || attempt.Entry.ID != "ent_a" || attempt.Transport.Type != stealth.TransportRaw {
+					t.Fatalf("attempt = %s/%s, %v; want ent_a/raw", attempt.Entry.ID, attempt.Transport.Type, err)
 				}
-			}}
-			stubStealth(t, f)
-			attempt, _, err := stealthTestRunWatch(t, e, context.Background(), tunnel.watch(func() {}))
-			if err != nil || attempt.Entry.ID != "ent_a" || attempt.Transport.Type != stealth.TransportRaw {
-				t.Fatalf("attempt = %s/%s, %v; want ent_a/raw", attempt.Entry.ID, attempt.Transport.Type, err)
-			}
-			want := []stealthTestStep{{"ent_a", stealth.TransportRaw}, {"ent_a", stealth.TransportRaw}}
-			if got := f.steps(); !slices.Equal(got, want) {
-				t.Fatalf("attempts = %v, want %v (the first one started again)", got, want)
-			}
-			if current, ok := stealthTestCurrent(e); !ok || current.Entry.ID != "ent_a" || current.Transport.Type != stealth.TransportRaw {
-				t.Fatalf("running engine %s/%s (%v), want ent_a/raw", current.Entry.ID, current.Transport.Type, ok)
-			}
-			e.state.Lock()
-			e.wgTunnel = &wg.Tunnel{}
-			e.state.Unlock()
-			if got := e.tunnelTransport(); got["entryId"] != "ent_a" || got["transport"] != stealth.TransportRaw {
-				t.Fatalf("transport = %v", got)
-			}
+				want := []stealthTestStep{{"ent_a", stealth.TransportRaw}, {"ent_a", stealth.TransportRaw}}
+				if got := f.steps(); !slices.Equal(got, want) {
+					t.Fatalf("attempts = %v, want %v (the first one started again)", got, want)
+				}
+				if current, ok := stealthTestCurrent(e); !ok || current.Entry.ID != "ent_a" || current.Transport.Type != stealth.TransportRaw {
+					t.Fatalf("running engine %s/%s (%v), want ent_a/raw", current.Entry.ID, current.Transport.Type, ok)
+				}
+				e.state.Lock()
+				e.wgTunnel = &wg.Tunnel{}
+				e.state.Unlock()
+				if got := e.tunnelTransport(); got["entryId"] != "ent_a" || got["transport"] != stealth.TransportRaw {
+					t.Fatalf("transport = %v", got)
+				}
+			})
 		})
 	}
 	// A handshake of an attempt never counts for the next one: here the
