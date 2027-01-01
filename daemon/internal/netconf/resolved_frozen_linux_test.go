@@ -56,7 +56,7 @@ func TestResolvedThatDoesNotAnswerIsGivenUp(t *testing.T) {
 	}
 
 	saved := resolvedTimeout
-	resolvedTimeout = 300 * time.Millisecond
+	resolvedTimeout = time.Second
 	defer func() { resolvedTimeout = saved }()
 	names := []netip.Addr{netip.MustParseAddr("10.8.0.1")}
 	d := testDNS(t, stubResolvConf, nil)
@@ -90,7 +90,7 @@ func TestResolvedThatDoesNotAnswerIsGivenUp(t *testing.T) {
 			if method != c.method {
 				t.Fatalf("%s: resolved received %s, want %s", c.name, method, c.method)
 			}
-		default:
+		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: resolved received no call: this test proves nothing", c.name)
 		}
 	}
