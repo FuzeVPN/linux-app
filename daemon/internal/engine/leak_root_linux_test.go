@@ -90,6 +90,7 @@ func TestRootConnectionsOpenedBeforeTheProtectionStayBlocked(t *testing.T) {
 			w.silent("the other account connected", true, flows...)
 		},
 		"UDP entry of connection tracking expired": func(w *leakNet) {
+			w.track()
 			w.forgetUDP()
 			flows := w.openOutgoing(443)
 			time.Sleep(2500 * time.Millisecond)
@@ -99,6 +100,7 @@ func TestRootConnectionsOpenedBeforeTheProtectionStayBlocked(t *testing.T) {
 			w.silent("connected", true, flows...)
 		},
 		"opened under a protection without the kill switch": func(w *leakNet) {
+			w.track()
 			w.forgetUDP()
 			w.prepare(disconnectTestUser, WireGuard, leakOptions("killSwitch", false, "webRtcProtection", false))
 			// The protection blocks IPv6 beside a tunnel that carries none.
@@ -194,7 +196,7 @@ func TestRootUDPFlowsAllowedByAWeakerProtectionStop(t *testing.T) {
 			w := newLeakNet(t, "eth0")
 			w.docker()
 			container := w.guest("veth1", "docker0", "172.17.0.2/16", "172.17.0.1")
-			w.forgetUDP()
+			w.track()
 			w.prepare(disconnectTestUser, WireGuard, c.weak)
 			if c.connected {
 				w.connect()
@@ -202,6 +204,11 @@ func TestRootUDPFlowsAllowedByAWeakerProtectionStop(t *testing.T) {
 			received := []*session{w.open("published port", "udp4", w.outside, leakClient4, container, "172.17.0.2:80", leakHost4+":8080")}
 			if name != "open connections no longer readable" {
 				received = append(received, w.open("service", "udp4", w.outside, leakClient4, w.host, leakHost4+":2000"))
+			}
+			w.forgetUDP()
+			for _, s := range received {
+				// Its entry takes the new timeout with its next packet.
+				s.client.send("again;")
 			}
 			var flows []*session
 			for _, network := range c.networks {
@@ -269,10 +276,10 @@ func (w *leakNet) track() {
 		EOF`)
 }
 
-// forgetUDP is track with entries of UDP flows that expire after a second.
+// forgetUDP makes the entries of UDP flows expire a second after their next
+// packet.
 func (w *leakNet) forgetUDP() {
 	w.t.Helper()
-	w.track()
 	w.host.sh(`
 		echo 1 >/proc/sys/net/netfilter/nf_conntrack_udp_timeout
 		echo 1 >/proc/sys/net/netfilter/nf_conntrack_udp_timeout_stream`)
