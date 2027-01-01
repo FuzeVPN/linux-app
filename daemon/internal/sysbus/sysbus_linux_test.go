@@ -187,13 +187,15 @@ func TestConnGivesUpOnABusThatDoesNotAnswer(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("a caller with 50 ms waited %v for the attempt", elapsed)
 	}
+	// Nothing of this opening reaches the next test.
+	waitNoOpening(t)
 }
 
 // F-20: the connection to the socket of the bus itself cannot be
 // interrupted. While one hangs, the callers are refused at once and no
 // second opening starts behind it.
 func TestConnDoesNotPileUpBehindAStuckOpening(t *testing.T) {
-	fresh(t, 100*time.Millisecond)
+	fresh(t, time.Second)
 	var openings atomic.Int32
 	release := make(chan struct{})
 	connect = func() (*dbus.Conn, error) {
