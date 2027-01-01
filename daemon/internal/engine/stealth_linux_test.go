@@ -849,26 +849,28 @@ func stealthTestCurrent(e *Engine) (stealth.Attempt, bool) {
 // never taken as the start of the next attempt, which WireGuard, holding a
 // fresh session, would leave without a handshake of its own.
 func TestStealthLateHandshakeCountsForItsAttempt(t *testing.T) {
-	stealthTestBudgets(t, 150*time.Millisecond, time.Minute)
-	// One look at the start of each attempt, one at its deadline.
-	stealthProbeInterval = time.Hour
 	e := wgTestEngine(t)
-	f := &stealthFake{}
-	stubStealth(t, f)
-	tunnel := newStealthTestTunnel()
-	var scheduled atomic.Bool
-	watch := tunnel.watch(func() {
-		if current, ok := stealthTestCurrent(e); ok && current.Transport.Type == stealth.TransportRaw && current.Entry.ID == "ent_a" && !scheduled.Swap(true) {
-			time.AfterFunc(50*time.Millisecond, tunnel.handshake)
+	synctest.Test(t, func(t *testing.T) {
+		stealthTestBudgets(t, 150*time.Millisecond, time.Minute)
+		// One look at the start of each attempt, one at its deadline.
+		stealthProbeInterval = time.Hour
+		f := &stealthFake{}
+		stubStealth(t, f)
+		tunnel := newStealthTestTunnel()
+		var scheduled atomic.Bool
+		watch := tunnel.watch(func() {
+			if current, ok := stealthTestCurrent(e); ok && current.Transport.Type == stealth.TransportRaw && current.Entry.ID == "ent_a" && !scheduled.Swap(true) {
+				time.AfterFunc(50*time.Millisecond, tunnel.handshake)
+			}
+		})
+		attempt, _, err := stealthTestRunWatch(t, e, context.Background(), watch)
+		if err != nil || attempt.Entry.ID != "ent_a" || attempt.Transport.Type != stealth.TransportRaw {
+			t.Fatalf("attempt = %s/%s, %v; want ent_a/raw", attempt.Entry.ID, attempt.Transport.Type, err)
+		}
+		if got := f.steps(); len(got) != 1 {
+			t.Fatalf("attempts = %v, want the first one only", got)
 		}
 	})
-	attempt, _, err := stealthTestRunWatch(t, e, context.Background(), watch)
-	if err != nil || attempt.Entry.ID != "ent_a" || attempt.Transport.Type != stealth.TransportRaw {
-		t.Fatalf("attempt = %s/%s, %v; want ent_a/raw", attempt.Entry.ID, attempt.Transport.Type, err)
-	}
-	if got := f.steps(); len(got) != 1 {
-		t.Fatalf("attempts = %v, want the first one only", got)
-	}
 }
 
 // A handshake carried by an attempt while its engine stops, or handled by
