@@ -80,7 +80,12 @@ func TestEventHubWaitsForTheNextEventWithoutAKnownPosition(t *testing.T) {
 		t.Fatalf("epoch without position: got %+v, want none #1", got)
 	}
 	go func() {
-		time.Sleep(20 * time.Millisecond)
+		// Without a position, only an event published during the wait counts.
+		for waiting := 0; waiting == 0; time.Sleep(time.Millisecond) {
+			h.mu.Lock()
+			waiting = len(h.waiters)
+			h.mu.Unlock()
+		}
 		h.publish("systemResumed")
 	}()
 	if got := eventsTestWait(h, nil, "", 5*time.Second); got != (event{"systemResumed", 2}) {
