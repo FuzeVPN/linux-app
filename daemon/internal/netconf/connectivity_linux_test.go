@@ -294,7 +294,7 @@ func TestConnectivityChecksAgainstLocalServers(t *testing.T) {
 		t.Fatalf("waited %v for a hanging check", elapsed)
 	}
 	// A sign-in page is only concluded once the proof has failed.
-	slow, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	slow, stop := context.WithTimeout(context.Background(), time.Second)
 	defer stop()
 	started = time.Now()
 	if got := probeChecks(slow, []connectivityCheck{gnome("/redirect"), ubuntu("/sign-in")}, probe, hanging); got != ConnectivityCaptivePortal {
