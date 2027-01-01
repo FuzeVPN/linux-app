@@ -193,7 +193,13 @@ func (e *Engine) openVPNConnected() bool {
 // tunnel stopped or started carrying the traffic by itself (server silent or
 // answering again, interface broken or repaired, traffic taken by another
 // program). A client that connects or prepares publishes its own event.
+//
+// The watchdog and the supervision of OpenVPN call it at the same time: one at
+// a time reads the tunnel and announces it, or an older reading would replace
+// a newer one.
 func (e *Engine) announceTunnelChange() {
+	e.announceMu.Lock()
+	defer e.announceMu.Unlock()
 	s := e.currentTunnel()
 	if s.protocol == "" || s.reason == reasonReplaced || s.reason == reasonConnecting {
 		return
