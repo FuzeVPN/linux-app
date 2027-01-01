@@ -405,6 +405,7 @@ func TestIsLoginUID(t *testing.T) {
 		if a.isLoginUID(testSubordinateUID) {
 			t.Fatal("subordinate uid treated as a login account")
 		}
+		waitNoWarming(t, a)
 		time.Sleep(time.Millisecond)
 	}
 	if n := d.lookupCount(testSubordinateUID); n != 1 {
