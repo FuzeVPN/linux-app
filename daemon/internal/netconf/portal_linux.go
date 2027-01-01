@@ -73,8 +73,9 @@ func probeCheck(ctx context.Context, lookup markedLookup, mark uint32, check con
 
 // familyHeadStart is how long the IPv4 connection of a check is waited for
 // before IPv6 is tried beside it. IPv4 goes first: a sign-in page often holds
-// that family alone, and the VPN servers are reached over it.
-const familyHeadStart = 300 * time.Millisecond
+// that family alone, and the VPN servers are reached over it. A variable for
+// the tests.
+var familyHeadStart = 300 * time.Millisecond
 
 // onePerFamily returns the first IPv4 and the first IPv6 address of addrs,
 // those there are.
