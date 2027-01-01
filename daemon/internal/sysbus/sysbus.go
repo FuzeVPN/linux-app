@@ -175,7 +175,9 @@ func (a *attempt) answer(conn *dbus.Conn, err error) bool {
 	}
 	a.conn, a.err = conn, err
 	if err == nil {
-		current = conn
+		// The opening is over: a caller that finds this connection closed
+		// starts another one.
+		current, opening = conn, nil
 	}
 	close(a.done)
 	return true
