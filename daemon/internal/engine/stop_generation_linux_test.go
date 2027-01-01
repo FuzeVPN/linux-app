@@ -444,3 +444,22 @@ func TestImmediateGUIStopAllowsLaterCLIConnection(t *testing.T) {
 		})
 	}
 }
+
+// A guard runs under the engine lock, and the request handler recovers its
+// panic: the engine must not stay locked.
+func TestPanicOfAGuardReleasesTheEngine(t *testing.T) {
+	e := stopTestEngine(t)
+	ctx := withOperationGuard(context.Background(), func() *ipc.Error { panic("boom") })
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the guard did not run")
+			}
+		}()
+		_, _, _ = e.beginOperation(ctx, ipc.Caller{})
+	}()
+	if !e.mu.TryLock() {
+		t.Fatal("the engine is still locked")
+	}
+	e.mu.Unlock()
+}
