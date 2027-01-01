@@ -222,6 +222,12 @@ func TestProbeTriesBothFamilies(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			stubLookup(t, lookupPace{try: 3 * time.Second, tries: 1, grace: 2 * time.Second}, nil, names)
+			if !c.ipv6Used {
+				// However long the connection takes on a busy computer.
+				saved := familyHeadStart
+				familyHeadStart = time.Minute
+				t.Cleanup(func() { familyHeadStart = saved })
+			}
 			resolve := dialMarked
 			var ipv6Used atomic.Bool
 			dialMarked = func(ctx context.Context, mark uint32, network, address string) (net.Conn, error) {
@@ -236,12 +242,17 @@ func TestProbeTriesBothFamilies(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			start := time.Now()
 			answer, err := probeCheck(ctx, currentLookup(), 1, networkManagerCheck)
+			elapsed := time.Since(start)
 			if answer != c.want || (err != nil) != c.fails {
 				t.Fatalf("answer=%v err=%v, want %v (error: %v)", answer, err, c.want, c.fails)
 			}
 			if ipv6Used.Load() != c.ipv6Used {
 				t.Fatalf("IPv6 tried: %v, want %v", ipv6Used.Load(), c.ipv6Used)
+			}
+			if c.name == "silent IPv4" && elapsed < 200*time.Millisecond {
+				t.Fatalf("IPv6 tried after %v: IPv4 no longer goes first", elapsed)
 			}
 		})
 	}
