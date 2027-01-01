@@ -345,9 +345,9 @@ func fakeOpenVPN(t *testing.T) (runDir string) {
 			t.Fatal(err)
 		}
 	}
-	// It also counts the processes of its account, itself included, and
-	// leaves a process behind, which keeps its output open, when the file
-	// "leave" is next to it.
+	// It also counts the processes of its account, itself included but not
+	// those already killed, and leaves a process behind, which keeps its
+	// output open, when the file "leave" is next to it.
 	script := `#!/bin/sh
 dir=$(dirname "$2")
 {
@@ -356,7 +356,8 @@ dir=$(dirname "$2")
 	echo "profile=$(cat "$2") owner=$(stat -c '%u:%g mode=%a' "$2")"
 	processes=0
 	for status in /proc/[0-9]*/status; do
-		if grep -q "^Uid:[[:space:]]*$(id -u)[[:space:]]" "$status" 2>/dev/null; then
+		if ! grep -q "^State:[[:space:]]*Z" "$status" 2>/dev/null &&
+			grep -q "^Uid:[[:space:]]*$(id -u)[[:space:]]" "$status" 2>/dev/null; then
 			processes=$((processes + 1))
 		fi
 	done
