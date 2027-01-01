@@ -3,6 +3,7 @@
 package wg
 
 import (
+	"bytes"
 	"net/netip"
 	"testing"
 	"time"
@@ -43,9 +44,9 @@ func TestRestartPeerRequiresNewUserspaceHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	tunnel := &Tunnel{dev: dev}
-	packet := tuntest.Ping(netip.MustParseAddr("10.240.0.1"), cfg.Addresses[0].Addr())
-	exchange := func() time.Time {
+	exchange := func(to string) time.Time {
 		t.Helper()
+		packet := tuntest.Ping(netip.MustParseAddr(to), cfg.Addresses[0].Addr())
 		deadline := time.After(15 * time.Second)
 		for {
 			select {
@@ -54,7 +55,11 @@ func TestRestartPeerRequiresNewUserspaceHandshake(t *testing.T) {
 				t.Fatal("wireguard-go did not accept the packet")
 			}
 			select {
-			case <-serverTUN.Inbound:
+			case got := <-serverTUN.Inbound:
+				if !bytes.Equal(got, packet) {
+					// Sent again by the previous exchange.
+					continue
+				}
 				stats, err := tunnel.Stats()
 				if err != nil || !stats.HasHandshake {
 					t.Fatalf("no handshake after packet delivery: %v", err)
@@ -66,14 +71,14 @@ func TestRestartPeerRequiresNewUserspaceHandshake(t *testing.T) {
 			}
 		}
 	}
-	first := exchange()
+	first := exchange("10.240.0.1")
 	if err := tunnel.RestartPeer(cfg); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := tunnel.Stats(); err != nil || s.HasHandshake || !s.LastHandshake.IsZero() {
 		t.Fatalf("previous handshake survived the change: %+v, %v", s, err)
 	}
-	if exchange().Equal(first) {
+	if exchange("10.240.0.2").Equal(first) {
 		t.Fatal("next transport reused the previous session")
 	}
 }
