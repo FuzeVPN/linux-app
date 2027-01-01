@@ -289,8 +289,12 @@ func newLeakNet(t *testing.T, uplink string) *leakNet {
 		fi
 		ip addr add %[3]s/24 dev %[2]s
 		ip addr add %[4]s/64 dev %[2]s nodad`, w.outside.tid, uplink, leakHost4, leakHost6))
+	// The router looks for this computer from its link-local address. The one
+	// the system makes is usable after one to two seconds, or more when many
+	// networks are created at once, and a connection gives up after three.
 	w.outside.sh(fmt.Sprintf(`
-		ip link set up0 up
+		ip link set up0 addrgenmode none up
+		ip addr add fe80::50:1/64 dev up0 nodad
 		ip addr add %s/24 dev up0
 		ip addr add 2001:db8:50::1/64 dev up0 nodad
 		ip addr add %s/32 dev lo; ip addr add %s/32 dev lo
