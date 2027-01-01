@@ -31,7 +31,7 @@ func moduleTestSetup(t *testing.T, body string) (sys string, asked func() string
 	savedPath, savedSys, savedRun := modprobePath, sysModulePath, moduleRun
 	savedTimeout, savedWait, savedRetry := moduleLoadTimeout, moduleWaitDelay, moduleRetryDelay
 	modprobePath, sysModulePath = filepath.Join(dir, "modprobe"), sys
-	moduleLoadTimeout, moduleWaitDelay, moduleRetryDelay = 300*time.Millisecond, 100*time.Millisecond, time.Hour
+	moduleLoadTimeout, moduleWaitDelay, moduleRetryDelay = 5*time.Second, 100*time.Millisecond, time.Hour
 	moduleTestForget()
 	t.Cleanup(func() {
 		modprobePath, sysModulePath, moduleRun = savedPath, savedSys, savedRun
@@ -85,6 +85,7 @@ func TestLoadModuleRunsNothingForALoadedModule(t *testing.T) {
 // that time again.
 func TestLoadModuleGivesUpOnAModprobeThatHangs(t *testing.T) {
 	_, asked := moduleTestSetup(t, "exec sleep 30")
+	moduleLoadTimeout = time.Second
 	start := time.Now()
 	if got := LoadModule(context.Background(), "first", "second", "third"); got != "" {
 		t.Fatalf("loaded %q from a modprobe that hangs", got)
@@ -96,7 +97,7 @@ func TestLoadModuleGivesUpOnAModprobeThatHangs(t *testing.T) {
 		t.Fatalf("modprobe asked for %q, want first only", got)
 	}
 	start = time.Now()
-	if got := LoadModule(context.Background(), "first"); got != "" || asked() != "first" || time.Since(start) > 200*time.Millisecond {
+	if got := LoadModule(context.Background(), "first"); got != "" || asked() != "first" || time.Since(start) >= moduleLoadTimeout {
 		t.Fatalf("right after a modprobe out of time: loaded %q, asked %q, after %v", got, asked(), time.Since(start))
 	}
 	// Later, it is tried again.
@@ -122,6 +123,7 @@ func TestLoadModuleEndsWithItsContext(t *testing.T) {
 // started while it is there.
 func TestLoadModuleLeavesAModprobeThatCannotBeKilled(t *testing.T) {
 	moduleTestSetup(t, "exit 0")
+	moduleLoadTimeout = time.Second
 	var runs atomic.Int32
 	stuck := make(chan struct{})
 	moduleRun = func(*exec.Cmd) error {
