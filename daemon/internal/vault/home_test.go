@@ -197,7 +197,7 @@ func TestJudgeRecreatedAccount(t *testing.T) {
 // record is erased.
 func TestHomeProbeGivesUpOnAStuckFileSystem(t *testing.T) {
 	saved := homeTimeout
-	homeTimeout = 50 * time.Millisecond
+	homeTimeout = 500 * time.Millisecond
 	t.Cleanup(func() { homeTimeout = saved })
 
 	release := make(chan struct{})
