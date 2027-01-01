@@ -255,6 +255,7 @@ func TestSilentServiceIsATimeout(t *testing.T) {
 	}
 	var held []net.Conn
 	accepted := make(chan struct{})
+	asked := make(chan struct{}, 3)
 	go func() {
 		defer close(accepted)
 		for {
@@ -263,6 +264,9 @@ func TestSilentServiceIsATimeout(t *testing.T) {
 				return
 			}
 			held = append(held, conn)
+			if _, err := readLine(conn, MaxMessageBytes); err == nil {
+				asked <- struct{}{}
+			}
 		}
 	}()
 	defer func() {
@@ -280,14 +284,19 @@ func TestSilentServiceIsATimeout(t *testing.T) {
 			t.Errorf("%s: got %v, want broker_response_timeout", name, err)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	expectTimeout("either first", ctx)
-	expectTimeout("connection first", lateTimer{context.Background(), time.Now().Add(50 * time.Millisecond)})
+	expectTimeout("connection first", lateTimer{context.Background(), time.Now().Add(500 * time.Millisecond)})
 	// A caller that gives up gets its own cancellation.
-	ctx, cancel = context.WithCancel(context.Background())
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	time.AfterFunc(20*time.Millisecond, cancel)
+	go func() {
+		for range 3 {
+			<-asked
+		}
+		cancel()
+	}()
 	if err := (Client{Path: path}).Call(ctx, "system", "hello", nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled call: %v", err)
 	}
