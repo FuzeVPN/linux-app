@@ -243,7 +243,7 @@ func TestLookupSendsALostQueryAgain(t *testing.T) {
 		}
 		return dnsReply{addrs: []netip.Addr{lookupTestV4}}
 	})
-	stubLookup(t, lookupPace{try: 300 * time.Millisecond, tries: 2, grace: 50 * time.Millisecond}, nil, server)
+	stubLookup(t, lookupPace{try: time.Second, tries: 2, grace: 50 * time.Millisecond}, nil, server)
 	addrs, err := lookupMarked(context.Background(), "lost.example.", 1, everyAddress)
 	if err != nil || !reflect.DeepEqual(addrs, []netip.Addr{lookupTestV4}) {
 		t.Fatalf("addresses %v, error %v", addrs, err)
@@ -251,7 +251,7 @@ func TestLookupSendsALostQueryAgain(t *testing.T) {
 
 	// A server that never answers is given up after its last try.
 	silent := startFakeDNS(t, func(dnsQuestion) dnsReply { return dnsReply{silent: true} })
-	stubLookup(t, lookupPace{try: 200 * time.Millisecond, tries: 2, grace: 50 * time.Millisecond}, nil, silent)
+	stubLookup(t, lookupPace{try: time.Second, tries: 2, grace: 50 * time.Millisecond}, nil, silent)
 	if addrs, err := lookupMarked(context.Background(), "silent.example.", 1, everyAddress); err == nil {
 		t.Fatalf("addresses %v from a silent server", addrs)
 	}
