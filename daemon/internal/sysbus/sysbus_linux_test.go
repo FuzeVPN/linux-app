@@ -227,3 +227,25 @@ func TestConnDoesNotPileUpBehindAStuckOpening(t *testing.T) {
 		t.Fatalf("%d openings, want 2", n)
 	}
 }
+
+// A connection closed as soon as it opened, before the opening ended on its
+// side, is not given to the next caller.
+func TestConnectionClosedAtOnceIsReplaced(t *testing.T) {
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", bustest.Start(t))
+	fresh(t, 5*time.Second)
+	a := &attempt{done: make(chan struct{})}
+	mu.Lock()
+	opening = a
+	mu.Unlock()
+	first, err := a.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.answer(first, nil)
+	Close()
+	next, err := Conn(context.Background())
+	if err != nil || next == first {
+		t.Fatalf("after the connection closed: %p, %v, want a new one", next, err)
+	}
+	busID(t, next)
+}
