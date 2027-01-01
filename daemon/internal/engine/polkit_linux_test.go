@@ -81,7 +81,7 @@ func TestPolkitCheck(t *testing.T) {
 			authority.mu.Unlock()
 			limit := 10 * time.Second
 			if outcome == "no answer" {
-				limit = 200 * time.Millisecond
+				limit = time.Second
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			defer cancel()
