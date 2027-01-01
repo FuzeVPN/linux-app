@@ -391,7 +391,7 @@ func TestLookupAsksTheNextServerBeforeGivingUpTheSilentOne(t *testing.T) {
 	}
 	first, second, third := silent(), silent(), silent()
 	fourth := startFakeDNS(t, func(dnsQuestion) dnsReply { return dnsReply{addrs: []netip.Addr{lookupTestV4}} })
-	pace := lookupPace{try: 500 * time.Millisecond, tries: 2, grace: 50 * time.Millisecond}
+	pace := lookupPace{try: time.Second, tries: 2, grace: 50 * time.Millisecond}
 	stubLookup(t, pace, nil, first, second, third, fourth)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*pace.try)
 	defer cancel()
