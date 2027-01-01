@@ -26,8 +26,17 @@ env:
 
 jobs:
   service:
-    name: Service and command line tests
-    runs-on: ubuntu-24.04
+    name: Service and command line tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # A failure on one processor must not hide the result of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -450,8 +450,8 @@ de la clé.
 
 `.github/workflows/linux.yml` :
 
-- binaires de test Go compilés avec `-race` et exécutés d'abord sans root.
-  La seconde passe exécute chaque binaire en root dans un espace de noms
+- en amd64 et en arm64, binaires de test Go compilés avec `-race` et
+  exécutés d'abord sans root. La seconde passe exécute chaque binaire en root dans un espace de noms
   réseau distinct (`sudo unshare -n`). Tout test ignoré dans une passe
   doit réussir dans l'autre, y compris si un parent ignoré masque un
   sous-test (`tools/check-root-skips.sh`). `tools/check-service-tests.sh`
