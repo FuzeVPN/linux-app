@@ -670,8 +670,15 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 	if err := e.lockFor(parent, caller); err != nil {
 		return nil, nil, err
 	}
+	// Unlocked by defer unless the operation begins: a panic of a guard, which
+	// the request handler recovers, must not leave the engine locked.
+	begun := false
+	defer func() {
+		if !begun {
+			e.mu.Unlock()
+		}
+	}()
 	if err := e.checkContinuation(parent); err != nil {
-		e.mu.Unlock()
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -682,7 +689,6 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 	if waiting.cancelled {
 		e.opMu.Unlock()
 		cancel()
-		e.mu.Unlock()
 		return nil, nil, errCancelled
 	}
 	e.opCancel = cancel
@@ -696,6 +702,7 @@ func (e *Engine) beginOperation(parent context.Context, caller ipc.Caller) (cont
 	if hook := operationBegunHook.Load(); hook != nil {
 		(*hook)(ctx)
 	}
+	begun = true
 	return ctx, func() {
 		e.opMu.Lock()
 		e.opCancel = nil
