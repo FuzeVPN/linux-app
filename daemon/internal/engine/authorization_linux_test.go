@@ -185,6 +185,7 @@ func TestRefusalsLookTheAccountUpOncePerDeniedTTL(t *testing.T) {
 func TestResolvedAccountKeepsItsPoolAfterTheCacheExpires(t *testing.T) {
 	a, d := newTestAccess(t)
 	a.isLoginUID(testDomainUID)
+	waitNoWarming(t, a)
 	waitFor(t, func() bool { return a.isLoginUID(testDomainUID) })
 	ageAccess(a, accountTTL)
 	if !a.isLoginUID(testDomainUID) {
